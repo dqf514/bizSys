@@ -60,6 +60,8 @@ def _task_item(t: ApprovalTask, inst: ApprovalInstance | None, options: dict | N
         "commentRequired": bool(opts.get("commentRequired")),
         "commentSignRequired": bool(opts.get("commentSignRequired")),
         "executorCommentRequired": bool(opts.get("executorCommentRequired")),
+        "commentRejectRequired": opts.get("commentRejectRequired", True) is not False,
+        "allowTransfer": opts.get("allowTransfer", True) is not False,
         # 未配置 allowAddSign = 保持既有行为（允许加签）；显式 false 才禁用
         "allowAddSign": opts.get("allowAddSign", True) is not False,
     }
@@ -492,6 +494,9 @@ def _nodes_payload(definition: ApprovalDefinition) -> list[dict]:
             "branches": parse_json(n.branches, None),
             "defaultSeq": n.default_seq,
             "fieldPermissions": parse_json(n.field_permissions, None),
+            "fieldNodeRequired": parse_json(n.field_node_required, None),
+            "fieldMustModify": parse_json(n.field_must_modify, None),
+            "notificationConfig": parse_json(n.notification_config, None),
         }
         for n in definition.nodes
         if n.deleted == 0
@@ -568,7 +573,10 @@ def _validate_nodes(body: DefinitionIn) -> None:
         label = n.node_name or n.seq
         if (
             n.node_type in ("approval", "cc", "executor")
-            and n.approver_type not in ORG_APPROVER_TYPES
+            and (
+                (n.approver_type not in ORG_APPROVER_TYPES and n.approver_type != "INITIATOR")
+                or n.approver_type == "DEPT_LEADER_SPECIFIC"
+            )
             and not n.approver_value.strip()
         ):
             raise BizException(R.GENERIC_PARAM, f"节点「{label}」未选择审批人/抄送人")
@@ -621,6 +629,15 @@ def _persist_nodes(db: Session, definition: ApprovalDefinition, body: Definition
                 default_seq=n.default_seq,
                 field_permissions=(
                     json.dumps(n.field_permissions, ensure_ascii=False) if n.field_permissions else None
+                ),
+                field_node_required=(
+                    json.dumps(n.field_node_required, ensure_ascii=False) if n.field_node_required else None
+                ),
+                field_must_modify=(
+                    json.dumps(n.field_must_modify, ensure_ascii=False) if n.field_must_modify else None
+                ),
+                notification_config=(
+                    json.dumps(n.notification_config, ensure_ascii=False) if n.notification_config else None
                 ),
             )
         )

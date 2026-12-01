@@ -29,6 +29,9 @@ from app.modules.approval.models import (
 from app.modules.auth.models import User
 from app.modules.contract.models import Contract
 from app.modules.crm.models import Customer
+from app.modules.oa import attachments as attachment_svc
+from app.modules.oa import record_sets as record_set_svc
+from app.modules.oa import serial_no as serial_no_svc
 from app.modules.oa.models import OaForm, OaInstance
 from app.modules.oa.schemas import (
     ATTENDANCE_REF_TYPES,
@@ -49,9 +52,11 @@ from app.services.numbering import next_no
 _FORMULA_PREFIX_RE = re.compile(r"\b(?:Money|Number|money|number)-")
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _PHONE_RE = re.compile(r"^1[3-9]\d{9}$")
+_EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 # E1：聚合函数 SUM(表key.列key) / HOURS(字段key) —— 移植自企微公式控件
 _SUM_CALL_RE = re.compile(r"\bSUM\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
 _HOURS_CALL_RE = re.compile(r"\bHOURS\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
+_ROUND_CALL_RE = re.compile(r"\bROUND\(\s*([^,()]+?)\s*(?:,\s*(\d+)\s*)?\)")
 _AGG_TOKEN_RE = re.compile(r"^__agg\d+__$")
 
 
@@ -60,6 +65,7 @@ def _formula_refs(expr: str) -> list[str]:
     src = _FORMULA_PREFIX_RE.sub("", expr or "")
     src = _SUM_CALL_RE.sub(" ", src)
     src = _HOURS_CALL_RE.sub(" ", src)
+    src = re.sub(r"\bROUND\s*\(", "(", src, flags=re.IGNORECASE)
     refs: list[str] = []
     for m in _IDENT_RE.finditer(src):
         name = m.group(0)
@@ -133,6 +139,8 @@ def _sum_of_column(data: dict, table_key: str, col_key: str) -> float | None:
         if isinstance(cell, bool) or cell is None or cell == "":
             continue
         try:
+            if isinstance(cell, dict):
+                cell = cell.get("rmb_amount", cell.get("amount"))
             total += float(cell)
         except (TypeError, ValueError):
             return None
@@ -152,7 +160,12 @@ def _extract_aggregates(expr: str) -> tuple[str, list[tuple[str, str]]]:
         calls.append(("hours", m.group(1)))
         return f"__agg{len(calls) - 1}__"
 
-    src = _SUM_CALL_RE.sub(_sum_sub, expr)
+    def _round_sub(m: re.Match) -> str:
+        calls.append(("round", f"{m.group(1)}|{m.group(2) or '0'}"))
+        return f"__agg{len(calls) - 1}__"
+
+    src = _ROUND_CALL_RE.sub(_round_sub, expr)
+    src = _SUM_CALL_RE.sub(_sum_sub, src)
     src = _HOURS_CALL_RE.sub(_hours_sub, src)
     return src, calls
 
@@ -170,6 +183,10 @@ def _eval_formula(expr: str, data: dict) -> float | None:
         if kind == "sum":
             table_key, _, col_key = arg.partition(".")
             value = _sum_of_column(data, table_key, col_key)
+        elif kind == "round":
+            expression, _, digits = arg.rpartition("|")
+            raw_value = _eval_formula(expression, data)
+            value = round(raw_value, int(digits)) if raw_value is not None else None
         else:
             value = _hours_of(data.get(arg))
         if value is None:
@@ -215,6 +232,8 @@ def _eval_formula(expr: str, data: dict) -> float | None:
         val = data.get(key)
         if isinstance(val, bool):
             return 0.0
+        if isinstance(val, dict):
+            val = val.get("rmb_amount", val.get("amount"))
         try:
             return float(val)
         except (TypeError, ValueError):
@@ -231,12 +250,56 @@ def _eval_formula(expr: str, data: dict) -> float | None:
 
 def _compute_formulas(fields: list[FormFieldIn], data: dict) -> None:
     """提交前用服务端计算结果覆盖公式字段（前端算的值不作数）。"""
+    for table in fields:
+        if table.type != "table" or not table.key:
+            continue
+        formula_columns = [c for c in table.columns if c.type == "formula" and c.key]
+        if not formula_columns or not isinstance(data.get(table.key), list):
+            continue
+        for row in data[table.key]:
+            if not isinstance(row, dict):
+                continue
+            for column in formula_columns:
+                expression = str(column.props.get("expression") or column.props.get("formula") or "")
+                value = _eval_formula(expression, row)
+                if value is not None:
+                    row[column.key] = value
     for f in fields:
         if f.type != "formula" or not f.key or not f.formula.strip():
             continue
         value = _eval_formula(f.formula, data)
         if value is not None:
             data[f.key] = value
+
+
+def _normalize_money_values(fields: list[FormFieldIn], data: dict) -> None:
+    def normalize(value):
+        if not isinstance(value, dict):
+            return value
+        try:
+            amount = float(value.get("amount"))
+            rate = float(value.get("exchange_rate", 1))
+            if rate <= 0:
+                return value
+            value["rmb_amount"] = round(amount * rate, 2)
+            value["currency"] = str(value.get("currency") or "CNY").upper()[:8]
+        except (TypeError, ValueError):
+            pass
+        return value
+
+    for field in fields:
+        if not field.key:
+            continue
+        if field.type == "money" and field.key in data:
+            data[field.key] = normalize(data[field.key])
+        if field.type == "table":
+            money_columns = [c.key for c in field.columns if c.type == "money"]
+            if money_columns and isinstance(data.get(field.key), list):
+                for row in data[field.key]:
+                    if isinstance(row, dict):
+                        for key in money_columns:
+                            if key in row:
+                                row[key] = normalize(row[key])
 
 
 # ---------------- 表单 schema / 数据校验 ----------------
@@ -258,6 +321,8 @@ def validate_fields(fields: list[FormFieldIn]) -> None:
             errors.append(f"字段「{label}」需要配置选项")
         if f.type in OPTION_TYPES and f.options_source == "dict" and not f.dict_type:
             errors.append(f"字段「{label}」使用字典数据源但未配置字典类型")
+        if f.type in OPTION_TYPES and f.options_source == "option_set" and not f.props.get("optionSetCode"):
+            errors.append(f"字段「{label}」使用配置表数据源但未选择配置表")
         if f.expose_variable and f.type not in EXPOSABLE_TYPES:
             errors.append(f"字段「{label}」类型 {f.type} 不能作为流程变量")
         if f.cascade:
@@ -270,6 +335,16 @@ def validate_fields(fields: list[FormFieldIn]) -> None:
             for m in f.mappings:
                 if m.to not in known_keys or m.to == f.key:
                     errors.append(f"字段「{label}」带出目标控件不存在：{m.to}")
+        if f.type == "record_set" and not str(f.props.get("recordSetCode") or "").strip():
+            errors.append(f"字段「{label}」未关联控件配置表")
+        if f.type == "serial_no":
+            serial = f.props.get("serial") if isinstance(f.props.get("serial"), dict) else {}
+            try:
+                digits = int(serial.get("seqDigits", f.props.get("seqDigits", 4)))
+            except (TypeError, ValueError):
+                digits = 0
+            if not 1 <= digits <= 10:
+                errors.append(f"字段「{label}」流水号序号位数应为 1-10")
         # ---- E1 新控件校验 ----
         if f.type == "table":
             if not f.columns:
@@ -282,8 +357,8 @@ def validate_fields(fields: list[FormFieldIn]) -> None:
                     errors.append(f"字段「{label}」明细列标识重复：{c.key}")
                 else:
                     col_keys.add(c.key)
-                if c.type == "select" and not c.options:
-                    errors.append(f"字段「{label}」明细列「{c.label}」下拉未配置选项")
+                if c.type in OPTION_TYPES and not c.options:
+                    errors.append(f"字段「{label}」明细列「{c.label}」选项未配置")
         if f.type == "formula":
             if not f.formula.strip():
                 errors.append(f"字段「{label}」未配置计算公式")
@@ -299,6 +374,8 @@ def validate_fields(fields: list[FormFieldIn]) -> None:
                             errors.append(f"字段「{label}」公式引用的明细表不存在：{table_key}")
                         elif col_key not in {c.key for c in table_field.columns}:
                             errors.append(f"字段「{label}」公式引用的明细列不存在：{table_key}.{col_key}")
+                    elif kind == "round":
+                        continue
                     elif kind == "hours":
                         if agg not in known_keys:
                             errors.append(f"字段「{label}」公式引用的控件不存在：{agg}")
@@ -362,7 +439,7 @@ def eval_condition(group: ConditionGroup | None, data: dict) -> bool:
 
 def _visible(f: FormFieldIn, data: dict) -> bool:
     """showWhen 不满足 → 隐藏，提交时跳过校验。"""
-    return eval_condition(f.show_when, data)
+    return f.visible and eval_condition(f.show_when, data)
 
 
 def _effective_required(f: FormFieldIn, data: dict) -> bool:
@@ -375,7 +452,7 @@ def _effective_required(f: FormFieldIn, data: dict) -> bool:
 
 def _allowed_options(f: FormFieldIn, data: dict) -> list[str] | None:
     """当前可选选项（str 列表）；None = 不做成员校验（字典源选项由字典维护）。"""
-    if f.options_source == "dict":
+    if f.options_source in ("dict", "option_set"):
         return None
     if isinstance(f.cascade, dict):
         parent_val = data.get(f.cascade.get("parent") or "")
@@ -393,43 +470,75 @@ def _validate_value(f: FormFieldIn, v, errors: list[str], data: dict) -> None:
         if _effective_required(f, data):
             errors.append(f"{label} 为必填项")
         return
-    if f.type in ("text", "textarea"):
+    if f.type in ("text", "textarea", "email", "location", "serial_no"):
         if not isinstance(v, str):
             errors.append(f"{label} 必须是文本")
         elif f.maxlength and len(v) > f.maxlength:
             errors.append(f"{label} 超长（最大 {f.maxlength} 字）")
-    elif f.type in ("number", "money"):
+        elif f.type == "email" and not _EMAIL_RE.match(v.strip()):
+            errors.append(f"{label} 邮箱格式不正确")
+    elif f.type == "money":
+        amount = v.get("amount") if isinstance(v, dict) else v
+        rate = v.get("exchange_rate", 1) if isinstance(v, dict) else 1
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+            errors.append(f"{label} 必须是金额数字")
+        elif isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate <= 0:
+            errors.append(f"{label} 汇率必须大于 0")
+    elif f.type in ("number", "plain_amount"):
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             errors.append(f"{label} 必须是数字")
     elif f.type == "date":
         if _parse_date(v) is None:
             errors.append(f"{label} 日期格式应为 YYYY-MM-DD")
+    elif f.type == "datetime":
+        if _parse_datetime(v) is None:
+            errors.append(f"{label} 日期时间格式应为 YYYY-MM-DD HH:mm:ss")
+    elif f.type == "time":
+        try:
+            datetime.strptime(str(v), "%H:%M:%S")
+        except ValueError:
+            errors.append(f"{label} 时间格式应为 HH:mm:ss")
     elif f.type == "daterange":
-        if not isinstance(v, (list, tuple)) or len(v) != 2:
-            errors.append(f"{label} 应为 [开始日期, 结束日期]")
-        else:
-            start, end = _parse_date(v[0]), _parse_date(v[1])
-            if start is None or end is None:
-                errors.append(f"{label} 日期格式应为 YYYY-MM-DD")
-            elif start > end:
-                errors.append(f"{label} 结束日期不能早于开始日期")
+        start_raw, end_raw = (v.get("start"), v.get("end")) if isinstance(v, dict) else (
+            (v[0], v[1]) if isinstance(v, (list, tuple)) and len(v) == 2 else (None, None)
+        )
+        start, end = _parse_date(start_raw), _parse_date(end_raw)
+        if start is None or end is None:
+            errors.append(f"{label} 应为有效的开始/结束日期")
+        elif start > end:
+            errors.append(f"{label} 结束日期不能早于开始日期")
     elif f.type in ("select", "radio"):
         allowed = _allowed_options(f, data)
         if allowed is not None and str(v) not in allowed:
             errors.append(f"{label} 选项非法")
-    elif f.type == "checkbox":
+    elif f.type in ("checkbox", "multi_select"):
         allowed = _allowed_options(f, data)
         if not isinstance(v, list) or (allowed is not None and any(str(x) not in allowed for x in v)):
             errors.append(f"{label} 选项非法")
-    elif f.type == "file":
-        if not isinstance(v, list) or any(not isinstance(x, str) or not x for x in v):
-            errors.append(f"{label} 应为附件 URL 列表")
-    elif f.type == "user":
-        if f.multiple:
-            if not isinstance(v, list) or any(isinstance(x, bool) or not isinstance(x, int) for x in v):
-                errors.append(f"{label} 应为人员 ID 列表")
-        elif isinstance(v, bool) or not isinstance(v, int):
-            errors.append(f"{label} 应为人员 ID")
+    elif f.type == "switch":
+        if not isinstance(v, bool):
+            errors.append(f"{label} 应为开关布尔值")
+    elif f.type in ("file", "image", "smart_receipt"):
+        if not isinstance(v, list):
+            errors.append(f"{label} 应为附件列表")
+        else:
+            for item in v:
+                if isinstance(item, str) and item:
+                    continue  # 历史 URL 数据兼容
+                if (
+                    not isinstance(item, dict)
+                    or isinstance(item.get("id"), bool)
+                    or not isinstance(item.get("id"), int)
+                ):
+                    errors.append(f"{label} 含无效附件，请重新上传")
+                    break
+    elif f.type in ("user", "contact", "dept_picker"):
+        multiple = f.multiple or bool(f.props.get("multiple"))
+        values = v if isinstance(v, list) else [v]
+        if multiple and not isinstance(v, list):
+            errors.append(f"{label} 应为 ID 列表")
+        elif any(isinstance(x, bool) or not isinstance(x, int) for x in values):
+            errors.append(f"{label} 应为 ID" + ("列表" if multiple else ""))
     elif f.type == "resource":
         rid = v.get("id") if isinstance(v, dict) else None
         if (
@@ -439,6 +548,13 @@ def _validate_value(f: FormFieldIn, v, errors: list[str], data: dict) -> None:
             or not isinstance(v.get("name"), str)
         ):
             errors.append(f"{label} 应为资源对象（id + name）")
+    elif f.type == "related_form":
+        rows = v if isinstance(v, list) else [v]
+        if any(not isinstance(x, dict) or not isinstance(x.get("id"), int) for x in rows):
+            errors.append(f"{label} 应为关联申请单对象")
+    elif f.type == "record_set":
+        if not isinstance(v, dict) or not isinstance(v.get("data"), dict):
+            errors.append(f"{label} 应为配置表记录对象")
     elif f.type == "table":
         if not isinstance(v, list):
             errors.append(f"{label} 应为明细表行列表")
@@ -457,27 +573,29 @@ def _validate_value(f: FormFieldIn, v, errors: list[str], data: dict) -> None:
                         continue
                     if _is_empty(cell):
                         continue
-                    if c.type in ("number", "money") and (
-                        isinstance(cell, bool) or not isinstance(cell, (int, float))
+                    numeric = cell.get("amount") if c.type == "money" and isinstance(cell, dict) else cell
+                    if c.type in ("number", "money", "plain_amount") and (
+                        isinstance(numeric, bool) or not isinstance(numeric, (int, float))
                     ):
                         errors.append(f"{label} 第 {idx + 1} 行「{c.label}」必须是数字")
                     elif c.type == "date" and _parse_date(cell) is None:
                         errors.append(f"{label} 第 {idx + 1} 行「{c.label}」日期格式应为 YYYY-MM-DD")
+                    elif c.type in ("select", "radio") and c.options and str(cell) not in c.options:
+                        errors.append(f"{label} 第 {idx + 1} 行「{c.label}」选项非法")
+                    elif c.type in attachment_svc.ATTACHMENT_TYPES and (
+                        not isinstance(cell, list)
+                        or any(not isinstance(item, dict) or not isinstance(item.get("id"), int) for item in cell)
+                    ):
+                        errors.append(f"{label} 第 {idx + 1} 行「{c.label}」含无效附件")
                 extra = set(row.keys()) - col_keys
                 if extra:
                     errors.append(f"{label} 第 {idx + 1} 行含未定义列：{'、'.join(sorted(extra))}")
     elif f.type == "formula":
-        # 公式由服务端计算，提交值只做类型兜底（不信任前端算出的数）
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             errors.append(f"{label} 必须是数字")
     elif f.type == "phone":
         if not isinstance(v, str) or not _PHONE_RE.match(v.strip()):
             errors.append(f"{label} 手机号格式不正确")
-    elif f.type == "location":
-        if not isinstance(v, str):
-            errors.append(f"{label} 应为位置文本")
-        elif f.maxlength and len(v) > f.maxlength:
-            errors.append(f"{label} 超长（最大 {f.maxlength} 字）")
     elif f.type in ("attendance", "hr_ref"):
         kind = v.get("kind") if isinstance(v, dict) else None
         allowed = ATTENDANCE_REF_TYPES if f.type == "attendance" else HR_REF_TYPES
@@ -512,6 +630,25 @@ def fields_of(form: OaForm) -> list[FormFieldIn]:
 def normalized_fields(form: OaForm) -> list[dict]:
     """统一输出 camelCase：种子/历史存量是 snake_case（FormFieldIn 双向兼容），前端只认 camel。"""
     return [f.model_dump(by_alias=True) for f in fields_of(form)]
+
+
+def normalized_sections(form: OaForm) -> list[dict]:
+    from app.modules.oa.schemas import FormSectionIn
+
+    raw = schema_of(form).get("sections") or []
+    sections = [FormSectionIn.model_validate(x).model_dump(by_alias=True) for x in raw]
+    return sections or [{"id": "section_1", "title": "", "collapsed": False, "showWhen": None}]
+
+
+def form_schema_payload(fields: list[FormFieldIn], sections: list, print_config: dict | None = None) -> str:
+    return json.dumps(
+        {
+            "fields": [f.model_dump(by_alias=True) for f in fields],
+            "sections": [s.model_dump(by_alias=True) for s in sections],
+            "print": print_config or {},
+        },
+        ensure_ascii=False,
+    )
 
 
 # ---------------- 发起 / 直通 ----------------
@@ -559,6 +696,8 @@ def _form_payload(form: OaForm, with_schema: bool = True) -> dict:
         "description": form.description,
         "flowDefinitionId": form.flow_definition_id,
         "fields": normalized_fields(form) if with_schema else None,
+        "sections": normalized_sections(form) if with_schema else None,
+        "print": (schema_of(form).get("print") or {}) if with_schema else None,
         "scope": _scope_of(form),
         "publishedAt": form.published_at.strftime("%Y-%m-%d %H:%M:%S") if form.published_at else "",
         "createTime": form.create_time.strftime("%Y-%m-%d %H:%M:%S") if form.create_time else "",
@@ -575,6 +714,8 @@ def apply(db: Session, form_id: int, user: User, data: dict) -> OaInstance:
         raise BizException(R.AUTH_FORBIDDEN, http_status=403)
     fields = fields_of(form)
     data = dict(data or {})
+    serial_no_svc.apply_serial_numbers(db, fields, data, form, user)
+    _normalize_money_values(fields, data)
     # E1：公式字段由服务端重算（前端算的值不作数）
     _compute_formulas(fields, data)
     validate_data(fields, data)
@@ -595,6 +736,9 @@ def apply(db: Session, form_id: int, user: User, data: dict) -> OaInstance:
     )
     db.add(inst)
     db.flush()  # 先落库拿到 id，作为审批 biz_id
+    attachment_svc.bind_attachments(db, fields, data, user, inst)
+    record_set_svc.sync_personal_records(db, fields, data, user)
+    inst.form_data = json.dumps(data, ensure_ascii=False)
 
     definition = db.get(ApprovalDefinition, form.flow_definition_id) if form.flow_definition_id else None
     if form.flow_definition_id and (not definition or definition.deleted or not definition.enabled):
@@ -932,6 +1076,33 @@ def _field_permission_mask(db: Session, inst: OaInstance, user: User) -> dict[st
     return {str(k): str(v) for k, v in perms.items() if v in ("editable", "viewonly", "hidden")}
 
 
+def _current_node(db: Session, inst: OaInstance, user: User) -> ApprovalNode | None:
+    if not inst.flow_instance_id:
+        return None
+    task = db.scalar(
+        select(ApprovalTask)
+        .where(
+            ApprovalTask.instance_id == inst.flow_instance_id,
+            ApprovalTask.assignee_id == user.id,
+            ApprovalTask.status == "pending",
+            ApprovalTask.deleted == 0,
+        )
+        .limit(1)
+    )
+    if not task:
+        return None
+    flow = db.get(ApprovalInstance, inst.flow_instance_id)
+    if not flow:
+        return None
+    return db.scalar(
+        select(ApprovalNode).where(
+            ApprovalNode.definition_id == flow.definition_id,
+            ApprovalNode.seq == task.seq,
+            ApprovalNode.deleted == 0,
+        )
+    )
+
+
 def instance_detail(db: Session, inst: OaInstance, user: User) -> dict:
     if not _can_view(db, inst, user):
         raise BizException(R.AUTH_FORBIDDEN, http_status=403)
@@ -946,11 +1117,20 @@ def instance_detail(db: Session, inst: OaInstance, user: User) -> dict:
             fields = [f for f in fields if f.get("key") not in hidden]
             form_data = {k: v for k, v in (form_data or {}).items() if k not in hidden}
         fields = [
-            {**f, "readOnly": True} if mask.get(f.get("key") or "") == "viewonly" else f for f in fields
+            {**f, "readOnly": True}
+            if (f.get("key") or "") in mask and mask.get(f.get("key") or "") != "editable" else f
+            for f in fields
         ]
-    data["schema"] = {"fields": fields}
+    data["schema"] = {
+        "fields": fields,
+        "sections": normalized_sections(inst),
+        "print": schema_of(inst).get("print") or {},
+    }
     data["formData"] = form_data
     data["fieldPermissions"] = mask
+    node = _current_node(db, inst, user)
+    data["fieldNodeRequired"] = parse_json(node.field_node_required, {}) if node else {}
+    data["fieldMustModify"] = parse_json(node.field_must_modify, {}) if node else {}
     data["timeline"] = (
         approval_svc.instance_timeline(db, inst.flow_instance_id)["records"] if inst.flow_instance_id else []
     )
@@ -1233,7 +1413,9 @@ def _search_user(db: Session, q: str, page: int, size: int) -> dict:
     return {"items": items, "total": total}
 
 
-def _search_oa_instance(db: Session, user: User, q: str, page: int, size: int) -> dict:
+def _search_oa_instance(
+    db: Session, user: User, q: str, page: int, size: int, form_keys: list[str] | None = None
+) -> dict:
     """只列本人可见的申请单：申请人 / 有待办 / 有已办 / 被抄送。"""
     visible_flow_ids = select(ApprovalTask.instance_id).where(
         ApprovalTask.assignee_id == user.id, ApprovalTask.deleted == 0
@@ -1245,6 +1427,8 @@ def _search_oa_instance(db: Session, user: User, q: str, page: int, size: int) -
         OaInstance.deleted == 0,
         (OaInstance.applicant_id == user.id) | (OaInstance.flow_instance_id.in_(visible_flow_ids)),
     )
+    if form_keys:
+        stmt = stmt.where(OaInstance.form_key.in_(form_keys))
     if q:
         like = f"%{q}%"
         stmt = stmt.where(OaInstance.display_no.like(like) | OaInstance.form_name.like(like))
@@ -1267,7 +1451,9 @@ def _search_oa_instance(db: Session, user: User, q: str, page: int, size: int) -
     return {"items": items, "total": total}
 
 
-def search_resource(db: Session, rtype: str, user: User, q: str, page: int, size: int) -> dict:
+def search_resource(
+    db: Session, rtype: str, user: User, q: str, page: int, size: int, form_keys: list[str] | None = None
+) -> dict:
     """资源控件通用检索；返回 {items: [{id, label, sub, fields}], total}。"""
     q = q.strip()
     if rtype == "customer":
@@ -1283,7 +1469,7 @@ def search_resource(db: Session, rtype: str, user: User, q: str, page: int, size
     if rtype == "user":
         return _search_user(db, q, page, size)
     if rtype == "oa_instance":
-        return _search_oa_instance(db, user, q, page, size)
+        return _search_oa_instance(db, user, q, page, size, form_keys)
     raise BizException(R.GENERIC_PARAM, f"未知资源类型：{rtype}")
 
 
@@ -1366,7 +1552,7 @@ def create_form(db: Session, body, user: User) -> dict:
         icon=body.icon,
         sort=body.sort,
         description=body.description,
-        schema_json=json.dumps({"fields": [f.model_dump(by_alias=True) for f in body.fields]}, ensure_ascii=False),
+        schema_json=form_schema_payload(body.fields, body.sections, body.print_config),
         scope_json=_scope_json(body.scope),
         flow_definition_id=body.flow_definition_id,
         status="draft",
@@ -1393,7 +1579,7 @@ def update_form(db: Session, form_id: int, body, user: User) -> dict:
     form.icon = body.icon
     form.sort = body.sort
     form.description = body.description
-    form.schema_json = json.dumps({"fields": [f.model_dump(by_alias=True) for f in body.fields]}, ensure_ascii=False)
+    form.schema_json = form_schema_payload(body.fields, body.sections, body.print_config)
     form.scope_json = _scope_json(body.scope)
     form.flow_definition_id = body.flow_definition_id
     form.update_by = user.id
@@ -1636,3 +1822,124 @@ def urge(db: Session, inst_id: int, operator: User, comment: str = "") -> dict:
         )
     db.flush()
     return {"instanceId": flow.id, "urged": len(tasks)}
+
+
+def calendar_events(
+    db: Session, user: User, form_keys: list[str] | None = None, include_running: bool = False
+) -> list[dict]:
+    """公共日历：仅返回当前用户有权查看的申请中、且设计器标记同步的日期字段。"""
+    statuses = ("running", "approved") if include_running else ("approved",)
+    rows = db.scalars(
+        select(OaInstance)
+        .where(OaInstance.deleted == 0, OaInstance.status.in_(statuses))
+        .order_by(OaInstance.id.desc())
+        .limit(1000)
+    ).all()
+    allowed_forms = {key for key in (form_keys or []) if key and key != "auto"}
+    events = []
+    for inst in rows:
+        if allowed_forms and inst.form_key not in allowed_forms:
+            continue
+        if not _can_view(db, inst, user):
+            continue
+        data = parse_json(inst.form_data, {}) or {}
+        for field in fields_of(inst):
+            if not field.key or not field.props.get("syncToCalendar"):
+                continue
+            value = data.get(field.key)
+            start = end = None
+            if field.type == "date":
+                start = end = value
+            elif field.type == "daterange":
+                if isinstance(value, dict):
+                    start, end = value.get("start"), value.get("end")
+                elif isinstance(value, list) and len(value) == 2:
+                    start, end = value
+            if not start or not end:
+                continue
+            events.append({
+                "id": f"{inst.id}:{field.key}",
+                "instanceId": inst.id,
+                "title": f"{inst.form_name} · {field.label}",
+                "start": start,
+                "end": end,
+                "status": inst.status,
+                "formKey": inst.form_key,
+                "displayNo": inst.display_no,
+                "showReason": bool(field.props.get("showReason")),
+            })
+    return events
+
+
+def update_form_data_at_task(db: Session, task_id: int, user: User, submitted: dict) -> None:
+    """审批/办理节点按字段权限更新 OA 表单，服务端重新校验并同步流程变量。"""
+    task = db.scalar(
+        select(ApprovalTask).where(
+            ApprovalTask.id == task_id,
+            ApprovalTask.assignee_id == user.id,
+            ApprovalTask.status == "pending",
+            ApprovalTask.deleted == 0,
+        )
+    )
+    if not task:
+        raise BizException(R.APPROVAL_INVALID_STATE, "待办不存在或已处理")
+    inst = db.scalar(select(OaInstance).where(OaInstance.flow_instance_id == task.instance_id, OaInstance.deleted == 0))
+    flow = db.get(ApprovalInstance, task.instance_id)
+    if not inst or not flow:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    node = db.scalar(
+        select(ApprovalNode).where(
+            ApprovalNode.definition_id == flow.definition_id,
+            ApprovalNode.seq == task.seq,
+            ApprovalNode.deleted == 0,
+        )
+    )
+    if not node:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    permissions = parse_json(node.field_permissions, {}) or {}
+    editable = {key for key, value in permissions.items() if value == "editable"}
+    if not editable:
+        raise BizException(R.AUTH_FORBIDDEN, "当前节点没有可编辑字段", http_status=403)
+    original = parse_json(inst.form_data, {}) or {}
+    data = dict(original)
+    for key in editable:
+        if key in submitted:
+            data[key] = submitted[key]
+    fields = fields_of(inst)
+    required = parse_json(node.field_node_required, {}) or {}
+    must_modify = parse_json(node.field_must_modify, {}) or {}
+    for key in editable:
+        if required.get(key) and _is_empty(data.get(key)):
+            label = next((field.label for field in fields if field.key == key), key)
+            raise BizException(R.OA_DATA_INVALID, f"当前节点字段「{label}」必填")
+        if must_modify.get(key) and json.dumps(data.get(key), sort_keys=True, ensure_ascii=False) == json.dumps(
+            original.get(key), sort_keys=True, ensure_ascii=False
+        ):
+            label = next((field.label for field in fields if field.key == key), key)
+            raise BizException(R.OA_DATA_INVALID, f"当前节点字段「{label}」必须修改")
+    _normalize_money_values(fields, data)
+    _compute_formulas(fields, data)
+    validate_data(fields, data)
+    attachment_svc.bind_attachments(db, fields, data, user, inst)
+    record_set_svc.sync_personal_records(db, fields, data, user)
+    inst.form_data = json.dumps(data, ensure_ascii=False)
+    inst.update_by = user.id
+    snapshot = parse_json(flow.form_snapshot, {}) or {}
+    snapshot["data"] = data
+    flow.form_snapshot = json.dumps(snapshot, ensure_ascii=False)
+    form = db.get(OaForm, inst.form_id)
+    if form:
+        flow.variables = json.dumps(
+            _flow_variables(fields, data, form, db.get(User, inst.applicant_id) or user), ensure_ascii=False
+        )
+    db.add(ApprovalRecord(
+        instance_id=flow.id,
+        seq=task.seq,
+        node_name=task.node_name,
+        action="edit",
+        operator_id=user.id,
+        operator_name=user.name or user.username,
+        comment="更新表单字段",
+        payload=json.dumps({"fields": sorted(editable)}, ensure_ascii=False),
+    ))
+    db.flush()

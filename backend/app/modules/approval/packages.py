@@ -77,6 +77,9 @@ def _node_payload(node: ApprovalNode) -> dict:
         "branches": parse_branches(node),
         "defaultSeq": node.default_seq,
         "fieldPermissions": parse_json(node.field_permissions, {}) or {},
+        "fieldNodeRequired": parse_json(node.field_node_required, {}) or {},
+        "fieldMustModify": parse_json(node.field_must_modify, {}) or {},
+        "notificationConfig": parse_json(node.notification_config, {}) or {},
     }
 
 
@@ -93,6 +96,8 @@ def _form_payload(form: OaForm | None) -> dict | None:
         "description": form.description or "",
         "scope": parse_json(form.scope_json, {}) or {},
         "fields": schema.get("fields") or [],
+        "sections": schema.get("sections") or [],
+        "print": schema.get("print") or {},
     }
 
 
@@ -212,6 +217,9 @@ def _definition_body(pkg: dict) -> DefinitionIn:
                 "branches": n.get("branches") or None,
                 "defaultSeq": n.get("defaultSeq"),
                 "fieldPermissions": n.get("fieldPermissions") or None,
+                "fieldNodeRequired": n.get("fieldNodeRequired") or None,
+                "fieldMustModify": n.get("fieldMustModify") or None,
+                "notificationConfig": n.get("notificationConfig") or None,
             }
         )
     return DefinitionIn(
@@ -298,7 +306,14 @@ def _upsert_form(db: Session, form: dict, flow_definition_id: int) -> tuple[int,
         "icon": form.get("icon") or "",
         "sort": form.get("sort") or 0,
         "description": form.get("description") or "",
-        "schema_json": json.dumps({"fields": form.get("fields") or []}, ensure_ascii=False),
+        "schema_json": json.dumps(
+            {
+                "fields": form.get("fields") or [],
+                "sections": form.get("sections") or [],
+                "print": form.get("print") or {},
+            },
+            ensure_ascii=False,
+        ),
         "scope_json": scope_json,
         "flow_definition_id": flow_definition_id,
     }

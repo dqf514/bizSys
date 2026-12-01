@@ -95,6 +95,8 @@ const current = ref<Row | null>(null)
 const oaDetail = ref<OaInstanceDetail | null>(null)
 const flowDetail = ref<ApprovalInstanceDetail | null>(null)
 const detailLoading = ref(false)
+const editableData = ref<Record<string, unknown>>({})
+const rendererRef = ref<InstanceType<typeof FormRenderer> | null>(null)
 
 async function openDetail(row: Row) {
   current.value = row
@@ -105,6 +107,7 @@ async function openDetail(row: Row) {
   try {
     // OA 单详情（bizId = oa_instance.id）：表单回显 + 时间线
     oaDetail.value = await getOaInstance(Number(row.bizId))
+    editableData.value = JSON.parse(JSON.stringify(oaDetail.value.formData)) as Record<string, unknown>
     if (oaDetail.value.flowInstanceId) {
       try {
         flowDetail.value = await getInstance(oaDetail.value.flowInstanceId)
@@ -128,6 +131,13 @@ async function openDetail(row: Row) {
 }
 
 const canAct = computed(() => activeTab.value === 'todo' && current.value?.status === 'pending')
+const canEdit = computed(
+  () => canAct.value && Object.values(oaDetail.value?.fieldPermissions ?? {}).some((perm) => perm === 'editable'),
+)
+
+async function validateForm(): Promise<boolean> {
+  return (await rendererRef.value?.validate()) ?? true
+}
 
 function onDone() {
   drawerVisible.value = false
@@ -207,7 +217,15 @@ onMounted(() => {
 
       <template v-if="oaDetail">
         <div class="section-title">{{ t('oa.my.formData') }}</div>
-        <FormRenderer :fields="oaDetail.schema?.fields ?? []" :model-value="oaDetail.formData" disabled />
+        <FormRenderer
+          ref="rendererRef"
+          v-model="editableData"
+          :fields="oaDetail.schema?.fields ?? []"
+          :sections="oaDetail.schema?.sections ?? []"
+          :disabled="!canEdit"
+          :field-node-required="oaDetail.fieldNodeRequired ?? {}"
+          :field-must-modify="oaDetail.fieldMustModify ?? {}"
+        />
       </template>
 
       <template v-if="flowDetail?.processGraph?.nodes?.length">
@@ -222,7 +240,13 @@ onMounted(() => {
 
       <template v-if="canAct">
         <div class="section-title">{{ t('common.action.operate') }}</div>
-        <ApprovalActionbar :task="current as unknown as ApprovalTask" :can-act="canAct" @done="onDone" />
+        <ApprovalActionbar
+          :task="current as unknown as ApprovalTask"
+          :can-act="canAct"
+          :form-data="canEdit ? editableData : undefined"
+          :validate-form="validateForm"
+          @done="onDone"
+        />
       </template>
     </div>
   </el-drawer>

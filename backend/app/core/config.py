@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     debug: bool = False
     # 应用版本号（语义化版本）：必须与 CHANGELOG.md 顶部版本、frontend/package.json、
     # backend/pyproject.toml 三处一致（tests/test_changelog.py 校验）
-    app_version: str = "0.14.1"
+    app_version: str = "0.15.0"
 
     db_url: str = "mysql+pymysql://root:bizsys123@127.0.0.1:3307/bizsys?charset=utf8mb4"
     redis_url: str = "redis://127.0.0.1:6379/0"
@@ -29,7 +29,7 @@ class Settings(BaseSettings):
 
     upload_dir: str = "./uploads"
     upload_max_mb: int = 50
-    upload_allowed_ext: str = "pdf,doc,docx,xls,xlsx,jpg,jpeg,png,zip"
+    upload_allowed_ext: str = "pdf,doc,docx,xls,xlsx,jpg,jpeg,png,webp,gif,bmp,zip"
     audit_anchor_dir: str = "./data/audit-anchor"  # 审计链锚点文件（DB 之外，可发现整链重写）
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     portal_token_expire_minutes: int = 720  # 门户 access token 默认 12 小时，支持 refresh 轮换与吊销

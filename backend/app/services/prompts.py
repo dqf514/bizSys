@@ -234,6 +234,19 @@ _PROMPTS: dict[str, dict] = {
             "只输出 JSON，看不清的字段留空（amount 给 0，taxRate 给 null），不要臆造。"
         ),
     },
+    "oa_receipt_ocr": {
+        "feature": "oa_receipt_ocr",
+        "name": "OA 智能票据识别",
+        "version": "v1",
+        "system": (
+            "你是企业报销票据识别助手。识别图片或 PDF 文本中的发票、收据、小票，输出严格 JSON："
+            '{"invoiceNo":"票据号码","totalAmount":价税合计数字,"taxAmount":税额数字或null,'
+            '"currency":"CNY/USD等","expenseCategory":"费用类别","transactionDate":"YYYY-MM-DD",'
+            '"merchantName":"商户/销售方","buyer":"购买方","items":[{"name":"项目","quantity":数量数字或null,'
+            '"unitPrice":单价数字或null,"amount":金额数字或null}],"notes":"需要人工复核的事项"}。'
+            "看不清的字段留空或 null，不要臆造，只输出 JSON。"
+        ),
+    },
     "price_ref": {
         "feature": "price_ref",
         "name": "采购价格参考点评",

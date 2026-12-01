@@ -454,7 +454,7 @@ onMounted(() => {
       </el-descriptions>
 
       <div class="section-title">{{ t('oa.workApply.formData') }}</div>
-      <FormRenderer :fields="detail.schema?.fields ?? []" :model-value="detail.formData" disabled />
+      <FormRenderer :fields="detail.schema?.fields ?? []" :sections="detail.schema?.sections ?? []" :model-value="detail.formData" disabled />
 
       <div class="section-title">{{ t('approval.approval.timeline') }}</div>
       <ApprovalTimeline :records="timeline" :loading="detailLoading" />

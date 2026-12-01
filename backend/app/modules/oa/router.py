@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,8 @@ from app.modules.approval import packages
 from app.modules.approval import service as approval_svc
 from app.modules.approval.models import ApprovalDefinition
 from app.modules.auth.models import User
+from app.modules.oa import attachments as attachment_svc
+from app.modules.oa import record_sets as record_set_svc
 from app.modules.oa import schemas as S
 from app.modules.oa import service as svc
 from app.modules.oa.models import OaForm, OaInstance
@@ -57,6 +59,46 @@ def _user_or_404(db: Session, user_id: int) -> User:
 # ---------------- 用户侧 ----------------
 
 
+@router.get("/attachment-policy")
+def oa_attachment_policy(_: User = Depends(require_perm("oa:apply"))):
+    return attachment_svc.attachment_policy()
+
+
+@router.post("/attachments", status_code=201)
+def upload_oa_attachment(
+    file: UploadFile,
+    image_only: bool = Query(False, alias="imageOnly"),
+    current: User = Depends(require_perm("oa:apply")),
+    db: Session = Depends(get_db),
+):
+    row = attachment_svc.save_attachment(db, file, current, image_only=image_only)
+    record(db, user_id=current.id, module="oa", action="oa_attachment_upload", biz_id=row.id,
+           detail={"name": row.file_name, "size": row.size})
+    db.commit()
+    return attachment_svc.attachment_out(row)
+
+
+@router.get("/attachments/{attachment_id}")
+def download_oa_attachment(
+    attachment_id: int,
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return attachment_svc.attachment_response(db, attachment_id, current)
+
+
+@router.delete("/attachments/{attachment_id}")
+def delete_oa_attachment(
+    attachment_id: int,
+    current: User = Depends(require_perm("oa:apply")),
+    db: Session = Depends(get_db),
+):
+    attachment_svc.remove_unbound_attachment(db, attachment_id, current)
+    record(db, user_id=current.id, module="oa", action="oa_attachment_delete", biz_id=attachment_id)
+    db.commit()
+    return None
+
+
 @router.get("/catalog")
 def catalog(current: User = Depends(require_perm("oa:apply")), db: Session = Depends(get_db)):
     return svc.catalog(db, current)
@@ -74,11 +116,117 @@ def search_resources(
     q: str = Query(""),
     page: int = Query(1, ge=1, le=PAGE_MAX),
     size: int = Query(20, ge=1, le=100),
+    form_keys: str = Query("", alias="formKeys"),
     current: User = Depends(require_perm("oa:apply")),
     db: Session = Depends(get_db),
 ):
     """全站资源通用检索（OA 填写人只读）：customer/contract/task/report/dept/user/oa_instance。"""
-    return svc.search_resource(db, rtype, current, q, page, size)
+    return svc.search_resource(db, rtype, current, q, page, size, [x for x in form_keys.split(",") if x])
+
+
+@router.get("/record-sets")
+def list_oa_record_sets(_: User = Depends(require_perm("oa:apply")), db: Session = Depends(get_db)):
+    return record_set_svc.list_record_sets(db)
+
+
+@router.post("/record-sets", status_code=201)
+def create_oa_record_set(
+    body: S.RecordSetIn,
+    current: User = Depends(require_perm("oa:admin:design")),
+    db: Session = Depends(get_db),
+):
+    data = record_set_svc.create_record_set(db, body, current)
+    record(db, user_id=current.id, module="oa", action="oa_record_set_create", biz_id=data["id"])
+    db.commit()
+    return data
+
+
+@router.put("/record-sets/{set_id}")
+def update_oa_record_set(
+    set_id: int,
+    body: S.RecordSetIn,
+    current: User = Depends(require_perm("oa:admin:design")),
+    db: Session = Depends(get_db),
+):
+    data = record_set_svc.update_record_set(db, set_id, body, current)
+    record(db, user_id=current.id, module="oa", action="oa_record_set_update", biz_id=set_id)
+    db.commit()
+    return data
+
+
+@router.delete("/record-sets/{set_id}")
+def delete_oa_record_set(
+    set_id: int,
+    current: User = Depends(require_perm("oa:admin:design")),
+    db: Session = Depends(get_db),
+):
+    record_set_svc.delete_record_set(db, set_id, current)
+    record(db, user_id=current.id, module="oa", action="oa_record_set_delete", biz_id=set_id)
+    db.commit()
+    return None
+
+
+@router.get("/record-sets/{key}/records")
+def get_oa_record_set_records(
+    key: str,
+    include_company: bool = Query(True, alias="includeCompany"),
+    include_personal: bool = Query(True, alias="includePersonal"),
+    current: User = Depends(require_perm("oa:apply")),
+    db: Session = Depends(get_db),
+):
+    return record_set_svc.record_set_payload(db, key, current, include_company, include_personal)
+
+
+@router.post("/record-sets/{key}/records", status_code=201)
+def save_oa_record(
+    key: str,
+    body: S.RecordValueIn,
+    current: User = Depends(require_perm("oa:apply")),
+    db: Session = Depends(get_db),
+):
+    data = record_set_svc.save_record(db, key, body, current)
+    db.commit()
+    return data
+
+
+@router.post("/record-sets/{key}/company-records", status_code=201)
+def save_oa_company_record(
+    key: str,
+    body: S.RecordValueIn,
+    current: User = Depends(require_perm("oa:admin:design")),
+    db: Session = Depends(get_db),
+):
+    data = record_set_svc.save_record(db, key, body, current, company=True)
+    db.commit()
+    return data
+
+
+@router.delete("/record-sets/records/{record_id}")
+def delete_oa_record(
+    record_id: int,
+    current: User = Depends(require_perm("oa:apply")),
+    db: Session = Depends(get_db),
+):
+    admin = "oa:admin:design" in current.perm_codes or "super" in current.role_codes
+    record_set_svc.delete_record(db, record_id, current, admin=admin)
+    db.commit()
+    return None
+
+
+@router.post("/ai-recognize-receipt")
+def ai_recognize_receipt(
+    body: dict,
+    current: User = Depends(require_perm("oa:apply")),
+    db: Session = Depends(get_db),
+):
+    from app.modules.oa import receipts
+
+    hints = body.get("fieldHints") if isinstance(body.get("fieldHints"), list) else []
+    data = receipts.recognize_receipt(db, int(body.get("attachmentId") or 0), current,
+                                      [str(x)[:64] for x in hints])
+    record(db, user_id=current.id, module="oa", action="oa_receipt_ocr", biz_id=body.get("attachmentId"))
+    db.commit()
+    return data
 
 
 @router.post("/ai-prefill")
@@ -190,6 +338,16 @@ def related_counts(
 @router.get("/stats")
 def stats(current: User = Depends(require_perm("oa:stats:view")), db: Session = Depends(get_db)):
     return svc.stats(db)
+
+
+@router.get("/calendar-events")
+def oa_calendar_events(
+    form_keys: str = Query("", alias="formKeys"),
+    include_running: bool = Query(False, alias="includeRunning"),
+    current: User = Depends(require_perm("oa:apply")),
+    db: Session = Depends(get_db),
+):
+    return svc.calendar_events(db, current, [x for x in form_keys.split(",") if x], include_running)
 
 
 @router.get("/instances/{inst_id}")

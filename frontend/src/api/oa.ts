@@ -1,11 +1,16 @@
 import { download, request, toQuery } from './http'
 import type {
   ListQuery,
+  OaAttachmentFile,
   OaCatalogGroup,
   OaField,
   OaFlowDefOption,
   OaForm,
   OaFormScope,
+  OaFormSection,
+  OaPrintConfig,
+  OaRecordSet,
+  OaRecordValue,
   OaInstanceDetail,
   OaInstanceItem,
   OaResourceItem,
@@ -17,6 +22,31 @@ import type {
 
 /* ---------- 用户侧 ---------- */
 
+export function getOaAttachmentPolicy() {
+  return request<{ maxMb: number; extensions: string[]; accept: string }>({
+    url: '/oa/attachment-policy',
+    method: 'get',
+  })
+}
+
+export function uploadOaAttachment(file: File, imageOnly = false) {
+  const data = new FormData()
+  data.append('file', file)
+  return request<OaAttachmentFile>({ url: '/oa/attachments', method: 'post', data, params: { imageOnly } })
+}
+
+export function deleteOaAttachment(id: number) {
+  return request<void>({ url: `/oa/attachments/${id}`, method: 'delete' })
+}
+
+export function downloadOaAttachment(file: OaAttachmentFile) {
+  return download({ url: `/oa/attachments/${file.id}`, method: 'get' }, file.name)
+}
+
+export function getOaAttachmentBlob(id: number) {
+  return request<Blob>({ url: `/oa/attachments/${id}`, method: 'get', responseType: 'blob' })
+}
+
 export function listOaCatalog() {
   return request<OaCatalogGroup[]>({ url: '/oa/catalog', method: 'get' })
 }
@@ -27,11 +57,31 @@ export function listOaResourceMeta() {
   return request<OaResourceMeta[]>({ url: '/oa/resources/meta', method: 'get' })
 }
 
-export function searchOaResources(rtype: OaResourceType, params: { q?: string; page?: number; size?: number }) {
+export function searchOaResources(
+  rtype: OaResourceType,
+  params: { q?: string; page?: number; size?: number; formKeys?: string[] | string },
+) {
   return request<PageResult<OaResourceItem>>({
     url: `/oa/resources/${rtype}`,
     method: 'get',
     params: toQuery(params as Record<string, unknown>),
+  })
+}
+
+export function getOaCalendarEvents(params: { formKeys?: string[]; includeRunning?: boolean }) {
+  return request<{
+    id: string
+    instanceId: number
+    title: string
+    start: string
+    end: string
+    status: string
+    formKey: string
+    displayNo: string
+  }[]>({
+    url: '/oa/calendar-events',
+    method: 'get',
+    params: { formKeys: (params.formKeys ?? []).join(','), includeRunning: params.includeRunning },
   })
 }
 
@@ -95,6 +145,8 @@ export interface OaFormPayload {
   sort: number
   description: string
   fields: Partial<OaField>[]
+  sections?: OaFormSection[]
+  print?: OaPrintConfig
   flowDefinitionId: number | null
   /** E1：模板可见范围（空 = 全员可见） */
   scope?: OaFormScope | null
@@ -190,6 +242,14 @@ export function aiPrefillOaForm(formId: number) {
   return request<OaPrefillResult>({ url: '/oa/ai-prefill', method: 'post', data: { formId } })
 }
 
+export function recognizeOaReceipt(attachmentId: number, fieldHints: string[] = []) {
+  return request<{ fields: Record<string, unknown>; source: string; attachmentId: number }>({
+    url: '/oa/ai-recognize-receipt',
+    method: 'post',
+    data: { attachmentId, fieldHints },
+  })
+}
+
 /* ---------- 管理侧：AI 异常分析 / 催办 ---------- */
 
 export interface OaAnomalyResult {
@@ -264,7 +324,7 @@ export interface WorkApplyTimelineNode {
 
 /** 作业申请详情（单据 + 表单结构 + 表单数据 + 时间线） */
 export interface WorkApplyDetail extends WorkApply {
-  schema: { fields?: OaField[] }
+  schema: { fields?: OaField[]; sections?: OaFormSection[] }
   formData: Record<string, unknown>
   timeline: WorkApplyTimelineNode[]
 }
@@ -315,4 +375,51 @@ export function cancelWorkApply(id: number) {
     url: `/oa/work-applies/${id}/cancel`,
     method: 'post',
   })
+}
+
+
+export interface OaRecordSetPayload {
+  key: string
+  name: string
+  columns: { key: string; label: string; span?: number }[]
+  dataScope: 'mixed' | 'company' | 'personal'
+  status: 'enabled' | 'disabled'
+}
+
+export function listOaRecordSets() {
+  return request<OaRecordSet[]>({ url: '/oa/record-sets', method: 'get' })
+}
+
+export function createOaRecordSet(data: OaRecordSetPayload) {
+  return request<OaRecordSet>({ url: '/oa/record-sets', method: 'post', data })
+}
+
+export function updateOaRecordSet(id: number, data: OaRecordSetPayload) {
+  return request<OaRecordSet>({ url: `/oa/record-sets/${id}`, method: 'put', data })
+}
+
+export function deleteOaRecordSet(id: number) {
+  return request<void>({ url: `/oa/record-sets/${id}`, method: 'delete' })
+}
+
+export function getOaRecordSetRecords(key: string, includeCompany = true, includePersonal = true) {
+  return request<{
+    key: string
+    name: string
+    dataScope: 'mixed' | 'company' | 'personal'
+    columns: OaRecordSet['columns']
+    records: OaRecordValue[]
+  }>({ url: `/oa/record-sets/${key}/records`, method: 'get', params: { includeCompany, includePersonal } })
+}
+
+export function saveOaRecord(key: string, value: OaRecordValue) {
+  return request<OaRecordValue>({
+    url: `/oa/record-sets/${key}/records`,
+    method: 'post',
+    data: { data: value.data, rowCode: value.rowCode ?? '' },
+  })
+}
+
+export function deleteOaRecord(id: number) {
+  return request<void>({ url: `/oa/record-sets/records/${id}`, method: 'delete' })
 }

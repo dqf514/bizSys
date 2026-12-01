@@ -1,13 +1,7 @@
 <script setup lang="ts">
-/** 竖链流程设计器（复刻 TPCworkflow WorkflowVerticalDesigner 交互形态，数据模型保持 bizSys 节点行）。
- *
- * 开始卡片 → 节点卡片竖链（审批/条件/抄送/办理）→ 结束；节点间 "+" 插入菜单；
- * 条件节点下方分支泳道（条件 N / 默认，显示跳转目标）；点卡片开右侧配置抽屉。
- * 单一真源：节点行数组（v-model）；保存时 exportGraph() 由节点行自动生成
- * LogicFlow 兼容图（自动纵向布局），process_graph 双写语义与旧图形模式一致。
- */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { FullScreen, Aim } from '@element-plus/icons-vue'
 import FlowChainNode from './FlowChainNode.vue'
 import FlowChainConnector from './FlowChainConnector.vue'
 import {
@@ -25,56 +19,52 @@ import type {
   FlowFieldPermission,
   FlowGraphData,
   FlowNodeType,
+  OaField,
 } from '@/api/types'
 
-const props = defineProps<{
-  nodes: FlowNodeRow[]
-  userOptions: { id: number; name: string }[]
-  roleOptions: { id: number; name: string; code?: string }[]
-  /** 可用的流程变量键（来自定义的 variablesSchema），FORM_* 审批人类型据此选变量 */
-  variableKeys?: string[]
-}>()
-
-const emit = defineEmits<{ (e: 'update:nodes', v: FlowNodeRow[]): void }>()
-
+const props = withDefaults(
+  defineProps<{
+    nodes: FlowNodeRow[]
+    userOptions: { id: number; name: string }[]
+    roleOptions: { id: number; name: string; code?: string }[]
+    variableKeys?: string[]
+    fields?: OaField[]
+    deptOptions?: { id: number; name: string }[]
+  }>(),
+  { variableKeys: () => [], fields: () => [], deptOptions: () => [] },
+)
+const emit = defineEmits<{ 'update:nodes': [FlowNodeRow[]] }>()
 const { t } = useI18n()
-
-const OP_OPTIONS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'contains']
-const OP_LABELS: Record<string, string> = {
-  eq: '==',
-  ne: '!=',
-  gt: '>',
-  gte: '>=',
-  lt: '<',
-  lte: '<=',
-  in: 'in',
-  contains: 'contains',
-}
-
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+const fullscreen = ref(false)
+const drawerVisible = ref(false)
+const drawerTab = ref('assignee')
+const current = ref<FlowNodeRow | null>(null)
 const APPROVER_TYPES: FlowApproverType[] = [
-  'USER',
-  'ROLE',
-  'DEPT_LEADER',
-  'PARENT_DEPT_LEADER',
-  'SUPERVISOR_CHAIN',
-  'FORM_USER',
-  'FORM_ROLE',
-  'FORM_DEPT_LEADER',
+  'USER', 'ROLE', 'INITIATOR', 'DEPT_LEADER', 'DEPT_LEADER_SPECIFIC', 'PARENT_DEPT_LEADER',
+  'SUPERVISOR_CHAIN', 'FORM_USER', 'FORM_ROLE', 'FORM_DEPT_LEADER',
 ]
 const APPROVER_TYPE_KEYS: Record<FlowApproverType, string> = {
   USER: 'admin.flow.approverUser',
   ROLE: 'admin.flow.approverRole',
+  INITIATOR: 'admin.flow.approverInitiator',
   DEPT_LEADER: 'admin.flow.approverDeptLeader',
+  DEPT_LEADER_SPECIFIC: 'admin.flow.approverSpecificDeptLeader',
   PARENT_DEPT_LEADER: 'admin.flow.approverParentDeptLeader',
   SUPERVISOR_CHAIN: 'admin.flow.approverSupervisorChain',
   FORM_USER: 'admin.flow.approverFormUser',
   FORM_ROLE: 'admin.flow.approverFormRole',
   FORM_DEPT_LEADER: 'admin.flow.approverFormDeptLeader',
 }
+const PERM_OPTIONS: FlowFieldPermission[] = ['editable', 'viewonly', 'hidden']
+const OP_OPTIONS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'contains', 'between', 'empty', 'not_empty']
+const OP_LABELS: Record<string, string> = {
+  eq: '==', ne: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=', in: 'in', contains: 'contains',
+  between: 'between', empty: 'empty', not_empty: 'not empty',
+}
+const formFields = computed(() => props.fields.filter((field) => !['divider', 'text_block', 'section_title', 'leave_calendar'].includes(field.type)))
+const emailFields = computed(() => formFields.value.filter((field) => field.type === 'email'))
 
-/* ---------- 结构操作 ---------- */
-
-/* 数组所有权在父级（v-model:nodes）：结构变更生成 next 数组再 emit，不原地改 props */
 function insertAt(index: number, nodeType: FlowNodeType) {
   const row = normalizeNode({
     seq: index + 1,
@@ -89,115 +79,132 @@ function insertAt(index: number, nodeType: FlowNodeType) {
   openConfig(row)
 }
 
-function removeNode(n: FlowNodeRow) {
-  const next = removeNodeRow(props.nodes, n)
-  if (!next) return
-  emit('update:nodes', next)
-  if (current.value === n) drawerVisible.value = false
-}
-
-/* ---------- 配置抽屉 ---------- */
-
-const drawerVisible = ref(false)
-const current = ref<FlowNodeRow | null>(null)
-
-function openConfig(n: FlowNodeRow) {
-  if (!n.fieldPermissions) n.fieldPermissions = {}
-  current.value = n
+function openConfig(node: FlowNodeRow) {
+  current.value = normalizeNode(clone(node))
+  current.value.fieldPermissions = { ...(node.fieldPermissions ?? {}) }
+  current.value.fieldNodeRequired = { ...(node.fieldNodeRequired ?? {}) }
+  current.value.fieldMustModify = { ...(node.fieldMustModify ?? {}) }
+  current.value.notificationConfig = clone(node.notificationConfig ?? {})
+  for (const field of formFields.value) {
+    if (!current.value.fieldPermissions[field.key]) current.value.fieldPermissions[field.key] = 'viewonly'
+  }
+  drawerTab.value = node.nodeType === 'condition' ? 'condition' : 'assignee'
   drawerVisible.value = true
 }
 
-/* ---------- 节点字段权限（editable / viewonly / hidden） ---------- */
-
-const PERM_OPTIONS: FlowFieldPermission[] = ['editable', 'viewonly', 'hidden']
-const permKeyInput = ref('')
-const permValueInput = ref<FlowFieldPermission>('viewonly')
-
-function addPerm(n: FlowNodeRow) {
-  const key = permKeyInput.value.trim()
-  if (!key) return
-  if (!n.fieldPermissions) n.fieldPermissions = {}
-  n.fieldPermissions[key] = permValueInput.value
-  permKeyInput.value = ''
-  emitChange()
-}
-
-function removePerm(n: FlowNodeRow, key: string) {
-  if (!n.fieldPermissions) return
-  delete n.fieldPermissions[key]
-  emitChange()
-}
-
-function onApproverTypeChange(n: FlowNodeRow, v: FlowApproverType) {
-  n.approverType = v
-  n.approverValue = ''
-  n.approverName = ''
-  if (v === 'SUPERVISOR_CHAIN' && n.chainLevels == null) n.chainLevels = 0
-}
-
-function onApproverValueChange(n: FlowNodeRow, ids: (number | string)[]) {
-  const list = n.approverType === 'ROLE' ? props.roleOptions : props.userOptions
-  n.approverValue = ids.join(',')
-  n.approverName = ids
-    .map((id) => list.find((x) => String(x.id) === String(id))?.name ?? '')
-    .filter(Boolean)
-    .join(',')
-}
-
-/** FORM_* 审批人：approverValue 存流程变量名（如 hostUserId），不是用户/角色 ID */
-function onFormVariableChange(n: FlowNodeRow, key: string) {
-  n.approverValue = key || ''
-  n.approverName = key || ''
-}
-
-/** 组织类型兜底角色：存角色 code（后端按 code 解析，见 engine._resolve_role_users） */
-function onFallbackRoleChange(n: FlowNodeRow, codes: string[]) {
-  n.approverValue = codes.join(',')
-  n.approverName = codes
-    .map((c) => props.roleOptions.find((x) => (x.code ?? String(x.id)) === c)?.name ?? '')
-    .filter(Boolean)
-    .join(',')
-}
-
-function approverIds(n: FlowNodeRow): string[] {
-  return String(n.approverValue ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-}
-
-/* ---------- 条件分支 ---------- */
-
-/** 节点对象内部的字段级编辑（branches 等嵌套结构）：浅拷贝触发父级 v-model 刷新 */
 function emitChange() {
   emit('update:nodes', [...props.nodes])
 }
 
-function addBranch(n: FlowNodeRow) {
-  const branches = n.branches ?? []
-  branches.push({
-    expr: { field: '', op: 'eq', value: '' },
-    targetSeq: n.seq < props.nodes.length ? n.seq + 1 : 0,
-  })
-  n.branches = branches
+function saveConfig() {
+  if (!current.value) return
+  const original = props.nodes.find((node) => node.seq === current.value!.seq)
+  if (original) Object.assign(original, clone(current.value))
   emitChange()
+  drawerVisible.value = false
 }
 
-function removeBranch(n: FlowNodeRow, idx: number) {
-  n.branches?.splice(idx, 1)
-  emitChange()
+function removeNode(node: FlowNodeRow) {
+  const next = removeNodeRow(props.nodes, node)
+  if (next) emit('update:nodes', next)
+  drawerVisible.value = false
+}
+
+function removeCurrent() {
+  if (current.value) removeNode(current.value)
+}
+
+function onApproverTypeChange(node: FlowNodeRow, value: FlowApproverType) {
+  node.approverType = value
+  node.approverValue = ''
+  node.approverName = ''
+  if (value === 'SUPERVISOR_CHAIN') node.chainLevels = 0
+}
+
+function approverIds(node: FlowNodeRow): string[] {
+  return String(node.approverValue ?? '').split(',').map((value) => value.trim()).filter(Boolean)
+}
+
+function onApproverValueChange(node: FlowNodeRow, ids: (number | string)[]) {
+  const list = node.approverType === 'ROLE' ? props.roleOptions : props.userOptions
+  node.approverValue = ids.join(',')
+  node.approverName = ids.map((id) => list.find((item) => String(item.id) === String(id))?.name ?? '').filter(Boolean).join(',')
+}
+
+function onFormVariableChange(node: FlowNodeRow, key: string) {
+  node.approverValue = key
+  node.approverName = key
+}
+
+function onFallbackRoleChange(node: FlowNodeRow, codes: string[]) {
+  node.approverValue = codes.join(',')
+  node.approverName = codes.map((code) => props.roleOptions.find((item) => (item.code ?? String(item.id)) === code)?.name ?? '').filter(Boolean).join(',')
+}
+
+function onDeptChange(node: FlowNodeRow, id: number | string) {
+  node.approverValue = String(id ?? '')
+  node.approverName = props.deptOptions.find((dept) => String(dept.id) === String(id))?.name ?? ''
+}
+
+function addBranch(node: FlowNodeRow) {
+  const first = formFields.value[0]
+  node.branches = [
+    ...(node.branches ?? []),
+    { expr: { field: first?.key ?? '', op: first && ['number', 'money', 'plain_amount'].includes(first.type) ? 'gt' : 'eq', value: '' }, targetSeq: node.seq < props.nodes.length ? node.seq + 1 : 0 },
+  ]
+}
+
+function removeBranch(node: FlowNodeRow, index: number) {
+  node.branches?.splice(index, 1)
 }
 
 function targetOptions(excludeSeq: number) {
-  return props.nodes.filter((n) => n.seq !== excludeSeq)
+  return props.nodes.filter((node) => node.seq !== excludeSeq)
 }
 
 function targetName(seq: number): string {
-  const hit = props.nodes.find((n) => n.seq === seq)
-  return hit ? `${hit.seq}. ${hit.nodeName}` : ''
+  const target = props.nodes.find((node) => node.seq === seq)
+  return target ? `${target.seq}. ${target.nodeName}` : ''
 }
 
-/* ---------- 保存出口 ---------- */
+function fieldOf(key: string): OaField | undefined {
+  return formFields.value.find((field) => field.key === key)
+}
+
+function branchNeedsValue(op: string): boolean {
+  return !['empty', 'not_empty'].includes(op)
+}
+
+function branchNeedsRange(op: string): boolean {
+  return op === 'between'
+}
+
+function setAllPerm(mode: FlowFieldPermission) {
+  if (!current.value) return
+  for (const field of formFields.value) {
+    current.value.fieldPermissions![field.key] = mode
+    if (mode !== 'editable') {
+      delete current.value.fieldNodeRequired![field.key]
+      delete current.value.fieldMustModify![field.key]
+    }
+  }
+}
+
+function emailConfig(node: FlowNodeRow) {
+  if (!node.notificationConfig) node.notificationConfig = {}
+  if (!node.notificationConfig.sendEmail) {
+    node.notificationConfig.sendEmail = { enabled: false, trigger: 'on_enter', recipient_type: 'org_user', user_ids: [], subject: '', body: '' }
+  }
+  return node.notificationConfig.sendEmail
+}
+
+function applicantConfig(node: FlowNodeRow) {
+  if (!node.notificationConfig) node.notificationConfig = {}
+  if (!node.notificationConfig.notifyApplicantOnEnter) {
+    node.notificationConfig.notifyApplicantOnEnter = { enabled: false, subject: '', body: '' }
+  }
+  return node.notificationConfig.notifyApplicantOnEnter
+}
 
 function validate(): string[] {
   return validateFlowNodes(props.nodes)
@@ -211,63 +218,35 @@ defineExpose({ validate, exportGraph })
 </script>
 
 <template>
-  <div class="chain-designer">
-    <div class="chain-hint">{{ t('admin.flow.chainHint') }}</div>
+  <div class="chain-designer" :class="{ 'is-fullscreen': fullscreen }">
+    <div class="chain-toolbar">
+      <span class="chain-hint">{{ t('admin.flow.chainHint') }}</span>
+      <el-button :icon="fullscreen ? Aim : FullScreen" @click="fullscreen = !fullscreen">
+        {{ fullscreen ? t('admin.flow.exitFullscreen') : t('admin.flow.fullscreen') }}
+      </el-button>
+    </div>
     <div class="chain-scroll">
       <div class="chain-canvas">
         <div class="chain-terminal">{{ t('admin.flow.start') }}</div>
         <FlowChainConnector @add="insertAt(0, $event)" />
-
-        <template v-for="(n, i) in props.nodes" :key="i">
-          <FlowChainNode :node="n" @edit="openConfig(n)" @remove="removeNode(n)" />
-
-          <div v-if="n.nodeType === 'condition'" class="branch-lanes">
-            <div
-              v-for="(b, bi) in n.branches ?? []"
-              :key="bi"
-              class="lane"
-              @click="openConfig(n)"
-            >
-              <span class="lane-badge">{{ t('admin.flow.branchN', { n: bi + 1 }) }}</span>
-              <span class="lane-expr">{{ b.expr.field || '?' }} {{ OP_LABELS[b.expr.op] ?? b.expr.op }} {{ String(b.expr.value ?? '') || '?' }}</span>
-              <span class="lane-arrow">→</span>
-              <span class="lane-target" :class="{ unset: !targetName(b.targetSeq) }">
-                {{ targetName(b.targetSeq) || t('admin.flow.targetUnset') }}
-              </span>
-              <el-popconfirm
-                :title="t('admin.flow.deleteBranchConfirm')"
-                :confirm-button-text="t('common.action.confirm')"
-                :cancel-button-text="t('common.action.cancel')"
-                width="200"
-                @confirm="removeBranch(n, bi)"
-              >
-                <template #reference>
-                  <button type="button" class="lane-del" @click.stop>×</button>
-                </template>
-              </el-popconfirm>
+        <template v-for="(node, index) in props.nodes" :key="node.seq">
+          <FlowChainNode :node="node" @edit="openConfig(node)" @remove="removeNode(node)" />
+          <div v-if="node.nodeType === 'condition'" class="branch-lanes">
+            <div v-for="(branch, branchIndex) in node.branches ?? []" :key="branchIndex" class="lane" @click="openConfig(node)">
+              <span class="lane-badge">{{ t('admin.flow.branchN', { n: branchIndex + 1 }) }}</span>
+              <span class="lane-expr">{{ branch.expr.field || '?' }} {{ OP_LABELS[branch.expr.op] ?? branch.expr.op }} {{ String(branch.expr.value ?? '') }}</span>
+              <span>→</span>
+              <span class="lane-target" :class="{ unset: !targetName(branch.targetSeq) }">{{ targetName(branch.targetSeq) || t('admin.flow.targetUnset') }}</span>
             </div>
-            <div
-              class="lane is-default"
-              role="button"
-              tabindex="0"
-              @click="openConfig(n)"
-              @keydown.enter.prevent="openConfig(n)"
-              @keydown.space.prevent="openConfig(n)"
-            >
+            <div class="lane is-default" @click="openConfig(node)">
               <span class="lane-badge is-default">{{ t('admin.flow.defaultBranch') }}</span>
-              <span class="lane-arrow">→</span>
-              <span class="lane-target" :class="{ unset: !n.defaultSeq }">
-                {{ n.defaultSeq ? targetName(n.defaultSeq) : t('admin.flow.defaultNone') }}
-              </span>
+              <span>→</span>
+              <span class="lane-target" :class="{ unset: !node.defaultSeq }">{{ node.defaultSeq ? targetName(node.defaultSeq) : t('admin.flow.defaultNone') }}</span>
             </div>
-            <el-button size="small" plain type="primary" class="lane-add" @click="addBranch(n)">
-              {{ t('admin.flow.addBranch') }}
-            </el-button>
+            <el-button size="small" plain type="primary" class="lane-add" @click="addBranch(node)">{{ t('admin.flow.addBranch') }}</el-button>
           </div>
-
-          <FlowChainConnector @add="insertAt(i + 1, $event)" />
+          <FlowChainConnector @add="insertAt(index + 1, $event)" />
         </template>
-
         <div class="chain-terminal">{{ t('admin.flow.end') }}</div>
       </div>
     </div>
@@ -275,208 +254,167 @@ defineExpose({ validate, exportGraph })
     <el-drawer
       v-model="drawerVisible"
       :title="current ? t(`admin.flow.nodeType.${current.nodeType}`) : ''"
-      size="var(--bs-layout-drawer-xs)"
+      size="var(--bs-layout-drawer-md)"
       append-to-body
       destroy-on-close
     >
       <template v-if="current">
-        <el-form label-position="top" size="default" class="node-config">
-          <el-form-item :label="t('admin.flow.nodeName')">
-            <el-input v-model="current.nodeName" />
-          </el-form-item>
+        <el-tabs v-model="drawerTab">
+          <el-tab-pane v-if="current.nodeType !== 'condition'" :label="t('admin.flow.tabAssignee')" name="assignee">
+            <el-form label-position="top">
+              <el-form-item :label="t('admin.flow.nodeName')"><el-input v-model="current.nodeName" /></el-form-item>
+              <el-form-item v-if="current.nodeType === 'approval'" :label="t('admin.flow.signMode.label')">
+                <el-radio-group v-model="current.signMode">
+                  <el-radio-button value="or">{{ t('admin.flow.signMode.or') }}</el-radio-button>
+                  <el-radio-button value="and">{{ t('admin.flow.signMode.and') }}</el-radio-button>
+                  <el-radio-button value="sequential">{{ t('admin.flow.signMode.sequential') }}</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item :label="t('admin.flow.approverType')">
+                <el-radio-group :model-value="current.approverType" class="approver-type-group" @update:model-value="onApproverTypeChange(current, $event as FlowApproverType)">
+                  <el-radio v-for="type in APPROVER_TYPES" :key="type" :value="type">{{ t(APPROVER_TYPE_KEYS[type]) }}</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item v-if="current.approverType === 'SUPERVISOR_CHAIN'" :label="t('admin.flow.chainLevels')">
+                <el-input-number v-model="current.chainLevels" :min="0" :max="20" />
+                <div class="field-tip">{{ t('admin.flow.chainLevelsTip') }}</div>
+              </el-form-item>
+              <el-form-item v-if="isFormApproverType(current.approverType)" :label="t('admin.flow.formVariable')">
+                <el-select :model-value="String(current.approverValue ?? '')" filterable allow-create default-first-option clearable @update:model-value="onFormVariableChange(current, String($event ?? ''))">
+                  <el-option v-for="key in variableKeys" :key="key" :value="key" :label="key" />
+                </el-select>
+                <div class="field-tip">{{ t('admin.flow.formVariableTip') }}</div>
+              </el-form-item>
+              <el-form-item v-else-if="current.approverType === 'DEPT_LEADER_SPECIFIC'" :label="t('admin.flow.selectDept')">
+                <el-select :model-value="String(current.approverValue ?? '')" filterable @update:model-value="onDeptChange(current, $event as number)">
+                  <el-option v-for="dept in deptOptions" :key="dept.id" :value="String(dept.id)" :label="dept.name" />
+                </el-select>
+              </el-form-item>
+              <el-form-item v-else-if="isOrgApproverType(current.approverType)" :label="t('admin.flow.orgFallbackRole')">
+                <el-select :model-value="approverIds(current)" multiple filterable clearable collapse-tags @update:model-value="onFallbackRoleChange(current, $event as string[])">
+                  <el-option v-for="role in roleOptions" :key="role.id" :value="role.code ?? String(role.id)" :label="role.name" />
+                </el-select>
+                <div class="field-tip">{{ t('admin.flow.orgFallbackTip') }}</div>
+              </el-form-item>
+              <el-form-item v-else-if="current.approverType !== 'INITIATOR'" :label="current.nodeType === 'cc' ? t('admin.flow.selectCc') : current.nodeType === 'executor' ? t('admin.flow.selectExecutor') : t('admin.flow.selectApprover')">
+                <el-select :model-value="approverIds(current)" multiple filterable collapse-tags collapse-tags-tooltip @update:model-value="onApproverValueChange(current, $event as (number | string)[])">
+                  <el-option v-for="option in current.approverType === 'ROLE' ? roleOptions : userOptions" :key="option.id" :value="String(option.id)" :label="option.name" />
+                </el-select>
+              </el-form-item>
+            </el-form>
+          </el-tab-pane>
 
-          <template v-if="current.nodeType !== 'condition'">
-            <el-form-item v-if="current.nodeType === 'approval'" :label="t('admin.flow.signMode.label')">
-              <el-radio-group v-model="current.signMode">
-                <el-radio-button value="or">{{ t('admin.flow.signMode.or') }}</el-radio-button>
-                <el-radio-button value="and">{{ t('admin.flow.signMode.and') }}</el-radio-button>
-                <el-radio-button value="sequential">{{ t('admin.flow.signMode.sequential') }}</el-radio-button>
-              </el-radio-group>
-            </el-form-item>
-
-            <el-form-item :label="t('admin.flow.approverType')">
-              <el-radio-group
-                :model-value="current.approverType"
-                class="approver-type-group"
-                @update:model-value="onApproverTypeChange(current, $event as FlowApproverType)"
-              >
-                <el-radio v-for="at in APPROVER_TYPES" :key="at" :value="at">{{ t(APPROVER_TYPE_KEYS[at]) }}</el-radio>
-              </el-radio-group>
-            </el-form-item>
-
-            <el-form-item v-if="current.approverType === 'SUPERVISOR_CHAIN'" :label="t('admin.flow.chainLevels')">
-              <el-input-number
-                :model-value="current.chainLevels ?? 0"
-                :min="0"
-                :max="20"
-                @update:model-value="current.chainLevels = Number($event ?? 0)"
-              />
-              <div class="field-tip">{{ t('admin.flow.chainLevelsTip') }}</div>
-            </el-form-item>
-
-            <el-form-item v-if="isFormApproverType(current.approverType)" :label="t('admin.flow.formVariable')">
-              <el-select
-                :model-value="String(current.approverValue ?? '')"
-                filterable
-                allow-create
-                default-first-option
-                clearable
-                style="width: 100%"
-                :placeholder="t('admin.flow.formVariablePlaceholder')"
-                @update:model-value="onFormVariableChange(current, String($event ?? ''))"
-              >
-                <el-option v-for="k in props.variableKeys ?? []" :key="k" :label="k" :value="k" />
-              </el-select>
-              <div class="field-tip">{{ t('admin.flow.formVariableTip') }}</div>
-            </el-form-item>
-            <el-form-item v-else-if="isOrgApproverType(current.approverType)" :label="t('admin.flow.orgFallbackRole')">
-              <el-select
-                :model-value="approverIds(current)"
-                multiple
-                filterable
-                clearable
-                collapse-tags
-                collapse-tags-tooltip
-                style="width: 100%"
-                @update:model-value="onFallbackRoleChange(current, $event as string[])"
-              >
-                <el-option
-                  v-for="opt in props.roleOptions"
-                  :key="opt.id"
-                  :label="opt.name"
-                  :value="opt.code ?? String(opt.id)"
-                />
-              </el-select>
-              <div class="field-tip">{{ t('admin.flow.orgFallbackTip') }}</div>
-            </el-form-item>
-            <el-form-item
-              v-else
-              :label="
-                current.nodeType === 'cc'
-                  ? t('admin.flow.selectCc')
-                  : current.nodeType === 'executor'
-                    ? t('admin.flow.selectExecutor')
-                    : t('admin.flow.selectApprover')
-              "
-            >
-              <el-select
-                :model-value="approverIds(current)"
-                multiple
-                filterable
-                collapse-tags
-                collapse-tags-tooltip
-                style="width: 100%"
-                @update:model-value="onApproverValueChange(current, $event as (number | string)[])"
-              >
-                <el-option
-                  v-for="opt in (current.approverType === 'ROLE' ? props.roleOptions : props.userOptions)"
-                  :key="opt.id"
-                  :label="opt.name"
-                  :value="String(opt.id)"
-                />
-              </el-select>
-            </el-form-item>
-
-            <el-form-item :label="t('admin.flow.fieldPermissions')">
-              <div class="perm-list">
-                <div v-for="fkey in Object.keys(current.fieldPermissions ?? {})" :key="fkey" class="perm-row">
-                  <span class="perm-key">{{ fkey }}</span>
-                  <el-radio-group v-model="current.fieldPermissions![fkey]" size="small">
-                    <el-radio-button v-for="p in PERM_OPTIONS" :key="p" :value="p">
-                      {{ t(`admin.flow.perm.${p}`) }}
-                    </el-radio-button>
-                  </el-radio-group>
-                  <el-button link type="danger" @click="removePerm(current, fkey)">
-                    {{ t('common.action.delete') }}
-                  </el-button>
-                </div>
-                <div class="perm-add">
-                  <el-input
-                    v-model="permKeyInput"
-                    :placeholder="t('admin.flow.permFieldKey')"
-                    class="perm-key-input"
-                  />
-                  <el-select v-model="permValueInput" class="perm-value-select">
-                    <el-option v-for="p in PERM_OPTIONS" :key="p" :value="p" :label="t(`admin.flow.perm.${p}`)" />
-                  </el-select>
-                  <el-button size="small" plain type="primary" @click="addPerm(current)">
-                    {{ t('admin.flow.addPerm') }}
-                  </el-button>
-                </div>
-                <div class="field-tip">{{ t('admin.flow.permTip') }}</div>
-              </div>
-            </el-form-item>
-          </template>
-
-          <template v-else>
-            <el-form-item :label="t('admin.flow.branches')">
-              <div class="branch-list">
-                <div v-for="(b, i) in current.branches ?? []" :key="i" class="branch-row">
-                  <div class="branch-row-head">
-                    <span>{{ t('admin.flow.branchN', { n: i + 1 }) }}</span>
-                    <el-button link type="danger" size="small" @click="removeBranch(current, i)">
-                      {{ t('common.action.delete') }}
-                    </el-button>
-                  </div>
-                  <div class="branch-expr-row">
-                    <el-input v-model="b.expr.field" :placeholder="t('admin.flow.branchField')" class="branch-field" />
-                    <el-select v-model="b.expr.op" class="branch-op">
-                      <el-option v-for="op in OP_OPTIONS" :key="op" :label="OP_LABELS[op]" :value="op" />
+          <el-tab-pane v-if="current.nodeType === 'condition'" :label="t('admin.flow.tabCondition')" name="condition">
+            <el-form label-position="top">
+              <el-form-item :label="t('admin.flow.nodeName')"><el-input v-model="current.nodeName" /></el-form-item>
+              <el-form-item :label="t('admin.flow.branches')">
+                <div class="branch-list">
+                  <div v-for="(branch, index) in current.branches ?? []" :key="index" class="branch-row">
+                    <div class="branch-row-head">
+                      <span>{{ t('admin.flow.branchN', { n: index + 1 }) }}</span>
+                      <el-button link type="danger" @click="removeBranch(current, index)">{{ t('common.action.delete') }}</el-button>
+                    </div>
+                    <div class="branch-expr-row">
+                      <el-select v-model="branch.expr.field" filterable :placeholder="t('admin.flow.branchField')" @update:model-value="branch.expr.value = ''">
+                        <el-option v-for="field in formFields" :key="field.key" :value="field.key" :label="`${field.label} (${field.key})`" />
+                      </el-select>
+                      <el-select v-model="branch.expr.op" class="branch-op">
+                        <el-option v-for="op in OP_OPTIONS" :key="op" :value="op" :label="t(`oa.design.condOp.${op}`)" />
+                      </el-select>
+                    </div>
+                    <el-select v-if="branchNeedsValue(branch.expr.op) && ['select', 'radio'].includes(fieldOf(branch.expr.field)?.type ?? '')" v-model="branch.expr.value">
+                      <el-option v-for="option in fieldOf(branch.expr.field)?.options ?? []" :key="option" :value="option" :label="option" />
                     </el-select>
-                    <el-input
-                      :model-value="String(b.expr.value ?? '')"
-                      :placeholder="t('admin.flow.branchValue')"
-                      class="branch-value"
-                      @update:model-value="b.expr.value = $event"
-                    />
+                    <el-switch v-else-if="branchNeedsValue(branch.expr.op) && fieldOf(branch.expr.field)?.type === 'switch'" v-model="branch.expr.value" />
+                    <el-input-number v-else-if="branchNeedsValue(branch.expr.op) && ['number', 'money', 'plain_amount'].includes(fieldOf(branch.expr.field)?.type ?? '')" v-model="branch.expr.value" />
+                    <el-input v-else-if="branchNeedsValue(branch.expr.op)" v-model="branch.expr.value" :placeholder="branchNeedsRange(branch.expr.op) ? t('oa.design.condMultiValues') : t('admin.flow.branchValue')" />
+                    <el-select v-model="branch.targetSeq" :placeholder="t('admin.flow.branchTarget')">
+                      <el-option v-for="target in targetOptions(current.seq)" :key="target.seq" :value="target.seq" :label="`${target.seq}. ${target.nodeName}`" />
+                    </el-select>
                   </div>
-                  <el-select v-model="b.targetSeq" :placeholder="t('admin.flow.branchTarget')" style="width: 100%">
-                    <el-option
-                      v-for="opt in targetOptions(current.seq)"
-                      :key="opt.seq"
-                      :label="`${opt.seq}. ${opt.nodeName}`"
-                      :value="opt.seq"
-                    />
-                  </el-select>
+                  <el-button plain type="primary" @click="addBranch(current)">{{ t('admin.flow.addBranch') }}</el-button>
                 </div>
-                <el-button size="small" plain type="primary" @click="addBranch(current)">
-                  {{ t('admin.flow.addBranch') }}
-                </el-button>
-              </div>
-            </el-form-item>
-            <el-form-item :label="t('admin.flow.defaultSeq')">
-              <el-select
-                :model-value="current.defaultSeq ?? 0"
-                style="width: 100%"
-                clearable
-                @update:model-value="current.defaultSeq = ($event as number) || null"
-              >
-                <el-option :label="t('admin.flow.defaultNone')" :value="0" />
-                <el-option
-                  v-for="opt in targetOptions(current.seq)"
-                  :key="opt.seq"
-                  :label="`${opt.seq}. ${opt.nodeName}`"
-                  :value="opt.seq"
-                />
-              </el-select>
-            </el-form-item>
-          </template>
-        </el-form>
+              </el-form-item>
+              <el-form-item :label="t('admin.flow.defaultSeq')">
+                <el-select :model-value="current.defaultSeq ?? 0" clearable @update:model-value="current.defaultSeq = Number($event) || null">
+                  <el-option :label="t('admin.flow.defaultNone')" :value="0" />
+                  <el-option v-for="target in targetOptions(current.seq)" :key="target.seq" :value="target.seq" :label="`${target.seq}. ${target.nodeName}`" />
+                </el-select>
+              </el-form-item>
+            </el-form>
+          </el-tab-pane>
+
+          <el-tab-pane v-if="current.nodeType === 'approval' || current.nodeType === 'executor'" :label="t('admin.flow.tabPermissions')" name="permissions">
+            <div class="perm-toolbar">
+              <span class="field-tip">{{ t('admin.flow.permTip') }}</span>
+              <el-button size="small" @click="setAllPerm('viewonly')">{{ t('admin.flow.permAllRead') }}</el-button>
+              <el-button size="small" @click="setAllPerm('editable')">{{ t('admin.flow.permAllEdit') }}</el-button>
+            </div>
+            <el-table :data="formFields" row-key="key" size="small" max-height="480">
+              <el-table-column :label="t('admin.flow.permField')" min-width="130">
+                <template #default="{ row }">{{ row.label }}<div class="field-tip">{{ row.key }}</div></template>
+              </el-table-column>
+              <el-table-column :label="t('admin.flow.permMode')" width="240">
+                <template #default="{ row }">
+                  <el-radio-group v-model="current!.fieldPermissions![row.key]" size="small">
+                    <el-radio-button v-for="mode in PERM_OPTIONS" :key="mode" :value="mode">{{ t(`admin.flow.perm.${mode}`) }}</el-radio-button>
+                  </el-radio-group>
+                </template>
+              </el-table-column>
+              <el-table-column :label="t('admin.flow.permRequired')" width="72" align="center">
+                <template #default="{ row }"><el-checkbox v-model="current!.fieldNodeRequired![row.key]" :disabled="current!.fieldPermissions![row.key] !== 'editable'" /></template>
+              </el-table-column>
+              <el-table-column :label="t('admin.flow.permModify')" width="72" align="center">
+                <template #default="{ row }"><el-checkbox v-model="current!.fieldMustModify![row.key]" :disabled="current!.fieldPermissions![row.key] !== 'editable'" /></template>
+              </el-table-column>
+            </el-table>
+          </el-tab-pane>
+
+          <el-tab-pane v-if="current.nodeType !== 'condition'" :label="t('admin.flow.tabNotifications')" name="notifications">
+            <el-form label-position="top">
+              <el-form-item :label="t('admin.flow.emailEnable')"><el-switch v-model="emailConfig(current).enabled" /></el-form-item>
+              <template v-if="emailConfig(current).enabled">
+                <el-form-item :label="t('admin.flow.emailTrigger')">
+                  <el-radio-group v-model="emailConfig(current).trigger">
+                    <el-radio-button value="on_enter">{{ t('admin.flow.emailOnEnter') }}</el-radio-button>
+                    <el-radio-button value="on_complete">{{ t('admin.flow.emailOnComplete') }}</el-radio-button>
+                  </el-radio-group>
+                </el-form-item>
+                <el-form-item :label="t('admin.flow.emailRecipientType')">
+                  <el-radio-group v-model="emailConfig(current).recipient_type">
+                    <el-radio value="org_user">{{ t('admin.flow.emailOrgUser') }}</el-radio>
+                    <el-radio value="form_field">{{ t('admin.flow.emailFormField') }}</el-radio>
+                  </el-radio-group>
+                </el-form-item>
+                <el-form-item v-if="emailConfig(current).recipient_type === 'org_user'" :label="t('admin.flow.emailUsers')">
+                  <el-select v-model="emailConfig(current).user_ids" multiple filterable>
+                    <el-option v-for="user in userOptions" :key="user.id" :value="user.id" :label="user.name" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item v-else :label="t('admin.flow.emailField')">
+                  <el-select v-model="emailConfig(current).field_key" filterable>
+                    <el-option v-for="field in emailFields" :key="field.key" :value="field.key" :label="field.label" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item :label="t('admin.flow.emailSubject')"><el-input v-model="emailConfig(current).subject" /></el-form-item>
+                <el-form-item :label="t('admin.flow.emailBody')"><el-input v-model="emailConfig(current).body" type="textarea" :rows="5" /></el-form-item>
+              </template>
+              <template v-if="current.nodeType === 'executor'">
+                <el-divider />
+                <el-form-item :label="t('admin.flow.notifyApplicant')"><el-switch v-model="applicantConfig(current).enabled" /></el-form-item>
+                <template v-if="applicantConfig(current).enabled">
+                  <el-form-item :label="t('admin.flow.emailSubject')"><el-input v-model="applicantConfig(current).subject" /></el-form-item>
+                  <el-form-item :label="t('admin.flow.emailBody')"><el-input v-model="applicantConfig(current).body" type="textarea" :rows="5" /></el-form-item>
+                </template>
+              </template>
+            </el-form>
+          </el-tab-pane>
+        </el-tabs>
       </template>
       <template #footer>
         <div class="drawer-footer">
-          <el-popconfirm
-            :title="t('admin.flow.deleteNodeConfirm')"
-            :confirm-button-text="t('common.action.confirm')"
-            :cancel-button-text="t('common.action.cancel')"
-            width="200"
-            @confirm="current && removeNode(current)"
-          >
-            <template #reference>
-              <el-button type="danger" plain>{{ t('admin.flow.deleteNode') }}</el-button>
-            </template>
-          </el-popconfirm>
-          <el-button type="primary" @click="drawerVisible = false">{{ t('common.action.ok') }}</el-button>
+          <el-button type="danger" plain @click="removeCurrent">{{ t('admin.flow.deleteNode') }}</el-button>
+          <el-button type="primary" @click="saveConfig">{{ t('common.action.ok') }}</el-button>
         </div>
       </template>
     </el-drawer>
@@ -491,49 +429,66 @@ defineExpose({ validate, exportGraph })
   gap: var(--bs-space-2);
 }
 
-.chain-hint {
-  font-size: var(--bs-typography-font-size-xs);
+.chain-designer.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  padding: var(--bs-space-4);
+  background: var(--bs-color-bg-app);
+}
+
+.chain-toolbar,
+.perm-toolbar,
+.drawer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bs-space-2);
+}
+
+.chain-hint,
+.field-tip {
   color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.5;
 }
 
 .chain-scroll {
+  flex: 1;
+  min-height: 420px;
+  overflow: auto;
   border: 1px solid var(--bs-color-border-subtle);
   border-radius: var(--bs-radius-lg);
   background: var(--bs-color-fill-lighter);
-  overflow: auto;
-  max-height: 56vh;
-  min-height: 420px;
 }
 
 .chain-canvas {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--bs-space-4) var(--bs-space-4) var(--bs-space-6, 24px);
   min-width: min-content;
+  padding: var(--bs-space-4);
 }
 
 .chain-terminal {
   width: 220px;
   padding: var(--bs-space-2) 0;
-  text-align: center;
-  border-radius: var(--bs-radius-lg);
   border: 1px dashed var(--bs-color-border-strong);
+  border-radius: var(--bs-radius-lg);
   background: var(--bs-color-fill-light);
   color: var(--bs-color-fg-secondary);
-  font-size: var(--bs-typography-font-size-sm);
+  text-align: center;
   font-weight: 600;
-  flex-shrink: 0;
 }
 
 .branch-lanes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-2);
   width: 100%;
   max-width: 560px;
   margin: var(--bs-space-2) 0;
   padding: var(--bs-space-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-2);
   border: 1px solid var(--bs-color-border-subtle);
   border-radius: var(--bs-radius-lg);
   background: var(--bs-color-bg-surface);
@@ -543,8 +498,7 @@ defineExpose({ validate, exportGraph })
   display: flex;
   align-items: center;
   gap: var(--bs-space-2);
-  padding: var(--bs-space-2) var(--bs-space-3);
-  border: 1px solid var(--bs-color-border-subtle);
+  padding: var(--bs-space-2);
   border-left: 3px solid var(--bs-color-semantic-warning);
   border-radius: var(--bs-radius-md);
   background: var(--bs-color-fill-lighter);
@@ -552,22 +506,16 @@ defineExpose({ validate, exportGraph })
   font-size: var(--bs-typography-font-size-xs);
 }
 
-.lane:hover {
-  border-color: var(--bs-color-brand-primary);
-}
-
 .lane.is-default {
   border-left-color: var(--bs-color-brand-primary);
 }
 
 .lane-badge {
-  flex-shrink: 0;
+  flex: none;
   padding: 1px 8px;
   border-radius: var(--bs-radius-sm);
   background: var(--bs-color-semantic-warning);
   color: var(--bs-color-fg-inverse);
-  font-weight: 700;
-  font-size: var(--bs-typography-font-size-xs);
 }
 
 .lane-badge.is-default {
@@ -575,20 +523,7 @@ defineExpose({ validate, exportGraph })
 }
 
 .lane-expr {
-  color: var(--bs-color-fg-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lane-arrow {
-  color: var(--bs-color-fg-muted);
-  flex-shrink: 0;
-}
-
-.lane-target {
-  color: var(--bs-color-fg-default);
-  font-weight: 600;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -596,55 +531,24 @@ defineExpose({ validate, exportGraph })
 
 .lane-target.unset {
   color: var(--bs-color-semantic-danger);
-  font-weight: 400;
-}
-
-.lane-del {
-  margin-left: auto;
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  border: none;
-  border-radius: var(--bs-radius-sm);
-  background: transparent;
-  color: var(--bs-color-fg-muted);
-  cursor: pointer;
-  font-size: 14px;
-  line-height: 1;
-}
-
-.lane-del:hover {
-  background: var(--bs-color-semantic-danger-soft);
-  color: var(--bs-color-semantic-danger);
 }
 
 .lane-add {
   align-self: flex-start;
 }
 
-.node-config {
-  padding-right: var(--bs-space-1);
-}
-
 .approver-type-group {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-}
-
-.field-tip {
-  font-size: var(--bs-typography-font-size-xs);
-  color: var(--bs-color-fg-muted);
-  line-height: 1.4;
-  width: 100%;
+  gap: var(--bs-space-1);
 }
 
 .branch-list {
-  width: 100%;
   display: flex;
   flex-direction: column;
   gap: var(--bs-space-2);
+  width: 100%;
 }
 
 .branch-row {
@@ -656,73 +560,29 @@ defineExpose({ validate, exportGraph })
   border-radius: var(--bs-radius-md);
 }
 
-.branch-row-head {
+.branch-row-head,
+.branch-expr-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: var(--bs-typography-font-size-xs);
-  font-weight: 600;
-  color: var(--bs-color-fg-secondary);
+  gap: var(--bs-space-2);
 }
 
-.branch-expr-row {
-  display: flex;
-  gap: var(--bs-space-1);
-}
-
-.branch-field {
-  flex: 1.2;
+.branch-expr-row > :first-child {
+  flex: 1;
 }
 
 .branch-op {
-  width: 76px;
-  flex-shrink: 0;
+  width: 130px;
+  flex: none;
 }
 
-.branch-value {
+.perm-toolbar {
+  justify-content: flex-end;
+  margin-bottom: var(--bs-space-2);
+}
+
+.perm-toolbar .field-tip {
   flex: 1;
-}
-
-.perm-list {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-2);
-}
-
-.perm-row {
-  display: flex;
-  align-items: center;
-  gap: var(--bs-space-2);
-}
-
-.perm-key {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--bs-typography-font-size-xs);
-  color: var(--bs-color-fg-default);
-}
-
-.perm-add {
-  display: flex;
-  align-items: center;
-  gap: var(--bs-space-2);
-  flex-wrap: wrap;
-}
-
-.perm-key-input {
-  width: 140px;
-}
-
-.perm-value-select {
-  width: 110px;
-}
-
-.drawer-footer {
-  display: flex;
-  justify-content: space-between;
 }
 </style>

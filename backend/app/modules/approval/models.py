@@ -90,6 +90,15 @@ class ApprovalNode(BaseModel):
     field_permissions: Mapped[str | None] = mapped_column(
         Text, nullable=True, comment="节点字段权限 JSON：{字段key: editable|viewonly|hidden}"
     )
+    field_node_required: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="当前节点可编辑字段必填 JSON"
+    )
+    field_must_modify: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="当前节点可编辑字段必改 JSON"
+    )
+    notification_config: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="节点邮件/申请人通知配置 JSON"
+    )
 
 
 class ApprovalInstance(BaseModel):

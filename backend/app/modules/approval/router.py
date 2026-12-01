@@ -191,6 +191,10 @@ def approve(
 ):
     comment = body.comment if body else ""
     signature = body.comment_signature if body else ""
+    if body and body.form_data is not None:
+        from app.modules.oa import service as oa_service
+
+        oa_service.update_form_data_at_task(db, task_id, user, body.form_data)
     inst = service.approve(db, task_id, user, comment, signature)
     record(db, user_id=user.id, module="approval", action="approve", biz_type=inst.biz_type, biz_id=inst.biz_id,
            detail={"taskId": task_id, "comment": comment, "signed": bool(signature)})

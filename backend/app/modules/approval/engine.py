@@ -18,7 +18,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.common.events import (
@@ -41,10 +41,11 @@ from app.modules.approval.models import (
     ApprovalRecord,
     ApprovalTask,
 )
+from app.modules.approval.notifications import notify_node
 from app.modules.auth.models import User
 
 # 组织审批人类型：按发起人部门任职解析（approver_value 转为兜底角色 code，可空）
-ORG_APPROVER_TYPES = ("DEPT_LEADER", "PARENT_DEPT_LEADER", "SUPERVISOR_CHAIN")
+ORG_APPROVER_TYPES = ("DEPT_LEADER", "DEPT_LEADER_SPECIFIC", "PARENT_DEPT_LEADER", "SUPERVISOR_CHAIN")
 
 # 表单字段审批人类型（F6）：approver_value 是**流程变量名**，值从 instance.variables 取。
 # 解决"审批人每单不同"的场景（门户访客预约的被访人），因为 USER/ROLE 是流程定义里写死的，
@@ -112,6 +113,13 @@ def _resolve_org_assignees(db: Session, node: ApprovalNode, initiator_id: int) -
     """
     if not initiator_id:
         return [], ["缺少发起人，无法解析组织审批人"]
+    if node.approver_type == "DEPT_LEADER_SPECIFIC":
+        raw = str(node.approver_value or "").strip()
+        if not raw.isdigit():
+            return [], ["未配置指定部门负责人"]
+        ids = org.dept_leader_ids(db, int(raw), exclude_user_id=initiator_id)
+        users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids))).all()}
+        return [users[i] for i in ids if i in users], [] if ids else ["指定部门无可用负责人"]
     dept_id = org.primary_dept_id(db, initiator_id)
     if not dept_id:
         return [], ["发起人未设置主部门任职"]
@@ -199,6 +207,11 @@ def _resolve_assignees(
     USER=用户ID，ROLE=角色code（逗号分隔多人）；组织类型按发起人部门任职解析；
     FORM_* 类型按流程变量（instance.variables）解析。
     """
+    if node.approver_type == "INITIATOR":
+        user = db.get(User, initiator_id)
+        if user and not user.deleted and user.status == "enabled":
+            return [user], []
+        return [], ["发起人账号不存在或已停用"]
     if node.approver_type in ORG_APPROVER_TYPES:
         return _resolve_org_assignees(db, node, initiator_id)
     if node.approver_type in FORM_APPROVER_TYPES:
@@ -226,8 +239,8 @@ def _resolve_with_fallback(
     """
     variables = parse_json(instance.variables, {})
     assignees, notes = _resolve_assignees(db, node, instance.initiator_id, variables)
-    if node.approver_type in FORM_APPROVER_TYPES:
-        # 表单变量没解析出审批人：写时间线并跳过本节点（不卡死流程，也不硬失败提交）
+    if node.approver_type in FORM_APPROVER_TYPES + ("DEPT_LEADER_SPECIFIC", "INITIATOR"):
+        # 表单变量/指定部门/发起人没解析出审批人：写时间线并跳过本节点
         if not assignees:
             _record(
                 db,
@@ -343,6 +356,54 @@ def _touch_current(instance: ApprovalInstance, seq: int | None) -> None:
     instance.update_time = datetime.now()
 
 
+def _dedupe_assignees(
+    db: Session, instance: ApprovalInstance, node: ApprovalNode, assignees: list[User]
+) -> list[User]:
+    mode = str(_options_of(db, instance).get("duplicateApproverMode") or "every_node")
+    if mode == "every_node" or not assignees:
+        return assignees
+    stmt = select(ApprovalRecord.operator_id).where(
+        ApprovalRecord.instance_id == instance.id,
+        ApprovalRecord.action == "agree",
+        ApprovalRecord.seq < node.seq,
+        ApprovalRecord.deleted == 0,
+    )
+    if mode == "consecutive_only":
+        previous = db.scalar(
+            select(func.max(ApprovalRecord.seq)).where(
+                ApprovalRecord.instance_id == instance.id,
+                ApprovalRecord.action == "agree",
+                ApprovalRecord.seq < node.seq,
+                ApprovalRecord.deleted == 0,
+            )
+        )
+        stmt = stmt.where(ApprovalRecord.seq == previous)
+    used = set(db.scalars(stmt).all())
+    return [user for user in assignees if user.id not in used]
+
+
+def _empty_node_assignees(
+    db: Session, instance: ApprovalInstance, node: ApprovalNode
+) -> list[User] | None:
+    options = _options_of(db, instance)
+    prefix = "handler" if node.node_type == "executor" else "approver"
+    action = str(options.get(f"{prefix}EmptyAction") or "auto_approve")
+    if action == "transfer":
+        user = db.get(User, int(options.get(f"{prefix}EmptyTransferUserId") or 0))
+        if user and not user.deleted and user.status == "enabled":
+            return [user]
+    if action == "admin_handover":
+        admins = db.scalars(
+            select(User)
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(Role.code == "super", User.deleted == 0, User.status == "enabled", UserRole.deleted == 0)
+        ).unique().all()
+        if admins:
+            return list(admins)
+    return None
+
+
 def _walk(db: Session, instance: ApprovalInstance, nodes: list[ApprovalNode], seq: int | None, operator: User) -> None:
     """从 seq 起推进流程：condition 路由 / cc 落抄送 / approval 建待办；走到末端则实例通过。"""
     by_seq = {n.seq: n for n in nodes}
@@ -381,11 +442,13 @@ def _walk(db: Session, instance: ApprovalInstance, nodes: list[ApprovalNode], se
             continue
         # approval / executor 节点
         assignees = _resolve_with_fallback(db, instance, node, operator)
-        if assignees is None:  # 组织类型解析失败且无兜底角色：节点自动通过，不卡死流程
+        if not assignees:
+            assignees = _empty_node_assignees(db, instance, node)
+        if assignees:
+            assignees = _dedupe_assignees(db, instance, node, assignees)
+        if not assignees:
             seq = route_from(nodes, seq, variables)
             continue
-        if not assignees:
-            raise BizException(R.GENERIC_PARAM, f"节点「{node.node_name or node.seq}」未配置可用审批人")
         is_executor = node.node_type == "executor"
         task_type = "executor" if is_executor else "approval"
         node_name = node.node_name or (f"办理{node.seq}" if is_executor else f"第{node.seq}节点")
@@ -422,6 +485,7 @@ def _walk(db: Session, instance: ApprovalInstance, nodes: list[ApprovalNode], se
                     )
                 )
                 _emit_todo(db, instance, u, node_name, operator.id)
+        notify_node(db, instance, node, assignees, trigger="on_enter")
         _touch_current(instance, seq)
         db.flush()  # autoflush=False：同事务内后续查询要能看到新待办
         return
@@ -621,6 +685,13 @@ def approve(db: Session, task_id: int, user: User, comment: str = "", signature:
 
     db.flush()  # autoflush=False：先把状态变更落库，节点完成判定才看得到
     if _node_finished(db, instance.id, task.seq):
+        if node:
+            acted_users = db.scalars(
+                select(User)
+                .join(ApprovalTask, ApprovalTask.assignee_id == User.id)
+                .where(ApprovalTask.instance_id == instance.id, ApprovalTask.seq == task.seq)
+            ).unique().all()
+            notify_node(db, instance, node, list(acted_users), trigger="on_complete")
         variables = parse_json(instance.variables, {})
         _walk(db, instance, nodes, route_from(nodes, task.seq, variables), user)
     else:
@@ -629,11 +700,11 @@ def approve(db: Session, task_id: int, user: User, comment: str = "", signature:
 
 
 def reject(db: Session, task_id: int, user: User, comment: str, signature: str = "") -> ApprovalInstance:
-    if not (comment or "").strip():
-        raise BizException(R.APPROVAL_COMMENT_REQUIRED)
     task = _get_open_task(db, task_id, user)
     instance, nodes = _load_running(db, task)
     options = _options_of(db, instance)
+    if options.get("commentRejectRequired", True) and not (comment or "").strip():
+        raise BizException(R.APPROVAL_COMMENT_REQUIRED)
     node = _node_config(nodes, task.seq)
     if not (node and node.node_type == "executor") and options.get("commentSignRequired"):
         if not (signature or "").strip():
@@ -759,6 +830,8 @@ def add_sign(db: Session, task_id: int, user: User, approver: User, comment: str
 def transfer(db: Session, task_id: int, user: User, to_user: User, comment: str = "") -> ApprovalInstance:
     task = _get_open_task(db, task_id, user)
     instance, _ = _load_running(db, task)
+    if _options_of(db, instance).get("allowTransfer") is False:
+        raise BizException(R.GENERIC_PARAM, "该流程未开启转办")
     if to_user.id == user.id:
         raise BizException(R.GENERIC_PARAM, "不能转办给自己")
     task.status = "transferred"

@@ -268,6 +268,7 @@ onMounted(() => void aiCaps.ensureLoaded())
         ref="rendererRef"
         v-model="formData"
         :fields="currentForm.fields ?? []"
+        :sections="currentForm.sections ?? []"
       />
     </div>
     <template #footer>
@@ -375,7 +376,7 @@ onMounted(() => void aiCaps.ensureLoaded())
 }
 
 .apply-body {
-  max-width: var(--bs-layout-form-max-width);
+  max-width: var(--bs-layout-content-max-width);
   margin: 0 auto;
   width: 100%;
 }

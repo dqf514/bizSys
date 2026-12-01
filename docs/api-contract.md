@@ -2374,3 +2374,74 @@ API 函数 `getRevenueBoard(params)` / `getRevenueCaliber()` / `exportRevenue(pa
 |---|---|---|
 | 62006 | `OA_WORK_APPLY_INVALID_STATE` | 当前作业申请状态不允许该操作 |
 | 62007 | `OA_WORK_APPLY_NOT_FOUND` | 作业申请单不存在 |
+
+
+## 0.15.0 TPCworkflow OA 表单与流程能力对齐
+
+### 1. 表单 schema 与控件
+
+`oa_form.schema_json` / `oa_instance.schema_json` 保持 `fields[]` 并增加 `sections[]`，历史只有
+`fields` 的快照自动归入 `section_1`。字段新增可选键：`id` / `sectionId` / `visible` / `printable` /
+`readonly` / `props`；`span` 同时兼容旧数值 `12|24` 与 `{desktop,mobile,tablet}`。
+
+设计器提供 TPCworkflow 32 类控件及 `resource` / `attendance` / `hr_ref` 3 类业务扩展。既有类型名不变；
+TPC 的 `input` → `text`、`date_range` → `daterange`、`checkbox_group` → `checkbox`、
+`user_picker` → `user`、`attachment` → `file`、`detail` → `table`。选项源 `optionsSource` 支持
+`manual` / `dict` / `option_set`，配置表编码位于 `props.optionSetCode`。金额值支持历史数字及
+`{currency,amount,exchange_rate,rmb_amount}`，服务端按原币金额 × 汇率重算 `rmb_amount`。
+
+表单另含 `print`：`enabled/pageSize/orientation/marginMm/showTitle/showDescription/showInitiator/showPrintTime/showApprovalHistory`，设计器提供桌面/移动预览与打印设置，流程包同步导入导出。公式支持 `ROUND(expr,digits)`；关联申请单按 `relatedFormKeys` 过滤且只检索本人或相关流程可见单据。
+
+### 2. OA 附件
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/oa/attachment-policy` | `oa:apply` | 文件类型、单文件大小与 `accept` 提示 |
+| POST | `/oa/attachments` | `oa:apply` | multipart `file`；`imageOnly=true` 时只允许图片 |
+| GET | `/oa/attachments/{id}` | 登录 + 附件权限 | 上传人、申请人、当前/历史节点处理人、抄送人或 OA 管理员可下载 |
+| DELETE | `/oa/attachments/{id}` | `oa:apply` | 仅上传人删除尚未绑定单据的附件 |
+
+上传返回 `{id,name,url,size,contentType,instanceId}`，`file` / `image` / `smart_receipt` 字段保存该对象数组。
+历史 URL 字符串数组仍兼容。发起或节点编辑时，服务端验证附件属于当前用户且未绑定其他单据，然后绑定到
+`oa_instance`；文件存于 `uploads/oa/<uuid>.<ext>`，下载带 `nosniff`，仅图片/PDF 可内联显示。
+
+### 3. 控件配置表
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET / POST | `/oa/record-sets` | 读取 `oa:apply`；创建 `oa:admin:design` | 配置表与列定义 |
+| PUT / DELETE | `/oa/record-sets/{id}` | `oa:admin:design` | 修改/逻辑删除配置表 |
+| GET | `/oa/record-sets/{key}/records` | `oa:apply` | `includeCompany` / `includePersonal`；个人记录始终只返回本人 |
+| POST | `/oa/record-sets/{key}/records` | `oa:apply` | 新增或更新本人记录 |
+| POST | `/oa/record-sets/{key}/company-records` | `oa:admin:design` | 新增或更新公司记录 |
+| DELETE | `/oa/record-sets/records/{id}` | `oa:apply` | 本人记录可删；管理员可删公司记录 |
+
+配置表 `dataScope` 为 `mixed` / `company` / `personal`。提交表单时，个人配置值按 TPC 语义沉淀到本人记录。
+
+### 4. 流水号、票据与公共日历
+
+`serial_no` 的 `props.serial` 支持 `prefix/suffix/datePart/separator/seqDigits/resetCycle/scope/pattern`。
+正式提交时由 `oa_serial_counter` 行锁递增，忽略客户端伪造值；支持 `YYYY/MM/DD/YYYYMMDD/YYYYMM/SEQ/SEQ:n`。
+
+- `POST /oa/ai-recognize-receipt`（`oa:apply`，feature `oa_receipt_ocr`）：`{attachmentId,fieldHints[]}` →
+  `{fields,source,attachmentId}`。仅返回草稿，前端人工确认后才按映射回填；不自动写业务字段。
+- `GET /oa/calendar-events?formKeys=auto&includeRunning=false`（`oa:apply`）：只返回当前用户有权查看的、
+  设计器标记 `props.syncToCalendar=true` 的日期/日期区间事项。
+
+### 5. 流程定义与节点改单
+
+`approverType` 新增 `INITIATOR`（发起人本人）与 `DEPT_LEADER_SPECIFIC`（`approverValue` 为部门 id）。
+节点新增 JSON 字段：`fieldNodeRequired`、`fieldMustModify`、`notificationConfig`，流程包导入导出同步保留。
+`options` 新增 `commentRejectRequired`、`allowTransfer`、`approverEmptyAction` / `handlerEmptyAction`
+（`auto_approve|transfer|admin_handover`）、对应 `*TransferUserId` 与 `duplicateApproverMode`
+（`every_node|consecutive_only|first_only`）。
+
+`GET /oa/instances/{id}` 增加 `fieldNodeRequired` / `fieldMustModify`。`POST /approval/tasks/{id}/approve`
+可额外提交 `{formData}`：仅当前待办节点声明为 `editable` 的字段允许变更；服务端重新检查节点必填/必改、
+字段类型、附件归属与公式，更新 `oa_instance.form_data`、审批快照及流程变量，并追加 `edit` 时间线。
+隐藏/只读字段沿用原值，不能通过直调接口绕过。
+
+### 6. 迁移与清库
+
+当前 head：`ni2b3c4d5e6_oa_tpc_form_parity.py`（新增 4 张 OA 表及 3 个审批节点 JSON 列）。
+新增 OA 表已加入 `maintenance/service.py::_PURGE_TABLES`；迁移前必须备份。

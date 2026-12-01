@@ -13,6 +13,7 @@ import {
   ElBreadcrumb,
   ElBreadcrumbItem,
   ElButton,
+  ElCalendar,
   ElCard,
   ElCheckbox,
   ElCheckboxGroup,
@@ -56,6 +57,7 @@ import {
   ElTableColumn,
   ElTabs,
   ElTag,
+  ElTimePicker,
   ElTimeline,
   ElTimelineItem,
   ElTooltip,
@@ -70,6 +72,7 @@ import 'element-plus/es/components/badge/style/css'
 import 'element-plus/es/components/breadcrumb/style/css'
 import 'element-plus/es/components/breadcrumb-item/style/css'
 import 'element-plus/es/components/button/style/css'
+import 'element-plus/es/components/calendar/style/css'
 import 'element-plus/es/components/card/style/css'
 import 'element-plus/es/components/checkbox/style/css'
 import 'element-plus/es/components/checkbox-group/style/css'
@@ -112,6 +115,7 @@ import 'element-plus/es/components/table/style/css'
 import 'element-plus/es/components/table-column/style/css'
 import 'element-plus/es/components/tabs/style/css'
 import 'element-plus/es/components/tag/style/css'
+import 'element-plus/es/components/time-picker/style/css'
 import 'element-plus/es/components/timeline/style/css'
 import 'element-plus/es/components/timeline-item/style/css'
 import 'element-plus/es/components/tooltip/style/css'
@@ -130,6 +134,7 @@ const components: Component[] = [
   ElBreadcrumb,
   ElBreadcrumbItem,
   ElButton,
+  ElCalendar,
   ElCard,
   ElCheckbox,
   ElCheckboxGroup,
@@ -172,6 +177,7 @@ const components: Component[] = [
   ElTableColumn,
   ElTabs,
   ElTag,
+  ElTimePicker,
   ElTimeline,
   ElTimelineItem,
   ElTooltip,

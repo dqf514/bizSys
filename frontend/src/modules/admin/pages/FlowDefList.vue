@@ -9,7 +9,7 @@ import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue
 import FlowChainDesigner from '@/components/flow/FlowChainDesigner.vue'
 import OaFormPanel from '@/modules/admin/components/OaFormPanel.vue'
 import { isOrgApproverType, normalizeNode, validateFlowNodes, type FlowNodeRow } from '@/components/flow/flowModel'
-import { listFlowDefs, createFlowDef, updateFlowDef, deleteFlowDef, listRoles, listUsers } from '@/api/admin'
+import { listFlowDefs, createFlowDef, updateFlowDef, deleteFlowDef, listRoles, listUsers, listDepts } from '@/api/admin'
 import { listOaForms } from '@/api/oa'
 import { aiSuggestFlow, previewFlow, type FlowSuggestResult } from '@/api/approval'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
@@ -20,6 +20,7 @@ import type {
   FlowGraphData,
   FlowNode,
   FlowNodeType,
+  OaField,
 } from '@/api/types'
 
 defineOptions({ name: 'FlowDefList' })
@@ -46,6 +47,9 @@ const filteredItems = computed(() => {
 })
 /** flowDefinitionId → 绑定的 OA 表单名（绑定信息反查） */
 const boundForms = ref<Map<number, string[]>>(new Map())
+const oaForms = ref<Awaited<ReturnType<typeof listOaForms>>>([])
+const designerFields = ref<OaField[]>([])
+const deptOptions = ref<{ id: number; name: string }[]>([])
 
 async function load() {
   loading.value = true
@@ -62,6 +66,7 @@ async function load() {
 async function loadBoundForms() {
   try {
     const forms = await listOaForms()
+    oaForms.value = forms
     const m = new Map<number, string[]>()
     for (const f of forms) {
       if (!f.flowDefinitionId) continue
@@ -73,9 +78,16 @@ async function loadBoundForms() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   void load()
   void loadBoundForms()
+  try {
+    const rows = await listDepts()
+    const list = Array.isArray(rows) ? rows : ((rows as { items?: unknown[] }).items ?? [])
+    deptOptions.value = (list as { id: number; name: string }[]).map((dept) => ({ id: dept.id, name: dept.name }))
+  } catch {
+    deptOptions.value = []
+  }
 })
 
 const dialogVisible = ref(false)
@@ -110,9 +122,16 @@ const OPTION_KEYS: (keyof FlowDefinitionOptions)[] = [
   'executorCanModify',
   'allowProxySubmit',
   'detailTablePermission',
+  'commentRejectRequired',
+  'allowTransfer',
 ]
 
-const variableKeys = computed(() => form.variables.map((v) => v.key.trim()).filter(Boolean))
+const variableKeys = computed(() => [
+  ...new Set([
+    ...form.variables.map((v) => v.key.trim()).filter(Boolean),
+    ...designerFields.value.filter((field) => field.exposeVariable).map((field) => field.key),
+  ]),
+])
 
 function addVariable() {
   form.variables.push({ key: '', label: '' })
@@ -187,7 +206,8 @@ function openCreate() {
     variables: [],
     options: {},
   })
-  mode.value = 'simple'
+  designerFields.value = []
+  mode.value = 'chain'
   dialogVisible.value = true
   void loadApprovers()
 }
@@ -212,8 +232,11 @@ function openEdit(row: FlowDef) {
     options: { ...(row.options ?? {}) },
   })
   if (!form.nodes.length) form.nodes.push(blankNode(1))
+  designerFields.value = oaForms.value
+    .filter((item) => item.flowDefinitionId === row.id)
+    .flatMap((item) => item.fields ?? [])
   // 含条件/抄送节点的定义只能竖链模式编辑（简易表格无法表达分支）
-  mode.value = hasAdvancedNodes() ? 'chain' : 'simple'
+  mode.value = row.bizType === 'oa' || hasAdvancedNodes() ? 'chain' : 'simple'
   dialogVisible.value = true
   void loadApprovers()
 }
@@ -308,11 +331,14 @@ async function save() {
   try {
     const payload: Record<string, unknown> = {
       code: form.code,
-      variablesSchema: Object.fromEntries(
-        form.variables
+      variablesSchema: Object.fromEntries([
+        ...form.variables
           .filter((v) => v.key.trim())
-          .map((v) => [v.key.trim(), { type: 'string', label: v.label || v.key.trim() }]),
-      ),
+          .map((v) => [v.key.trim(), { type: 'string', label: v.label || v.key.trim() }] as const),
+        ...designerFields.value
+          .filter((field) => field.exposeVariable)
+          .map((field) => [field.key, { type: field.type, label: field.label }] as const),
+      ]),
       name: form.name,
       bizType: form.bizType,
       enabled: form.enabled,
@@ -330,6 +356,11 @@ async function save() {
         defaultSeq: n.nodeType === 'condition' ? n.defaultSeq : null,
         fieldPermissions:
           n.fieldPermissions && Object.keys(n.fieldPermissions).length ? { ...n.fieldPermissions } : null,
+        fieldNodeRequired:
+          n.fieldNodeRequired && Object.keys(n.fieldNodeRequired).length ? { ...n.fieldNodeRequired } : null,
+        fieldMustModify:
+          n.fieldMustModify && Object.keys(n.fieldMustModify).length ? { ...n.fieldMustModify } : null,
+        notificationConfig: n.notificationConfig ?? null,
       })),
     }
     // 竖链模式：由节点行自动生成 LogicFlow 兼容图（自动纵向布局）随节点行一并提交
@@ -639,6 +670,8 @@ function onDefAction(key: string, row: FlowDef) {
           :user-options="userOptions"
           :role-options="roleOptions"
           :variable-keys="variableKeys"
+          :fields="designerFields"
+          :dept-options="deptOptions"
         />
       </el-form-item>
 
@@ -664,10 +697,39 @@ function onDefAction(key: string, row: FlowDef) {
             <span class="option-label">{{ t(`admin.flow.option.${key}`) }}</span>
             <el-switch
               :model-value="Boolean(form.options[key])"
-              @update:model-value="form.options[key] = Boolean($event)"
+              @update:model-value="(form.options as Record<string, unknown>)[key] = Boolean($event)"
             />
           </div>
           <div class="field-tip">{{ t('admin.flow.optionsTip') }}</div>
+        </div>
+      </el-form-item>
+
+      <el-form-item :label="t('admin.flow.advancedOptions')">
+        <div class="option-list">
+          <div v-for="kind in (['approver', 'handler'] as const)" :key="kind" class="advanced-option-row">
+            <span class="option-label">{{ t(`admin.flow.empty.${kind}`) }}</span>
+            <el-select v-model="form.options[`${kind}EmptyAction`]">
+              <el-option :label="t('admin.flow.emptyAutoApprove')" value="auto_approve" />
+              <el-option :label="t('admin.flow.emptyTransfer')" value="transfer" />
+              <el-option :label="t('admin.flow.emptyAdmin')" value="admin_handover" />
+            </el-select>
+            <el-select
+              v-if="form.options[`${kind}EmptyAction`] === 'transfer'"
+              v-model="form.options[`${kind}EmptyTransferUserId`]"
+              filterable
+              :placeholder="t('admin.flow.approverUser')"
+            >
+              <el-option v-for="user in userOptions" :key="user.id" :value="user.id" :label="user.name" />
+            </el-select>
+          </div>
+          <div class="advanced-option-row">
+            <span class="option-label">{{ t('admin.flow.duplicateMode') }}</span>
+            <el-select v-model="form.options.duplicateApproverMode">
+              <el-option :label="t('admin.flow.duplicateEvery')" value="every_node" />
+              <el-option :label="t('admin.flow.duplicateConsecutive')" value="consecutive_only" />
+              <el-option :label="t('admin.flow.duplicateFirst')" value="first_only" />
+            </el-select>
+          </div>
         </div>
       </el-form-item>
     </el-form>
@@ -776,6 +838,17 @@ function onDefAction(key: string, row: FlowDef) {
 .option-label {
   font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-default);
+}
+
+.advanced-option-row {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
+}
+
+.advanced-option-row .option-label {
+  width: 150px;
+  flex: none;
 }
 
 .node-chain {

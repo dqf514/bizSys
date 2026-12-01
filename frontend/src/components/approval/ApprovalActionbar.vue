@@ -18,6 +18,8 @@ const props = withDefaults(
     task: ApprovalTask
     canAct?: boolean
     canWithdraw?: boolean
+    formData?: Record<string, unknown>
+    validateForm?: () => Promise<boolean>
   }>(),
   {
     // Boolean props 未传值时默认为 false —— 这里必须显式给 true，
@@ -52,6 +54,8 @@ const commentSignRequired = computed(
   () => props.task.commentSignRequired === true && !isExecutor.value,
 )
 const allowAddSign = computed(() => props.task.allowAddSign !== false)
+const allowTransfer = computed(() => props.task.allowTransfer !== false)
+const rejectCommentRequired = computed(() => props.task.commentRejectRequired !== false)
 
 async function loadUsers() {
   if (userOptions.value.length) return
@@ -65,8 +69,8 @@ async function loadUsers() {
 }
 
 async function act(kind: 'agree' | 'reject') {
-  // 驳回意见恒为必填；流程配置「审批意见必填」时通过也必须填
-  if (kind === 'reject' && !comment.value.trim()) {
+  if (props.validateForm && !(await props.validateForm())) return
+  if (kind === 'reject' && rejectCommentRequired.value && !comment.value.trim()) {
     ElMessage.warning(t('approval.approval.commentRequired'))
     return
   }
@@ -80,7 +84,7 @@ async function act(kind: 'agree' | 'reject') {
   }
   loading.value = true
   try {
-    if (kind === 'agree') await approveTask(props.task.id, comment.value, signature.value)
+    if (kind === 'agree') await approveTask(props.task.id, comment.value, signature.value, props.formData)
     else await rejectTask(props.task.id, comment.value, signature.value)
     ElMessage.success(t('common.message.submitSuccess'))
     comment.value = ''
@@ -195,7 +199,7 @@ defineExpose({ setComment })
         <el-button type="danger" :loading="loading" @click="act('reject')">
           {{ t('approval.approval.reject') }}
         </el-button>
-        <el-button @click="openTransfer">{{ t('approval.approval.transfer') }}</el-button>
+        <el-button v-if="allowTransfer" @click="openTransfer">{{ t('approval.approval.transfer') }}</el-button>
         <el-button v-if="allowAddSign" @click="openAddSign">
           {{ t('approval.approval.addSign') }}
         </el-button>

@@ -11,6 +11,7 @@ class CommentIn(CamelModel):
     comment: str = Field("", max_length=500)
     #: E1：审批意见签名（企微「审批意见需签名」）—— data:image/png;base64 画布快照
     comment_signature: str = Field("", max_length=400000)
+    form_data: dict[str, Any] | None = None
 
 
 class TransferIn(CamelModel):
@@ -41,7 +42,7 @@ class NodeIn(CamelModel):
     sign_mode: str = Field("or", pattern="^(or|and|sequential)$")
     approver_type: str = Field(
         "USER",
-        pattern="^(USER|ROLE|DEPT_LEADER|PARENT_DEPT_LEADER|SUPERVISOR_CHAIN|FORM_USER|FORM_ROLE|FORM_DEPT_LEADER)$",
+        pattern="^(USER|ROLE|INITIATOR|DEPT_LEADER|DEPT_LEADER_SPECIFIC|PARENT_DEPT_LEADER|SUPERVISOR_CHAIN|FORM_USER|FORM_ROLE|FORM_DEPT_LEADER)$",
     )
     approver_value: str = Field(
         "", max_length=64, description="审批人取值：USER=用户ID，ROLE=角色code，FORM_*=流程变量名"
@@ -53,6 +54,9 @@ class NodeIn(CamelModel):
     field_permissions: dict[str, str] | None = Field(
         None, description="该节点对表单字段的权限：{字段key: editable|viewonly|hidden}"
     )
+    field_node_required: dict[str, bool] | None = None
+    field_must_modify: dict[str, bool] | None = None
+    notification_config: dict[str, Any] | None = None
 
 
 class DefinitionIn(CamelModel):

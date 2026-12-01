@@ -46,11 +46,16 @@ export function getInstance(instanceId: number) {
   })
 }
 
-export function approveTask(taskId: number, comment: string, commentSignature = '') {
+export function approveTask(
+  taskId: number,
+  comment: string,
+  commentSignature = '',
+  formData?: Record<string, unknown>,
+) {
   return request<void>({
     url: `/approval/tasks/${taskId}/approve`,
     method: 'post',
-    data: { comment, commentSignature },
+    data: { comment, commentSignature, formData },
   })
 }
 

@@ -12,6 +12,7 @@ import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import FormDesigner from '@/modules/oa/components/FormDesigner.vue'
+import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
 import { useDict } from '@/composables/useDict'
 import {
   clearOaFormDesignDraft,
@@ -34,7 +35,7 @@ import {
   type OaFormPayload,
 } from '@/api/oa'
 import { listDepts, listRoles, userOptions } from '@/api/admin'
-import type { OaField, OaFieldType, OaFlowDefOption, OaForm, OaFormScope } from '@/api/types'
+import type { OaField, OaFieldType, OaFlowDefOption, OaForm, OaFormScope, OaFormSection, OaPrintConfig } from '@/api/types'
 
 defineOptions({ name: 'OaFormPanel' })
 
@@ -101,11 +102,15 @@ function categoryLabel(c: string) {
 }
 
 /* ---------- 新建/编辑（全屏设计器） ---------- */
-const OPTION_TYPES: OaFieldType[] = ['select', 'radio', 'checkbox']
+const OPTION_TYPES: OaFieldType[] = ['select', 'multi_select', 'radio', 'checkbox']
+const LAYOUT_TYPES: OaFieldType[] = ['divider', 'text_block', 'section_title', 'leave_calendar']
 
 const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const saving = ref(false)
+const designerTab = ref<'form' | 'preview' | 'print'>('form')
+const previewDevice = ref<'desktop' | 'mobile'>('desktop')
+const previewData = ref<Record<string, unknown>>({})
 
 const form = reactive({
   key: '',
@@ -116,6 +121,11 @@ const form = reactive({
   description: '',
   flowDefinitionId: null as number | null,
   fields: [] as OaField[],
+  sections: [{ id: 'section_1', title: '', collapsed: false }] as OaFormSection[],
+  print: {
+    enabled: true, pageSize: 'A4', orientation: 'portrait', marginMm: 12,
+    showTitle: true, showDescription: true, showInitiator: true, showPrintTime: true, showApprovalHistory: true,
+  } as OaPrintConfig,
   scope: { depts: [], roles: [], users: [] } as OaFormScope,
 })
 
@@ -179,7 +189,7 @@ function snapshotMeta(): OaFormDesignDraftMeta {
 function persistDraft() {
   saveTimer = null
   if (!dialogVisible.value) return
-  if (writeOaFormDesignDraft(draftKey.value, { meta: snapshotMeta(), fields: form.fields, savedAt: Date.now() })) {
+  if (writeOaFormDesignDraft(draftKey.value, { meta: snapshotMeta(), fields: form.fields, sections: form.sections, print: form.print, savedAt: Date.now() })) {
     savedAt.value = hhmmss(new Date())
   }
 }
@@ -224,6 +234,8 @@ async function promptDraftIfAny(key: string): Promise<'restored' | 'fresh'> {
     )
     Object.assign(form, draft.meta, {
       fields: draft.fields,
+      sections: draft.sections ?? [{ id: 'section_1', title: '', collapsed: false }],
+      print: draft.print ?? form.print,
       scope: draft.meta.scope
         ? { depts: [...(draft.meta.scope.depts ?? [])], roles: [...(draft.meta.scope.roles ?? [])], users: [...(draft.meta.scope.users ?? [])] }
         : { depts: [], roles: [], users: [] },
@@ -241,7 +253,9 @@ async function openCreate() {
   savedAt.value = ''
   Object.assign(form, {
     key: '', name: '', category: 'other', icon: 'Document', sort: 0, description: '',
-    flowDefinitionId: null, fields: [], scope: { depts: [], roles: [], users: [] },
+    flowDefinitionId: null, fields: [], sections: [{ id: 'section_1', title: '', collapsed: false }],
+    print: { enabled: true, pageSize: 'A4', orientation: 'portrait', marginMm: 12, showTitle: true, showDescription: true, showInitiator: true, showPrintTime: true, showApprovalHistory: true },
+    scope: { depts: [], roles: [], users: [] },
   })
   await promptDraftIfAny(oaFormDesignDraftKey(auth.user?.id, 'new'))
   dialogVisible.value = true
@@ -259,6 +273,8 @@ async function openEdit(row: OaForm) {
     description: row.description,
     flowDefinitionId: row.flowDefinitionId,
     fields: (row.fields ?? []).map((f) => ({ ...f, options: f.options ? [...f.options] : undefined })),
+    sections: row.sections?.length ? structuredClone(row.sections) : [{ id: 'section_1', title: '', collapsed: false }],
+    print: row.print ?? { enabled: true, pageSize: 'A4', orientation: 'portrait', marginMm: 12, showTitle: true, showDescription: true, showInitiator: true, showPrintTime: true, showApprovalHistory: true },
     scope: {
       depts: [...(row.scope?.depts ?? [])],
       roles: [...(row.scope?.roles ?? [])],
@@ -306,9 +322,10 @@ function validateForm(): string | null {
   if (!form.fields.length) return t('oa.design.fields')
   const keys = new Set<string>()
   for (const f of form.fields) {
+    if (!f.label.trim()) return `${t('oa.design.fieldLabel')}: ${f.key}`
+    if (LAYOUT_TYPES.includes(f.type)) continue
     if (!/^[a-z][a-z0-9_]*$/.test(f.key) || keys.has(f.key)) return `${t('oa.design.fieldKey')}: ${f.key}`
     keys.add(f.key)
-    if (!f.label.trim()) return `${t('oa.design.fieldLabel')}: ${f.key}`
     // 手工选项且未配级联时才强制要求选项；字典源需 dictType
     if (
       OPTION_TYPES.includes(f.type) &&
@@ -321,6 +338,10 @@ function validateForm(): string | null {
     if (OPTION_TYPES.includes(f.type) && f.optionsSource === 'dict' && !f.dictType?.trim()) {
       return `${t('oa.design.dictType')}: ${f.key}`
     }
+    if (OPTION_TYPES.includes(f.type) && f.optionsSource === 'option_set' && !f.props?.optionSetCode) {
+      return `${t('oa.design.recordSet')}: ${f.key}`
+    }
+    if (f.type === 'record_set' && !f.props?.recordSetCode) return `${t('oa.design.recordSet')}: ${f.key}`
     if (f.type === 'resource' && !f.resource) return `${t('oa.design.resourceType')}: ${f.key}`
     if (f.type === 'table' && !f.columns?.length) return `${t('oa.design.tableColumns')}: ${f.key}`
     if (f.type === 'formula' && !f.formula?.trim()) return `${t('oa.design.formulaExpr')}: ${f.key}`
@@ -345,32 +366,16 @@ async function save() {
     description: form.description,
     flowDefinitionId: form.flowDefinitionId,
     fields: form.fields.map((f) => ({
-      key: f.key,
-      label: f.label,
-      type: f.type,
+      ...f,
       required: Boolean(f.required),
       options: OPTION_TYPES.includes(f.type) ? f.options : undefined,
-      placeholder: f.placeholder || undefined,
-      maxlength: f.maxlength || undefined,
       exposeVariable: Boolean(f.exposeVariable),
-      span: f.span ?? undefined,
-      description: f.description || undefined,
-      defaultValue: f.defaultValue ?? undefined,
-      showWhen: f.showWhen ?? undefined,
-      requiredWhen: f.requiredWhen ?? undefined,
-      readonlyWhen: f.readonlyWhen ?? undefined,
       optionsSource: OPTION_TYPES.includes(f.type) ? (f.optionsSource ?? 'manual') : undefined,
-      dictType: f.dictType || undefined,
-      cascade: f.cascade ?? undefined,
-      resource: f.type === 'resource' ? f.resource || undefined : undefined,
-      mappings: f.type === 'resource' && f.mappings?.length ? f.mappings : undefined,
       columns: f.type === 'table' && f.columns?.length ? f.columns : undefined,
       formula: f.type === 'formula' ? f.formula || undefined : undefined,
-      refType:
-        f.type === 'attendance' || f.type === 'hr_ref' ? (f.refType || undefined) : undefined,
-      relatedFormKeys:
-        f.type === 'resource' && f.relatedFormKeys?.length ? f.relatedFormKeys : undefined,
     })),
+    sections: form.sections,
+    print: form.print,
     scope: {
       depts: form.scope.depts ?? [],
       roles: form.scope.roles ?? [],
@@ -489,6 +494,10 @@ async function doBindLatest(row: OaForm) {
 
 function gotoDesign() {
   if (form.flowDefinitionId) emit('goto-def', form.flowDefinitionId)
+}
+
+function printPreview() {
+  window.print()
 }
 </script>
 
@@ -654,7 +663,42 @@ function gotoDesign() {
           </div>
         </div>
 
-        <FormDesigner v-model:fields="form.fields" class="designer-main" />
+        <div class="designer-workspace-tabs">
+          <el-radio-group v-model="designerTab" size="small">
+            <el-radio-button value="form">{{ t('oa.design.fields') }}</el-radio-button>
+            <el-radio-button value="preview">{{ t('oa.design.preview') }}</el-radio-button>
+            <el-radio-button value="print">{{ t('oa.design.printSettings') }}</el-radio-button>
+          </el-radio-group>
+          <el-radio-group v-if="designerTab === 'preview'" v-model="previewDevice" size="small">
+            <el-radio-button value="desktop">{{ t('oa.design.desktop') }}</el-radio-button>
+            <el-radio-button value="mobile">{{ t('oa.design.mobile') }}</el-radio-button>
+          </el-radio-group>
+          <el-button v-if="designerTab === 'preview' && form.print.enabled" @click="printPreview">{{ t('oa.design.printPreview') }}</el-button>
+        </div>
+        <FormDesigner v-if="designerTab === 'form'" v-model:fields="form.fields" v-model:sections="form.sections" class="designer-main" />
+        <div v-else-if="designerTab === 'preview'" class="designer-main designer-preview" :class="{ 'is-mobile': previewDevice === 'mobile' }">
+          <FormRenderer v-model="previewData" :fields="form.fields" :sections="form.sections" :device="previewDevice" />
+        </div>
+        <div v-else class="designer-main print-settings">
+          <el-form label-position="top">
+            <el-form-item :label="t('oa.design.printEnabled')"><el-switch v-model="form.print.enabled" /></el-form-item>
+            <div class="print-grid">
+              <el-form-item :label="t('oa.design.printPaper')">
+                <el-select v-model="form.print.pageSize"><el-option value="A4" label="A4" /><el-option value="A3" label="A3" /></el-select>
+              </el-form-item>
+              <el-form-item :label="t('oa.design.printOrientation')">
+                <el-select v-model="form.print.orientation">
+                  <el-option :label="t('oa.design.printPortrait')" value="portrait" />
+                  <el-option :label="t('oa.design.printLandscape')" value="landscape" />
+                </el-select>
+              </el-form-item>
+              <el-form-item :label="t('oa.design.printMargin')"><el-input-number v-model="form.print.marginMm" :min="5" :max="30" /></el-form-item>
+            </div>
+            <el-form-item v-for="key in (['showTitle', 'showDescription', 'showInitiator', 'showPrintTime', 'showApprovalHistory'] as const)" :key="key" :label="t(`oa.design.${key}`)">
+              <el-switch v-model="form.print[key]" />
+            </el-form-item>
+          </el-form>
+        </div>
       </div>
     </el-dialog>
   </div>
@@ -752,6 +796,34 @@ function gotoDesign() {
   min-height: 0;
 }
 
+.designer-workspace-tabs {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--bs-space-2);
+  margin-bottom: var(--bs-space-2);
+}
+
+.designer-preview,
+.print-settings {
+  overflow-y: auto;
+  padding: var(--bs-space-4);
+  border: 1px solid var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-lg);
+  background: var(--bs-color-bg-surface);
+}
+
+.designer-preview.is-mobile {
+  max-width: 390px;
+  margin: 0 auto;
+}
+
+.print-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--bs-space-3);
+  max-width: var(--bs-layout-form-max-width);
+}
+
 .flow-bind {
   display: flex;
   gap: var(--bs-space-2);
@@ -780,4 +852,26 @@ function gotoDesign() {
   overflow: hidden;
   padding: var(--bs-space-3) var(--bs-space-4);
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .designer-preview,
+  .designer-preview * {
+    visibility: visible;
+  }
+
+  .designer-preview {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    border: 0;
+    background: var(--bs-color-bg-surface);
+  }
+}
+
 </style>

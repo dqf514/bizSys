@@ -20,7 +20,7 @@ import type {
 export const GRAPH_NODE_ID = (seq: number) => `n${seq}`
 
 /** 组织审批人类型：approverValue 可空（作为兜底角色 code），审批人按发起人部门任职解析 */
-export const ORG_APPROVER_TYPES: FlowApproverType[] = ['DEPT_LEADER', 'PARENT_DEPT_LEADER', 'SUPERVISOR_CHAIN']
+export const ORG_APPROVER_TYPES: FlowApproverType[] = ['DEPT_LEADER', 'DEPT_LEADER_SPECIFIC', 'PARENT_DEPT_LEADER', 'SUPERVISOR_CHAIN']
 
 export function isOrgApproverType(t?: string): boolean {
   return ORG_APPROVER_TYPES.includes(t as FlowApproverType)
@@ -47,6 +47,9 @@ export function normalizeNode(n: FlowNode): FlowNodeRow {
     branches: n.branches ?? null,
     defaultSeq: n.defaultSeq ?? null,
     fieldPermissions: n.fieldPermissions ?? null,
+    fieldNodeRequired: n.fieldNodeRequired ?? null,
+    fieldMustModify: n.fieldMustModify ?? null,
+    notificationConfig: n.notificationConfig ?? null,
   }
 }
 
@@ -72,6 +75,9 @@ export function toGraphNode(n: FlowNodeRow, x: number, y: number): FlowGraphNode
       approverName: n.approverName ?? '',
       chainLevels: n.chainLevels ?? null,
       fieldPermissions: n.fieldPermissions ?? null,
+      fieldNodeRequired: n.fieldNodeRequired ?? null,
+      fieldMustModify: n.fieldMustModify ?? null,
+      notificationConfig: n.notificationConfig ?? null,
       subtitle: nodeSubtitle(n),
     },
   }
@@ -179,6 +185,9 @@ export function deriveNodesFromGraph(graph: FlowGraphData): FlowNodeRow[] {
       branches: null,
       defaultSeq: null,
       fieldPermissions: (p.fieldPermissions as FlowFieldPermissions | null) ?? null,
+      fieldNodeRequired: (p.fieldNodeRequired as Record<string, boolean> | null) ?? null,
+      fieldMustModify: (p.fieldMustModify as Record<string, boolean> | null) ?? null,
+      notificationConfig: (p.notificationConfig as FlowNodeRow['notificationConfig']) ?? null,
     }
     if (nodeType === 'condition') {
       const branches: FlowBranch[] = []
@@ -249,7 +258,7 @@ export function validateFlowNodes(nodes: FlowNodeRow[]): string[] {
     // 组织类型审批人按发起人部门任职解析，approverValue 仅作兜底角色，可空
     if (
       (n.nodeType === 'approval' || n.nodeType === 'cc' || n.nodeType === 'executor') &&
-      !isOrgApproverType(n.approverType) &&
+      ((!isOrgApproverType(n.approverType) && n.approverType !== 'INITIATOR') || n.approverType === 'DEPT_LEADER_SPECIFIC') &&
       !String(n.approverValue ?? '').trim()
     ) {
       errors.push('admin.flow.errApprover')

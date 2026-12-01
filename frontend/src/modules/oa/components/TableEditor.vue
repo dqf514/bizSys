@@ -23,7 +23,12 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const COLUMN_TYPES: OaColumn['type'][] = ['text', 'textarea', 'number', 'money', 'date', 'select']
+const COLUMN_TYPES: OaColumn['type'][] = [
+  'text', 'textarea', 'number', 'phone', 'email', 'money', 'plain_amount',
+  'date', 'datetime', 'time', 'daterange', 'formula', 'serial_no',
+  'select', 'multi_select', 'radio', 'checkbox', 'switch',
+  'user', 'dept_picker', 'contact', 'record_set', 'file', 'image', 'smart_receipt', 'location',
+]
 
 /* ---------- 设计态：子列 ---------- */
 function addColumn() {
@@ -121,7 +126,7 @@ function setCell(idx: number, key: string, v: unknown) {
           v-for="ct in COLUMN_TYPES"
           :key="ct"
           :value="ct"
-          :label="t(`oa.columnType.${ct}`)"
+          :label="t(`oa.fieldType.${ct}`)"
         />
       </el-select>
       <el-checkbox
@@ -131,7 +136,7 @@ function setCell(idx: number, key: string, v: unknown) {
         {{ t('oa.design.columnRequired') }}
       </el-checkbox>
       <el-input
-        v-if="c.type === 'select'"
+        v-if="['select', 'multi_select', 'radio', 'checkbox'].includes(c.type)"
         :model-value="optionsText(c)"
         :placeholder="t('oa.design.columnOptions')"
         style="flex: 1; min-width: 90px"

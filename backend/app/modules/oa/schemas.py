@@ -29,6 +29,22 @@ FIELD_TYPES = (
     "location",
     "attendance",
     "hr_ref",
+    # TPCworkflow 完整控件集
+    "email",
+    "plain_amount",
+    "section_title",
+    "datetime",
+    "time",
+    "leave_calendar",
+    "serial_no",
+    "multi_select",
+    "switch",
+    "dept_picker",
+    "contact",
+    "record_set",
+    "image",
+    "smart_receipt",
+    "related_form",
 )
 # 可作为流程变量注入 instance.variables 的标量类型（条件分支用）
 # E1：checkbox（多选，条件用 contains）/ formula（公式列聚合）/ attendance（假勤原子，小时数）
@@ -43,10 +59,16 @@ EXPOSABLE_TYPES = (
     "user",
     "formula",
     "attendance",
+    "plain_amount",
+    "multi_select",
+    "switch",
+    "dept_picker",
+    "email",
+    "datetime",
 )
-OPTION_TYPES = ("select", "radio", "checkbox")
+OPTION_TYPES = ("select", "radio", "checkbox", "multi_select")
 # 布局控件：不占数据位（key 允许为空）
-LAYOUT_TYPES = ("divider", "text_block")
+LAYOUT_TYPES = ("divider", "text_block", "section_title", "leave_calendar")
 # 全站资源控件可选资源类型
 RESOURCE_TYPES = ("customer", "contract", "task", "report", "dept", "user", "oa_instance")
 # E1：假勤原子控件可取的原子类型（考勤 / 假期 / 补卡）
@@ -55,8 +77,10 @@ ATTENDANCE_REF_TYPES = ("attendance", "vacation", "punch")
 HR_REF_TYPES = ("onboard", "regular", "transfer", "resign")
 # 原子控件（假勤 / 人事）：值形如 {"kind": <原子类型>, "detail": "<摘要说明>"}
 ATOMIC_TYPES = ("attendance", "hr_ref")
-# 明细表子列可取类型
-COLUMN_TYPES = ("text", "textarea", "number", "money", "date", "select")
+# 明细表子列可取类型（与 TPC 一致：不允许嵌套明细、关联单和布局控件）
+COLUMN_TYPES = tuple(
+    t for t in FIELD_TYPES if t not in LAYOUT_TYPES + ("table", "related_form", "attendance", "hr_ref")
+)
 # 公式表达式允许的运算符
 FORMULA_OPS = ("+", "-", "*", "/")
 
@@ -142,6 +166,9 @@ class FormColumnIn(CamelModel):
     type: str = "text"
     options: list[str] = []
     required: bool = False
+    placeholder: str = ""
+    default_value: Any = None
+    props: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("type")
     @classmethod
@@ -152,16 +179,22 @@ class FormColumnIn(CamelModel):
 
 
 class FormFieldIn(CamelModel):
+    id: str = Field(default="", max_length=80)
     key: str = Field(default="", max_length=64, pattern=r"^([a-zA-Z_][a-zA-Z0-9_]*)?$")
     label: str = Field(min_length=1, max_length=64)
     type: str
+    section_id: str = Field(default="section_1", max_length=80)
     required: bool = False
+    visible: bool = True
+    printable: bool = True
+    readonly: bool = False
+    props: dict[str, Any] = Field(default_factory=dict)
     options: list[str] = []
     placeholder: str = ""
     maxlength: int | None = Field(None, ge=1, le=5000)
     expose_variable: bool = False
     # ---- 批次4 扩展（全部可选，存量 schema 向后兼容） ----
-    span: int | None = Field(None, ge=1, le=24)  # 栅格宽度（12=半行 / 24=整行）
+    span: int | dict[str, int] | None = None  # 旧版 12/24；TPC {desktop,mobile,tablet}
     description: str = Field(default="", max_length=255)  # 控件说明
     default_value: Any = None
     show_when: ConditionGroup | None = None  # 条件显示：不满足则隐藏（提交时忽略）
@@ -196,7 +229,7 @@ class FormFieldIn(CamelModel):
     @field_validator("options_source")
     @classmethod
     def _source_known(cls, v: str) -> str:
-        if v not in ("manual", "dict"):
+        if v not in ("manual", "dict", "option_set"):
             raise ValueError(f"未知选项数据源：{v}")
         return v
 
@@ -208,6 +241,13 @@ class FormFieldIn(CamelModel):
         return v
 
 
+class FormSectionIn(CamelModel):
+    id: str = Field(min_length=1, max_length=80)
+    title: str = Field(default="", max_length=128)
+    collapsed: bool = False
+    show_when: ConditionGroup | None = None
+
+
 class FormIn(CamelModel):
     key: str = Field(min_length=2, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
     name: str = Field(min_length=1, max_length=128)
@@ -216,6 +256,8 @@ class FormIn(CamelModel):
     sort: int = 0
     description: str = Field(default="", max_length=512)
     fields: list[FormFieldIn] = []
+    sections: list[FormSectionIn] = []
+    print_config: dict[str, Any] = Field(default_factory=dict, alias="print")
     flow_definition_id: int | None = None
     # E1：模板可见范围 {depts:[部门id或名称], roles:[角色code], users:[账号]}；空 = 全员可见
     scope: dict | None = None
@@ -245,3 +287,16 @@ class ReassignIn(CamelModel):
 class RestartIn(CamelModel):
     seq: int = Field(ge=1)
     comment: str = Field(default="", max_length=500)
+
+
+class RecordSetIn(CamelModel):
+    key: str = Field(min_length=2, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
+    name: str = Field(min_length=1, max_length=128)
+    columns: list[dict[str, Any]] = Field(default_factory=list)
+    data_scope: str = Field(default="mixed", pattern="^(mixed|company|personal)$")
+    status: str = Field(default="enabled", pattern="^(enabled|disabled)$")
+
+
+class RecordValueIn(CamelModel):
+    data: dict[str, Any] = Field(default_factory=dict)
+    row_code: str = Field(default="", max_length=64)

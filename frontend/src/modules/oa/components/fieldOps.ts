@@ -50,9 +50,9 @@ export function duplicateField(
     options: src.options ? [...src.options] : undefined,
     mappings: src.mappings ? src.mappings.map((m) => ({ ...m })) : undefined,
     cascade: src.cascade ? { parent: src.cascade.parent, map: { ...src.cascade.map } } : undefined,
-    showWhen: src.showWhen ? structuredClone(src.showWhen) : undefined,
-    requiredWhen: src.requiredWhen ? structuredClone(src.requiredWhen) : undefined,
-    readonlyWhen: src.readonlyWhen ? structuredClone(src.readonlyWhen) : undefined,
+    showWhen: src.showWhen ? JSON.parse(JSON.stringify(src.showWhen)) : undefined,
+    requiredWhen: src.requiredWhen ? JSON.parse(JSON.stringify(src.requiredWhen)) : undefined,
+    readonlyWhen: src.readonlyWhen ? JSON.parse(JSON.stringify(src.readonlyWhen)) : undefined,
   }
   let n = 1
   copy.key = `${src.key}_copy`

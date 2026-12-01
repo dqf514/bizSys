@@ -1,639 +1,607 @@
 <script setup lang="ts">
-/** OA 表单设计器（复刻 TPCworkflow FormDesigner 三栏交互，数据模型保持 bizSys fields[]）。
- * 左：字段类型面板（点击或拖拽添加，含资源/布局控件）；中：画布（FormRenderer 设计模式实时预览，
- * 点击选中 / 拖拽排序 / 复制 / 删除）；右：字段属性（基础/选项/级联/条件逻辑/资源映射）。
- * 布局控件（divider/text_block）key 自动生成仅占位，不产生表单数据。
- */
 import { computed, onMounted, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete, Plus, Top, Bottom } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
-import { Bottom, Delete, Plus, Top } from '@element-plus/icons-vue'
+import type { OaField, OaFieldType, OaFormSection, OaRecordSet } from '@/api/types'
+import { createOaRecordSet, listOaForms, listOaRecordSets } from '@/api/oa'
+import { dictTypes } from '@/api/admin'
 import FormRenderer from './FormRenderer.vue'
 import ConditionEditor from './ConditionEditor.vue'
-import type {
-  OaField,
-  OaFieldMapping,
-  OaFieldType,
-  OaRefType,
-  OaResourceMeta,
-  OaResourceType,
-} from '@/api/types'
-import { listOaForms, listOaResourceMeta } from '@/api/oa'
-import { dictTypes } from '@/api/admin'
 import TableEditor from './TableEditor.vue'
-import {
-  duplicateField,
-  insertFieldAt,
-  moveFieldTo,
-  nextFieldKey,
-  removeField,
-  swapField,
-} from './fieldOps'
+import { nextFieldKey } from './fieldOps'
 
-const props = defineProps<{ fields: OaField[] }>()
-const emit = defineEmits<{ (e: 'update:fields', v: OaField[]): void }>()
-
+const props = withDefaults(defineProps<{ fields: OaField[]; sections?: OaFormSection[] }>(), {
+  sections: () => [],
+})
+const emit = defineEmits<{
+  'update:fields': [OaField[]]
+  'update:sections': [OaFormSection[]]
+}>()
 const { t } = useI18n()
-
-const OPTION_TYPES: OaFieldType[] = ['select', 'radio', 'checkbox']
-const LAYOUT_TYPES: OaFieldType[] = ['divider', 'text_block']
-const CASCADABLE_TYPES: OaFieldType[] = ['select', 'radio']
-const EXPOSABLE_TYPES: OaFieldType[] = ['text', 'number', 'money', 'date', 'select', 'radio', 'user']
-
-const PALETTE: { groupKey: string; types: OaFieldType[] }[] = [
-  { groupKey: 'input', types: ['text', 'textarea', 'number', 'money', 'date', 'daterange'] },
-  { groupKey: 'choice', types: ['select', 'radio', 'checkbox'] },
-  { groupKey: 'advanced', types: ['file', 'user', 'resource'] },
-  { groupKey: 'e1', types: ['table', 'formula', 'phone', 'location'] },
-  { groupKey: 'atomic', types: ['attendance', 'hr_ref'] },
-  { groupKey: 'layout', types: ['divider', 'text_block'] },
+const OPTION_TYPES: OaFieldType[] = ['select', 'multi_select', 'radio', 'checkbox']
+const LAYOUT_TYPES: OaFieldType[] = ['divider', 'text_block', 'section_title', 'leave_calendar']
+const PALETTE: { group: string; types: OaFieldType[] }[] = [
+  { group: 'common', types: ['text', 'textarea', 'number', 'phone', 'email', 'money', 'plain_amount', 'text_block', 'section_title', 'divider'] },
+  { group: 'date_calc', types: ['date', 'datetime', 'time', 'daterange', 'leave_calendar', 'formula', 'serial_no'] },
+  { group: 'choice_org', types: ['select', 'multi_select', 'radio', 'checkbox', 'switch', 'user', 'dept_picker', 'contact', 'record_set'] },
+  { group: 'advanced_attach', types: ['file', 'image', 'smart_receipt', 'location', 'table', 'related_form'] },
+  { group: 'legacy', types: ['resource', 'attendance', 'hr_ref'] },
 ]
-
-/** 原子控件可取的原子类型（假勤 / 人事） */
-const ATTENDANCE_REF_TYPES = ['attendance', 'vacation', 'punch']
-const HR_REF_TYPES = ['onboard', 'regular', 'transfer', 'resign']
-
-// 选中字段按对象引用跟踪：编辑 key 不会丢失选中态
+const EXTRACT_KEYS = ['invoiceNo', 'totalAmount', 'taxAmount', 'currency', 'expenseCategory', 'transactionDate', 'merchantName', 'buyer']
 const selectedField = ref<OaField | null>(null)
+const selectedSectionId = ref('section_1')
 const previewData = ref<Record<string, unknown>>({})
-
-const isLayout = computed(() => selectedField.value != null && LAYOUT_TYPES.includes(selectedField.value.type))
-const isOptionType = computed(
-  () => selectedField.value != null && OPTION_TYPES.includes(selectedField.value.type),
-)
-const isResource = computed(() => selectedField.value?.type === 'resource')
-const isTable = computed(() => selectedField.value?.type === 'table')
-const isFormula = computed(() => selectedField.value?.type === 'formula')
-const isAtomic = computed(
-  () => selectedField.value?.type === 'attendance' || selectedField.value?.type === 'hr_ref',
-)
-const isRelatedResource = computed(
-  () => selectedField.value?.type === 'resource' && selectedField.value?.resource === 'oa_instance',
-)
-
-/** 原子控件可选的原子类型（假勤 / 人事） */
-const refTypeOptions = computed(() =>
-  selectedField.value?.type === 'hr_ref' ? HR_REF_TYPES : ATTENDANCE_REF_TYPES,
-)
-
-/** 可被条件/级联/映射引用的数据控件（排除布局与自身） */
-const candidateFields = computed(() =>
-  props.fields.filter((f) => !LAYOUT_TYPES.includes(f.type) && f.key && f !== selectedField.value),
-)
-
-/** 级联父控件候选：手工选项的 select/radio */
-const cascadeParents = computed(() =>
-  candidateFields.value.filter(
-    (f) => CASCADABLE_TYPES.includes(f.type) && (f.optionsSource ?? 'manual') === 'manual' && f.options?.length,
-  ),
-)
-
-const cascadeParentField = computed(() =>
-  props.fields.find((f) => f.key === selectedField.value?.cascade?.parent),
-)
-
-/* ---------- 资源元数据 / 字典类型（设计器配置数据源） ---------- */
-const resourceMeta = ref<OaResourceMeta[]>([])
+const device = ref<'desktop' | 'mobile'>('desktop')
+const recordSets = ref<OaRecordSet[]>([])
 const dictTypeOptions = ref<{ code: string; name: string }[]>([])
-/** 可关联的其它表单（「关联审批单」控件用） */
 const relatedForms = ref<{ key: string; name: string }[]>([])
-
-onMounted(async () => {
-  try {
-    resourceMeta.value = await listOaResourceMeta()
-  } catch {
-    resourceMeta.value = []
+const recordSetVisible = ref(false)
+const recordSetSaving = ref(false)
+const recordSetForm = ref({ key: '', name: '', columns: 'name,amount', dataScope: 'mixed' as 'mixed' | 'company' | 'personal' })
+const sectionList = computed<OaFormSection[]>(() =>
+  props.sections.length ? props.sections : [{ id: 'section_1', title: t('oa.design.defaultSection'), collapsed: false }],
+)
+const fieldsBySection = computed(() => Object.fromEntries(sectionList.value.map((section) => [
+  section.id,
+  props.fields.filter((field) => (field.sectionId || sectionList.value[0]?.id) === section.id),
+])))
+const dataFields = computed(() => props.fields.filter((field) => !LAYOUT_TYPES.includes(field.type)))
+const numericFields = computed(() => dataFields.value.filter((field) => ['number', 'money', 'plain_amount'].includes(field.type)))
+const detailFields = computed(() => dataFields.value.filter((field) => field.type === 'table'))
+const attachmentFields = computed(() => dataFields.value.filter((field) => ['file', 'image'].includes(field.type)))
+const isLayout = computed(() => selectedField.value != null && LAYOUT_TYPES.includes(selectedField.value.type))
+const selectedRecordColumns = computed(() => {
+  const code = String(selectedField.value?.props?.recordSetCode ?? '')
+  return recordSets.value.find((set) => set.key === code)?.columns ?? []
+})
+const selectedRecognition = computed(() => {
+  const field = selectedField.value
+  if (!field?.props) return { enabled: true, mappings: [] as Record<string, unknown>[] }
+  if (!field.props.recognition) {
+    field.props.recognition = { enabled: true, fillMode: 'detail_row', targetDetailKey: '', mappings: [] }
   }
-  try {
-    dictTypeOptions.value = (await dictTypes()).map((d) => ({ code: d.code, name: d.name }))
-  } catch {
-    dictTypeOptions.value = [] // no dict permission: fall back to free input (allow-create)
-  }
-  try {
-    relatedForms.value = (await listOaForms()).map((f) => ({ key: f.key, name: f.name }))
-  } catch {
-    relatedForms.value = []
-  }
+  return field.props.recognition as { enabled: boolean; mappings: Record<string, unknown>[]; targetDetailKey?: string; attachToFieldKey?: string }
 })
 
-const mappingFromOptions = computed(
-  () => resourceMeta.value.find((m) => m.type === selectedField.value?.resource)?.fields ?? [],
-)
+onMounted(async () => {
+  const [sets, dicts, forms] = await Promise.allSettled([listOaRecordSets(), dictTypes(), listOaForms()])
+  if (sets.status === 'fulfilled') recordSets.value = sets.value
+  if (dicts.status === 'fulfilled') dictTypeOptions.value = dicts.value.map((item) => ({ code: item.code, name: item.name }))
+  if (forms.status === 'fulfilled') relatedForms.value = forms.value.map((form) => ({ key: form.key, name: form.name }))
+})
 
-function onSelect(key: string) {
-  selectedField.value = props.fields.find((f) => f.key === key) ?? null
+function desktopSpan(field: OaField): number {
+  return typeof field.span === 'object' && field.span ? field.span.desktop : (field.span ?? 24)
 }
 
-/* 数组所有权在父级（v-model:fields）：一切结构变更都生成 next 数组再 emit，不原地改 props */
-function emitFields(next: OaField[]) {
+function mobileSpan(field: OaField): number {
+  return typeof field.span === 'object' && field.span ? field.span.mobile : 24
+}
+
+function setDesktopSpan(field: OaField, value: number) {
+  field.span = { desktop: value, mobile: mobileSpan(field) }
+}
+
+function setMobileSpan(field: OaField, value: number) {
+  field.span = { desktop: desktopSpan(field), mobile: value }
+}
+
+function ensureField(field: OaField): OaField {
+  if (!field.props) field.props = {}
+  if (!field.id) field.id = `f_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  if (!field.sectionId) field.sectionId = selectedSectionId.value
+  return field
+}
+
+function defaultField(type: OaFieldType): OaField {
+  const key = nextFieldKey(props.fields, type)
+  const field: OaField = {
+    id: `f_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    key,
+    label: t(`oa.fieldType.${type}`),
+    type,
+    sectionId: selectedSectionId.value,
+    required: false,
+    visible: true,
+    printable: !['divider', 'leave_calendar'].includes(type),
+    readonly: false,
+    span: ['table', 'related_form', 'file', 'image', 'smart_receipt', 'record_set', 'leave_calendar'].includes(type)
+      ? { desktop: 24, mobile: 24 }
+      : { desktop: 12, mobile: 24 },
+    props: {},
+  }
+  if (OPTION_TYPES.includes(type)) {
+    field.options = [t('oa.design.optionDefault', { n: 1 }), t('oa.design.optionDefault', { n: 2 })]
+    field.optionsSource = 'manual'
+  }
+  if (type === 'text_block') field.props = { content: t('oa.design.textBlockDefault') }
+  if (type === 'money' || type === 'plain_amount') field.props = { precision: 2 }
+  if (type === 'formula') {
+    field.formula = ''
+    field.readonly = true
+    field.props = { precision: 2 }
+  }
+  if (type === 'serial_no') {
+    field.readonly = true
+    field.props = { serial: { prefix: '', suffix: '', seqDigits: 4, datePart: 'YYYYMMDD', separator: '-', resetCycle: 'day', scope: 'company', pattern: '' } }
+  }
+  if (type === 'table') {
+    field.columns = [
+      { key: 'item_name', label: t('oa.design.defaultDetailName'), type: 'text', required: false, props: { span: 12 } },
+      { key: 'amount', label: t('oa.fieldType.money'), type: 'money', required: false, props: { span: 12, precision: 2 } },
+    ]
+    field.props = { columns: field.columns, showSummary: true, minRows: 0, maxRows: 50 }
+  }
+  if (type === 'related_form') field.props = { multiple: false }
+  if (type === 'user') field.props = { multiple: false, defaultSelf: false }
+  if (type === 'dept_picker') field.props = { multiple: false, defaultPrimaryDept: false }
+  if (type === 'record_set') field.props = { recordSetCode: '', labelField: '', showCompanyRecords: true, showPersonalRecords: true }
+  if (type === 'smart_receipt') field.props = { accept: 'image/jpeg,image/png,image/webp,image/gif,.pdf', maxCount: 20, recognition: { enabled: true, fillMode: 'detail_row', targetDetailKey: '', mappings: [] } }
+  if (type === 'leave_calendar') field.props = { formKeys: ['auto'], periodFieldKeys: ['leave_period', 'daterange'], leaveTypeFieldKey: 'leave_type', includeRunning: false, showReason: false, height: 520 }
+  if (type === 'file' || type === 'image') field.props = { allowMultiple: true, maxCount: 20 }
+  return field
+}
+
+function addField(type: OaFieldType, sectionId = selectedSectionId.value, index?: number) {
+  selectedSectionId.value = sectionId
+  const field = defaultField(type)
+  field.sectionId = sectionId
+  const next = [...props.fields]
+  const sectionFields = next.filter((item) => item.sectionId === sectionId)
+  const anchor = index === undefined ? undefined : next.indexOf(sectionFields[index]!)
+  next.splice(anchor === undefined || anchor < 0 ? next.length : anchor, 0, field)
+  selectedField.value = field
   emit('update:fields', next)
 }
 
-function addField(type: OaFieldType, index?: number) {
-  const field: OaField = {
-    key: nextFieldKey(props.fields, type),
-    label: t(`oa.fieldType.${type}`),
-    type,
-    required: false,
-  }
-  if (OPTION_TYPES.includes(type)) field.options = ['A', 'B']
-  if (type === 'resource') field.mappings = []
-  if (type === 'table') field.columns = []
-  if (type === 'formula') field.formula = ''
-  if (type === 'attendance') field.refType = 'attendance'
-  if (type === 'hr_ref') field.refType = 'onboard'
-  selectedField.value = field
-  emitFields(insertFieldAt(props.fields, field, index))
+function removeField(field: OaField) {
+  emit('update:fields', props.fields.filter((item) => item !== field))
+  if (selectedField.value === field) selectedField.value = null
 }
 
-function onMove(key: string, dir: -1 | 1) {
-  const next = swapField(props.fields, key, dir)
-  if (next) emitFields(next)
+function duplicateField(field: OaField) {
+  const copy = JSON.parse(JSON.stringify(field)) as OaField
+  copy.id = `f_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  copy.key = nextFieldKey(props.fields, field.type)
+  const index = props.fields.indexOf(field)
+  const next = [...props.fields]
+  next.splice(index + 1, 0, copy)
+  selectedField.value = copy
+  emit('update:fields', next)
 }
 
-function onRemove(key: string) {
-  const next = removeField(props.fields, key)
-  if (!next) return
-  if (selectedField.value?.key === key) selectedField.value = null
-  emitFields(next)
+function moveField(field: OaField, direction: -1 | 1) {
+  const siblings = props.fields.filter((item) => item.sectionId === field.sectionId)
+  const index = siblings.indexOf(field)
+  const target = siblings[index + direction]
+  if (!target) return
+  const next = [...props.fields]
+  const a = next.indexOf(field)
+  const b = next.indexOf(target)
+  next[a] = target
+  next[b] = field
+  emit('update:fields', next)
 }
 
-function onDuplicate(key: string) {
-  const res = duplicateField(props.fields, key)
-  if (!res) return
-  selectedField.value = res.copy
-  emitFields(res.next)
-}
-
-/** 画布拖放落点：面板拖入新字段 或 既有字段拖拽排序 */
-function onDropAt(index: number, raw: string) {
+function onDropAt(sectionId: string, index: number, raw: string) {
   try {
     const data = JSON.parse(raw) as { kind: string; key?: string; fieldType?: OaFieldType }
     if (data.kind === 'palette' && data.fieldType) {
-      addField(data.fieldType, index)
+      addField(data.fieldType, sectionId, index)
       return
     }
-    if (data.kind === 'move' && data.key) {
-      const res = moveFieldTo(props.fields, data.key, index)
-      if (!res) return
-      selectedField.value = res.item
-      emitFields(res.next)
-    }
+    if (data.kind !== 'move' || !data.key) return
+    const field = props.fields.find((item) => item.key === data.key)
+    if (!field) return
+    const next = props.fields.filter((item) => item !== field)
+    field.sectionId = sectionId
+    const siblings = next.filter((item) => item.sectionId === sectionId)
+    const anchor = siblings[index] ?? siblings[siblings.length - 1]
+    const insertAt = anchor ? next.indexOf(anchor) + (siblings[index] ? 0 : 1) : next.length
+    next.splice(insertAt, 0, field)
+    selectedField.value = field
+    selectedSectionId.value = sectionId
+    emit('update:fields', next)
   } catch {
-    /* 非法拖放数据忽略 */
+    return
   }
 }
 
-function onPaletteDragStart(e: DragEvent, type: OaFieldType) {
-  e.dataTransfer?.setData('application/x-oa-field', JSON.stringify({ kind: 'palette', fieldType: type }))
-  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'
+function onPaletteDragStart(event: DragEvent, type: OaFieldType) {
+  event.dataTransfer?.setData('application/x-oa-field', JSON.stringify({ kind: 'palette', fieldType: type }))
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy'
 }
 
-function onFieldTypeChange(f: OaField) {
-  // 切换为选项类控件时补默认选项（占位值，用户在选项编辑器中改写）
-  if (OPTION_TYPES.includes(f.type) && (f.optionsSource ?? 'manual') === 'manual' && !f.options?.length) {
-    f.options = ['A', 'B']
+function addSection() {
+  const id = `section_${Date.now()}`
+  const section: OaFormSection = { id, title: t('oa.design.newSection'), collapsed: false }
+  emit('update:sections', [...sectionList.value, section])
+  selectedSectionId.value = id
+  selectedField.value = null
+}
+
+function patchSection(section: OaFormSection, patch: Partial<OaFormSection>) {
+  emit('update:sections', sectionList.value.map((item) => (item.id === section.id ? { ...item, ...patch } : item)))
+}
+
+async function removeSection(section: OaFormSection) {
+  if (sectionList.value.length <= 1) return
+  try {
+    await ElMessageBox.confirm(t('oa.design.deleteSectionConfirm', { name: section.title }), t('common.action.confirm'), { type: 'warning' })
+  } catch {
+    return
   }
-  if (f.type === 'resource' && !f.mappings) f.mappings = []
+  emit('update:sections', sectionList.value.filter((item) => item.id !== section.id))
+  emit('update:fields', props.fields.filter((field) => field.sectionId !== section.id))
+  selectedSectionId.value = sectionList.value.find((item) => item.id !== section.id)?.id ?? 'section_1'
+  selectedField.value = null
 }
 
-/* ---------- 选项编辑器（增删排序） ---------- */
-function addOption(f: OaField) {
-  f.options = [...(f.options ?? []), '']
+function addOption(field: OaField) {
+  field.options = [...(field.options ?? []), t('oa.design.optionDefault', { n: (field.options?.length ?? 0) + 1 })]
 }
 
-function removeOption(f: OaField, idx: number) {
-  f.options?.splice(idx, 1)
+function moveOption(field: OaField, index: number, direction: -1 | 1) {
+  const options = field.options ?? []
+  const target = index + direction
+  if (target < 0 || target >= options.length) return
+  const [option] = options.splice(index, 1)
+  options.splice(target, 0, option!)
 }
 
-function moveOption(f: OaField, idx: number, dir: -1 | 1) {
-  const opts = f.options
-  if (!opts) return
-  const target = idx + dir
-  if (target < 0 || target >= opts.length) return
-  const a = opts[idx]!
-  opts[idx] = opts[target]!
-  opts[target] = a
+function addLinkageRule(field: OaField) {
+  ensureField(field)
+  const linkage = (field.props!.linkage ?? { rules: [] }) as { rules: Record<string, unknown>[] }
+  linkage.rules.push({ optionValue: field.options?.[0] ?? (field.type === 'switch' ? '1' : ''), showFieldIds: [], showSectionIds: [] })
+  field.props!.linkage = linkage
 }
 
-/* ---------- 级联 ---------- */
-const cascadeEnabled = computed({
-  get: () => Boolean(selectedField.value?.cascade),
-  set: (on: boolean) => {
-    const f = selectedField.value
-    if (!f) return
-    f.cascade = on ? { parent: '', map: {} } : null
-  },
-})
-
-function cascadeMapValues(opt: string): string[] {
-  return selectedField.value?.cascade?.map?.[opt] ?? []
+function addReceiptMapping() {
+  selectedRecognition.value.mappings.push({ extractKey: 'totalAmount', targetKey: '', targetScope: 'detail' })
 }
 
-function setCascadeMap(opt: string, values: string[]) {
-  const f = selectedField.value
-  if (!f?.cascade) return
-  f.cascade = { ...f.cascade, map: { ...f.cascade.map, [opt]: values } }
-}
-
-/* ---------- 资源映射 ---------- */
-function addMapping(f: OaField) {
-  f.mappings = [...(f.mappings ?? []), { from: '', to: '' }]
-}
-
-function removeMapping(f: OaField, idx: number) {
-  f.mappings?.splice(idx, 1)
-}
-
-function patchMapping(f: OaField, idx: number, patch: Partial<OaFieldMapping>) {
-  if (!f.mappings) return
-  f.mappings = f.mappings.map((m, i) => (i === idx ? { ...m, ...patch } : m))
-}
-
-function onResourceTypeChange(f: OaField) {
-  // 换资源类型后映射来源失效，清空重配
-  f.mappings = []
+async function createRecordSet() {
+  recordSetSaving.value = true
+  try {
+    const columns = recordSetForm.value.columns.split(/[,，]/).map((item) => item.trim()).filter(Boolean).map((item) => ({ key: item, label: item, span: 12 }))
+    const created = await createOaRecordSet({ ...recordSetForm.value, columns, status: 'enabled' })
+    recordSets.value = await listOaRecordSets()
+    if (selectedField.value?.props) selectedField.value.props.recordSetCode = created.key
+    recordSetVisible.value = false
+    ElMessage.success(t('common.message.saveSuccess'))
+  } finally {
+    recordSetSaving.value = false
+  }
 }
 </script>
 
 <template>
   <div class="oa-form-designer">
-    <div class="ofd-palette">
+    <aside class="ofd-palette">
       <div class="ofd-panel-title">{{ t('oa.design.palette') }}</div>
       <div class="ofd-panel-tip">{{ t('oa.design.paletteHint') }}</div>
       <div class="ofd-palette-scroll">
-        <section v-for="g in PALETTE" :key="g.groupKey" class="palette-section">
-          <div class="palette-group-title">{{ t(`oa.design.paletteGroup.${g.groupKey}`) }}</div>
+        <section v-for="group in PALETTE" :key="group.group">
+          <div class="palette-group-title">{{ t(`oa.design.paletteGroup.${group.group}`) }}</div>
           <div class="palette-grid">
             <button
-              v-for="ft in g.types"
-              :key="ft"
+              v-for="type in group.types"
+              :key="type"
               type="button"
               class="palette-tile"
               draggable="true"
-              @click="addField(ft)"
-              @dragstart="onPaletteDragStart($event, ft)"
+              @click="addField(type)"
+              @dragstart="onPaletteDragStart($event, type)"
             >
-              <span class="palette-tile-icon">{{ t(`oa.fieldType.${ft}`).slice(0, 1) }}</span>
-              <span class="palette-tile-label">{{ t(`oa.fieldType.${ft}`) }}</span>
+              <span class="palette-tile-icon">{{ t(`oa.fieldType.${type}`).slice(0, 1) }}</span>
+              <span>{{ t(`oa.fieldType.${type}`) }}</span>
             </button>
           </div>
         </section>
       </div>
-    </div>
+      <el-button :icon="Plus" @click="addSection">{{ t('oa.design.addSection') }}</el-button>
+    </aside>
 
-    <div class="ofd-canvas">
-      <div class="ofd-panel-title">{{ t('oa.design.preview') }}</div>
-      <div class="ofd-canvas-scroll">
-        <div v-if="!props.fields.length" class="canvas-empty">{{ t('oa.design.canvasEmpty') }}</div>
-        <FormRenderer
-          v-else
-          :fields="props.fields"
-          v-model="previewData"
-          design
-          :selected-key="selectedField?.key ?? undefined"
-          @select="onSelect"
-          @move="onMove"
-          @remove="onRemove"
-          @duplicate="onDuplicate"
-          @drop-at="onDropAt"
-        />
+    <main class="ofd-canvas">
+      <div class="ofd-canvas-toolbar">
+        <span class="ofd-panel-title">{{ t('oa.design.preview') }}</span>
+        <el-radio-group v-model="device" size="small">
+          <el-radio-button value="desktop">{{ t('oa.design.desktop') }}</el-radio-button>
+          <el-radio-button value="mobile">{{ t('oa.design.mobile') }}</el-radio-button>
+        </el-radio-group>
       </div>
-    </div>
-
-    <div class="ofd-props">
-      <div class="ofd-props-head">
-        <div class="ofd-panel-title">{{ t('oa.design.props') }}</div>
-        <el-button
-          v-if="selectedField"
-          size="small"
-          type="danger"
-          plain
-          :icon="Delete"
-          @click="selectedField && onRemove(selectedField.key)"
+      <div class="ofd-canvas-scroll" :class="{ 'is-mobile': device === 'mobile' }">
+        <section
+          v-for="section in sectionList"
+          :key="section.id"
+          class="canvas-section"
+          :class="{ active: selectedSectionId === section.id && !selectedField }"
+          @click="selectedSectionId = section.id; selectedField = null"
         >
+          <div class="canvas-section-head">
+            <el-input
+              :model-value="section.title"
+              size="small"
+              :placeholder="t('oa.design.defaultSection')"
+              @click.stop
+              @update:model-value="patchSection(section, { title: String($event) })"
+            />
+            <el-popconfirm :title="t('oa.design.deleteSectionConfirm', { name: section.title })" @confirm="removeSection(section)">
+              <template #reference>
+                <el-button size="small" type="danger" plain :icon="Delete" :disabled="sectionList.length <= 1" :aria-label="t('common.action.delete')" @click.stop />
+              </template>
+            </el-popconfirm>
+          </div>
+          <FormRenderer
+            :fields="fieldsBySection[section.id] ?? []"
+            :sections="[{ ...section, title: '' }]"
+            v-model="previewData"
+            :device="device"
+            design
+            :selected-key="selectedField?.key"
+            @select="selectedField = props.fields.find((field) => field.key === $event) ?? null; selectedSectionId = section.id"
+            @move="(key, direction) => moveField(props.fields.find((field) => field.key === key)!, direction)"
+            @remove="removeField(props.fields.find((field) => field.key === $event)!)"
+            @duplicate="duplicateField(props.fields.find((field) => field.key === $event)!)"
+            @drop-at="(index, raw) => onDropAt(section.id, index, raw)"
+          />
+          <el-empty v-if="!(fieldsBySection[section.id] ?? []).length" :description="t('oa.design.canvasEmpty')" :image-size="48" />
+        </section>
+      </div>
+    </main>
+
+    <aside class="ofd-props">
+      <div class="ofd-props-head">
+        <span class="ofd-panel-title">{{ t('oa.design.props') }}</span>
+        <el-button v-if="selectedField" size="small" type="danger" plain :icon="Delete" @click="removeField(selectedField)">
           {{ t('oa.design.deleteField') }}
         </el-button>
       </div>
       <div v-if="selectedField" class="ofd-props-scroll">
         <el-form label-position="top" size="small">
-          <el-form-item :label="t('oa.design.fieldLabel')">
-            <el-input v-model="selectedField.label" />
+          <el-form-item :label="t('oa.design.fieldLabel')"><el-input v-model="selectedField.label" /></el-form-item>
+          <el-form-item v-if="!isLayout" :label="t('oa.design.fieldKey')"><el-input v-model="selectedField.key" /></el-form-item>
+          <el-form-item :label="t('oa.design.fieldType')"><el-input :model-value="t(`oa.fieldType.${selectedField.type}`)" disabled /></el-form-item>
+          <div class="props-switches">
+            <el-form-item v-if="!isLayout" :label="t('oa.design.required')"><el-switch v-model="selectedField.required" /></el-form-item>
+            <el-form-item :label="t('oa.design.visible')"><el-switch v-model="selectedField.visible" /></el-form-item>
+            <el-form-item :label="t('oa.design.printable')"><el-switch v-model="selectedField.printable" /></el-form-item>
+          </div>
+          <el-form-item v-if="!isLayout" :label="t('oa.design.placeholder')"><el-input v-model="selectedField.placeholder" /></el-form-item>
+          <el-form-item :label="t('oa.design.fieldDescription')"><el-input v-model="selectedField.description" /></el-form-item>
+          <el-form-item v-if="selectedField.type === 'text_block'" :label="t('oa.design.textContent')">
+            <el-input :model-value="String(selectedField.props?.content ?? '')" type="textarea" :rows="4" @update:model-value="ensureField(selectedField!).props!.content = $event" />
           </el-form-item>
-          <template v-if="isLayout">
-            <div class="prop-tip">{{ t('oa.design.layoutTip') }}</div>
-          </template>
-          <template v-else>
-            <el-form-item :label="t('oa.design.fieldKey')">
-              <el-input v-model="selectedField.key" placeholder="leave_type" />
-            </el-form-item>
-          </template>
-          <el-form-item :label="t('oa.design.fieldType')">
-            <el-select
-              v-model="selectedField.type"
-              style="width: 100%"
-              @change="onFieldTypeChange(selectedField)"
-            >
-              <el-option
-                v-for="ft in PALETTE.flatMap((g) => g.types)"
-                :key="ft"
-                :value="ft"
-                :label="t(`oa.fieldType.${ft}`)"
+          <div class="span-grid">
+            <el-form-item :label="t('oa.design.desktopSpan')">
+              <el-slider
+                :model-value="desktopSpan(selectedField)"
+                :min="6" :max="24" :step="2"
+                @update:model-value="setDesktopSpan(selectedField, Number($event))"
               />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('oa.design.span')">
-            <el-radio-group :model-value="selectedField.span ?? 24" @update:model-value="selectedField!.span = $event === 12 ? 12 : null">
-              <el-radio-button :value="24">{{ t('oa.design.spanFull') }}</el-radio-button>
-              <el-radio-button :value="12">{{ t('oa.design.spanHalf') }}</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <template v-if="!isLayout">
-            <el-form-item :label="t('oa.design.required')">
-              <el-switch v-model="selectedField.required" />
             </el-form-item>
-            <el-form-item :label="t('oa.design.placeholder')">
-              <el-input v-model="selectedField.placeholder" />
+            <el-form-item :label="t('oa.design.mobileSpan')">
+              <el-slider
+                :model-value="mobileSpan(selectedField)"
+                :min="12" :max="24" :step="12"
+                @update:model-value="setMobileSpan(selectedField, Number($event))"
+              />
             </el-form-item>
-          </template>
-          <el-form-item :label="t('oa.design.fieldDescription')">
-            <el-input v-model="selectedField.description" />
+          </div>
+          <el-form-item v-if="['text', 'textarea', 'location'].includes(selectedField.type)" :label="t('oa.design.maxlength')">
+            <el-input-number v-model="selectedField.maxlength" :min="1" :max="5000" />
           </el-form-item>
-          <el-form-item
-            v-if="['text', 'textarea', 'select'].includes(selectedField.type)"
-            :label="t('oa.design.defaultValue')"
-          >
-            <el-input :model-value="(selectedField.defaultValue as string) ?? ''" @update:model-value="selectedField!.defaultValue = $event" />
+          <el-form-item v-if="['number', 'money', 'plain_amount', 'formula'].includes(selectedField.type)" :label="t('oa.design.precision')">
+            <el-input-number :model-value="Number(selectedField.props?.precision ?? 2)" :min="0" :max="8" @update:model-value="ensureField(selectedField!).props!.precision = $event" />
           </el-form-item>
-          <el-form-item
-            v-else-if="['number', 'money'].includes(selectedField.type)"
-            :label="t('oa.design.defaultValue')"
-          >
-            <el-input-number
-              :model-value="(selectedField.defaultValue as number) ?? undefined"
-              controls-position="right"
-              @update:model-value="selectedField!.defaultValue = $event ?? null"
-            />
-          </el-form-item>
-          <el-form-item
-            v-if="selectedField.type === 'text' || selectedField.type === 'textarea'"
-            :label="t('oa.design.maxlength')"
-          >
-            <el-input-number v-model="selectedField.maxlength" :min="0" :max="5000" />
-          </el-form-item>
-          <el-form-item v-if="EXPOSABLE_TYPES.includes(selectedField.type)" :label="t('oa.design.exposeVariable')">
+          <el-form-item v-if="!isLayout" :label="t('oa.design.exposeVariable')">
             <el-switch v-model="selectedField.exposeVariable" />
             <div class="prop-tip">{{ t('oa.design.exposeTip') }}</div>
           </el-form-item>
-          <!-- E1：人员控件可多选（企微「成员」多选） -->
-          <el-form-item v-if="selectedField.type === 'user'" :label="t('oa.design.multiple')">
-            <el-switch v-model="selectedField.multiple" />
-            <div class="prop-tip">{{ t('oa.design.multipleTip') }}</div>
-          </el-form-item>
 
-          <!-- 选项：手工 / 字典数据源 -->
-          <template v-if="isOptionType">
+          <template v-if="OPTION_TYPES.includes(selectedField.type)">
             <el-form-item :label="t('oa.design.optionsSource')">
-              <el-radio-group
-                :model-value="selectedField.optionsSource ?? 'manual'"
-                @update:model-value="selectedField!.optionsSource = $event as 'manual' | 'dict'"
-              >
+              <el-radio-group v-model="selectedField.optionsSource">
                 <el-radio-button value="manual">{{ t('oa.design.optionsSourceManual') }}</el-radio-button>
                 <el-radio-button value="dict">{{ t('oa.design.optionsSourceDict') }}</el-radio-button>
+                <el-radio-button value="option_set">{{ t('oa.design.optionsSourceRecordSet') }}</el-radio-button>
               </el-radio-group>
             </el-form-item>
-            <el-form-item v-if="(selectedField.optionsSource ?? 'manual') === 'dict'" :label="t('oa.design.dictType')">
-              <el-select
-                v-model="selectedField.dictType"
-                filterable
-                allow-create
-                default-first-option
-                style="width: 100%"
-                :placeholder="t('oa.design.dictTypeTip')"
-              >
-                <el-option v-for="d in dictTypeOptions" :key="d.code" :value="d.code" :label="`${d.name} (${d.code})`" />
+            <el-form-item v-if="selectedField.optionsSource === 'dict'" :label="t('oa.design.dictType')">
+              <el-select v-model="selectedField.dictType" filterable allow-create default-first-option>
+                <el-option v-for="item in dictTypeOptions" :key="item.code" :value="item.code" :label="`${item.name} (${item.code})`" />
+              </el-select>
+            </el-form-item>
+            <el-form-item v-else-if="selectedField.optionsSource === 'option_set'" :label="t('oa.design.recordSet')">
+              <el-select :model-value="String(selectedField.props?.optionSetCode ?? '')" filterable @update:model-value="ensureField(selectedField!).props!.optionSetCode = $event">
+                <el-option v-for="set in recordSets" :key="set.key" :value="set.key" :label="set.name" />
               </el-select>
             </el-form-item>
             <el-form-item v-else :label="t('oa.design.options')">
               <div class="options-editor">
-                <div v-for="(_o, oi) in selectedField.options ?? []" :key="oi" class="option-row">
-                  <el-input
-                    v-model="selectedField.options![oi]"
-                    :placeholder="t('oa.design.optionN', { n: oi + 1 })"
-                  />
-                  <el-button
-                    size="small"
-                    circle
-                    :icon="Top"
-                    :disabled="oi === 0"
-                    :aria-label="t('common.action.moveUp')"
-                    @click="moveOption(selectedField, oi, -1)"
-                  />
-                  <el-button
-                    size="small"
-                    circle
-                    :icon="Bottom"
-                    :disabled="oi >= (selectedField.options?.length ?? 0) - 1"
-                    :aria-label="t('common.action.moveDown')"
-                    @click="moveOption(selectedField, oi, 1)"
-                  />
-                  <el-button
-                    size="small"
-                    circle
-                    type="danger"
-                    plain
-                    :icon="Delete"
-                    :aria-label="t('common.action.delete')"
-                    @click="removeOption(selectedField, oi)"
-                  />
+                <div v-for="(_, index) in selectedField.options" :key="index" class="option-row">
+                  <el-input v-model="selectedField.options![index]" />
+                  <el-button :icon="Top" circle :disabled="index === 0" :aria-label="t('common.action.moveUp')" @click="moveOption(selectedField, index, -1)" />
+                  <el-button :icon="Bottom" circle :disabled="index >= selectedField.options!.length - 1" :aria-label="t('common.action.moveDown')" @click="moveOption(selectedField, index, 1)" />
+                  <el-button :icon="Delete" circle type="danger" plain :aria-label="t('common.action.delete')" @click="selectedField!.options!.splice(index, 1)" />
                 </div>
-                <el-button size="small" plain type="primary" @click="addOption(selectedField)">
-                  {{ t('oa.design.optionAdd') }}
-                </el-button>
-              </div>
-            </el-form-item>
-
-            <!-- 级联过滤 -->
-            <el-form-item v-if="CASCADABLE_TYPES.includes(selectedField.type) && (selectedField.optionsSource ?? 'manual') === 'manual'" :label="t('oa.design.cascade')">
-              <div class="cascade-editor">
-                <div class="cascade-head">
-                  <span class="prop-tip">{{ t('oa.design.cascadeEnable') }}</span>
-                  <el-switch :model-value="cascadeEnabled" @update:model-value="cascadeEnabled = Boolean($event)" />
-                </div>
-                <template v-if="selectedField.cascade">
-                  <el-select
-                    :model-value="selectedField.cascade.parent"
-                    :placeholder="t('oa.design.cascadeParent')"
-                    style="width: 100%"
-                    @update:model-value="selectedField!.cascade = { parent: String($event ?? ''), map: {} }"
-                  >
-                    <el-option
-                      v-for="p in cascadeParents"
-                      :key="p.key"
-                      :value="p.key"
-                      :label="p.label || p.key"
-                    />
-                  </el-select>
-                  <template v-if="cascadeParentField?.options?.length">
-                    <div v-for="opt in cascadeParentField.options" :key="opt" class="cascade-row">
-                      <span class="cascade-opt" :title="opt">{{ opt }}</span>
-                      <el-select
-                        :model-value="cascadeMapValues(opt)"
-                        multiple
-                        collapse-tags
-                        style="flex: 1; min-width: 0"
-                        @update:model-value="setCascadeMap(opt, $event as string[])"
-                      >
-                        <el-option v-for="o in selectedField.options ?? []" :key="o" :value="o" :label="o" />
-                      </el-select>
-                    </div>
-                  </template>
-                  <div v-else class="prop-tip">{{ t('oa.design.cascadeMapEmpty') }}</div>
-                </template>
+                <el-button :icon="Plus" @click="addOption(selectedField)">{{ t('oa.design.optionAdd') }}</el-button>
               </div>
             </el-form-item>
           </template>
 
-          <!-- 资源控件 -->
-          <template v-if="isResource">
-            <el-form-item :label="t('oa.design.resourceType')">
-              <el-select
-                :model-value="selectedField.resource || ''"
-                style="width: 100%"
-                @update:model-value="selectedField!.resource = $event as OaResourceType; onResourceTypeChange(selectedField!)"
-              >
-                <el-option v-for="m in resourceMeta" :key="m.type" :value="m.type" :label="m.label" />
-              </el-select>
-              <div class="prop-tip">{{ t('oa.design.resourceTypeTip') }}</div>
-            </el-form-item>
-            <el-form-item :label="t('oa.design.mappings')">
-              <div class="mappings-editor">
-                <div v-for="(_m, mi) in selectedField.mappings ?? []" :key="mi" class="mapping-row">
-                  <el-select
-                    :model-value="selectedField.mappings![mi]!.from"
-                    :placeholder="t('oa.design.mappingFrom')"
-                    filterable
-                    @update:model-value="patchMapping(selectedField!, mi, { from: String($event ?? '') })"
-                  >
-                    <el-option v-for="o in mappingFromOptions" :key="o.key" :value="o.key" :label="o.label" />
+          <template v-if="['select', 'multi_select', 'radio', 'checkbox', 'switch'].includes(selectedField.type)">
+            <el-form-item :label="t('oa.design.linkage')">
+              <div class="linkage-editor">
+                <div v-for="(rule, index) in ((selectedField.props?.linkage as any)?.rules ?? [])" :key="index" class="linkage-rule">
+                  <el-select v-model="rule.optionValue" :placeholder="t('oa.design.linkageOption')">
+                    <el-option v-if="selectedField.type === 'switch'" :label="t('oa.form.switchOn')" value="1" />
+                    <el-option v-if="selectedField.type === 'switch'" :label="t('oa.form.switchOff')" value="0" />
+                    <el-option v-for="option in selectedField.options" v-else :key="option" :value="option" :label="option" />
                   </el-select>
-                  <el-select
-                    :model-value="selectedField.mappings![mi]!.to"
-                    :placeholder="t('oa.design.mappingTo')"
-                    filterable
-                    @update:model-value="patchMapping(selectedField!, mi, { to: String($event ?? '') })"
-                  >
-                    <el-option
-                      v-for="tf in candidateFields"
-                      :key="tf.key"
-                      :value="tf.key"
-                      :label="tf.label || tf.key"
-                    />
+                  <el-select v-model="rule.showFieldIds" multiple collapse-tags :placeholder="t('oa.design.linkageFields')">
+                    <el-option v-for="field in dataFields.filter((item) => item !== selectedField)" :key="field.id || field.key" :value="field.id || field.key" :label="field.label" />
                   </el-select>
-                  <el-button
-                    size="small"
-                    circle
-                    type="danger"
-                    plain
-                    :icon="Delete"
-                    :aria-label="t('common.action.delete')"
-                    @click="removeMapping(selectedField, mi)"
-                  />
+                  <el-select v-model="rule.showSectionIds" multiple collapse-tags :placeholder="t('oa.design.linkageSections')">
+                    <el-option v-for="section in sectionList" :key="section.id" :value="section.id" :label="section.title" />
+                  </el-select>
+                  <el-button type="danger" link :icon="Delete" :aria-label="t('common.action.delete')" @click="(selectedField!.props!.linkage as any).rules.splice(index, 1)" />
                 </div>
-                <el-button size="small" plain :icon="Plus" @click="addMapping(selectedField)">
-                  {{ t('oa.design.mappingAdd') }}
-                </el-button>
+                <el-button :icon="Plus" @click="addLinkageRule(selectedField)">{{ t('oa.design.linkageAdd') }}</el-button>
               </div>
-            </el-form-item>
-            <el-form-item v-if="isRelatedResource" :label="t('oa.design.relatedForms')">
-              <el-select
-                :model-value="selectedField.relatedFormKeys ?? []"
-                multiple
-                filterable
-                style="width: 100%"
-                :placeholder="t('oa.design.relatedFormsTip')"
-                @update:model-value="selectedField!.relatedFormKeys = ($event as string[]) ?? []"
-              >
-                <el-option v-for="f in relatedForms" :key="f.key" :value="f.key" :label="f.name" />
-              </el-select>
-              <div class="prop-tip">{{ t('oa.design.relatedFormsTip') }}</div>
             </el-form-item>
           </template>
 
-          <!-- E1：明细表子列 -->
-          <template v-if="isTable">
+          <template v-if="selectedField.type === 'user' || selectedField.type === 'dept_picker'">
+            <el-form-item :label="t('oa.design.multiple')"><el-switch :model-value="Boolean(selectedField.props?.multiple)" @update:model-value="ensureField(selectedField!).props!.multiple = $event" /></el-form-item>
+            <el-form-item v-if="selectedField.type === 'user'" :label="t('oa.design.defaultSelf')"><el-switch :model-value="Boolean(selectedField.props?.defaultSelf)" @update:model-value="ensureField(selectedField!).props!.defaultSelf = $event" /></el-form-item>
+            <el-form-item v-else :label="t('oa.design.defaultPrimaryDept')"><el-switch :model-value="Boolean(selectedField.props?.defaultPrimaryDept)" @update:model-value="ensureField(selectedField!).props!.defaultPrimaryDept = $event" /></el-form-item>
+          </template>
+
+          <template v-if="selectedField.type === 'daterange'">
+            <el-form-item :label="t('oa.design.halfDay')"><el-switch :model-value="Boolean(selectedField.props?.halfDay)" @update:model-value="ensureField(selectedField!).props!.halfDay = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.countWorkdays')"><el-switch :model-value="Boolean(selectedField.props?.countWorkdays)" @update:model-value="ensureField(selectedField!).props!.countWorkdays = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.autoDaysKey')">
+              <el-select :model-value="String(selectedField.props?.autoDaysKey ?? '')" clearable @update:model-value="ensureField(selectedField!).props!.autoDaysKey = $event">
+                <el-option v-for="field in numericFields.filter((item) => item.type === 'number' && item !== selectedField)" :key="field.key" :value="field.key" :label="field.label" />
+              </el-select>
+            </el-form-item>
+          </template>
+
+          <template v-if="selectedField.type === 'file' || selectedField.type === 'image'">
+            <el-form-item :label="t('oa.design.allowMultiple')">
+              <el-switch :model-value="selectedField.props?.allowMultiple !== false" @update:model-value="ensureField(selectedField!).props!.allowMultiple = $event; ensureField(selectedField!).props!.maxCount = $event ? 20 : 1" />
+            </el-form-item>
+            <el-form-item v-if="selectedField.props?.allowMultiple !== false" :label="t('oa.design.maxCount')">
+              <el-input-number :model-value="Number(selectedField.props?.maxCount ?? 20)" :min="2" :max="20" @update:model-value="ensureField(selectedField!).props!.maxCount = $event" />
+            </el-form-item>
+            <el-form-item :label="t('oa.design.accept')"><el-input :model-value="String(selectedField.props?.accept ?? '')" @update:model-value="ensureField(selectedField!).props!.accept = $event" /></el-form-item>
+          </template>
+
+          <template v-if="selectedField.type === 'table'">
             <el-form-item :label="t('oa.design.tableColumns')">
-              <TableEditor
-                mode="columns"
-                :columns="selectedField.columns ?? []"
-                @update:columns="selectedField!.columns = $event"
-              />
+              <TableEditor mode="columns" :columns="selectedField.columns ?? []" @update:columns="selectedField!.columns = $event; ensureField(selectedField!).props!.columns = $event" />
             </el-form-item>
+            <el-form-item :label="t('oa.design.showSummary')"><el-switch :model-value="selectedField.props?.showSummary !== false" @update:model-value="ensureField(selectedField!).props!.showSummary = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.maxRows')"><el-input-number :model-value="Number(selectedField.props?.maxRows ?? 50)" :min="1" :max="200" @update:model-value="ensureField(selectedField!).props!.maxRows = $event" /></el-form-item>
           </template>
 
-          <!-- E1：公式 -->
-          <template v-if="isFormula">
-            <el-form-item :label="t('oa.design.formulaExpr')">
-              <el-input
-                :model-value="selectedField.formula ?? ''"
-                :placeholder="t('oa.design.formulaExprTip')"
-                @update:model-value="selectedField!.formula = String($event ?? '')"
-              />
-              <div class="prop-tip">{{ t('oa.design.formulaExprTip') }}</div>
-              <div class="prop-tip">{{ t('oa.design.formulaSyntaxTip') }}</div>
-            </el-form-item>
-          </template>
+          <el-form-item v-if="selectedField.type === 'formula'" :label="t('oa.design.formulaExpr')">
+            <el-input v-model="selectedField.formula" type="textarea" :rows="3" :placeholder="t('oa.design.formulaExprTip')" />
+            <div class="prop-tip">{{ t('oa.design.formulaSyntaxTip') }}</div>
+          </el-form-item>
 
-          <!-- E1：原子控件类型 -->
-          <template v-if="isAtomic">
-            <el-form-item :label="t('oa.design.refType')">
-              <el-select
-                :model-value="selectedField.refType ?? ''"
-                style="width: 100%"
-                clearable
-                @update:model-value="selectedField!.refType = String($event ?? '') as OaRefType"
-              >
-                <el-option
-                  v-for="r in refTypeOptions"
-                  :key="r"
-                  :value="r"
-                  :label="t(`oa.refType.${r}`)"
-                />
+          <template v-if="selectedField.type === 'serial_no'">
+            <el-form-item :label="t('oa.design.serialPrefix')"><el-input :model-value="String((selectedField.props?.serial as any)?.prefix ?? '')" @update:model-value="(selectedField!.props!.serial as any).prefix = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.serialSuffix')"><el-input :model-value="String((selectedField.props?.serial as any)?.suffix ?? '')" @update:model-value="(selectedField!.props!.serial as any).suffix = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.serialDatePart')">
+              <el-select :model-value="String((selectedField.props?.serial as any)?.datePart ?? 'YYYYMMDD')" @update:model-value="(selectedField!.props!.serial as any).datePart = $event">
+                <el-option v-for="part in ['none', 'YYYY', 'YYYYMM', 'YYYYMMDD']" :key="part" :value="part" :label="t(`oa.design.serialDate.${part}`)" />
               </el-select>
-              <div class="prop-tip">{{ t('oa.design.refTypeTip') }}</div>
+            </el-form-item>
+            <el-form-item :label="t('oa.design.serialDigits')"><el-input-number :model-value="Number((selectedField.props?.serial as any)?.seqDigits ?? 4)" :min="1" :max="10" @update:model-value="(selectedField!.props!.serial as any).seqDigits = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.serialReset')">
+              <el-select :model-value="String((selectedField.props?.serial as any)?.resetCycle ?? 'day')" @update:model-value="(selectedField!.props!.serial as any).resetCycle = $event">
+                <el-option v-for="cycle in ['day', 'month', 'year', 'never']" :key="cycle" :value="cycle" :label="t(`oa.design.serialResetCycle.${cycle}`)" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="t('oa.design.serialPattern')"><el-input :model-value="String((selectedField.props?.serial as any)?.pattern ?? '')" placeholder="R-{YYYY}{SEQ:4}" @update:model-value="(selectedField!.props!.serial as any).pattern = $event" /></el-form-item>
+          </template>
+
+          <template v-if="selectedField.type === 'record_set'">
+            <el-form-item :label="t('oa.design.recordSet')">
+              <div class="inline-actions">
+                <el-select :model-value="String(selectedField.props?.recordSetCode ?? '')" filterable @update:model-value="ensureField(selectedField!).props!.recordSetCode = $event">
+                  <el-option v-for="set in recordSets" :key="set.key" :value="set.key" :label="set.name" />
+                </el-select>
+                <el-button :icon="Plus" @click="recordSetVisible = true">{{ t('common.action.create') }}</el-button>
+              </div>
+            </el-form-item>
+            <el-form-item :label="t('oa.design.recordLabelField')">
+              <el-select :model-value="String(selectedField.props?.labelField ?? '')" clearable @update:model-value="ensureField(selectedField!).props!.labelField = $event">
+                <el-option v-for="column in selectedRecordColumns" :key="column.key" :value="column.key" :label="column.label" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="t('oa.design.recordCompany')"><el-switch :model-value="selectedField.props?.showCompanyRecords !== false" @update:model-value="ensureField(selectedField!).props!.showCompanyRecords = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.recordPersonal')"><el-switch :model-value="selectedField.props?.showPersonalRecords !== false" @update:model-value="ensureField(selectedField!).props!.showPersonalRecords = $event" /></el-form-item>
+          </template>
+
+          <template v-if="selectedField.type === 'smart_receipt'">
+            <el-form-item :label="t('oa.design.receiptEnabled')"><el-switch v-model="selectedRecognition.enabled" /></el-form-item>
+            <el-form-item :label="t('oa.design.receiptTarget')">
+              <el-select v-model="selectedRecognition.targetDetailKey" clearable>
+                <el-option v-for="field in detailFields" :key="field.key" :value="field.key" :label="field.label" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="t('oa.design.receiptAttach')">
+              <el-select v-model="selectedRecognition.attachToFieldKey" clearable>
+                <el-option v-for="field in attachmentFields" :key="field.key" :value="field.key" :label="field.label" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="t('oa.design.receiptMappings')">
+              <div class="mapping-list">
+                <div v-for="(mapping, index) in selectedRecognition.mappings" :key="index" class="mapping-row">
+                  <el-select v-model="mapping.extractKey">
+                    <el-option v-for="key in EXTRACT_KEYS" :key="key" :value="key" :label="t(`oa.receiptKey.${key}`)" />
+                  </el-select>
+                  <el-select v-model="mapping.targetKey" filterable>
+                    <el-option v-for="field in dataFields" :key="field.key" :value="field.key" :label="field.label" />
+                  </el-select>
+                  <el-select v-model="mapping.targetScope">
+                    <el-option :label="t('oa.design.receiptScopeMain')" value="main" />
+                    <el-option :label="t('oa.design.receiptScopeDetail')" value="detail" />
+                  </el-select>
+                  <el-button type="danger" link :icon="Delete" @click="selectedRecognition.mappings.splice(index, 1)" />
+                </div>
+                <el-button :icon="Plus" @click="addReceiptMapping">{{ t('oa.design.mappingAdd') }}</el-button>
+              </div>
             </el-form-item>
           </template>
 
-          <!-- 条件逻辑 -->
+          <template v-if="selectedField.type === 'related_form'">
+            <el-form-item :label="t('oa.design.relatedForms')">
+              <el-select :model-value="selectedField.relatedFormKeys ?? []" multiple filterable @update:model-value="selectedField!.relatedFormKeys = $event as string[]">
+                <el-option v-for="form in relatedForms" :key="form.key" :value="form.key" :label="form.name" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="t('oa.design.multiple')"><el-switch :model-value="Boolean(selectedField.props?.multiple)" @update:model-value="ensureField(selectedField!).props!.multiple = $event" /></el-form-item>
+          </template>
+
+          <template v-if="selectedField.type === 'leave_calendar'">
+            <el-form-item :label="t('oa.design.calendarForms')"><el-input :model-value="((selectedField.props?.formKeys as string[]) ?? []).join(',')" @update:model-value="ensureField(selectedField!).props!.formKeys = String($event).split(',').map((x) => x.trim()).filter(Boolean)" /></el-form-item>
+            <el-form-item :label="t('oa.design.calendarRunning')"><el-switch :model-value="Boolean(selectedField.props?.includeRunning)" @update:model-value="ensureField(selectedField!).props!.includeRunning = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.calendarReason')"><el-switch :model-value="Boolean(selectedField.props?.showReason)" @update:model-value="ensureField(selectedField!).props!.showReason = $event" /></el-form-item>
+          </template>
+
           <template v-if="!isLayout">
-            <el-form-item>
-              <ConditionEditor
-                :model-value="selectedField.showWhen"
-                :fields="candidateFields"
-                :title="t('oa.design.condShow')"
-                @update:model-value="selectedField!.showWhen = $event"
-              />
-            </el-form-item>
-            <el-form-item>
-              <ConditionEditor
-                :model-value="selectedField.requiredWhen"
-                :fields="candidateFields"
-                :title="t('oa.design.condRequired')"
-                @update:model-value="selectedField!.requiredWhen = $event"
-              />
-            </el-form-item>
-            <el-form-item>
-              <ConditionEditor
-                :model-value="selectedField.readonlyWhen"
-                :fields="candidateFields"
-                :title="t('oa.design.condReadonly')"
-                @update:model-value="selectedField!.readonlyWhen = $event"
-              />
-            </el-form-item>
+            <el-form-item><ConditionEditor :model-value="selectedField.showWhen" :fields="dataFields.filter((field) => field !== selectedField)" :title="t('oa.design.condShow')" @update:model-value="selectedField!.showWhen = $event" /></el-form-item>
+            <el-form-item><ConditionEditor :model-value="selectedField.requiredWhen" :fields="dataFields.filter((field) => field !== selectedField)" :title="t('oa.design.condRequired')" @update:model-value="selectedField!.requiredWhen = $event" /></el-form-item>
+            <el-form-item><ConditionEditor :model-value="selectedField.readonlyWhen" :fields="dataFields.filter((field) => field !== selectedField)" :title="t('oa.design.condReadonly')" @update:model-value="selectedField!.readonlyWhen = $event" /></el-form-item>
           </template>
         </el-form>
       </div>
-      <div v-else class="props-empty">{{ t('oa.design.propsEmpty') }}</div>
-    </div>
+      <el-empty v-else :description="t('oa.design.propsEmpty')" />
+    </aside>
+
+    <el-dialog v-model="recordSetVisible" :title="t('oa.design.recordSetCreate')" width="var(--bs-layout-dialog-sm)" append-to-body>
+      <el-form label-position="top">
+        <el-form-item :label="t('oa.design.formKey')" required><el-input v-model="recordSetForm.key" placeholder="expense_records" /></el-form-item>
+        <el-form-item :label="t('oa.design.formName')" required><el-input v-model="recordSetForm.name" /></el-form-item>
+        <el-form-item :label="t('oa.design.recordColumns')" required><el-input v-model="recordSetForm.columns" :placeholder="t('oa.design.recordColumnsTip')" /></el-form-item>
+        <el-form-item :label="t('oa.design.recordScope')">
+          <el-radio-group v-model="recordSetForm.dataScope">
+            <el-radio-button value="mixed">{{ t('oa.design.recordScopeMixed') }}</el-radio-button>
+            <el-radio-button value="company">{{ t('oa.design.recordScopeCompany') }}</el-radio-button>
+            <el-radio-button value="personal">{{ t('oa.design.recordScopePersonal') }}</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="recordSetVisible = false">{{ t('common.action.cancel') }}</el-button>
+        <el-button type="primary" :loading="recordSetSaving" @click="createRecordSet">{{ t('common.action.save') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -645,44 +613,59 @@ function onResourceTypeChange(f: OaField) {
   min-height: 0;
 }
 
-.ofd-panel-title {
-  font-weight: 600;
-  color: var(--bs-color-fg-default);
-  flex-shrink: 0;
-}
-
-.ofd-panel-tip {
-  font-size: var(--bs-typography-font-size-xs);
-  color: var(--bs-color-fg-muted);
-  flex-shrink: 0;
-}
-
-/* ---------- 左：字段面板 ---------- */
-.ofd-palette {
-  width: 220px;
-  flex-shrink: 0;
+.ofd-palette,
+.ofd-canvas,
+.ofd-props {
   display: flex;
   flex-direction: column;
   gap: var(--bs-space-2);
+  min-height: 0;
   border: 1px solid var(--bs-color-border-subtle);
   border-radius: var(--bs-radius-lg);
   background: var(--bs-color-bg-surface);
   padding: var(--bs-space-3);
 }
 
-.ofd-palette-scroll {
+.ofd-palette {
+  width: 240px;
+  flex: none;
+}
+
+.ofd-canvas {
+  flex: 1;
+  min-width: 0;
+  background: var(--bs-color-fill-lighter);
+}
+
+.ofd-props {
+  width: 380px;
+  flex: none;
+}
+
+.ofd-panel-title {
+  color: var(--bs-color-fg-default);
+  font-weight: 600;
+}
+
+.ofd-panel-tip,
+.prop-tip {
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.5;
+}
+
+.ofd-palette-scroll,
+.ofd-canvas-scroll,
+.ofd-props-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-3);
 }
 
 .palette-group-title {
-  font-size: var(--bs-typography-font-size-xs);
+  margin: var(--bs-space-3) 0 var(--bs-space-1);
   color: var(--bs-color-fg-muted);
-  margin-bottom: var(--bs-space-1);
+  font-size: var(--bs-typography-font-size-xs);
 }
 
 .palette-grid {
@@ -695,177 +678,138 @@ function onResourceTypeChange(f: OaField) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--bs-space-1);
+  min-height: 54px;
   padding: var(--bs-space-2) 2px;
   border: 1px solid var(--bs-color-border-subtle);
   border-radius: var(--bs-radius-md);
   background: var(--bs-color-bg-surface);
-  cursor: grab;
-  font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-default);
-  transition:
-    border-color 0.15s,
-    background 0.15s;
+  font-size: var(--bs-typography-font-size-xs);
+  cursor: grab;
 }
 
 .palette-tile:hover {
   border-color: var(--bs-color-brand-primary);
-  background: var(--bs-color-fill-light);
-}
-
-.palette-tile:active {
-  cursor: grabbing;
+  background: var(--bs-color-brand-primary-soft);
 }
 
 .palette-tile-icon {
-  width: 26px;
-  height: 26px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 26px;
+  height: 26px;
   border-radius: var(--bs-radius-md);
   background: var(--bs-color-brand-primary-soft);
   color: var(--bs-color-brand-primary);
   font-weight: 600;
 }
 
-/* ---------- 中：画布 ---------- */
-.ofd-canvas {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-2);
-  border: 1px solid var(--bs-color-border-subtle);
-  border-radius: var(--bs-radius-lg);
-  background: var(--bs-color-fill-lighter);
-  padding: var(--bs-space-3);
-}
-
-.ofd-canvas-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  border-radius: var(--bs-radius-md);
-  background: var(--bs-color-bg-surface);
-  padding: var(--bs-space-4);
-}
-
-.canvas-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  min-height: 200px;
-  color: var(--bs-color-fg-muted);
-  font-size: var(--bs-typography-font-size-sm);
-  border: 1px dashed var(--bs-color-border-strong);
-  border-radius: var(--bs-radius-md);
-}
-
-/* ---------- 右：属性 ---------- */
-.ofd-props {
-  width: 360px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-2);
-  border: 1px solid var(--bs-color-border-subtle);
-  border-radius: var(--bs-radius-lg);
-  background: var(--bs-color-bg-surface);
-  padding: var(--bs-space-3);
-}
-
-.ofd-props-head {
+.ofd-canvas-toolbar,
+.ofd-props-head,
+.canvas-section-head,
+.inline-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-shrink: 0;
-}
-
-.ofd-props-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.props-empty {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--bs-color-fg-muted);
-  font-size: var(--bs-typography-font-size-sm);
-  text-align: center;
-  padding: 0 var(--bs-space-3);
-}
-
-.options-editor {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-1);
-  align-items: flex-start;
-}
-
-.option-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.option-row .el-button + .el-button {
-  margin-left: 0;
-}
-
-.cascade-editor,
-.mappings-editor {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-2);
-  align-items: flex-start;
-}
-
-.cascade-head {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.cascade-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
   gap: var(--bs-space-2);
 }
 
-.cascade-opt {
-  flex: 0 0 64px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--bs-typography-font-size-xs);
-  color: var(--bs-color-fg-muted);
+.canvas-section {
+  margin-bottom: var(--bs-space-3);
+  padding: var(--bs-space-3);
+  border: 1px solid var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-lg);
+  background: var(--bs-color-bg-surface);
 }
 
+.canvas-section.active {
+  border-color: var(--bs-color-brand-primary);
+}
+
+.canvas-section-head {
+  margin-bottom: var(--bs-space-2);
+}
+
+.canvas-section-head .el-input {
+  max-width: 360px;
+}
+
+.is-mobile {
+  max-width: 390px;
+  margin: 0 auto;
+}
+
+.props-switches {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--bs-space-2);
+}
+
+.span-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--bs-space-3);
+}
+
+.options-editor,
+.linkage-editor,
+.mapping-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--bs-space-2);
+  width: 100%;
+}
+
+.option-row,
+.linkage-rule,
 .mapping-row {
-  width: 100%;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--bs-space-1);
+  width: 100%;
 }
 
+.option-row .el-input,
+.linkage-rule .el-select,
 .mapping-row .el-select {
   flex: 1;
   min-width: 0;
 }
 
-.prop-tip {
-  font-size: var(--bs-typography-font-size-xs);
-  color: var(--bs-color-fg-muted);
-  line-height: 1.4;
+.linkage-rule {
+  flex-wrap: wrap;
+  padding: var(--bs-space-2);
+  border: 1px dashed var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-md);
+}
+
+.option-row .el-button + .el-button,
+.mapping-row .el-button + .el-button {
+  margin-left: 0;
+}
+
+.inline-actions .el-select {
+  flex: 1;
+}
+
+@media (max-width: 1280px) {
+  .oa-form-designer {
+    overflow-x: auto;
+  }
+
+  .ofd-palette {
+    width: 210px;
+  }
+
+  .ofd-canvas {
+    min-width: 480px;
+  }
+
+  .ofd-props {
+    width: 340px;
+  }
 }
 </style>

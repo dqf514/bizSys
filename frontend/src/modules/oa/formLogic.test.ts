@@ -104,6 +104,18 @@ describe('evalFormula', () => {
     expect(evalFormula('SUM(t1.c1) * rate + HOURS(d1)', data)).toBe(9)
   })
 
+  it('uses RMB amounts from multi-currency money fields', () => {
+    const data = {
+      price: { currency: 'USD', amount: 10, exchange_rate: 7.2, rmb_amount: 72 },
+      t1: [{ cost: { amount: 20, exchange_rate: 0.8, rmb_amount: 16 } }],
+    }
+    expect(evalFormula('price + SUM(t1.cost)', data)).toBe(88)
+  })
+
+  it('supports ROUND expressions', () => {
+    expect(evalFormula('ROUND(price / 3, 2)', { price: 10 })).toBe(3.33)
+  })
+
   it('division by zero returns null', () => {
     expect(evalFormula('a / b', { a: 1, b: 0 })).toBeNull()
   })

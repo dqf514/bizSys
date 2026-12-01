@@ -7,7 +7,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.models import BaseModel
@@ -58,3 +58,52 @@ class OaInstance(BaseModel):
         String(16), default="running", index=True, comment="running/approved/rejected/withdrawn/terminated"
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class OaAttachment(BaseModel):
+    """OA 表单附件：上传时先归属上传人，发起申请后绑定到单据快照。"""
+
+    __tablename__ = "oa_attachment"
+
+    storage_name: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(128), default="application/octet-stream")
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+    uploader_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    instance_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+
+
+class OaRecordSet(BaseModel):
+    """TPCworkflow 控件配置表：列定义 + 公司/个人数据范围。"""
+
+    __tablename__ = "oa_record_set"
+    __table_args__ = (UniqueConstraint("key", "deleted", name="uq_oa_record_set_key_deleted"),)
+
+    key: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    columns_json: Mapped[str] = mapped_column(Text, default="[]")
+    data_scope: Mapped[str] = mapped_column(String(16), default="mixed")
+    status: Mapped[str] = mapped_column(String(16), default="enabled")
+
+
+class OaRecord(BaseModel):
+    """控件配置表数据行；owner_user_id 为空表示公司级，否则为个人数据。"""
+
+    __tablename__ = "oa_record"
+    __table_args__ = (UniqueConstraint("set_id", "owner_user_id", "row_code", name="uq_oa_record_owner_code"),)
+
+    set_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("oa_record_set.id"), index=True)
+    owner_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    row_code: Mapped[str] = mapped_column(String(64))
+    data_json: Mapped[str] = mapped_column(Text, default="{}")
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class OaSerialCounter(BaseModel):
+    """表单流水号计数器：计数键包含表单、字段、范围和重置周期。"""
+
+    __tablename__ = "oa_serial_counter"
+
+    counter_key: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    last_value: Mapped[int] = mapped_column(BigInteger, default=0)

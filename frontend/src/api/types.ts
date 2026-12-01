@@ -286,7 +286,9 @@ export type FlowFieldPermissions = Record<string, FlowFieldPermission>
 export type FlowApproverType =
   | 'USER'
   | 'ROLE'
+  | 'INITIATOR'
   | 'DEPT_LEADER'
+  | 'DEPT_LEADER_SPECIFIC'
   | 'PARENT_DEPT_LEADER'
   | 'SUPERVISOR_CHAIN'
   /** 按表单字段解析：approverValue 为流程变量名（见 variablesSchema） */
@@ -312,6 +314,20 @@ export interface FlowNode {
   defaultSeq?: number | null
   /** 该节点对表单字段的权限（仅审批/办理节点有意义） */
   fieldPermissions?: FlowFieldPermissions | null
+  fieldNodeRequired?: Record<string, boolean> | null
+  fieldMustModify?: Record<string, boolean> | null
+  notificationConfig?: {
+    sendEmail?: {
+      enabled?: boolean
+      trigger?: 'on_enter' | 'on_complete'
+      recipient_type?: 'org_user' | 'form_field'
+      user_ids?: number[]
+      field_key?: string
+      subject?: string
+      body?: string
+    }
+    notifyApplicantOnEnter?: { enabled?: boolean; subject?: string; body?: string }
+  } | null
 }
 
 /** 流程通用选项（对应企业微信的流程设置项）；未配置 = 保持系统默认行为 */
@@ -336,6 +352,13 @@ export interface FlowDefinitionOptions {
   allowProxySubmit?: boolean
   /** 明细表权限控制 */
   detailTablePermission?: boolean
+  commentRejectRequired?: boolean
+  allowTransfer?: boolean
+  approverEmptyAction?: 'auto_approve' | 'transfer' | 'admin_handover'
+  approverEmptyTransferUserId?: number | null
+  handlerEmptyAction?: 'auto_approve' | 'transfer' | 'admin_handover'
+  handlerEmptyTransferUserId?: number | null
+  duplicateApproverMode?: 'first_only' | 'consecutive_only' | 'every_node'
 }
 
 /** LogicFlow getGraphData 兼容结构（后端 process_graph 原样存储） */
@@ -774,6 +797,7 @@ export type ApprovalAction =
   | 'transfer'
   | 'cc'
   | 'route'
+  | 'edit'
 
 export interface ApprovalTask {
   id: number
@@ -800,6 +824,8 @@ export interface ApprovalTask {
   executorCommentRequired?: boolean
   /** E1：流程通用选项 —— 允许加签 */
   allowAddSign?: boolean
+  commentRejectRequired?: boolean
+  allowTransfer?: boolean
 }
 
 export interface TimelineRecord {
@@ -1072,6 +1098,21 @@ export type OaFieldType =
   | 'location'
   | 'attendance'
   | 'hr_ref'
+  | 'email'
+  | 'plain_amount'
+  | 'section_title'
+  | 'datetime'
+  | 'time'
+  | 'leave_calendar'
+  | 'serial_no'
+  | 'multi_select'
+  | 'switch'
+  | 'dept_picker'
+  | 'contact'
+  | 'record_set'
+  | 'image'
+  | 'smart_receipt'
+  | 'related_form'
 
 export type OaConditionOp =
   | 'eq'
@@ -1125,16 +1166,22 @@ export interface OaResourceValue {
 }
 
 export interface OaField {
+  id?: string
   key: string
   label: string
   type: OaFieldType
+  sectionId?: string
   required?: boolean
+  visible?: boolean
+  printable?: boolean
+  readonly?: boolean
+  props?: Record<string, unknown>
   options?: string[]
   placeholder?: string
   maxlength?: number | null
   exposeVariable?: boolean
-  /** 栅格宽度：12=半行 / 24=整行（默认整行） */
-  span?: 12 | 24 | null
+  /** 栅格宽度：旧版 12/24；TPC 桌面/移动独立配置 */
+  span?: 12 | 24 | { desktop: number; mobile: number; tablet?: number } | null
   description?: string
   defaultValue?: unknown
   /** 条件显示：不满足则隐藏（提交时忽略） */
@@ -1143,7 +1190,7 @@ export interface OaField {
   requiredWhen?: OaConditionGroup | null
   /** 条件只读：满足时禁用编辑（前端约束） */
   readonlyWhen?: OaConditionGroup | null
-  optionsSource?: 'manual' | 'dict'
+  optionsSource?: 'manual' | 'dict' | 'option_set'
   dictType?: string
   cascade?: OaCascade | null
   /** type=resource 时的资源类型 */
@@ -1168,10 +1215,57 @@ export interface OaField {
 export interface OaColumn {
   key: string
   label: string
-  type: 'text' | 'textarea' | 'number' | 'money' | 'date' | 'select'
+  type: OaFieldType
   options?: string[]
-  /** 该列是否必填 */
   required?: boolean
+  placeholder?: string
+  defaultValue?: unknown
+  props?: Record<string, unknown>
+}
+
+export interface OaFormSection {
+  id: string
+  title: string
+  collapsed?: boolean
+  showWhen?: OaConditionGroup | null
+}
+
+export interface OaPrintConfig {
+  enabled?: boolean
+  pageSize?: 'A4' | 'A3'
+  orientation?: 'portrait' | 'landscape'
+  marginMm?: number
+  showTitle?: boolean
+  showDescription?: boolean
+  showInitiator?: boolean
+  showPrintTime?: boolean
+  showApprovalHistory?: boolean
+}
+
+export interface OaAttachmentFile {
+  id: number
+  name: string
+  url: string
+  size?: number
+  contentType?: string
+  instanceId?: number | null
+}
+
+export interface OaRecordSet {
+  id: number
+  key: string
+  name: string
+  columns: { key: string; label: string; span?: number; sort?: number }[]
+  dataScope: 'mixed' | 'company' | 'personal'
+  status: 'enabled' | 'disabled'
+}
+
+export interface OaRecordValue {
+  id?: number
+  rowCode?: string
+  data: Record<string, unknown>
+  label?: string
+  source?: 'company' | 'personal'
 }
 
 /** 原子控件类型：假勤（考勤/请假/补卡）与人事（入职/转正/调岗/离职） */
@@ -1219,6 +1313,8 @@ export interface OaForm {
   /** 绑定流程同 code 最新启用版本（flowVersion < flowLatestVersion 时可一键绑定最新版） */
   flowLatestVersion?: number | null
   fields: OaField[] | null
+  sections?: OaFormSection[] | null
+  print?: OaPrintConfig | null
   publishedAt: string
   createTime: string
 }
@@ -1254,10 +1350,12 @@ export interface OaInstanceItem {
 }
 
 export interface OaInstanceDetail extends OaInstanceItem {
-  schema: { fields?: OaField[] }
+  schema: { fields?: OaField[]; sections?: OaFormSection[]; print?: OaPrintConfig }
   formData: Record<string, unknown>
   /** E1：当前节点字段权限掩码（hidden 字段服务端已剔除） */
   fieldPermissions?: Record<string, 'editable' | 'viewonly' | 'hidden'>
+  fieldNodeRequired?: Record<string, boolean>
+  fieldMustModify?: Record<string, boolean>
   timeline: TimelineRecord[]
 }
 

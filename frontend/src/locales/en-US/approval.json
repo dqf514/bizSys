@@ -70,6 +70,7 @@
     "timelineRestart": "Rolled back",
     "timelineAutoPass": "Auto passed",
     "timelineFallback": "Resolution note",
+    "timelineEdit": "Form Updated",
     "snapshotField": {
       "taskId": "Task ID",
       "taskItemId": "Task Item ID",

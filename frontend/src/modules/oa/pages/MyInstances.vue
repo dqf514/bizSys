@@ -208,7 +208,7 @@ async function doWithdraw() {
       </el-descriptions>
 
       <div class="section-title">{{ t('oa.my.formData') }}</div>
-      <FormRenderer :fields="detail.schema?.fields ?? []" :model-value="detail.formData" disabled />
+      <FormRenderer :fields="detail.schema?.fields ?? []" :sections="detail.schema?.sections ?? []" :model-value="detail.formData" disabled />
 
       <template v-if="processGraph?.nodes?.length">
         <div class="section-title">{{ t('approval.approval.flowGraph') }}</div>

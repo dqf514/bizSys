@@ -293,6 +293,9 @@ _ensure_columns(
     "approval_node",
     {
         "field_permissions": "field_permissions TEXT NULL COMMENT '节点字段权限 JSON'",
+        "field_node_required": "field_node_required TEXT NULL COMMENT '节点可编辑字段必填 JSON'",
+        "field_must_modify": "field_must_modify TEXT NULL COMMENT '节点可编辑字段必改 JSON'",
+        "notification_config": "notification_config TEXT NULL COMMENT '节点通知配置 JSON'",
     },
 )
 _ensure_columns(

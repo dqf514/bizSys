@@ -284,6 +284,16 @@ current: User = Depends(get_current_user)              # 仅登录
 
 **新增迁移（手写）**：`nc2b3c4d5e6_wecom_flow_upgrade.py`（`options` + `field_permissions`）、`nd2b3c4d5e6_oa_form_scope.py`（`scope_json`）。
 
+### OA / TPCworkflow 完整设计器（0.15.0）
+
+- **单一平台运行**：TPC 的表单/流程设计能力嵌入现有 `oa` 与 `approval`，不引入第二套组织、权限或待办。表单 schema 保留 `fields[]` 并新增 `sections[]`，字段增加 `props` / `sectionId` / `visible` / `printable` / `readonly`；历史表单和 URL 附件继续兼容。
+- **35 类控件**：TPC 32 类控件 + `resource` / `attendance` / `hr_ref`。映射沿用 `input→text`、`date_range→daterange`、`checkbox_group→checkbox`、`user_picker→user`、`attachment→file`、`detail→table`。运行时共享 `OaControl.vue`，设计预览、申请、明细行和审批详情不得各自实现不同控件逻辑。
+- **附件**：`oa/attachments.py` 负责类型/魔数/大小校验、UUID 存储、归属和下载鉴权；`oa_attachment` 先归上传人，提交或节点改单时绑定 `oa_instance`。不得退回 URL 文本占位，也不得允许任意 id 附件跨用户/跨单据引用。
+- **配置表 / 流水 / AI**：`oa_record_set` + `oa_record` 区分公司与个人数据；`oa_serial_counter` 行锁发号；`oa_receipt_ocr` 只返回人工确认草稿，不自动写业务字段。公共日历只返回当前用户有权查看的同步事项。
+- **流程节点**：新增 `INITIATOR` / `DEPT_LEADER_SPECIFIC`，节点 JSON `field_node_required` / `field_must_modify` / `notification_config`。审批改单只能修改当前节点 `editable` 字段，服务端重算公式、汇率与流程变量，并写 `edit` 时间线。`duplicateApproverMode` 去重依据 `approval_record`，不能依赖会被或签作废的任务状态。
+- **Vue 响应式对象不可直接 `structuredClone`**：流程节点、字段和审批表单编辑统一用 JSON 可序列化深拷贝，避免 `DataCloneError`。
+- **迁移**：`ni2b3c4d5e6_oa_tpc_form_parity.py` 新增 `oa_attachment` / `oa_record_set` / `oa_record` / `oa_serial_counter` 及上述 3 个节点列；四张 OA 新表均登记 `_PURGE_TABLES`。
+
 ### 知识与文档中心（B11）
 
 > 覆盖「标准与方法库 / 体系文件 / 公司制度 / 设备操作说明 / 上墙看板 / 标志标识标牌」等企业文档共享场景。
@@ -370,7 +380,7 @@ current: User = Depends(get_current_user)              # 仅登录
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nh2b3c4d5e6_safety_inspection.py`。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `ni2b3c4d5e6_oa_tpc_form_parity.py`。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -420,7 +430,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **B11 新表迁移为手写**（`ne2b3c4d5e6_knowledge_recycle.py`），`alembic/env.py` 现已导入知识库/回收站模型。`sys_recycle_bin` 要登记进 `maintenance/service.py::_PURGE_TABLES`；`kb_link_log` 是只追加的合规留痕，登记进 `RETAINED_AUDIT_TABLES`（**不清空**）。
 - **`ListTable` 不透出 `#cell` 具名槽**（B8）：`ListTable` 内部把 `ResponsiveTable` 的 `cell` 槽翻译成**按列名派发**的具名槽（名字 = `col.slot || col.prop`），所以页面里写 `<template #cell="{ row, col }">` 会被**静默忽略**（既不报错也不渲染）。自定义单元格要用**列名槽**：`<template #planNo="{ row }">…</template>`，或给列加 `slot: 'xxx'` 后用 `#xxx`。`#cell` 只有直接用 `ResponsiveTable` 时才有效。
 - **`/counts` 这类静态路径必须注册在 `/{id}` 之前**（B8）：FastAPI 按**声明顺序**匹配，先声明 `/{id}` 会把 `counts` 当路径参数解析 → 422。设备台账 / 巡检 / 隐患 / 作业申请四个列表都踩过这个坑。
-- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。迁移链单线无分支，当前 head = `nh2b3c4d5e6`。
+- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `ni2b3c4d5e6`。
 - **产能看板读 `ast_equipment` 必须能降级**（B7）：`production/capacity_router.py` 用 SAVEPOINT 包裹查询，表未建时回滚到保存点并按「无台账数据」降级，**不要改成直接抛错** —— 否则设备台账批次没上线时整个看板 500。
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。

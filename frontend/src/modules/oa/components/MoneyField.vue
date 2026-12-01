@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+interface MoneyValue {
+  currency: string
+  amount: number | null
+  exchange_rate: number
+  rmb_amount: number | null
+}
+
+const props = withDefaults(defineProps<{ modelValue?: unknown; disabled?: boolean; precision?: number }>(), {
+  disabled: false,
+  precision: 2,
+})
+const emit = defineEmits<{ 'update:modelValue': [MoneyValue] }>()
+const { t } = useI18n()
+const currencies = ['CNY', 'USD', 'EUR', 'HKD', 'JPY', 'GBP']
+const value = computed<MoneyValue>(() => {
+  const raw = props.modelValue
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const item = raw as Record<string, unknown>
+    return {
+      currency: String(item.currency ?? 'CNY'),
+      amount: item.amount == null || item.amount === '' ? null : Number(item.amount),
+      exchange_rate: Number(item.exchange_rate ?? 1),
+      rmb_amount: item.rmb_amount == null ? null : Number(item.rmb_amount),
+    }
+  }
+  return {
+    currency: 'CNY',
+    amount: typeof raw === 'number' ? raw : null,
+    exchange_rate: 1,
+    rmb_amount: typeof raw === 'number' ? raw : null,
+  }
+})
+const rmb = computed(() => {
+  if (value.value.amount == null || !Number.isFinite(value.value.exchange_rate)) return null
+  return Math.round(value.value.amount * value.value.exchange_rate * 100) / 100
+})
+
+function patch(part: Partial<MoneyValue>) {
+  const next = { ...value.value, ...part }
+  next.rmb_amount =
+    next.amount == null || !Number.isFinite(next.exchange_rate)
+      ? null
+      : Math.round(next.amount * next.exchange_rate * 100) / 100
+  emit('update:modelValue', next)
+}
+</script>
+
+<template>
+  <div class="money-field">
+    <el-select
+      :model-value="value.currency"
+      :disabled="disabled"
+      class="money-currency"
+      :aria-label="t('oa.form.currency')"
+      @update:model-value="patch({ currency: String($event) })"
+    >
+      <el-option v-for="currency in currencies" :key="currency" :value="currency" :label="currency" />
+    </el-select>
+    <el-input-number
+      :model-value="value.amount ?? undefined"
+      :disabled="disabled"
+      :precision="precision"
+      :min="0"
+      controls-position="right"
+      class="money-amount"
+      :placeholder="t('oa.form.amount')"
+      @update:model-value="patch({ amount: $event ?? null })"
+    />
+    <el-input-number
+      :model-value="value.exchange_rate"
+      :disabled="disabled || value.currency === 'CNY'"
+      :precision="6"
+      :min="0.000001"
+      controls-position="right"
+      class="money-rate"
+      :placeholder="t('oa.form.exchangeRate')"
+      @update:model-value="patch({ exchange_rate: Number($event ?? 1) })"
+    />
+    <span class="money-rmb">{{ t('oa.form.rmbAmount', { amount: rmb ?? '-' }) }}</span>
+  </div>
+</template>
+
+<style scoped>
+.money-field {
+  display: grid;
+  grid-template-columns: 92px minmax(140px, 1fr) minmax(120px, 0.7fr);
+  gap: var(--bs-space-2);
+  width: 100%;
+  align-items: center;
+}
+
+.money-rmb {
+  grid-column: 2 / -1;
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+}
+
+@media (max-width: 767px) {
+  .money-field {
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+
+  .money-rate {
+    grid-column: 2;
+  }
+
+  .money-rmb {
+    grid-column: 1 / -1;
+  }
+}
+</style>

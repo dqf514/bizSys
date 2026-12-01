@@ -143,6 +143,7 @@ export function formulaRefs(expr: string | undefined): string[] {
   if (!expr) return []
   let src = expr.replace(FORMULA_PREFIX_RE, '')
   src = src.replace(FORMULA_SUM_RE, ' ').replace(FORMULA_HOURS_RE, ' ')
+  src = src.replace(/\bROUND\s*\(/gi, '(')
   const refs: string[] = []
   for (const m of src.matchAll(FORMULA_IDENT_RE)) {
     const name = m[0]
@@ -159,7 +160,11 @@ export function sumOfColumn(data: OaFormData, tableKey: string, colKey: string):
   let found = false
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue
-    const cell = (row as Record<string, unknown>)[colKey]
+    let cell = (row as Record<string, unknown>)[colKey]
+    if (cell && typeof cell === 'object' && !Array.isArray(cell)) {
+      const money = cell as Record<string, unknown>
+      cell = money.rmb_amount ?? money.amount
+    }
     if (cell === null || cell === undefined || cell === '' || typeof cell === 'boolean') continue
     const n = Number(cell)
     if (!Number.isFinite(n)) return null
@@ -240,7 +245,7 @@ function tokenize(src: string): Token[] | null {
       i += m[0].length
       continue
     }
-    if ('+-*/().'.includes(ch)) {
+    if ('+-*/(),.'.includes(ch)) {
       tokens.push({ kind: 'op', value: ch })
       i += 1
       continue
@@ -336,6 +341,21 @@ export function evalFormula(expr: string | undefined, data: OaFormData): number 
       return tk.value
     }
     if (tk.kind === 'ident') {
+      if (tk.value === 'ROUND') {
+        pos += 1
+        if (!eat('(')) return null
+        const value = parseExpr()
+        if (value === null) return null
+        let digits = 0
+        if (eat(',')) {
+          const parsedDigits = parseExpr()
+          if (parsedDigits === null) return null
+          digits = parsedDigits
+        }
+        if (!eat(')')) return null
+        const factor = 10 ** Math.trunc(digits)
+        return Math.round(value * factor) / factor
+      }
       // 聚合：SUM(表key.列key) / HOURS(字段key)
       if (tk.value === 'SUM' || tk.value === 'HOURS') {
         pos += 1
@@ -356,7 +376,11 @@ export function evalFormula(expr: string | undefined, data: OaFormData): number 
       }
       pos += 1
       if (!(tk.value in data)) return null
-      const raw = data[tk.value]
+      let raw = data[tk.value]
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        const money = raw as Record<string, unknown>
+        raw = money.rmb_amount ?? money.amount
+      }
       if (typeof raw === 'boolean') return 0
       const n = Number(raw)
       return Number.isFinite(n) ? n : 0

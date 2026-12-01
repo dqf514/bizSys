@@ -70,6 +70,7 @@
     "timelineRestart": "拉回节点",
     "timelineAutoPass": "自动通过",
     "timelineFallback": "解析说明",
+    "timelineEdit": "更新表单",
     "snapshotField": {
       "taskId": "任务ID",
       "taskItemId": "任务项ID",
