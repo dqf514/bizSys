@@ -23,8 +23,10 @@ os.environ["DB_URL"] = TEST_URL
 import tempfile  # noqa: E402
 
 os.environ.setdefault("UPLOAD_DIR", tempfile.mkdtemp(prefix="bizsys_test_uploads_"))
-# 审计链锚点文件同样隔离到临时目录（锚点写在 DB 之外，不能污染开发目录）
-os.environ.setdefault("AUDIT_ANCHOR_DIR", tempfile.mkdtemp(prefix="bizsys_test_audit_anchor_"))
+# 审计链锚点文件同样隔离到临时目录（锚点写在 DB 之外，不能污染开发目录）。
+# 必须强制覆盖：部署 compose 会注入 AUDIT_ANCHOR_DIR 指向生产锚点卷，在容器内
+# 跑测试时 setdefault 拿不到控制权，生产锚点(seq=765) 对上测试链(seq=1..) 必然校验失败。
+os.environ["AUDIT_ANCHOR_DIR"] = tempfile.mkdtemp(prefix="bizsys_test_audit_anchor_")
 
 import pytest  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402

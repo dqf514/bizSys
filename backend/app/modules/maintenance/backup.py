@@ -99,11 +99,20 @@ def _mysqldump(url, dest: Path, dump_bin: str) -> None:
         "--default-character-set=utf8mb4",
         url.database,
     ]
-    with gzip.open(dest, "wb") as gz:
-        proc = subprocess.run(cmd, stdout=gz, stderr=subprocess.PIPE, env=env, timeout=600)
-    if proc.returncode != 0:
-        dest.unlink(missing_ok=True)
-        raise RuntimeError(f"mysqldump 失败：{proc.stderr.decode(errors='replace')[:300]}")
+    # 注意：不能把 gzip 文件对象直接交给 subprocess 当 stdout——子进程走的是
+    # 底层 fd，会绕过 GzipFile 的压缩写出裸 SQL（文件名却叫 .sql.gz，恢复时
+    # gunzip 直接失败）。先落原始转储，再流式压缩。
+    raw = dest.with_name(dest.name + ".raw")
+    try:
+        with open(raw, "wb") as out:
+            proc = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE, env=env, timeout=600)
+        if proc.returncode != 0:
+            dest.unlink(missing_ok=True)
+            raise RuntimeError(f"mysqldump 失败：{proc.stderr.decode(errors='replace')[:300]}")
+        with open(raw, "rb") as src, gzip.open(dest, "wb") as gz:
+            shutil.copyfileobj(src, gz)
+    finally:
+        raw.unlink(missing_ok=True)
 
 
 def files_backup_name(sql_name: str) -> str:
