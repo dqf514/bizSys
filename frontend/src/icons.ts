@@ -21,7 +21,7 @@ import {
   Upload, User, UserFilled, View, Wallet, Warning, VideoPlay,
 } from '@element-plus/icons-vue'
 
-const registry: Record<string, Component> = {
+export const iconRegistry: Record<string, Component> = {
   AlarmClock, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Avatar,
   Back, Bell, Bottom, Box, Brush, Calendar,
   Camera, CircleCheck, CircleClose, CirclePlus, Close, Coin,
@@ -38,6 +38,8 @@ const registry: Record<string, Component> = {
   Upload, User, UserFilled, View, Wallet, Warning, VideoPlay,
 }
 
+export const iconNames = Object.keys(iconRegistry).sort()
+
 export function setupIcons(app: App) {
-  for (const [name, comp] of Object.entries(registry)) app.component(name, comp)
+  for (const [name, comp] of Object.entries(iconRegistry)) app.component(name, comp)
 }

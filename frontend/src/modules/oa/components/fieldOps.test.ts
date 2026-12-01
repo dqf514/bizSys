@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { OaField } from '@/api/types'
 import {
   duplicateField,
+  fieldSpanBasis,
   insertFieldAt,
   moveFieldTo,
   nextFieldKey,
@@ -83,6 +84,25 @@ describe('fieldOps (FormDesigner v-model:fields semantics)', () => {
     expect(res2!.copy.key).toBe('select_2_copy2')
 
     expect(duplicateField(fields, 'missing')).toBeNull()
+  })
+
+  it('honors independent desktop and mobile spans, including attachment and detail fields', () => {
+    const attachment: OaField = {
+      key: 'file_1', label: 'Attachment', type: 'file', required: false,
+      span: { desktop: 12, mobile: 12 },
+    }
+    expect(fieldSpanBasis(attachment, 'desktop')).toBe('calc(50% - var(--bs-space-2))')
+    expect(fieldSpanBasis(attachment, 'mobile')).toBe('calc(50% - var(--bs-space-2))')
+    expect(fieldSpanBasis({ ...attachment, span: { desktop: 6, mobile: 24 } }, 'desktop')).toBe('calc(25% - var(--bs-space-2))')
+    expect(fieldSpanBasis({ ...attachment, span: { desktop: 6, mobile: 24 } }, 'mobile')).toBe('100%')
+  })
+
+  it('keeps legacy defaults and clamps invalid responsive spans', () => {
+    expect(fieldSpanBasis({ key: 'f', label: 'File', type: 'file', required: false }, 'desktop')).toBe('100%')
+    expect(fieldSpanBasis({ key: 't', label: 'Text', type: 'text', required: false }, 'desktop')).toBe('calc(50% - var(--bs-space-2))')
+    expect(fieldSpanBasis({ key: 't', label: 'Text', type: 'text', required: false, span: 12 }, 'mobile')).toBe('calc(50% - var(--bs-space-2))')
+    expect(fieldSpanBasis({ key: 't', label: 'Text', type: 'text', required: false, span: { desktop: 99, mobile: 0 } }, 'desktop')).toBe('100%')
+    expect(fieldSpanBasis({ key: 't', label: 'Text', type: 'text', required: false, span: { desktop: 24, mobile: 0 } }, 'mobile')).toBe('calc(25% - var(--bs-space-2))')
   })
 
   it('moveFieldTo reorders by drop index without mutating input', () => {

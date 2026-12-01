@@ -62,6 +62,27 @@ export function duplicateField(
   return { next, copy }
 }
 
+const DEFAULT_FULL_WIDTH_TYPES: OaFieldType[] = [
+  'textarea',
+  'table',
+  'related_form',
+  'file',
+  'image',
+  'smart_receipt',
+  'record_set',
+  'leave_calendar',
+]
+
+export function fieldSpanBasis(field: OaField, device: 'desktop' | 'mobile'): string {
+  if (field.span && typeof field.span === 'object') {
+    const span = Number(device === 'mobile' ? field.span.mobile : field.span.desktop)
+    const bounded = Math.max(6, Math.min(24, Number.isFinite(span) ? span : 24))
+    return bounded === 24 ? '100%' : `calc(${bounded / 24 * 100}% - var(--bs-space-2))`
+  }
+  if (typeof field.span === 'number') return field.span === 12 ? 'calc(50% - var(--bs-space-2))' : '100%'
+  return DEFAULT_FULL_WIDTH_TYPES.includes(field.type) ? '100%' : 'calc(50% - var(--bs-space-2))'
+}
+
 /** 画布拖拽排序：把 key 字段移动到落点 index（落点按删除前下标计） */
 export function moveFieldTo(
   fields: OaField[],

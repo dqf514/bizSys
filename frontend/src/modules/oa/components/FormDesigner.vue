@@ -373,22 +373,55 @@ async function createRecordSet() {
           <el-form-item v-if="selectedField.type === 'text_block'" :label="t('oa.design.textContent')">
             <el-input :model-value="String(selectedField.props?.content ?? '')" type="textarea" :rows="4" @update:model-value="ensureField(selectedField!).props!.content = $event" />
           </el-form-item>
+          <div class="props-section-title">{{ t('oa.design.gridLayout') }}</div>
           <div class="span-grid">
             <el-form-item :label="t('oa.design.desktopSpan')">
-              <el-slider
-                :model-value="desktopSpan(selectedField)"
-                :min="6" :max="24" :step="2"
-                @update:model-value="setDesktopSpan(selectedField, Number($event))"
-              />
+              <div class="span-control">
+                <el-input-number
+                  :model-value="desktopSpan(selectedField)"
+                  :min="6"
+                  :max="24"
+                  :step="2"
+                  controls-position="right"
+                  :aria-label="t('oa.design.desktopSpan')"
+                  @update:model-value="setDesktopSpan(selectedField, Number($event ?? 24))"
+                />
+                <el-radio-group
+                  :model-value="desktopSpan(selectedField)"
+                  size="small"
+                  :aria-label="t('oa.design.desktopSpan')"
+                  @update:model-value="setDesktopSpan(selectedField, Number($event))"
+                >
+                  <el-radio-button :value="6">1/4</el-radio-button>
+                  <el-radio-button :value="12">1/2</el-radio-button>
+                  <el-radio-button :value="24">{{ t('oa.design.fullRow') }}</el-radio-button>
+                </el-radio-group>
+              </div>
             </el-form-item>
             <el-form-item :label="t('oa.design.mobileSpan')">
-              <el-slider
-                :model-value="mobileSpan(selectedField)"
-                :min="12" :max="24" :step="12"
-                @update:model-value="setMobileSpan(selectedField, Number($event))"
-              />
+              <div class="span-control">
+                <el-input-number
+                  :model-value="mobileSpan(selectedField)"
+                  :min="12"
+                  :max="24"
+                  :step="12"
+                  controls-position="right"
+                  :aria-label="t('oa.design.mobileSpan')"
+                  @update:model-value="setMobileSpan(selectedField, Number($event ?? 24))"
+                />
+                <el-radio-group
+                  :model-value="mobileSpan(selectedField)"
+                  size="small"
+                  :aria-label="t('oa.design.mobileSpan')"
+                  @update:model-value="setMobileSpan(selectedField, Number($event))"
+                >
+                  <el-radio-button :value="12">1/2</el-radio-button>
+                  <el-radio-button :value="24">{{ t('oa.design.fullRow') }}</el-radio-button>
+                </el-radio-group>
+              </div>
             </el-form-item>
           </div>
+          <div class="prop-tip grid-tip">{{ t('oa.design.gridLayoutTip') }}</div>
           <el-form-item v-if="['text', 'textarea', 'location'].includes(selectedField.type)" :label="t('oa.design.maxlength')">
             <el-input-number v-model="selectedField.maxlength" :min="1" :max="5000" />
           </el-form-item>
@@ -747,10 +780,48 @@ async function createRecordSet() {
   gap: var(--bs-space-2);
 }
 
+.props-section-title {
+  padding-top: var(--bs-space-2);
+  border-top: 1px solid var(--bs-color-border-subtle);
+  color: var(--bs-color-fg-default);
+  font-size: var(--bs-typography-font-size-sm);
+  font-weight: 600;
+}
+
 .span-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--bs-space-3);
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+.span-control {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
+  width: 100%;
+}
+
+.span-control .el-input-number {
+  width: 104px;
+  flex: none;
+}
+
+.span-control .el-radio-group {
+  flex: 1;
+  min-width: 0;
+}
+
+.span-control .el-radio-button {
+  flex: 1;
+}
+
+.span-control :deep(.el-radio-button__inner) {
+  width: 100%;
+  padding-inline: var(--bs-space-2);
+}
+
+.grid-tip {
+  margin: calc(-1 * var(--bs-space-2)) 0 var(--bs-space-3);
 }
 
 .options-editor,

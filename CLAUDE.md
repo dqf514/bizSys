@@ -284,7 +284,7 @@ current: User = Depends(get_current_user)              # 仅登录
 
 **新增迁移（手写）**：`nc2b3c4d5e6_wecom_flow_upgrade.py`（`options` + `field_permissions`）、`nd2b3c4d5e6_oa_form_scope.py`（`scope_json`）。
 
-### OA / TPCworkflow 完整设计器（0.15.0）
+### OA / TPCworkflow 完整设计器（0.15.1）
 
 - **单一平台运行**：TPC 的表单/流程设计能力嵌入现有 `oa` 与 `approval`，不引入第二套组织、权限或待办。表单 schema 保留 `fields[]` 并新增 `sections[]`，字段增加 `props` / `sectionId` / `visible` / `printable` / `readonly`；历史表单和 URL 附件继续兼容。
 - **35 类控件**：TPC 32 类控件 + `resource` / `attendance` / `hr_ref`。映射沿用 `input→text`、`date_range→daterange`、`checkbox_group→checkbox`、`user_picker→user`、`attachment→file`、`detail→table`。运行时共享 `OaControl.vue`，设计预览、申请、明细行和审批详情不得各自实现不同控件逻辑。
@@ -292,6 +292,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **配置表 / 流水 / AI**：`oa_record_set` + `oa_record` 区分公司与个人数据；`oa_serial_counter` 行锁发号；`oa_receipt_ocr` 只返回人工确认草稿，不自动写业务字段。公共日历只返回当前用户有权查看的同步事项。
 - **流程节点**：新增 `INITIATOR` / `DEPT_LEADER_SPECIFIC`，节点 JSON `field_node_required` / `field_must_modify` / `notification_config`。审批改单只能修改当前节点 `editable` 字段，服务端重算公式、汇率与流程变量，并写 `edit` 时间线。`duplicateApproverMode` 去重依据 `approval_record`，不能依赖会被或签作废的任务状态。
 - **Vue 响应式对象不可直接 `structuredClone`**：流程节点、字段和审批表单编辑统一用 JSON 可序列化深拷贝，避免 `DataCloneError`。
+- **栅格与页面模板**：所有字段（含附件/明细）统一走 `fieldOps.ts::fieldSpanBasis`，运行时按视口自动选择桌面/移动栅格，禁止 CSS 再强制整行。表单设计器提供步进与宽度快捷键，图标选项复用 `icons.ts::iconRegistry`；全屏设计/提交页复用 `PageHeader` 与 `.bs-page`。
 - **迁移**：`ni2b3c4d5e6_oa_tpc_form_parity.py` 新增 `oa_attachment` / `oa_record_set` / `oa_record` / `oa_serial_counter` 及上述 3 个节点列；四张 OA 新表均登记 `_PURGE_TABLES`。
 
 ### 知识与文档中心（B11）

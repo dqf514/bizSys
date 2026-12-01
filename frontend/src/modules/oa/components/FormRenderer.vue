@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormItemRule } from 'element-plus'
 import { Bottom, CopyDocument, Delete, Rank, Top } from '@element-plus/icons-vue'
@@ -10,6 +11,7 @@ import { evalConditionGroup, evalFormula, isEmptyValue, isFieldReadonly, isField
 import OaControl from './OaControl.vue'
 import DetailField from './DetailField.vue'
 import LeaveCalendarField from './LeaveCalendarField.vue'
+import { fieldSpanBasis } from './fieldOps'
 
 const props = withDefaults(
   defineProps<{
@@ -23,7 +25,7 @@ const props = withDefaults(
     fieldNodeRequired?: Record<string, boolean>
     fieldMustModify?: Record<string, boolean>
   }>(),
-  { disabled: false, design: false, device: 'desktop', sections: () => [] },
+  { disabled: false, design: false, sections: () => [] },
 )
 const emit = defineEmits<{
   'update:modelValue': [Record<string, unknown>]
@@ -39,8 +41,9 @@ const formRef = ref<FormInstance>()
 const dropIdx = ref<number | null>(null)
 const collapsed = ref<Record<string, boolean>>({})
 const initialSnapshot = ref('{}')
+const mobileViewport = useMediaQuery('(max-width: 767px)')
+const effectiveDevice = computed(() => props.device ?? (mobileViewport.value ? 'mobile' : 'desktop'))
 const LAYOUT_TYPES = ['divider', 'text_block', 'section_title']
-const FULL_WIDTH_TYPES = ['textarea', 'table', 'related_form', 'file', 'image', 'smart_receipt', 'record_set', 'leave_calendar']
 const sectionList = computed<OaFormSection[]>(() =>
   props.sections.length ? props.sections : [{ id: 'section_1', title: '', collapsed: false }],
 )
@@ -175,16 +178,6 @@ function readonlyOf(field: OaField): boolean {
   return isFieldReadonly(field, props.modelValue)
 }
 
-function fieldSpan(field: OaField): string {
-  if (FULL_WIDTH_TYPES.includes(field.type)) return '100%'
-  if (typeof field.span === 'number') return field.span === 12 ? 'calc(50% - var(--bs-space-2))' : '100%'
-  if (field.span && typeof field.span === 'object') {
-    const span = props.device === 'mobile' ? field.span.mobile : field.span.desktop
-    return `calc(${Math.max(6, Math.min(24, span)) / 24 * 100}% - var(--bs-space-2))`
-  }
-  return 'calc(50% - var(--bs-space-2))'
-}
-
 function recalc(data: Record<string, unknown>) {
   for (const field of props.fields) {
     if (field.type === 'formula' && field.key) {
@@ -279,7 +272,7 @@ defineExpose({ validate })
     ref="formRef"
     :model="modelValue"
     :rules="rules"
-    :label-position="device === 'mobile' ? 'top' : 'left'"
+    :label-position="effectiveDevice === 'mobile' ? 'top' : 'left'"
     label-width="110px"
     :disabled="disabled"
     class="fr-form"
@@ -305,9 +298,9 @@ defineExpose({ validate })
             'fr-design': design,
             'fr-active': design && selectedKey === field.key,
             'fr-drop': design && dropIdx === fieldIndex,
-            'fr-mobile': device === 'mobile',
+            'fr-mobile': effectiveDevice === 'mobile',
           }"
-          :style="{ flexBasis: fieldSpan(field) }"
+          :style="{ flexBasis: fieldSpanBasis(field, effectiveDevice) }"
           @click="design && emit('select', field.key)"
           @dragover="design && onDragOver($event, fieldIndex)"
           @dragleave="design && (dropIdx = null)"
@@ -409,10 +402,6 @@ defineExpose({ validate })
   min-width: 0;
 }
 
-.fr-item.fr-mobile {
-  flex-basis: 100% !important;
-}
-
 .fr-divider {
   margin: var(--bs-space-2) 0 var(--bs-space-4);
 }
@@ -492,11 +481,5 @@ defineExpose({ validate })
 
 .fr-tail.fr-drop {
   box-shadow: inset 0 2px 0 var(--bs-color-brand-primary);
-}
-
-@media (max-width: 767px) {
-  .fr-item {
-    flex-basis: 100% !important;
-  }
 }
 </style>

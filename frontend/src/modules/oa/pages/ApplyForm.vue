@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElIcon } from 'element-plus'
 import ListPage from '@/components/list/ListPage.vue'
+import PageHeader from '@/components/common/PageHeader.vue'
 import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
 import { aiPrefillOaForm, applyOa, listOaCatalog } from '@/api/oa'
 import { useDict } from '@/composables/useDict'
@@ -244,32 +245,48 @@ onMounted(() => void aiCaps.ensureLoaded())
     <el-empty v-else-if="!loading" :description="t('oa.catalog.empty')" />
   </ListPage>
 
-  <el-dialog v-model="dialogVisible" :title="currentForm?.name" fullscreen append-to-body>
-    <div class="apply-body">
-      <div class="apply-meta">
-        <span v-if="savedAt" class="saved-at">{{ t('oa.form.autoSaved', { time: savedAt }) }}</span>
+  <el-dialog
+    v-model="dialogVisible"
+    fullscreen
+    append-to-body
+    class="oa-apply-dialog"
+    :show-close="false"
+  >
+    <template #header>
+      <PageHeader :title="currentForm?.name">
+        <template #actions>
+          <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
+          <el-button @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
+          <el-button type="primary" :loading="submitting" @click="submit">
+            {{ t('common.action.submitApproval') }}
+          </el-button>
+        </template>
+      </PageHeader>
+    </template>
+    <div class="apply-body bs-page bs-page--scroll">
+      <div class="apply-content bs-page-card">
+        <el-alert
+          v-if="currentForm && !currentForm.flowDefinitionId"
+          type="info"
+          :title="t('oa.form.directPassTip')"
+          :closable="false"
+          class="direct-tip"
+        />
+        <el-alert
+          v-if="prefilledLabels.length"
+          type="warning"
+          :title="t('oa.form.aiPrefillNote', { fields: prefilledLabels.join('、') })"
+          :closable="false"
+          class="direct-tip"
+        />
+        <FormRenderer
+          v-if="dialogVisible && currentForm"
+          ref="rendererRef"
+          v-model="formData"
+          :fields="currentForm.fields ?? []"
+          :sections="currentForm.sections ?? []"
+        />
       </div>
-      <el-alert
-        v-if="currentForm && !currentForm.flowDefinitionId"
-        type="info"
-        :title="t('oa.form.directPassTip')"
-        :closable="false"
-        class="direct-tip"
-      />
-      <el-alert
-        v-if="prefilledLabels.length"
-        type="warning"
-        :title="t('oa.form.aiPrefillNote', { fields: prefilledLabels.join('、') })"
-        :closable="false"
-        class="direct-tip"
-      />
-      <FormRenderer
-        v-if="dialogVisible && currentForm"
-        ref="rendererRef"
-        v-model="formData"
-        :fields="currentForm.fields ?? []"
-        :sections="currentForm.sections ?? []"
-      />
     </div>
     <template #footer>
       <div class="dialog-footer">
@@ -285,13 +302,7 @@ onMounted(() => void aiCaps.ensureLoaded())
             {{ t('oa.form.aiPrefill') }}
           </el-button>
         </div>
-        <div>
-          <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
-          <el-button @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
-          <el-button type="primary" :loading="submitting" @click="submit">
-            {{ t('common.action.submitApproval') }}
-          </el-button>
-        </div>
+        <span v-if="savedAt" class="saved-at">{{ t('oa.form.autoSaved', { time: savedAt }) }}</span>
       </div>
     </template>
   </el-dialog>
@@ -376,16 +387,11 @@ onMounted(() => void aiCaps.ensureLoaded())
 }
 
 .apply-body {
-  max-width: var(--bs-layout-content-max-width);
-  margin: 0 auto;
   width: 100%;
 }
 
-.apply-meta {
-  display: flex;
-  justify-content: flex-end;
-  min-height: 20px;
-  margin-bottom: var(--bs-space-2);
+.apply-content {
+  width: 100%;
 }
 
 .saved-at {
@@ -406,5 +412,42 @@ onMounted(() => void aiCaps.ensureLoaded())
 .footer-left {
   display: flex;
   gap: var(--bs-space-2);
+}
+</style>
+
+<style>
+.oa-apply-dialog.is-fullscreen {
+  display: flex;
+  flex-direction: column;
+}
+
+.oa-apply-dialog .el-dialog__header {
+  margin: 0;
+  padding: var(--bs-layout-content-padding);
+  border-bottom: 1px solid var(--bs-color-border-subtle);
+}
+
+.oa-apply-dialog .el-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.oa-apply-dialog .el-dialog__footer {
+  border-top: 1px solid var(--bs-color-border-subtle);
+}
+
+@media (max-width: 767px) {
+  .oa-apply-dialog .bs-page-header,
+  .oa-apply-dialog .bs-page-actions,
+  .oa-apply-dialog .dialog-footer,
+  .oa-apply-dialog .footer-left {
+    flex-wrap: wrap;
+  }
+
+  .oa-apply-dialog .bs-page-actions {
+    width: 100%;
+  }
 }
 </style>

@@ -22,6 +22,8 @@ import {
   type OaFormDesignDraftMeta,
 } from '@/composables/oaFormDesignDraft'
 import { useAuthStore } from '@/stores/auth'
+import { iconNames, iconRegistry } from '@/icons'
+import PageHeader from '@/components/common/PageHeader.vue'
 import {
   bindLatestFlow,
   createOaForm,
@@ -544,14 +546,23 @@ function printPreview() {
 
     <el-dialog
       v-model="dialogVisible"
-      :title="editingId ? t('oa.design.editForm') : t('oa.design.createForm')"
       fullscreen
       append-to-body
       class="oa-form-designer-dialog"
+      :show-close="false"
       :before-close="beforeClose"
     >
-      <div class="designer-shell">
-        <div class="designer-topbar">
+      <template #header>
+        <PageHeader :title="editingId ? t('oa.design.editForm') : t('oa.design.createForm')">
+          <template #actions>
+            <span v-if="savedAt" class="saved-at">{{ t('oa.form.autoSaved', { time: savedAt }) }}</span>
+            <el-button @click="onCancelClick">{{ t('common.action.cancel') }}</el-button>
+            <el-button type="primary" :loading="saving" @click="save">{{ t('common.action.save') }}</el-button>
+          </template>
+        </PageHeader>
+      </template>
+      <div class="designer-shell bs-page bs-page--fill">
+        <div class="designer-topbar bs-page-card">
           <el-form class="topbar-form" label-width="92px" size="default">
             <el-row :gutter="12">
               <el-col :span="4">
@@ -573,7 +584,17 @@ function printPreview() {
               </el-col>
               <el-col :span="5">
                 <el-form-item :label="t('oa.design.icon')">
-                  <el-input v-model="form.icon" :placeholder="t('oa.design.iconTip')" />
+                  <el-select v-model="form.icon" filterable :placeholder="t('oa.design.iconTip')">
+                    <template #prefix>
+                      <el-icon><component :is="iconRegistry[form.icon] ?? iconRegistry.Document" /></el-icon>
+                    </template>
+                    <el-option v-for="name in iconNames" :key="name" :value="name" :label="name">
+                      <div class="icon-option">
+                        <el-icon><component :is="iconRegistry[name]" /></el-icon>
+                        <span>{{ name }}</span>
+                      </div>
+                    </el-option>
+                  </el-select>
                 </el-form-item>
               </el-col>
               <el-col :span="4">
@@ -654,13 +675,6 @@ function printPreview() {
               </el-col>
             </el-row>
           </el-form>
-          <div class="topbar-side">
-            <span v-if="savedAt" class="saved-at">{{ t('oa.form.autoSaved', { time: savedAt }) }}</span>
-            <div class="topbar-actions">
-              <el-button @click="onCancelClick">{{ t('common.action.cancel') }}</el-button>
-              <el-button type="primary" :loading="saving" @click="save">{{ t('common.action.save') }}</el-button>
-            </div>
-          </div>
         </div>
 
         <div class="designer-workspace-tabs">
@@ -747,14 +761,16 @@ function printPreview() {
   min-height: 0;
 }
 
-/* 顶部基础设置 + 操作（常驻不滚动） */
 .designer-topbar {
   display: flex;
   gap: var(--bs-space-3);
   flex-shrink: 0;
-  border-bottom: 1px solid var(--bs-color-border-subtle);
-  padding-bottom: var(--bs-space-2);
-  margin-bottom: var(--bs-space-3);
+}
+
+.icon-option {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
 }
 
 .topbar-form {
@@ -764,25 +780,6 @@ function printPreview() {
 
 .topbar-form :deep(.el-form-item) {
   margin-bottom: var(--bs-space-2);
-}
-
-.topbar-side {
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--bs-space-1);
-  padding-bottom: var(--bs-space-2);
-}
-
-.topbar-actions {
-  display: flex;
-  gap: var(--bs-space-2);
-}
-
-.topbar-actions .el-button + .el-button {
-  margin-left: 0;
 }
 
 .saved-at {
@@ -846,11 +843,36 @@ function printPreview() {
   flex-direction: column;
 }
 
+.oa-form-designer-dialog .el-dialog__header {
+  margin: 0;
+  padding: var(--bs-layout-content-padding);
+  border-bottom: 1px solid var(--bs-color-border-subtle);
+}
+
 .oa-form-designer-dialog .el-dialog__body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  padding: var(--bs-space-3) var(--bs-space-4);
+  padding: 0;
+}
+
+@media (max-width: 900px) {
+  .oa-form-designer-dialog .bs-page-header,
+  .oa-form-designer-dialog .bs-page-actions {
+    flex-wrap: wrap;
+  }
+
+  .topbar-form .el-col {
+    max-width: 50%;
+    flex: 0 0 50%;
+  }
+}
+
+@media (max-width: 600px) {
+  .topbar-form .el-col {
+    max-width: 100%;
+    flex: 0 0 100%;
+  }
 }
 
 @media print {
