@@ -1,7 +1,7 @@
 """数据库备份执行：mysqldump 优先，不可用降级内置逐表导出；SQLite 直接复制库文件。
 
-备份文件：{dir}/bizsys_YYYYMMDD_HHMMSS.sql.gz + 同名 .meta.json（kind/tool/大小/时间）。
-恢复：gunzip 后 mysql < file.sql（内置导出含 DROP/CREATE TABLE，可整库恢复）。
+备份文件：{dir}/bizsys_YYYYMMDD_HHMMSS.sql.gz + 同名 .files.tar.gz + .meta.json。
+SQL 恢复：gunzip 后 mysql < file.sql；附件与审计锚点从 .files.tar.gz 按原目录恢复。
 """
 
 import gzip
@@ -10,6 +10,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tarfile
 from datetime import datetime
 from pathlib import Path
 
@@ -59,6 +60,8 @@ def _builtin_mysql_dump(url, dest: Path) -> None:
     )
     try:
         with conn.cursor() as cur, gzip.open(dest, "wt", encoding="utf-8") as gz:
+            cur.execute("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            cur.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT")
             gz.write(f"-- bizSys builtin backup {datetime.now():%Y-%m-%d %H:%M:%S}\nSET FOREIGN_KEY_CHECKS=0;\n")
             cur.execute("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")
             tables = [r[0] for r in cur.fetchall()]
@@ -81,6 +84,7 @@ def _builtin_mysql_dump(url, dest: Path) -> None:
                     gz.write(f"INSERT INTO `{table}` ({cols}) VALUES\n" + ",\n".join(batch) + ";\n")
             gz.write("SET FOREIGN_KEY_CHECKS=1;\n")
     finally:
+        conn.rollback()
         conn.close()
 
 
@@ -100,6 +104,22 @@ def _mysqldump(url, dest: Path, dump_bin: str) -> None:
     if proc.returncode != 0:
         dest.unlink(missing_ok=True)
         raise RuntimeError(f"mysqldump 失败：{proc.stderr.decode(errors='replace')[:300]}")
+
+
+def files_backup_name(sql_name: str) -> str:
+    return sql_name.removesuffix(".sql.gz") + ".files.tar.gz"
+
+
+def _write_files_archive(sql_path: Path) -> dict:
+    archive = sql_path.with_name(files_backup_name(sql_path.name))
+    with tarfile.open(archive, "w:gz") as tar:
+        for source, arcname in (
+            (Path(settings.upload_dir), "uploads"),
+            (Path(settings.audit_anchor_dir), "audit-anchor"),
+        ):
+            if source.exists():
+                tar.add(source, arcname=arcname, recursive=True)
+    return {"filesName": archive.name, "filesSize": archive.stat().st_size}
 
 
 def run_backup(kind: str = "manual", configured_dir: str = "") -> dict:
@@ -138,6 +158,7 @@ def run_backup(kind: str = "manual", configured_dir: str = "") -> dict:
         "tool": tool,
         "createdAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
+    info.update(_write_files_archive(dest))
     (out_dir / f"{dest.name}{META_SUFFIX}").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
     return info
 
@@ -161,6 +182,8 @@ def list_backups(configured_dir: str = "") -> list[dict]:
                 "tool": meta.get("tool", ""),
                 "createdAt": meta.get("createdAt")
                 or datetime.fromtimestamp(f.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                "filesName": meta.get("filesName", ""),
+                "filesSize": meta.get("filesSize", 0),
             }
         )
     return items
@@ -176,9 +199,19 @@ def resolve_backup(name: str, configured_dir: str = "") -> Path:
     return dest
 
 
+def resolve_files_backup(name: str, configured_dir: str = "") -> Path:
+    sql_path = resolve_backup(name, configured_dir)
+    dest = sql_path.with_name(files_backup_name(sql_path.name))
+    if not dest.exists():
+        raise FileNotFoundError(name)
+    return dest
+
+
 def delete_backup(name: str, configured_dir: str = "") -> None:
     dest = resolve_backup(name, configured_dir)
+    files_path = dest.with_name(files_backup_name(dest.name))
     dest.unlink()
+    files_path.unlink(missing_ok=True)
     dest.with_name(dest.name + META_SUFFIX).unlink(missing_ok=True)
 
 

@@ -75,7 +75,7 @@ def me(partner: PartnerUser = Depends(get_current_partner)):
 def logout(partner: PartnerUser = Depends(get_current_partner), db: Session = Depends(get_db)):
     from app.common.audit import record as audit
 
-    svc.revoke_refresh_tokens(partner.id)
+    svc.revoke_sessions(partner.id)
     audit(db, user_id=None, module="portal", action="portal_logout", detail={"username": partner.username})
     db.commit()
     return None
@@ -130,6 +130,7 @@ def change_password(
     audit(db, user_id=None, module="portal", action="portal_password_change",
           detail={"username": partner.username})
     db.commit()
+    svc.revoke_sessions(partner.id)
     return None
 
 

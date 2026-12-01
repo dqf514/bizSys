@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.common import recycle
 from app.common.pagination import PageParams, page_result
 from app.core import response as R
+from app.core.deps import SUPER_ROLE
 from app.core.exceptions import BizException
 from app.modules.approval import engine
 from app.modules.approval.engine import FORM_APPROVER_TYPES, ORG_APPROVER_TYPES
@@ -371,6 +372,51 @@ def instance_timeline(db: Session, instance_id: int) -> dict:
         "currentNode": f"第{inst.current_seq}节点" if inst.status == "running" else "",
         "records": records,
     }
+
+
+def can_access_instance(db: Session, inst: ApprovalInstance, user: User) -> bool:
+    if SUPER_ROLE in user.role_codes or "approval:view" in user.perm_codes or inst.initiator_id == user.id:
+        return True
+    involved = db.scalar(
+        select(ApprovalTask.id).where(
+            ApprovalTask.instance_id == inst.id,
+            ApprovalTask.assignee_id == user.id,
+            ApprovalTask.deleted == 0,
+        ).limit(1)
+    )
+    if involved:
+        return True
+    return bool(
+        db.scalar(
+            select(ApprovalCc.id).where(
+                ApprovalCc.instance_id == inst.id,
+                ApprovalCc.user_id == user.id,
+                ApprovalCc.deleted == 0,
+            ).limit(1)
+        )
+    )
+
+
+def assert_instance_access(db: Session, instance_id: int, user: User) -> ApprovalInstance:
+    inst = db.get(ApprovalInstance, instance_id)
+    if not inst or inst.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    if not can_access_instance(db, inst, user):
+        raise BizException(R.AUTH_FORBIDDEN, http_status=403)
+    return inst
+
+
+def latest_instance(db: Session, biz_type: str, biz_id: int) -> ApprovalInstance | None:
+    return db.scalar(
+        select(ApprovalInstance)
+        .where(
+            ApprovalInstance.biz_type == biz_type,
+            ApprovalInstance.biz_id == biz_id,
+            ApprovalInstance.deleted == 0,
+        )
+        .order_by(ApprovalInstance.id.desc())
+        .limit(1)
+    )
 
 
 # --- 抄送我的 ---

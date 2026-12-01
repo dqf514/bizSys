@@ -20,6 +20,8 @@ export interface BackupFile {
   kind: string
   tool: string
   createdAt: string
+  filesName: string
+  filesSize: number
 }
 
 export interface PurgeResult {
@@ -48,6 +50,11 @@ export function listBackups() {
 
 export function downloadBackup(name: string) {
   return download({ url: `/admin/maintenance/backups/${encodeURIComponent(name)}/download`, method: 'get' }, name)
+}
+
+export function downloadBackupFiles(name: string) {
+  const fileName = name.replace(/\.sql\.gz$/, '.files.tar.gz')
+  return download({ url: `/admin/maintenance/backups/${encodeURIComponent(name)}/files/download`, method: 'get' }, fileName)
 }
 
 export function deleteBackup(name: string) {

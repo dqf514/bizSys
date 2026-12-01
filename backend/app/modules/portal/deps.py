@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core import response as R
 from app.core.db import get_db
 from app.core.exceptions import BizException
+from app.core.redis import get_redis
 from app.core.security import decode_portal_token
 from app.modules.portal.models import PartnerUser
 
@@ -26,6 +27,8 @@ def get_current_partner(
         raise BizException(R.AUTH_UNAUTHORIZED, "登录已过期", http_status=401) from None
     except pyjwt.InvalidTokenError:
         # 内部 access token（无 aud）在这里也会校验失败 —— 双向隔离
+        raise BizException(R.AUTH_UNAUTHORIZED, http_status=401) from None
+    if get_redis().get(f"portal_access:{payload.get('jti', '')}"):
         raise BizException(R.AUTH_UNAUTHORIZED, http_status=401) from None
 
     partner = db.get(PartnerUser, int(payload["sub"]))
@@ -47,6 +50,8 @@ def get_optional_partner(
     try:
         payload = decode_portal_token(token)
     except (pyjwt.ExpiredSignatureError, pyjwt.InvalidTokenError):
+        return None
+    if get_redis().get(f"portal_access:{payload.get('jti', '')}"):
         return None
     partner = db.get(PartnerUser, int(payload["sub"]))
     if not partner or partner.deleted or partner.status != "enabled":

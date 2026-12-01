@@ -3,10 +3,11 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { portalBilling } from '@/api/portal'
 import type { PortalBilling } from '@/api/types'
+import { formatMoney } from '@/utils/format'
 
 defineOptions({ name: 'PortalBilling' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const data = ref<PortalBilling | null>(null)
 const loading = ref(false)
@@ -31,19 +32,19 @@ onMounted(load)
 
     <div v-if="data" class="portal-summary-grid">
       <div class="portal-summary-card">
-        <span class="portal-summary-value">{{ data.summary.totalAmount }}</span>
+        <span class="portal-summary-value">{{ formatMoney(data.summary.totalAmount, 'CNY', locale) }}</span>
         <span class="portal-summary-label">{{ t('portal.portal.billing.statTotal') }}</span>
       </div>
       <div class="portal-summary-card">
-        <span class="portal-summary-value">{{ data.summary.invoicedAmount }}</span>
+        <span class="portal-summary-value">{{ formatMoney(data.summary.invoicedAmount, 'CNY', locale) }}</span>
         <span class="portal-summary-label">{{ t('portal.portal.home.statInvoiced') }}</span>
       </div>
       <div class="portal-summary-card">
-        <span class="portal-summary-value">{{ data.summary.paidAmount }}</span>
+        <span class="portal-summary-value">{{ formatMoney(data.summary.paidAmount, 'CNY', locale) }}</span>
         <span class="portal-summary-label">{{ t('portal.portal.home.statPaid') }}</span>
       </div>
       <div class="portal-summary-card">
-        <span class="portal-summary-value">{{ data.summary.pendingAmount }}</span>
+        <span class="portal-summary-value">{{ formatMoney(data.summary.pendingAmount, 'CNY', locale) }}</span>
         <span class="portal-summary-label">{{ t('portal.portal.billing.statPending') }}</span>
       </div>
     </div>
@@ -56,7 +57,7 @@ onMounted(load)
           <span class="portal-billing-no">{{ item.settlementNo }}</span>
           <span class="portal-billing-status">{{ item.statusText }}</span>
         </div>
-        <span class="portal-billing-amount">{{ item.amount }}</span>
+        <span class="portal-billing-amount">{{ formatMoney(item.amount, 'CNY', locale) }}</span>
       </div>
 
       <div v-if="item.invoices.length" class="portal-billing-block">
@@ -64,7 +65,7 @@ onMounted(load)
         <div v-for="(inv, i) in item.invoices" :key="i" class="portal-billing-line">
           <span>{{ inv.invoiceNo }}</span>
           <span>{{ inv.statusText }}</span>
-          <span>{{ inv.amount }}</span>
+          <span>{{ formatMoney(inv.amount, 'CNY', locale) }}</span>
         </div>
       </div>
 
@@ -73,7 +74,7 @@ onMounted(load)
         <div v-for="(pay, i) in item.payments" :key="i" class="portal-billing-line">
           <span>{{ pay.paymentNo }}</span>
           <span>{{ pay.statusText }}</span>
-          <span>{{ pay.amount }}</span>
+          <span>{{ formatMoney(pay.amount, 'CNY', locale) }}</span>
         </div>
       </div>
     </section>

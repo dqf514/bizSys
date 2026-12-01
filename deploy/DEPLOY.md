@@ -11,7 +11,7 @@
 | MySQL       | 13307      | 仅调试用                               |
 | Redis       | 16379      | 仅调试用                               |
 
-端口与绑定地址、密钥全部在 `deploy/.env`（不入库）中配置。
+端口与绑定地址、密钥全部在 `deploy/.env`（不入库）中配置。`MYSQL_ROOT_PASSWORD` 与 `JWT_SECRET` 为必填项，JWT 密钥必须至少 32 字节；后端在生产模式下也会拒绝短密钥。MySQL、Redis、后端直连 API 默认只绑定 `127.0.0.1`，仅 Web 入口对局域网开放。
 
 ## 常用命令
 
@@ -24,6 +24,8 @@ docker compose -f deploy/docker-compose.yml down       # 停止（数据卷保�
 ```
 
 首次启动会自动执行 `alembic upgrade head`（建表）与幂等种子数据。
+
+备份由同名两类文件组成：`bizsys_*.sql.gz`（一致性数据库快照）与 `bizsys_*.files.tar.gz`（上传附件及审计锚点）。恢复时必须同时保留并恢复两类文件；审计锚点另有独立 Docker 卷 `audit-anchor`，不会随后端容器重建丢失。
 
 ## 网关反代（portal.hmvic.cn）
 

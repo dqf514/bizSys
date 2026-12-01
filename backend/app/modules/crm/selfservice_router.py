@@ -387,4 +387,8 @@ def toggle_customer_account(
         biz_type="partner_user", biz_id=aid, detail={"status": status},
     )
     db.commit()
+    if status == "disabled":
+        from app.modules.portal import service as portal_service
+
+        portal_service.revoke_sessions(p.id)
     return account_out(p)

@@ -383,6 +383,7 @@
     "toolSqlite": "File Copy",
     "toolUnavailable": "mysqldump not detected; falling back to built-in per-table export",
     "list": "Backup Files",
+    "downloadFiles": "Download attachments and audit anchors",
     "runNow": "Run Backup Now",
     "runDone": "Backup completed: {name}",
     "fileName": "File Name",

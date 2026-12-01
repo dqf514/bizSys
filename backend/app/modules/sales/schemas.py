@@ -6,6 +6,7 @@ from decimal import Decimal
 from pydantic import Field, field_validator
 
 from app.core.schemas import CamelModel
+from app.services.html import sanitize_html
 
 # 明细列白名单（模板 itemColumns 的 key）
 ITEM_COLUMN_KEYS = ("spec", "unit", "remark")
@@ -26,6 +27,11 @@ class LayoutIn(CamelModel):
     footer_html: str = Field(default="", max_length=4000)
     valid_days: int = Field(default=30, ge=0, le=3650)
     item_columns: list[ItemColumnIn] = Field(default_factory=list)
+
+    @field_validator("header_html", "intro_html", "terms_html", "footer_html")
+    @classmethod
+    def _safe_html(cls, v: str) -> str:
+        return sanitize_html(v)
 
 
 class TemplateIn(CamelModel):
@@ -61,6 +67,11 @@ class QuotationIn(CamelModel):
     auto_send: bool = False
     ai_meta: str = Field(default="", max_length=2000)  # AI 生成来源/回退原因 JSON（前端透传）
     items: list[QuotationItemIn] = Field(default_factory=list, max_length=200)
+
+    @field_validator("intro_html", "terms_html")
+    @classmethod
+    def _safe_html(cls, v: str) -> str:
+        return sanitize_html(v)
 
     @field_validator("contact_email")
     @classmethod

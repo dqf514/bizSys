@@ -94,12 +94,12 @@ onMounted(() => {
 <template>
   <WidgetShell :title="t('workbench.widget.stats')" :loading="loading">
     <div class="stat-grid bs-stagger">
-      <div v-for="card in cards" :key="card.key" class="stat-card bs-hover-lift" @click="router.push(card.path)">
-        <div class="stat-label">{{ t(card.labelKey) }}</div>
-        <div class="stat-value" :style="{ color: card.color }">
+      <button v-for="card in cards" :key="card.key" type="button" class="stat-card bs-hover-lift" @click="router.push(card.path)">
+        <span class="stat-label">{{ t(card.labelKey) }}</span>
+        <span class="stat-value" :style="{ color: card.color }">
           <CountUp :value="(stats as Record<string, number>)[card.key] ?? 0" />
-        </div>
-      </div>
+        </span>
+      </button>
     </div>
   </WidgetShell>
 </template>
@@ -117,14 +117,17 @@ onMounted(() => {
   border-radius: var(--bs-radius-md);
   background: var(--bs-color-bg-app);
   cursor: pointer;
+  text-align: left;
 }
 
 .stat-label {
+  display: block;
   font-size: var(--bs-typography-font-size-sm);
   color: var(--bs-color-fg-secondary);
 }
 
 .stat-value {
+  display: block;
   margin-top: var(--bs-space-1);
   font-size: var(--bs-typography-font-size-xxl);
   font-weight: 700;

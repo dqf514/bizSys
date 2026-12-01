@@ -202,8 +202,10 @@ function goto(reply: AssistantReply) {
   transform: translateY(-2px);
 }
 
-/* 移动端：上移避开底部 Dock（56px + 安全区） */
+/* 移动端：上移避开底部 Dock，并放在左侧避开分页与卡片主操作 */
 .ai-assistant-entry.mobile {
+  right: auto;
+  left: var(--bs-space-3);
   bottom: calc(56px + env(safe-area-inset-bottom) + var(--bs-space-4));
 }
 

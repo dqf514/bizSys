@@ -191,7 +191,11 @@
     "itemCount": "{count} items",
     "pin": "Pin",
     "unpin": "Unpin",
-    "deleteFolderConfirm": "Delete folder “{name}”? Its documents are moved to the recycle bin as well."
+    "deleteFolderConfirm": "Delete folder “{name}”? Its documents are moved to the recycle bin as well.",
+    "back": "Back",
+    "forward": "Forward",
+    "listMode": "List view",
+    "gridMode": "Grid view"
   },
   "share": {
     "title": "External Share",

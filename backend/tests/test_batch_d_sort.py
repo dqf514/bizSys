@@ -134,3 +134,45 @@ def test_export_follows_sort(client, admin_headers, seed_rows):
         "/api/v1/crm/customers/export", json={"q": f"pd_{TAG}排序", "sort": "name:asc"}, headers=admin_headers
     )
     assert r.status_code == 200
+
+
+
+def test_datetime_range_includes_whole_end_day(db):
+    from datetime import date, datetime
+
+    from sqlalchemy import select
+    from starlette.datastructures import QueryParams
+
+    from app.common.filters import apply_list_filters
+    from app.common.pagination import PageParams
+    from app.modules.contract.models import Contract
+
+    suffix = uuid.uuid4().hex[:8]
+    today = date.today()
+    rows = [
+        Contract(
+            contract_no=f"RANGE-{suffix}-{idx}",
+            name="日期边界",
+            customer_id=1,
+            amount=1,
+            create_time=datetime.combine(today, datetime.min.time()).replace(hour=hour),
+        )
+        for idx, hour in enumerate((0, 12, 23))
+    ]
+    db.add_all(rows)
+    db.commit()
+    try:
+        stmt, total = apply_list_filters(
+            select(Contract).where(Contract.contract_no.like(f"RANGE-{suffix}-%")),
+            Contract,
+            QueryParams(f"range[create_time]={today.isoformat()}|{today.isoformat()}"),
+            db,
+            PageParams(page=1, size=20),
+            range_cols={"create_time"},
+        )
+        assert total == 3
+        assert len(db.scalars(stmt).all()) == 3
+    finally:
+        for row in rows:
+            db.delete(row)
+        db.commit()

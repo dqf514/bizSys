@@ -383,6 +383,7 @@
     "toolSqlite": "文件复制",
     "toolUnavailable": "未检测到 mysqldump，将使用内置逐表导出",
     "list": "备份列表",
+    "downloadFiles": "下载附件与审计锚点",
     "runNow": "立即备份",
     "runDone": "备份完成：{name}",
     "fileName": "文件名",

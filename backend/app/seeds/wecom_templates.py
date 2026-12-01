@@ -1037,7 +1037,7 @@ def _scope_of(tpl: dict, ctx: _Context) -> dict:
 # --------------------------------------------------------------------------- 导入主流程
 
 
-def import_templates(db: Session, write_packages: bool = True) -> dict:
+def import_templates(db: Session, write_packages: bool = False) -> dict:
     """幂等导入 39 个企微审批模板（表单 + 流程定义）。
 
     返回导入报告（统计 + 待人工复核项）。

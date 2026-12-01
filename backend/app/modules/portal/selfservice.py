@@ -61,6 +61,7 @@ def _contract_out(c: Contract) -> dict:
 
 
 def my_contracts(db: Session, partner: PartnerUser) -> list[dict]:
+    require_scope(partner, SCOPE_ENTRUST)
     customer_id = require_customer(partner)
     rows = db.scalars(
         select(Contract)
@@ -143,6 +144,7 @@ def my_entrusts(db: Session, partner: PartnerUser) -> list[dict]:
 
 def cancel_entrust(db: Session, partner: PartnerUser, entrust_id: int) -> dict:
     """客户撤回尚未受理的委托。"""
+    require_scope(partner, SCOPE_ENTRUST)
     customer_id = require_customer(partner)
     e = db.get(TaskEntrust, entrust_id)
     if not e or e.deleted or e.customer_id != customer_id or e.source != "portal":

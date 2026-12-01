@@ -20,6 +20,7 @@ from app.core.security import (
     create_portal_refresh_token,
     create_portal_token,
     decode_portal_refresh_token,
+    decode_portal_token,
     hash_password,
     verify_password,
 )
@@ -36,6 +37,9 @@ FAIL_WINDOW_SEC = 15 * 60
 REFRESH_KEY = "portal_refresh:{jti}"
 # 门户账号的 refresh token 索引（登出时一并清理）
 REFRESH_IDX = "portal_refresh_idx:{partner_id}"
+# access token 采用短生命周期吊销清单：登出、改密、管理员重置时可即时失效
+ACCESS_KEY = "portal_access:{jti}"
+ACCESS_IDX = "portal_access_idx:{partner_id}"
 
 # 门户可见的项目状态（draft/terminated 对外不可见）
 PORTAL_VISIBLE = ("published", "evaluating", "awarding", "awarded")
@@ -103,6 +107,11 @@ def _issue_tokens(p: PartnerUser) -> dict:
     token = create_portal_token(p.id)
     refresh, jti = create_portal_refresh_token(p.id)
     r = get_redis()
+    access_jti = decode_portal_token(token)["jti"]
+    access_ttl = settings.portal_token_expire_minutes * 60
+    access_idx = ACCESS_IDX.format(partner_id=p.id)
+    r.sadd(access_idx, access_jti)
+    r.expire(access_idx, access_ttl)
     r.set(REFRESH_KEY.format(jti=jti), str(p.id), ex=settings.portal_refresh_expire_days * 24 * 3600)
     idx = REFRESH_IDX.format(partner_id=p.id)
     r.sadd(idx, jti)
@@ -128,7 +137,7 @@ def refresh(db: Session, refresh_token: str, ip: str = "") -> dict:
     jti = payload.get("jti") or ""
     partner_id = payload.get("sub") or ""
     r = get_redis()
-    stored = r.get(REFRESH_KEY.format(jti=jti))
+    stored = r.getdel(REFRESH_KEY.format(jti=jti))
     if not stored or str(stored) != str(partner_id):
         raise BizException(R.AUTH_UNAUTHORIZED, "刷新令牌已失效", http_status=401)
 
@@ -136,8 +145,6 @@ def refresh(db: Session, refresh_token: str, ip: str = "") -> dict:
     if not p or p.deleted or p.status != "enabled":
         raise BizException(R.AUTH_UNAUTHORIZED, "账号不可用", http_status=401)
 
-    # 轮换：旧 jti 作废
-    r.delete(REFRESH_KEY.format(jti=jti))
     r.srem(REFRESH_IDX.format(partner_id=p.id), jti)
     audit(db, user_id=None, module="portal", action="portal_refresh",
           detail={"username": p.username}, ip=ip)
@@ -152,6 +159,19 @@ def revoke_refresh_tokens(partner_id: int) -> None:
     for jti in r.smembers(idx_key) or []:
         r.delete(REFRESH_KEY.format(jti=jti))
     r.delete(idx_key)
+
+
+def revoke_access_tokens(partner_id: int) -> None:
+    r = get_redis()
+    idx_key = ACCESS_IDX.format(partner_id=partner_id)
+    for jti in r.smembers(idx_key) or []:
+        r.set(ACCESS_KEY.format(jti=jti), "1", ex=settings.portal_token_expire_minutes * 60)
+    r.delete(idx_key)
+
+
+def revoke_sessions(partner_id: int) -> None:
+    revoke_refresh_tokens(partner_id)
+    revoke_access_tokens(partner_id)
 
 
 def branding(db: Session) -> dict:

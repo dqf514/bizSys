@@ -28,7 +28,6 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-vue': ['vue', 'vue-router', 'pinia', 'vue-i18n', 'axios'],
-          'vendor-element': ['element-plus'],
           'vendor-icons': ['@element-plus/icons-vue'],
         },
       },

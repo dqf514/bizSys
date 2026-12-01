@@ -8,17 +8,25 @@ from app.core.db import Base
 
 # 导入全部含表模型，保证 autogenerate 可见
 from app.modules.admin import models as admin_models  # noqa: F401
+from app.modules.aicenter import models as aicenter_models  # noqa: F401
 from app.modules.approval import models as approval_models  # noqa: F401
 from app.modules.asset import models as asset_models  # noqa: F401
+from app.modules.asset import equipment_models  # noqa: F401
 from app.modules.auth import models as auth_models  # noqa: F401
 from app.modules.contract import models as contract_models  # noqa: F401
 from app.modules.crm import models as crm_models  # noqa: F401
 from app.modules.finance import models as finance_models  # noqa: F401
+from app.modules.hr import models as hr_models  # noqa: F401
 from app.modules.knowledge import models as knowledge_models  # noqa: F401
-from app.modules.recycle import models as recycle_models  # noqa: F401
+from app.modules.oa import models as oa_models  # noqa: F401
+from app.modules.portal import models as portal_models  # noqa: F401
+from app.modules.procurement import models as procurement_models  # noqa: F401
 from app.modules.production import models as production_models  # noqa: F401
 from app.modules.project import models as project_models  # noqa: F401
+from app.modules.recycle import models as recycle_models  # noqa: F401
 from app.modules.report import models as report_models  # noqa: F401
+from app.modules.safety import models as safety_models  # noqa: F401
+from app.modules.sales import models as sales_models  # noqa: F401
 from app.modules.settings import models as settings_models  # noqa: F401
 from app.modules.task import models as task_models  # noqa: F401
 from app.modules.visitor import models as visitor_models  # noqa: F401

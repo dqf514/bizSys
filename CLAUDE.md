@@ -166,7 +166,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **不新建组织 / 公司 / 权限表**（同 asset 域惯例）：部门取 `sys_dept`，供应公司取 `crm_customer`。
 - `POST /asset/equipment-alerts/scan` **幂等**：同设备同规则已有未关闭预警则跳过；跳过已报废设备。
 - 三张表已登记进 `maintenance/service.py::_PURGE_TABLES`（子表在前：`EquipmentAlert` → `EquipmentMetric` → `Equipment`）。
-- 迁移 `ng2b3c4d5e6_equipment_ledger.py`（手写；`alembic/env.py` 未 import asset 域的新模型文件，autogenerate 会误删表）。
+- 迁移 `ng2b3c4d5e6_equipment_ledger.py`（手写；设备模型在独立 `equipment_models.py`，`alembic/env.py` 需同时导入该文件）。
 
 **B7 产能利用率看板**（`app/modules/production/capacity_router.py`，prefix `/production`，变量名 `capacity_router`，**不建表**，实时汇总 `prd_schedule` + `ast_equipment`）：
 
@@ -197,7 +197,7 @@ current: User = Depends(get_current_user)              # 仅登录
   `saf_hazard` `open → rectify → rectifying → rectify → verified → verify(pass) → closed`（verify 不通过退回 `rectifying`）。
 - **巡检记录提交时按异常项自动生成隐患**（`POST /safety/inspections/{id}/submit` 返回 `{record, hazards:[id]}`）。
 - 单号 `JH`（计划）/ `XJ`（记录）/ `YH`（隐患），由 `NUMBER_RULES` 登记；软删编号不复用。
-- 迁移 `nh2b3c4d5e6_safety_inspection.py`（手写；`alembic/env.py` 未 import safety 域 models）。
+- 迁移 `nh2b3c4d5e6_safety_inspection.py`（手写；当前迁移链 head）。
 - 权限码 `safety:inspection:{list,create,edit,delete,submit}` + `safety:hazard:{list,create,rectify,verify}`，角色 `security_officer` 已带全。
 
 **作业申请流程**（B8 CSV 32）—— **不新建模块**，复用 OA 域：单据落 `oa_instance`（`category='work_apply'`），
@@ -282,7 +282,7 @@ current: User = Depends(get_current_user)              # 仅登录
 
 **企微 op 编码推定**（文档未给语义，按 21 条条件文案交叉推定）：op1=eq / op2=gt / op3=lt / op4=gte / op5=lte / op6=between。**op2/op4 的 gt/gte 归属仅在恰好等于阈值时有差异**；2 处 op6 阈值缺失按条件标题重建（`reconstructed=true`）；1 处 op2 阈值不可知落 `gt 0`（`needs_review=true`）—— 详见 `docs/api-contract.md` E1 章节与导入报告。
 
-**新增迁移（手写）**：`nc2b3c4d5e6_wecom_flow_upgrade.py`（`options` + `field_permissions`）、`nd2b3c4d5e6_oa_form_scope.py`（`scope_json`）—— `alembic/env.py` 未 import oa 域 models，**必须手写**。
+**新增迁移（手写）**：`nc2b3c4d5e6_wecom_flow_upgrade.py`（`options` + `field_permissions`）、`nd2b3c4d5e6_oa_form_scope.py`（`scope_json`）。
 
 ### 知识与文档中心（B11）
 
@@ -369,8 +369,8 @@ current: User = Depends(get_current_user)              # 仅登录
 
 ### 已知坑
 
-- `alembic/env.py` 只 import 了 admin/approval/asset/auth/contract/crm/finance/production/project/report/settings/task/visitor 的 models；`oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal` 的表不在 metadata 里，**autogenerate 会试图删表**。这些表的变更手写迁移。
-- 迁移链单线无分支，当前 head = `nd2b3c4d5e6_oa_form_scope.py`。新迁移用可读递增 id（如 `ne2b3c4d5e6_xxx.py`），`down_revision` 指向当前 head。
+- `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
+- 迁移链单线无分支，当前 head = `nh2b3c4d5e6_safety_inspection.py`。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -381,9 +381,9 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`BaseModel` 已有 `version` 乐观锁列**，业务上的"版本号"不能复用它：BOM 用 `bom_version`（对外输出为 `version`，乐观锁另存 `lockVersion`）。
 - **BOM 子件行用 ORM 级联删除**：`Bom.lines` 是 `cascade="all, delete-orphan"`，整表替换必须走 `bom.lines.clear()`；用 `query(BomLine).filter(...).delete()` 批量删会绕过 ORM，flush 时报 "expected to delete 1 row(s); 0 were matched"。
 - **预警类筛选是"分页后过滤"**：`filters[low_stock]` / `filters[stagnant]` / `filters[stagnant_level]` / `filters[warning]` 依赖库存与流水统计，无法下推到 SQL。列表与导出**必须共用同一个后置过滤函数**（`asset/router.py::_apply_item_alert_filters`），否则从「呆滞」页签导出时会把全部物料导出。
-- **门户 token 与内部 token 双向隔离**：门户 JWT 带 `aud=portal` + `typ=portal_access`，内部 `decode_token` 不校验 audience → 门户 token 打内部接口直接 401；门户 `decode_portal_token` 强制 audience=portal → 内部 token 打门户接口 401。**新增内部接口时不要拿门户 token 去试**，也别为了"方便"去掉任一侧的校验。门户 refresh token 存 Redis `portal_refresh:{jti}`（7 天），登出要吊销。
+- **门户 token 与内部 token 双向隔离**：门户 JWT 带 `aud=portal` + `typ=portal_access`，内部 `decode_token` 不校验 audience → 门户 token 打内部接口直接 401；门户 `decode_portal_token` 强制 audience=portal → 内部 token 打门户接口 401。**新增内部接口时不要拿门户 token 去试**，也别为了"方便"去掉任一侧的校验。门户 refresh token 存 Redis `portal_refresh:{jti}`（7 天）；access jti 有按账号索引和吊销清单，登出、改密、管理员重置/停用必须调用 `revoke_sessions()` 同时吊销两类 token。
 - **二维码用 `segno` 服务端生成**：`app/modules/visitor/qr.py::credential_qr_svg()`（纯 Python、零传递依赖、已在 `backend/pyproject.toml`）。前端**不要用 `<img src>` 直连**（不会带 `Authorization` 头），要用 `portalHttp` 以 `responseType:'blob'` 取回再 `URL.createObjectURL`。
-- **访客单接审批引擎后的迁移是手写的**：`n7a2b3c4d5e6_portal_visitor_flow.py` 给 `vis_visit` 加 `flow_instance_id` 与 `approving` 状态 —— `alembic/env.py` 未 import visitor models，autogenerate 会误删表（见上一条）。
+- **访客单接审批引擎后的迁移是手写的**：`n7a2b3c4d5e6_portal_visitor_flow.py` 给 `vis_visit` 加 `flow_instance_id` 与 `approving` 状态。
 - **`FORM_*` 审批人类型存的是"变量名"**：`approval/registry.py` 之外的 `FlowNode.approverValue` 在 `approverType ∈ {FORM_USER, FORM_ROLE, FORM_DEPT_LEADER}` 时存**流程变量名**（如 `hostUserId`），不是用户/角色 ID；可用变量由流程定义 `variables_schema` 声明。别把它当 id 传给引擎。
 - **审计表是只追加的，不可改不可删**（B9）：`sys_audit_log` / `sys_audit_failure` / `hr_authorization_event` 继承 `app/common/models.py::AppendOnlyModel`（**没有** `deleted`/`version`/`update_*` 列），`vis_access_log` / `vis_nda` 同理。迁移里给 `sys_audit_log` 加了 `BEFORE UPDATE`/`BEFORE DELETE` 触发器 `SIGNAL SQLSTATE '45000'`。**审计类表禁止登记进「一键清空」清单**（`maintenance/service.py::RETAINED_AUDIT_TABLES` 是保留清单）；而 `hr_authorization` / `hr_authorization_event` **必须**登记进 `_PURGE_TABLES`（否则编号序列清零撞唯一键）。
 - **`sys_audit_log.create_time` 必须是 `DATETIME(3)`**（B9）：`row_hash` 含毫秒时间戳，秒精度会让整条链重算**必然**报 `row_hash_mismatch`。迁移、模型、`tests/conftest.py::_ensure_columns` **三处必须同时改**。
@@ -400,7 +400,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **外部门户入口（客户自助 / 在线委托）在内网导航是隐藏的**：`init_data.py::HIDDEN_MENUS = {"PartnerAccounts", "PortalHome", "PortalOrders"}` 强制 `visible=0`（菜单行仍在，权限点仍由它承载）。门户是与内网隔离的第二套外壳（`partner_user` / `typ=portal_access`），内网人员点进去只会跳到门户登录页 —— 改导航结构（`scripts/migrate_nav_zones.py`）时**别把这两个入口放回可见**。
 - **`hr_employment` 的 `pass_through=False`**（B10-1）：人事事务不允许人工直通，未配流程定义时提交直接报错 —— 与 `hr_authorization` 同理，是刻意的。
 - **`hr_employment` / `hr_delegate` 的 `scope` 校验很严**：`scope="position"` 必须同时给 `positionId`（否则 63018），`scope="auth"` 必须给 `authId`。
-- **B10-1 新表都在 `hr` 域，而 `alembic/env.py` 没 import hr models** —— 新增 hr 表的迁移**必须手写**（`na2b3c4d5e6_hr_l1_org_employee.py` / `nb2b3c4d5e6_hr_employment_account.py`），autogenerate 会删表。
+- **B10-1 新表都在 `hr` 域**：对应手写迁移为 `na2b3c4d5e6_hr_l1_org_employee.py` / `nb2b3c4d5e6_hr_employment_account.py`；`alembic/env.py` 现已导入 HR 模型。
 - **变更日志的单一数据源是仓库根 `CHANGELOG.md`**：不要另建表、也不要前端本地副本 —— 后端 `admin/changelog.py` 按 mtime 缓存解析结果，改文件即时生效；**镜像里靠 `deploy/backend.Dockerfile` 的 `COPY CHANGELOG.md` 提供文件，漏改会让容器内读到空变更日志**（页面显示空态，不报错）。
 - **`options`（流程通用选项）缺省 = 保持既有行为**（E1）：`engine._options_of()` 查不到定义或列就返回 `{}`，于是「意见必填 / 需签名 / 允许加签 / 通过后可撤销」全部**不生效**。企微模板的 options 由导入器**显式写全 10 个键**（缺失即 False），而 bizSys 存量定义没有 options —— **别把 `bool(opts.get(k))` 当成「未配置=关闭」**：加签的判定是 `opts.get("allowAddSign") is False`。
 - **`commentSignRequired` 只作用于审批节点**（E1）：办理节点（`executor`）走「办理意见必填」口径，前端 `ApprovalActionbar` 同样按 `nodeType !== 'executor'` 决定是否弹签名板 —— **前后端两边都要排除 executor**，否则办理节点永远签不了。
@@ -417,10 +417,10 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`kb_share_link.token` 唯一索引要显式去重**（B11）：种子 / 迁移建索引前先清重，否则重复 token 会让外部分享链接串号。
 - **multipart 表单字段用 snake_case**（B11）：知识库上传是 `space_id` / `folder_id` / `category_id`（**不是** camelCase）—— 与 contract / crm / portal / report 的上传一致；**只有查询参数走 camelCase 别名**。
 - **外部分享链接的 `access` 令牌走查询参数**（B11）：公开端点没有 Authorization 头，令牌由 `POST /knowledge/public/links/{token}/verify` 换取（Redis，2 小时），后续公开请求用 `?access=` 带上。前端公开页 `/knowledge/share/:token` 是**免登录公开路由**（`guards.ts::PUBLIC_PREFIX_PATHS`），不要给它加登录守卫。
-- **B11 新表（`kb_*` / `sys_recycle_bin`）不在 `alembic/env.py` 的 metadata 里** —— 迁移**必须手写**（`ne2b3c4d5e6_knowledge_recycle.py`），autogenerate 会误删表。`sys_recycle_bin` 要登记进 `maintenance/service.py::_PURGE_TABLES`；`kb_link_log` 是只追加的合规留痕，登记进 `RETAINED_AUDIT_TABLES`（**不清空**）。
+- **B11 新表迁移为手写**（`ne2b3c4d5e6_knowledge_recycle.py`），`alembic/env.py` 现已导入知识库/回收站模型。`sys_recycle_bin` 要登记进 `maintenance/service.py::_PURGE_TABLES`；`kb_link_log` 是只追加的合规留痕，登记进 `RETAINED_AUDIT_TABLES`（**不清空**）。
 - **`ListTable` 不透出 `#cell` 具名槽**（B8）：`ListTable` 内部把 `ResponsiveTable` 的 `cell` 槽翻译成**按列名派发**的具名槽（名字 = `col.slot || col.prop`），所以页面里写 `<template #cell="{ row, col }">` 会被**静默忽略**（既不报错也不渲染）。自定义单元格要用**列名槽**：`<template #planNo="{ row }">…</template>`，或给列加 `slot: 'xxx'` 后用 `#xxx`。`#cell` 只有直接用 `ResponsiveTable` 时才有效。
 - **`/counts` 这类静态路径必须注册在 `/{id}` 之前**（B8）：FastAPI 按**声明顺序**匹配，先声明 `/{id}` 会把 `counts` 当路径参数解析 → 422。设备台账 / 巡检 / 隐患 / 作业申请四个列表都踩过这个坑。
-- **`ast_equipment` 与 `saf_*` 表不在 `alembic/env.py` 的 metadata 里** —— 迁移**必须手写**（`ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`），autogenerate 会误删表。迁移链单线无分支，当前 head = `nh2b3c4d5e6`。
+- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。迁移链单线无分支，当前 head = `nh2b3c4d5e6`。
 - **产能看板读 `ast_equipment` 必须能降级**（B7）：`production/capacity_router.py` 用 SAVEPOINT 包裹查询，表未建时回滚到保存点并按「无台账数据」降级，**不要改成直接抛错** —— 否则设备台账批次没上线时整个看板 500。
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。
@@ -471,7 +471,7 @@ src/
 - 请求拦截器带 `Authorization: Bearer <bs.access_token>`
 - 响应拦截器拆信封：`code === 0` 通过；`code === 20001` 走**单飞 refresh**（`POST /api/v1/auth/refresh`）后重放原请求一次；其他非零码弹 `ElMessage.error(message)` 并 reject
 - `request<T>()` 返回已拆封的 `data`；`download()` 处理 blob 与 `content-disposition` 文件名；`toQuery()` 把 `filters`/`range` 对象展开成 `filters[k]` / `range[k]`
-- 门户用 `src/api/portalHttp.ts`（`baseURL: '/api/v1/portal'`，独立 token `bs.portal_token`，**无刷新**）
+- 门户用 `src/api/portalHttp.ts`（`baseURL: '/api/v1/portal'`，独立 access/refresh token，401 时单飞刷新；登出/改密后旧 token 立即失效）
 - 二步验证通过 `X-Step-Up-Token` 头传递
 
 每个域的客户端文件形如 `src/api/contract.ts`：一个端点一个导出函数，路径相对 `/api/v1`，共享 DTO 全部放 `src/api/types.ts`。

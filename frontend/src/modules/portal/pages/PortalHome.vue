@@ -5,16 +5,18 @@ import { useI18n } from 'vue-i18n'
 import { portalBranding, portalMe, portalProgress } from '@/api/portal'
 import { getPortalToken } from '@/api/portalHttp'
 import type { PortalBranding, PortalPartner, PortalProgressSummary } from '@/api/types'
+import { formatMoney } from '@/utils/format'
 
 defineOptions({ name: 'PortalHome' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 
 const site = ref<PortalBranding | null>(null)
 const partner = ref<PortalPartner | null>(null)
 const summary = ref<PortalProgressSummary | null>(null)
 const loggedIn = ref(Boolean(getPortalToken()))
+const siteError = ref(false)
 
 const scopes = computed(() => (partner.value?.permScope || '').split(',').filter(Boolean))
 const hasScope = (scope: string) => scopes.value.includes(scope)
@@ -102,12 +104,17 @@ function goLogin() {
   router.push({ path: '/login', query: { redirect: '/portal', tab: 'partner' } })
 }
 
-onMounted(async () => {
+async function loadSite() {
+  siteError.value = false
   try {
     site.value = await portalBranding()
   } catch {
-    /* 取不到就隐藏公告条 */
+    siteError.value = true
   }
+}
+
+onMounted(async () => {
+  await loadSite()
   if (!loggedIn.value) return
   try {
     partner.value = await portalMe()
@@ -147,6 +154,10 @@ onMounted(async () => {
       </div>
     </section>
 
+    <el-alert v-if="siteError" type="error" :title="t('portal.portal.home.loadFailed')" :closable="false">
+      <el-button link type="primary" @click="loadSite">{{ t('common.action.retry') }}</el-button>
+    </el-alert>
+
     <el-alert
       v-if="site?.notice"
       class="portal-notice"
@@ -166,11 +177,11 @@ onMounted(async () => {
         <span class="portal-summary-label">{{ t('portal.portal.home.statTask') }}</span>
       </div>
       <div class="portal-summary-card">
-        <span class="portal-summary-value">{{ summary.settledAmount }}</span>
+        <span class="portal-summary-value">{{ formatMoney(summary.settledAmount, 'CNY', locale) }}</span>
         <span class="portal-summary-label">{{ t('portal.portal.home.statSettled') }}</span>
       </div>
       <div class="portal-summary-card">
-        <span class="portal-summary-value">{{ summary.paidAmount }}</span>
+        <span class="portal-summary-value">{{ formatMoney(summary.paidAmount, 'CNY', locale) }}</span>
         <span class="portal-summary-label">{{ t('portal.portal.home.statPaid') }}</span>
       </div>
     </section>

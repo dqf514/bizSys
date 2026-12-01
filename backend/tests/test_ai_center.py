@@ -831,8 +831,10 @@ def test_nl_query_receivable(client, admin_headers, monkeypatch):
         db.add_all([s1, s2])
         db.flush()
         p1 = Payment(payment_no=f"pa2_DZ{suf}", settlement_id=s1.id, payer_name=cust_name,
-                     payer_account="", amount=400, bank="", paid_at=date.today())
-        db.add(p1)
+                     payer_account="", amount=400, bank="", paid_at=date.today(), status="confirmed")
+        rejected = Payment(payment_no=f"pa2_DZ{suf}_reject", settlement_id=s2.id, payer_name=cust_name,
+                           payer_account="", amount=999, bank="", paid_at=date.today(), status="rejected")
+        db.add_all([p1, rejected])
         db.commit()
 
         _mock_chat(monkeypatch, json.dumps({

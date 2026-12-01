@@ -3,10 +3,11 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { portalProgress } from '@/api/portal'
 import type { PortalProgress, PortalProgressStage } from '@/api/types'
+import { formatMoney } from '@/utils/format'
 
 defineOptions({ name: 'PortalProgress' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const data = ref<PortalProgress | null>(null)
 const loading = ref(false)
@@ -58,15 +59,15 @@ onMounted(load)
         <span class="portal-summary-label">{{ t('portal.portal.home.statTask') }}</span>
       </div>
       <div class="portal-summary-card">
-        <span class="portal-summary-value">{{ data.summary.settledAmount }}</span>
+        <span class="portal-summary-value">{{ formatMoney(data.summary.settledAmount, 'CNY', locale) }}</span>
         <span class="portal-summary-label">{{ t('portal.portal.home.statSettled') }}</span>
       </div>
       <div class="portal-summary-card">
-        <span class="portal-summary-value">{{ data.summary.invoicedAmount }}</span>
+        <span class="portal-summary-value">{{ formatMoney(data.summary.invoicedAmount, 'CNY', locale) }}</span>
         <span class="portal-summary-label">{{ t('portal.portal.home.statInvoiced') }}</span>
       </div>
       <div class="portal-summary-card">
-        <span class="portal-summary-value">{{ data.summary.paidAmount }}</span>
+        <span class="portal-summary-value">{{ formatMoney(data.summary.paidAmount, 'CNY', locale) }}</span>
         <span class="portal-summary-label">{{ t('portal.portal.home.statPaid') }}</span>
       </div>
     </div>
@@ -83,7 +84,7 @@ onMounted(load)
           </div>
           <div class="portal-stage-side">
             <span class="portal-stage-status">{{ item.statusText }}</span>
-            <span v-if="item.amount != null" class="portal-stage-amount">{{ item.amount }}</span>
+            <span v-if="item.amount != null" class="portal-stage-amount">{{ formatMoney(item.amount, 'CNY', locale) }}</span>
             <el-progress
               v-if="item.progress != null"
               :percentage="item.progress"

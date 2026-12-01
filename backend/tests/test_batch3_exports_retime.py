@@ -248,3 +248,23 @@ def test_retime_validation_and_perm(client, admin_headers, manager_headers, db):
     r = client.post("/api/v1/admin/maintenance/retime", headers=manager_headers,
                     json={**base, "reason": "x"}).json()
     assert r["code"] == 20002
+
+
+
+def test_excel_formula_cells_are_escaped():
+    import io
+
+    from openpyxl import load_workbook
+
+    from app.services.excel import export_xlsx_styled
+
+    payload = export_xlsx_styled(
+        [{"value": '=HYPERLINK("https://example.invalid","click")', "other": "@SUM(1,2)"}],
+        [{"key": "value", "label": "值"}, {"key": "other", "label": "其他"}],
+        "safe",
+    )
+    sheet = load_workbook(io.BytesIO(payload)).active
+    assert sheet["A2"].data_type == "s"
+    assert sheet["A2"].value.startswith("'=")
+    assert sheet["B2"].data_type == "s"
+    assert sheet["B2"].value.startswith("'@")

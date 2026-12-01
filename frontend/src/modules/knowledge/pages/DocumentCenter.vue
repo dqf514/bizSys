@@ -937,7 +937,16 @@ async function copyLink() {
       <div v-if="view === 'files'" class="drive-nav">
         <section v-if="recentDocs.length" class="drive-group">
           <div class="drive-group-title">{{ t('knowledge.drive.recent') }}</div>
-          <div v-for="d in recentDocs" :key="d.id" class="drive-item" @click="openRecent(d)">
+          <div
+            v-for="d in recentDocs"
+            :key="d.id"
+            class="drive-item"
+            role="button"
+            tabindex="0"
+            @click="openRecent(d)"
+            @keydown.enter.prevent="openRecent(d)"
+            @keydown.space.prevent="openRecent(d)"
+          >
             <el-icon class="drive-item-icon"><DocIcon /></el-icon>
             <span class="drive-item-text">{{ d.title }}</span>
           </div>
@@ -947,7 +956,11 @@ async function copyLink() {
           <div
             class="drive-item"
             :class="{ active: !spaceId && !folderId }"
+            role="button"
+            tabindex="0"
             @click="goSpace(null)"
+            @keydown.enter.prevent="goSpace(null)"
+            @keydown.space.prevent="goSpace(null)"
           >
             <el-icon class="drive-item-icon"><Files /></el-icon>
             <span class="drive-item-text">{{ t('knowledge.drive.allFiles') }}</span>
@@ -961,7 +974,11 @@ async function copyLink() {
             :key="s.id"
             class="drive-item"
             :class="{ active: spaceId === s.id }"
+            role="button"
+            tabindex="0"
             @click="goSpace(s)"
+            @keydown.enter.prevent="goSpace(s)"
+            @keydown.space.prevent="goSpace(s)"
           >
             <el-icon class="drive-item-icon"><FolderIcon /></el-icon>
             <span class="drive-item-text">{{ s.name }}</span>
@@ -975,7 +992,11 @@ async function copyLink() {
             :key="s.id"
             class="drive-item"
             :class="{ active: spaceId === s.id }"
+            role="button"
+            tabindex="0"
             @click="goSpace(s)"
+            @keydown.enter.prevent="goSpace(s)"
+            @keydown.space.prevent="goSpace(s)"
           >
             <el-icon class="drive-item-icon"><FolderIcon /></el-icon>
             <span class="drive-item-text">{{ s.name }}</span>
@@ -983,7 +1004,15 @@ async function copyLink() {
         </section>
 
         <section v-if="pinnedSpaces.length" class="drive-group">
-          <div class="drive-group-title" @click="groups.pinned = !groups.pinned">
+          <div
+            class="drive-group-title"
+            role="button"
+            tabindex="0"
+            :aria-expanded="groups.pinned"
+            @click="groups.pinned = !groups.pinned"
+            @keydown.enter.prevent="groups.pinned = !groups.pinned"
+            @keydown.space.prevent="groups.pinned = !groups.pinned"
+          >
             {{ t('knowledge.drive.pinned') }}
           </div>
           <div v-show="groups.pinned">
@@ -992,7 +1021,11 @@ async function copyLink() {
               :key="s.id"
               class="drive-item"
               :class="{ active: spaceId === s.id }"
-              @click="goSpace(s)"
+              role="button"
+            tabindex="0"
+            @click="goSpace(s)"
+            @keydown.enter.prevent="goSpace(s)"
+            @keydown.space.prevent="goSpace(s)"
             >
               <el-icon class="drive-item-icon"><FolderIcon /></el-icon>
               <span class="drive-item-text">{{ s.name }}</span>
@@ -1001,7 +1034,15 @@ async function copyLink() {
         </section>
 
         <section v-if="sharedGroups.length" class="drive-group">
-          <div class="drive-group-title" @click="groups.shared = !groups.shared">
+          <div
+            class="drive-group-title"
+            role="button"
+            tabindex="0"
+            :aria-expanded="groups.shared"
+            @click="groups.shared = !groups.shared"
+            @keydown.enter.prevent="groups.shared = !groups.shared"
+            @keydown.space.prevent="groups.shared = !groups.shared"
+          >
             {{ t('knowledge.drive.shared') }}
           </div>
           <div v-show="groups.shared">
@@ -1012,7 +1053,11 @@ async function copyLink() {
                 :key="s.id"
                 class="drive-item"
                 :class="{ active: spaceId === s.id }"
-                @click="goSpace(s)"
+                role="button"
+            tabindex="0"
+            @click="goSpace(s)"
+            @keydown.enter.prevent="goSpace(s)"
+            @keydown.space.prevent="goSpace(s)"
               >
                 <el-icon class="drive-item-icon"><FolderIcon /></el-icon>
                 <span class="drive-item-text">{{ s.name }}</span>
@@ -1063,12 +1108,14 @@ async function copyLink() {
       <header class="drive-head">
         <div class="drive-head-left">
           <el-button-group>
-            <el-button :icon="ArrowLeft" :disabled="!canBack" @click="goBack()" />
-            <el-button :icon="ArrowRight" :disabled="!canForward" @click="goForward()" />
+            <el-button :icon="ArrowLeft" :disabled="!canBack" :aria-label="t('knowledge.drive.back')" @click="goBack()" />
+            <el-button :icon="ArrowRight" :disabled="!canForward" :aria-label="t('knowledge.drive.forward')" @click="goForward()" />
           </el-button-group>
           <el-breadcrumb separator="/">
             <el-breadcrumb-item v-for="c in crumbs" :key="`${c.kind}-${c.id}`">
-              <a
+              <button
+                type="button"
+                class="drive-crumb-link"
                 @click="
                   c.kind === 'space'
                     ? goSpace(spaces.find((s) => s.id === c.id) ?? null)
@@ -1078,7 +1125,7 @@ async function copyLink() {
                 "
               >
                 {{ c.name }}
-              </a>
+              </button>
             </el-breadcrumb-item>
           </el-breadcrumb>
           <span class="drive-title">{{ currentTitle }}</span>
@@ -1107,10 +1154,10 @@ async function copyLink() {
             </template>
           </el-dropdown>
           <el-radio-group v-model="viewMode" size="small">
-            <el-radio-button value="list">
+            <el-radio-button value="list" :aria-label="t('knowledge.drive.listMode')">
               <el-icon><List /></el-icon>
             </el-radio-button>
-            <el-radio-button value="grid">
+            <el-radio-button value="grid" :aria-label="t('knowledge.drive.gridMode')">
               <el-icon><Grid /></el-icon>
             </el-radio-button>
           </el-radio-group>
@@ -1168,7 +1215,16 @@ async function copyLink() {
 
         <div v-else v-loading="loading" class="drive-grid">
           <el-empty v-if="!rows.length" :description="t('knowledge.common.empty')" />
-          <article v-for="row in rows" :key="row.id" class="drive-card" @click="onRowClick(row)">
+          <article
+            v-for="row in rows"
+            :key="row.id"
+            class="drive-card"
+            role="button"
+            tabindex="0"
+            @click="onRowClick(row)"
+            @keydown.enter.prevent="onRowClick(row)"
+            @keydown.space.prevent="onRowClick(row)"
+          >
             <div class="drive-card-head">
               <el-icon v-if="row.kind === 'folder'" class="drive-icon drive-icon-folder">
                 <FolderIcon />
@@ -1542,6 +1598,14 @@ async function copyLink() {
   padding: var(--bs-space-1) var(--bs-space-2);
   font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-muted);
+}
+
+.drive-crumb-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--bs-color-fg-link);
+  cursor: pointer;
 }
 
 .drive-item {

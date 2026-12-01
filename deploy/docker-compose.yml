@@ -6,7 +6,7 @@ services:
     container_name: bizsys-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-bizsys123}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set}
       MYSQL_DATABASE: bizsys
       TZ: Asia/Shanghai
     command:
@@ -15,8 +15,8 @@ services:
       - --default-time-zone=+08:00
       - --max_connections=500
     ports:
-      # 仅本机/网关需要访问数据库时使用；不需要外部访问可改为 "127.0.0.1:${MYSQL_PORT:-3307}:3306"
-      - "${MYSQL_BIND:-0.0.0.0}:${MYSQL_PORT:-3307}:3306"
+      # 数据库默认仅绑定本机；确需局域网访问时显式设置 MYSQL_BIND 并配合防火墙
+      - "${MYSQL_BIND:-127.0.0.1}:${MYSQL_PORT:-3307}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - ./mysql/init:/docker-entrypoint-initdb.d:ro
@@ -31,8 +31,8 @@ services:
     container_name: bizsys-redis
     restart: unless-stopped
     ports:
-      # 不需要外部访问 Redis 时可改为 "127.0.0.1:${REDIS_PORT:-6379}:6379"
-      - "${REDIS_BIND:-0.0.0.0}:${REDIS_PORT:-6379}:6379"
+      # Redis 默认仅绑定本机，不对局域网开放
+      - "${REDIS_BIND:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -48,9 +48,9 @@ services:
     environment:
       # 后端容器时区（东八区），与 MySQL --default-time-zone 保持一致
       TZ: Asia/Shanghai
-      DB_URL: mysql+pymysql://root:${MYSQL_ROOT_PASSWORD:-bizsys123}@mysql:3306/bizsys?charset=utf8mb4
+      DB_URL: mysql+pymysql://root:${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set}@mysql:3306/bizsys?charset=utf8mb4
       REDIS_URL: redis://redis:6379/0
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-prod}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set and contain at least 32 bytes}
       ENV: prod
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       # 登录会话时长：access 15 分钟（前端静默续期）；refresh 记住登录状态 30 天 / 不记住 12 小时
@@ -61,11 +61,13 @@ services:
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-2}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
+      AUDIT_ANCHOR_DIR: /app/data/audit-anchor
     ports:
-      - "${API_BIND:-0.0.0.0}:${API_PORT:-8000}:8000"
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
     volumes:
       - uploads:/app/uploads
       - backups:/app/backups
+      - audit-anchor:/app/data/audit-anchor
     depends_on:
       mysql:
         condition: service_healthy
@@ -88,3 +90,4 @@ volumes:
   mysql-data:
   uploads:
   backups:
+  audit-anchor:

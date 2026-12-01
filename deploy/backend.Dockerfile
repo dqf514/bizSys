@@ -3,6 +3,9 @@ FROM python:3.13-slim
 
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends default-mysql-client \
+    && rm -rf /var/lib/apt/lists/*
 # 统一容器时区为东八区：后端业务时间取 datetime.now()，必须与 MySQL --default-time-zone 一致
 ENV TZ=Asia/Shanghai
 

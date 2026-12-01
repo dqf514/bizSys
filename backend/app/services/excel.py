@@ -16,6 +16,12 @@ HeaderFill = PatternFill("solid", fgColor="D9E2F3")
 HeaderFont = Font(bold=True)
 
 
+def _safe_cell(value: Any) -> Any:
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
 def export_xlsx(
     rows: list[dict[str, Any]],
     columns: list[dict],
@@ -31,7 +37,7 @@ def export_xlsx(
         for c in columns:
             v = row.get(c["key"], "")
             fmt = c.get("formatter")
-            values.append(fmt(v, row) if fmt else v)
+            values.append(_safe_cell(fmt(v, row) if fmt else v))
         ws.append(values)
     # write_only 模式下列宽在 append 前设置无效，此处用普通模式补一次轻量实现：
     buf = io.BytesIO()
@@ -60,7 +66,11 @@ def export_xlsx_styled(
     for row in rows:
         ws.append(
             [
-                (c.get("formatter")(row.get(c["key"], ""), row) if c.get("formatter") else row.get(c["key"], ""))
+                _safe_cell(
+                    c.get("formatter")(row.get(c["key"], ""), row)
+                    if c.get("formatter")
+                    else row.get(c["key"], "")
+                )
                 for c in columns
             ]
         )

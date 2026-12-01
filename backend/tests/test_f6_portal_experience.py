@@ -336,6 +336,26 @@ def test_portal_billing_summary(client, admin_headers, db):
             status="confirmed",
         )
     )
+    db.add(
+        Invoice(
+            settlement_id=s.id,
+            invoice_no=f"F6I{SUF}B2",
+            amount=Decimal("500.00"),
+            buyer_name="买方",
+            seller_name="卖方",
+            status="approving",
+        )
+    )
+    db.add(
+        Payment(
+            payment_no=f"F6P{SUF}B2",
+            settlement_id=s.id,
+            payer_name="买方",
+            amount=Decimal("999.00"),
+            paid_at=date.today(),
+            status="rejected",
+        )
+    )
     db.commit()
 
     r = client.get("/api/v1/portal/billing", headers=headers).json()

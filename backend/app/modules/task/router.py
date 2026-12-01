@@ -22,7 +22,15 @@ from app.modules.hr import authorization as hr_auth
 from app.modules.task import extension as ext
 from app.modules.task import schemas as S
 from app.modules.task import service as svc
-from app.modules.task.models import Task, TaskItem, TaskSample, TaskSampleFlow
+from app.modules.task.models import (
+    Task,
+    TaskAssignment,
+    TaskItem,
+    TaskProcess,
+    TaskSample,
+    TaskSampleFlow,
+    TaskTrace,
+)
 from app.services.excel import export_xlsx_styled, now_filename
 from app.services.numbering import next_no
 
@@ -446,7 +454,14 @@ def delete_task(
     ext.assert_task_visible(db, t, current)
     if t.status != "draft":
         raise BizException(R.TASK_INVALID_STATE, "仅草稿任务可删除")
-    t.deleted = 1
+    cascade = []
+    for model in (TaskItem, TaskSample, TaskProcess, TaskAssignment, TaskTrace):
+        ids = list(db.scalars(select(model.id).where(model.task_id == tid, model.deleted == 0)).all())
+        if ids:
+            cascade.append((model, ids))
+    recycle.soft_delete(
+        db, Task, t, user=current, title=t.task_name, module="task", resource="Task", cascade=cascade
+    )
     t.update_time = datetime.now()
     audit(db, user_id=current.id, module="task", action="task_delete", biz_type="task", biz_id=tid)
     db.commit()

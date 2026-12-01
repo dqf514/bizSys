@@ -229,7 +229,7 @@ def _load_contracts(db: Session, from_date: date, to_date: date, customer_id: in
     return out
 
 
-def _load_settlements(db: Session, from_date: date, to_date: date) -> list[dict]:
+def _load_settlements(db: Session, from_date: date, to_date: date, customer_id: int | None) -> list[dict]:
     """期间内**客户已确认**的结算单。归期列 = date(create_time)。
 
     口径：`status IN (pending, invoicing, invoiced, paid)` 且
@@ -254,6 +254,9 @@ def _load_settlements(db: Session, from_date: date, to_date: date) -> list[dict]
         sdate >= from_date,
         sdate <= to_date,
     )
+    if customer_id is not None:
+        contract_ids = select(Contract.id).where(Contract.customer_id == customer_id, Contract.deleted == 0)
+        stmt = stmt.where(or_(Settlement.customer_id == customer_id, Settlement.contract_id.in_(contract_ids)))
     out = []
     for r in db.execute(stmt).all():
         d = r.create_time.date() if r.create_time else None
@@ -272,7 +275,7 @@ def _load_settlements(db: Session, from_date: date, to_date: date) -> list[dict]
     return out
 
 
-def _load_payments(db: Session, from_date: date, to_date: date) -> list[dict]:
+def _load_payments(db: Session, from_date: date, to_date: date, customer_id: int | None) -> list[dict]:
     """期间内已确认到账回款单。归期列 = paid_at。"""
     stmt = select(
         Payment.id,
@@ -285,6 +288,13 @@ def _load_payments(db: Session, from_date: date, to_date: date) -> list[dict]:
         Payment.paid_at >= from_date,
         Payment.paid_at <= to_date,
     )
+    if customer_id is not None:
+        contract_ids = select(Contract.id).where(Contract.customer_id == customer_id, Contract.deleted == 0)
+        settlement_ids = select(Settlement.id).where(
+            Settlement.deleted == 0,
+            or_(Settlement.customer_id == customer_id, Settlement.contract_id.in_(contract_ids)),
+        )
+        stmt = stmt.where(Payment.settlement_id.in_(settlement_ids))
     return [
         {"id": r.id, "settlementId": r.settlement_id, "amount": _f(r.amount), "date": r.paid_at}
         for r in db.execute(stmt).all()
@@ -380,8 +390,8 @@ def _build_board(
     labels = _dict_labels(db)
 
     contracts = _load_contracts(db, from_date, to_date, customer_id)
-    settlements = _load_settlements(db, from_date, to_date)
-    payments = _load_payments(db, from_date, to_date)
+    settlements = _load_settlements(db, from_date, to_date, customer_id)
+    payments = _load_payments(db, from_date, to_date, customer_id)
 
     task_map = _load_task_blocks(db)
     settle_map = _load_contract_blocks_from_settlements(db)

@@ -68,6 +68,10 @@ def test_backup_run_list_download_delete(client, admin_headers, tmp_path):
     assert (tmp_path / name).exists()
     meta = json.loads((tmp_path / f"{name}.meta.json").read_text(encoding="utf-8"))
     assert meta["kind"] == "manual"
+    files_name = meta["filesName"]
+    assert (tmp_path / files_name).exists()
+    files_resp = client.get(f"/api/v1/admin/maintenance/backups/{name}/files/download", headers=admin_headers)
+    assert files_resp.status_code == 200 and files_resp.content[:2] == b"\x1f\x8b"
 
     # 列表
     r = client.get("/api/v1/admin/maintenance/backups", headers=admin_headers).json()
@@ -85,6 +89,7 @@ def test_backup_run_list_download_delete(client, admin_headers, tmp_path):
     r = client.delete(f"/api/v1/admin/maintenance/backups/{name}", headers=admin_headers).json()
     assert r["code"] == 0
     assert not (tmp_path / name).exists()
+    assert not (tmp_path / files_name).exists()
     r = client.delete(f"/api/v1/admin/maintenance/backups/{name}", headers=admin_headers).json()
     assert r["code"] != 0
 

@@ -10,7 +10,7 @@
     "fg": {
       "default": "#e8eaed",
       "secondary": "#a8b0ba",
-      "muted": "#7a838f",
+      "muted": "#8b95a3",
       "inverse": "#111318",
       "link": "#6ea8fe"
     },

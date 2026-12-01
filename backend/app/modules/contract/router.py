@@ -17,7 +17,7 @@ from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
 from app.core.config import settings
 from app.core.db import get_db
-from app.core.deps import get_current_user, require_perm
+from app.core.deps import require_any_perm, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.approval import service as approval_svc
@@ -181,7 +181,7 @@ def contract_counts(
 def contract_options(
     q: str = Query("", max_length=64),
     limit: int = Query(20, ge=1, le=100),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_any_perm("contract:list", "contract:create", "task:create")),
     db: Session = Depends(get_db),
 ):
     """仅已通过合同（建任务时用）。"""
@@ -210,7 +210,7 @@ def framework_contract_options(
     customer_id: int | None = Query(None),
     q: str = Query("", max_length=64),
     limit: int = Query(20, ge=1, le=100),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_any_perm("contract:list", "contract:create", "task:create")),
     db: Session = Depends(get_db),
 ):
     """已通过的框架合同下拉（编辑合同关联框架号用）；customer_id 限定到该客户。

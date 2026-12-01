@@ -7,6 +7,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import {
   deleteBackup,
   downloadBackup,
+  downloadBackupFiles,
   getMaintenanceSettings,
   listBackups,
   purgeData,
@@ -226,13 +227,16 @@ function formatSize(size: number): string {
   return `${size} B`
 }
 
-const backupActions: ActionItem[] = [
-  { key: 'download', tip: 'common.action.download' },
-  { key: 'delete', tip: 'common.action.delete', perm: 'admin:backup:manage' },
-]
+function backupActions(row: BackupFile): ActionItem[] {
+  const actions: ActionItem[] = [{ key: 'download', tip: 'common.action.download' }]
+  if (row.filesName) actions.push({ key: 'downloadFiles', tip: 'admin.maintenance.downloadFiles' })
+  actions.push({ key: 'delete', tip: 'common.action.delete', perm: 'admin:backup:manage' })
+  return actions
+}
 
 function onBackupAction(key: string, row: BackupFile) {
   if (key === 'download') void downloadBackup(row.name)
+  else if (key === 'downloadFiles') void downloadBackupFiles(row.name)
   else if (key === 'delete') void doDeleteBackup(row)
 }
 
@@ -345,7 +349,7 @@ async function doPurge() {
           </el-table-column>
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="backupActions" @select="(key: string) => onBackupAction(key, row as BackupFile)" />
+              <ActionBar :actions="backupActions(row as BackupFile)" @select="(key: string) => onBackupAction(key, row as BackupFile)" />
             </template>
           </el-table-column>
           <template #empty>{{ t('admin.maintenance.empty') }}</template>

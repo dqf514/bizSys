@@ -546,7 +546,7 @@ def test_partner_admin_crud(client, admin_headers):
     assert r["code"] == 0, r
     gen_pwd = r["data"]["password"]
     assert len(gen_pwd) >= 8
-    _portal_login_raw(client, username, gen_pwd)
+    headers = _portal_login_raw(client, username, gen_pwd)
 
     # 指定密码重置 → 旧密码失效
     r = client.post(
@@ -555,7 +555,7 @@ def test_partner_admin_crud(client, admin_headers):
     assert r["code"] == 0 and r["data"]["password"] == "NewPass@123"
     r = client.post("/api/v1/portal/auth/login", json={"username": username, "password": gen_pwd})
     assert r.status_code == 401
-    _portal_login_raw(client, username, "NewPass@123")
+    headers = _portal_login_raw(client, username, "NewPass@123")
 
     # ---- 删除约束：有报名记录 → 96007 ----
     t = _mk_tender(client, admin_headers, f"pt_删除约束{suf}")

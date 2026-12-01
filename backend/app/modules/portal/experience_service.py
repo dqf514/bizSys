@@ -10,7 +10,7 @@
 """
 
 import secrets
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -61,6 +61,8 @@ PAYMENT_STATUS_CN = {
 def _t(v) -> str:
     if isinstance(v, datetime):
         return v.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(v, date):
+        return v.strftime("%Y-%m-%d")
     return v or ""
 
 
@@ -180,7 +182,7 @@ def progress(db: Session, partner: PartnerUser) -> dict:
                 "status": i.status,
                 "statusText": INVOICE_STATUS_CN.get(i.status, i.status),
                 "amount": float(i.amount) if i.amount is not None else None,
-                "updatedAt": _t(s.update_time or s.create_time),
+                "updatedAt": _t(i.update_time or i.create_time or i.invoice_date),
             }
         )
     for p in payments:
@@ -193,7 +195,7 @@ def progress(db: Session, partner: PartnerUser) -> dict:
                 "status": p.status,
                 "statusText": PAYMENT_STATUS_CN.get(p.status, p.status),
                 "amount": float(p.amount) if p.amount is not None else None,
-                "updatedAt": _t(s.update_time or s.create_time),
+                "updatedAt": _t(p.update_time or p.create_time or p.paid_at),
             }
         )
 
@@ -203,8 +205,8 @@ def progress(db: Session, partner: PartnerUser) -> dict:
             "entrustCount": len(entrusts),
             "taskCount": len(tasks),
             "settledAmount": round(sum(float(s.amount or 0) for s in settlements), 2),
-            "invoicedAmount": round(sum(float(i.amount or 0) for i in invoices), 2),
-            "paidAmount": round(sum(float(p.amount or 0) for p in payments), 2),
+            "invoicedAmount": round(sum(float(i.amount or 0) for i in invoices if i.status == "issued"), 2),
+            "paidAmount": round(sum(float(p.amount or 0) for p in payments if p.status == "confirmed"), 2),
         },
     }
 
@@ -271,10 +273,16 @@ def consume_download_code(db: Session, partner: PartnerUser, report_id: int, cod
     """校验并**消费**下载码（一次性）。"""
     r = _load_own_report(db, partner, report_id)
     key = DL_KEY.format(partner_id=partner.id, report_id=report_id)
-    stored = get_redis().get(key)
-    if not stored or not code or stored != code:
+    if not code:
         raise BizException(R.PORTAL_DOWNLOAD_CODE_INVALID)
-    get_redis().delete(key)  # 一次性：校验后即焚
+    consumed = get_redis().eval(
+        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+        1,
+        key,
+        code,
+    )
+    if not consumed:
+        raise BizException(R.PORTAL_DOWNLOAD_CODE_INVALID)
     return r
 
 
@@ -354,8 +362,8 @@ def billing(db: Session, partner: PartnerUser) -> dict:
                     }
                     for p in pays
                 ],
-                "settledAmount": round(sum(float(i.amount or 0) for i in invs), 2),
-                "paidAmount": round(sum(float(p.amount or 0) for p in pays), 2),
+                "settledAmount": round(sum(float(i.amount or 0) for i in invs if i.status == "issued"), 2),
+                "paidAmount": round(sum(float(p.amount or 0) for p in pays if p.status == "confirmed"), 2),
                 "createTime": _t(s.create_time),
             }
         )
@@ -363,12 +371,15 @@ def billing(db: Session, partner: PartnerUser) -> dict:
         "items": items,
         "summary": {
             "totalAmount": round(sum(float(s.amount or 0) for s in settlements), 2),
-            "invoicedAmount": round(sum(float(i.amount or 0) for i in invoices), 2),
-            "paidAmount": round(sum(float(p.amount or 0) for p in payments), 2),
+            "invoicedAmount": round(sum(float(i.amount or 0) for i in invoices if i.status == "issued"), 2),
+            "paidAmount": round(sum(float(p.amount or 0) for p in payments if p.status == "confirmed"), 2),
             "pendingAmount": round(
                 sum(
-                    float(s.amount or 0)
-                    - sum(float(p.amount or 0) for p in pay_by_s.get(s.id, []))
+                    max(
+                        0.0,
+                        float(s.amount or 0)
+                        - sum(float(p.amount or 0) for p in pay_by_s.get(s.id, []) if p.status == "confirmed"),
+                    )
                     for s in settlements
                 ),
                 2,

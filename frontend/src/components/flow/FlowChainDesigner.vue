@@ -246,7 +246,14 @@ defineExpose({ validate, exportGraph })
                 </template>
               </el-popconfirm>
             </div>
-            <div class="lane is-default" @click="openConfig(n)">
+            <div
+              class="lane is-default"
+              role="button"
+              tabindex="0"
+              @click="openConfig(n)"
+              @keydown.enter.prevent="openConfig(n)"
+              @keydown.space.prevent="openConfig(n)"
+            >
               <span class="lane-badge is-default">{{ t('admin.flow.defaultBranch') }}</span>
               <span class="lane-arrow">→</span>
               <span class="lane-target" :class="{ unset: !n.defaultSeq }">

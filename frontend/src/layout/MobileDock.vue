@@ -104,7 +104,7 @@ function onPressEnd() {
   z-index: 2100;
   display: grid;
   grid-template-columns: 1fr 1fr 72px 1fr 1fr;
-  align-items: end;
+  align-items: center;
   height: calc(56px + env(safe-area-inset-bottom));
   padding: 0 var(--bs-space-2) env(safe-area-inset-bottom);
   border-top: 1px solid var(--bs-color-border-default);
@@ -144,13 +144,15 @@ function onPressEnd() {
 }
 
 .dock-center {
-  justify-self: center;
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
   width: 52px;
   height: 52px;
-  margin-bottom: 18px;
   border: none;
   border-radius: var(--bs-radius-full);
   background: var(--bs-color-brand-primary);

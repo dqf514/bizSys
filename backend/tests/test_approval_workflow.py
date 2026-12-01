@@ -234,3 +234,61 @@ def test_eval_condition_ops():
     assert not eval_condition("__import__('os').system('x')", v)  # 字符串表达式不执行
     assert eval_condition("default", v)
     assert not eval_condition({"field": "missing", "op": "eq", "value": 1}, v)
+
+
+
+def test_instance_detail_and_contract_options_enforce_access(client, admin_headers, db):
+    import json
+
+    from app.core.security import create_access_token, hash_password
+    from app.modules.approval.models import ApprovalInstance, ApprovalRecord, ApprovalViewState
+    from app.modules.contract.models import Contract
+
+    admin, _m1, _l1 = _users(db)
+    suffix = uuid.uuid4().hex[:8]
+    outsider = User(
+        username=f"outsider_{suffix}",
+        name="无关用户",
+        password_hash=hash_password("Test@123456"),
+        status="enabled",
+    )
+    contract = Contract(
+        contract_no=f"AUDIT-{suffix}",
+        name="权限测试合同",
+        customer_id=1,
+        customer_name="权限测试客户",
+        amount=100,
+        status="approved",
+    )
+    db.add_all([outsider, contract])
+    db.flush()
+    inst = ApprovalInstance(
+        biz_type="contract",
+        biz_id=contract.id,
+        title="内部审批",
+        initiator_id=admin.id,
+        initiator_name=admin.name,
+        form_snapshot=json.dumps({"secret": "internal"}),
+    )
+    db.add(inst)
+    db.flush()
+    record = ApprovalRecord(instance_id=inst.id, action="agree", operator_id=admin.id, comment="内部意见")
+    db.add(record)
+    db.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(outsider.id, [], [])}"}
+    try:
+        for path in (
+            f"/api/v1/approval/instances/{inst.id}",
+            f"/api/v1/approval/instances/{inst.id}/timeline",
+            f"/api/v1/approval/instances/contract/{contract.id}/timeline",
+        ):
+            assert client.get(path, headers=headers).status_code == 403, path
+            assert client.get(path, headers=admin_headers).json()["code"] == 0, path
+        for path in ("/api/v1/contract/contracts/options", "/api/v1/contract/contracts/framework-options"):
+            assert client.get(path, headers=headers).status_code == 403, path
+            assert client.get(path, headers=admin_headers).json()["code"] == 0, path
+    finally:
+        db.query(ApprovalViewState).filter_by(instance_id=inst.id).delete()
+        for obj in (record, inst, contract, outsider):
+            db.delete(obj)
+        db.commit()

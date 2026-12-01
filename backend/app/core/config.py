@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,7 +13,7 @@ class Settings(BaseSettings):
     debug: bool = False
     # 应用版本号（语义化版本）：必须与 CHANGELOG.md 顶部版本、frontend/package.json、
     # backend/pyproject.toml 三处一致（tests/test_changelog.py 校验）
-    app_version: str = "0.14.0"
+    app_version: str = "0.14.1"
 
     db_url: str = "mysql+pymysql://root:bizsys123@127.0.0.1:3307/bizsys?charset=utf8mb4"
     redis_url: str = "redis://127.0.0.1:6379/0"
@@ -31,7 +32,7 @@ class Settings(BaseSettings):
     upload_allowed_ext: str = "pdf,doc,docx,xls,xlsx,jpg,jpeg,png,zip"
     audit_anchor_dir: str = "./data/audit-anchor"  # 审计链锚点文件（DB 之外，可发现整链重写）
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
-    portal_token_expire_minutes: int = 720  # 门户 token（无刷新机制），默认 12 小时
+    portal_token_expire_minutes: int = 720  # 门户 access token 默认 12 小时，支持 refresh 轮换与吊销
     portal_base_url: str = ""  # 门户对外地址（访客通行二维码短链用）；留空则取请求来源
     portal_refresh_expire_days: int = 7  # 门户 refresh token 有效期（存 Redis）
 
@@ -52,6 +53,15 @@ class Settings(BaseSettings):
     @property
     def is_dev(self) -> bool:
         return self.env in ("dev", "sit", "test")
+
+    @model_validator(mode="after")
+    def validate_production_security(self):
+        if not self.is_dev and (
+            len(self.jwt_secret.encode("utf-8")) < 32
+            or self.jwt_secret in {"change-me-in-prod", "dev-secret-change-me-0123456789abcdef"}
+        ):
+            raise ValueError("生产环境 JWT_SECRET 必须为至少 32 字节的随机强密钥")
+        return self
 
 
 @lru_cache

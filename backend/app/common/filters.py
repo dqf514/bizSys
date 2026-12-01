@@ -85,7 +85,10 @@ def apply_list_filters(
             if start:
                 conditions.append(col >= _parse_date(start))
             if end:
-                conditions.append(col <= _parse_date(end))
+                end_at = _parse_date(end)
+                if len(end.strip()) == len("YYYY-MM-DD"):
+                    end_at = datetime.combine(end_at.date(), datetime.max.time())
+                conditions.append(col <= end_at)
 
     if extra_where:
         conditions.extend(extra_where)

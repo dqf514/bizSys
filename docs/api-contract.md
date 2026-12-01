@@ -5,7 +5,7 @@
 > 鉴权：`Authorization: Bearer <access_token>`。
 > 分页：请求 `?page=1&size=20`（1 ≤ page ≤ 1e9，1 ≤ size ≤ 200，越界 422/10001），响应 `data = {items, total, page, size}`。
 > 检索：`q=关键词`（模糊）`status=xx`（状态页签，`all` 表示不过滤）
->  `filters[字段]=值`（等值/逗号多值） `range[字段]=起|止` `sort=字段:asc|desc`。
+>  `filters[字段]=值`（等值/逗号多值） `range[字段]=起|止`（日期截止日包含全天） `sort=字段:asc|desc`。
 > 排序：sort 字段为后端 snake_case 列名，**各端点有白名单**；非法/空值静默回退默认排序，不报错。
 > 白名单：tasks `task_name,task_type,customer_name,biz_block,status,create_time,id`；samples `sample_no,name,in_stock,task_name,task_no,customer_name,sample_date,create_time,id`；customers `customer_type,grade,status,name,create_time,id`；contracts `name,customer_name,status,start_date,end_date,contract_type,contract_no,create_time,id`；settlements `invoiceable_amount,task_no,contract_no,customer_name,status,confirm_status,create_time,id`；invoices `invoice_no,status,create_time,id`；payments `pay_type,payer_name,create_time,id`；reports `file_name,status,seal_time,create_time,id`；admin/users `username,name,status,create_time,id`；admin/roles `code,name,status,create_time,id`；admin/audit-logs `module,action,user_id,create_time,id`；approval/tasks `create_time,at,status,title,id`（按 kind 子集：todo=create_time/id，done=at/id，initiated=create_time/status/title/id）；approval/cc `create_time,id`；oa instances（my/admin）`display_no,form_name,category,applicant_name,status,create_time,finished_at,id`。
 
@@ -92,6 +92,8 @@
 - `GET /admin/depts` → `[{id,parentId,name,code,sort}]` · `POST/PUT /admin/depts`
   `GET /admin/depts/export`（含停用部门，沿用 admin:dept:list）
 - 数据维护（/admin/maintenance）：备份设置/备份管理/一键清空（略，见系统设置章节）；
+  每次备份包含 `bizsys_*.sql.gz`（一致性数据库快照）与 `bizsys_*.files.tar.gz`（上传附件及审计锚点）；
+  `GET /admin/maintenance/backups/{name}/download` 下载数据库，`GET /admin/maintenance/backups/{name}/files/download` 下载附件与审计锚点，删除备份时两类文件一并清理；
   记录时间修正（admin:maintenance:retime，仅超管）：
   `GET /admin/maintenance/retime/lookup?bizType=&key=` → `{id,label,fields:[{field,fieldLabel,value}]}`
   （bizType ∈ approval_record(按ID)/report(report_no)/settlement/invoice/payment(单号)）
@@ -260,7 +262,8 @@
 - 账号：partner_user 独立表（注册即 pending，内部审核 enabled 后方可登录；rejected/disabled 不可登录）。
 - 认证：`POST /portal/auth/register` · `POST /portal/auth/login`（登录锁定同内部：5 次/15 分钟）
   · `GET /portal/auth/me` · `POST /portal/auth/logout`；
-  token 为独立 JWT（`typ=portal_access`、`aud=portal`，12h 无刷新）：内部 `decode_token` 不校验 audience，
+  access token 为独立 JWT（`typ=portal_access`、`aud=portal`，12h），refresh token 为 `portal_refresh`（7d，Redis 轮换）。
+  登出、改密、管理员重置或停用时同时吊销两类 token；内部 `decode_token` 不校验 audience，
   带 aud 的门户 token 直接 InvalidAudience → 401；门户 `decode_portal_token` 强制 audience=portal，内部 token（无 aud）→ 401，双向隔离。
 - 白名单能力（仅公告口径 + 本人数据，任何内部单据/他人投标不暴露）：
   `GET /portal/tenders`（仅 published/evaluating/awarding/awarded，附 myRegistrationStatus/myBidId/isWinner）
@@ -319,7 +322,7 @@
 
 ### 门户客户自助 /portal（独立认证，客户账号）
 - `POST /portal/auth/register` 支持 `companyType=supplier|customer`（客户注册走 `customer`）
-- `GET /portal/contracts` —— 本客户**已审批**合同（仅此可下单）
+- `GET /portal/contracts` —— 本客户**已审批**合同（仅此可下单；必须具有 `entrust` scope，否则 96008）
 - `GET /portal/entrusts` —— 本人的委托单；`POST /portal/entrusts`（提交委托）· `POST /portal/entrusts/{eid}/cancel`（撤回）
 - `GET /portal/staff` —— 本人登记的外来人员；`POST /portal/staff`（登记来访人员）
 - 门户侧仅暴露本人数据；内部 token 与门户 token 双向隔离（门户 token 访问内部接口一律 401）。
@@ -405,7 +408,7 @@
 - `GET /contract/contracts/{id}` 详情（含附件、审批时间线可选）
 - `POST /contract/contracts/{id}/attachments`（multipart file）· `GET /contract/attachments/{fileId}`（下载流）
 - `DELETE /contract/attachments/{fileId}`（contract:edit；仅 draft/rejected 合同可删，审批中 50002；逻辑删 + 审计）
-- `POST /contract/contracts/export` · `GET /contract/contracts/options`（仅 approved，建任务时用）
+- `POST /contract/contracts/export` · `GET /contract/contracts/options`（仅 approved；要求 `contract:list` / `contract:create` / `task:create` 任一权限）
 - `GET /contract/contracts/framework-options?customer_id=&q=&limit=` → `[{id,label,sub,customerId,customerName}]`
   （仅 approved 且 contract_type=framework 的合同；id=框架合同号，编辑合同"框架合同号"下拉用，可按客户过滤）
 - `GET /contract/contracts/counts`（沿用 contract:list）→ `{draft,approving,approved,rejected,voided,all}`（状态页签计数）
@@ -464,7 +467,8 @@
 - `GET /approval/tasks/counts` → `{todo,done,initiated,cc}`（页签计数，登录可用）
 - `GET /approval/tasks/export?tab=todo|done|initiated&q=`（xlsx 流，与列表同为登录可用）
 - `GET /approval/cc?page&size&unread=&q=`（抄送我的；`q` 按标题模糊检索）
-- `GET /approval/instances/{instance_id}` → 实例快照 + 时间线（含 formSnapshot、records）
+- `GET /approval/instances/{instance_id}` → 实例快照 + 时间线（含 formSnapshot、records）；仅实例相关人或 `approval:view`，否则 403/20002
+- `GET /approval/instances/{instance_id}/timeline` → 同上访问控制
 - `GET /approval/instances/{bizType}/{bizId}/timeline` →
   `{instanceId,status, currentNode, records:[{action:"start|agree|reject|withdraw|add_sign|transfer",operatorName,nodeName,comment,at}]}`
 - `POST /approval/tasks/{taskId}/approve` `{comment}` · `/reject` `{comment}`（意见必填）
@@ -1141,7 +1145,7 @@
 | `GET /portal/reports` | 已归档报告列表（`rpt_report` join `task_task`），**不含内部意见与审批人** |
 | `POST /portal/reports/{id}/download-code` | 生成一次性下载码（Redis `portal_dl:{rid}`） |
 | `GET /portal/reports/{id}/download?code=` | 下载报告文件（码校验后即焚） |
-| `GET /portal/billing` | 结算 / 开票 / 回款状态聚合 |
+| `GET /portal/billing` | 结算 / 开票 / 回款状态聚合；已开票仅 `issued`，已回款仅 `confirmed`，待回款按单据 `max(0, 结算额-确认回款)` |
 | `GET /portal/handovers` | 样品样车借还记录 |
 
 **隔离口径**：一律按 `partner_user.customer_id` 过滤；报告只暴露 `sealed/seal_approved/approved` 状态；下载码一次性。
@@ -1660,7 +1664,7 @@ JSON：`{"depts": [...], "roles": [...], "users": [...]}`，**空 = 全员可见
 
 ### 9. 新增迁移与错误码
 
-- 迁移（**手写**，`alembic/env.py` 未 import oa/hr 等模型）：
+- 迁移（**手写**，`alembic/env.py` 现已统一导入全部业务模型）：
   - `nc2b3c4d5e6_wecom_flow_upgrade.py` —— `approval_definition.options` + `approval_node.field_permissions`；
   - `nd2b3c4d5e6_oa_form_scope.py` —— `oa_form.scope_json`。
 - 错误码：**复用既有 `70003`（审批意见必填）**，签名缺失同样以 `70003` + 「审批意见需签名」返回；无新增错误码段。
@@ -1899,7 +1903,7 @@ JSON：`{"depts": [...], "roles": [...], "users": [...]}`，**空 = 全员可见
 
 ### 10. 新增迁移
 
-- `ne2b3c4d5e6_knowledge_recycle.py`（**手写**，`alembic/env.py` 未 import knowledge / recycle 模型，autogenerate 会误删表）：
+- `ne2b3c4d5e6_knowledge_recycle.py`（**手写**，`alembic/env.py` 现已导入 knowledge / recycle 模型）：
   建 `kb_category` / `kb_space` / `kb_folder` / `kb_file` / `kb_document` / `kb_version` / `kb_permission` / `kb_share_link` / `kb_link_log` / `sys_recycle_bin`。
 - `sys_recycle_bin` **已登记进 `maintenance/service.py::_PURGE_TABLES`**（清空时连同编号序列一起清）；`kb_link_log` 登记进 `RETAINED_AUDIT_TABLES`（保留，不清）。
 - `nf2b3c4d5e6_kb_space_pin.py`（**手写**）：`kb_space` 加 `pinned` 列（微盘左栏「置顶」分组）+ 索引。
@@ -2066,7 +2070,7 @@ knowledge/ShareAccess
 ### 6. 迁移
 
 `backend/alembic/versions/nh2b3c4d5e6_safety_inspection.py`（`down_revision = ng2b3c4d5e6`，手写；
-`alembic/env.py` 未 import safety 域 models，autogenerate 会误删表）。降级顺序：
+`alembic/env.py` 现已导入 safety 域 models）。降级顺序：
 `saf_hazard` → `saf_inspection` → `saf_inspection_plan`。
 
 ## B7 营收分析看板（CSV 第 3 项）
@@ -2241,7 +2245,7 @@ API 函数 `getRevenueBoard(params)` / `getRevenueCaliber()` / `exportRevenue(pa
 ### 5. 迁移与清单
 
 - 迁移 `backend/alembic/versions/ng2b3c4d5e6_equipment_ledger.py`（`down_revision = nf2b3c4d5e6`，手写；
-  `alembic/env.py` 未 import asset 域的新模型文件，autogenerate 会误删表）。
+  `alembic/env.py` 现已导入 asset 域的新模型文件）。
 - 三张表已登记进 `app/modules/maintenance/service.py::_PURGE_TABLES`（子表在前：
   `EquipmentAlert` → `EquipmentMetric` → `Equipment`）。
 - 编号规则 `equipment_alert`（前缀 `YJ`），由 `app/seeds/init_data.py::NUMBER_RULES` 登记。

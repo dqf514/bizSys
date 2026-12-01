@@ -380,13 +380,12 @@ def refresh(db: Session, refresh_token: str) -> dict:
         raise BizException(R.AUTH_UNAUTHORIZED, http_status=401) from None
     jti = payload["jti"]
     r = get_redis()
-    if not r.get(f"refresh:{jti}"):  # 已吊销/过期
+    if not r.getdel(f"refresh:{jti}"):  # 原子消费：已吊销/过期
         raise BizException(R.AUTH_UNAUTHORIZED, http_status=401) from None
     user = db.get(User, int(payload["sub"]))
     if not user or user.deleted or user.status != "enabled":
         raise BizException(R.AUTH_UNAUTHORIZED, http_status=401) from None
     access = create_access_token(user.id, user.role_codes, user.perm_codes)
-    # 旋转：吊销旧 refresh，签发新 refresh（旧 token 立即失效）
     # **会话口径继承原 token 的 rem** —— 不按默认值重签，否则「不记住」会被悄悄延长成 30 天
     remember = bool(payload.get("rem"))
     new_refresh, new_jti = create_refresh_token(user.id, remember)

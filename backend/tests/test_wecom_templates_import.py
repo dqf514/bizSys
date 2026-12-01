@@ -278,3 +278,10 @@ def test_import_is_idempotent(db):
     assert len(_forms(db)) == before_forms
     assert len(_definitions(db)) == before_defs
     db.rollback()
+
+
+
+def test_import_does_not_rewrite_package_by_default(db):
+    summary = wecom_templates.import_templates(db)
+    assert "packages" not in summary
+    db.rollback()

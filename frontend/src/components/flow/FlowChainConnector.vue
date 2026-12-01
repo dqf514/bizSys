@@ -77,9 +77,9 @@ function pick(type: FlowNodeType, close: () => void) {
   cursor: pointer;
   box-shadow: var(--bs-shadow-elevation1, 0 1px 4px rgba(15, 23, 42, 0.08));
   transition:
-    border-color 0.15s,
-    color 0.15s,
-    transform 0.15s;
+    border-color var(--bs-motion-fast) var(--bs-motion-curve),
+    color var(--bs-motion-fast) var(--bs-motion-curve),
+    transform var(--bs-motion-fast) var(--bs-motion-curve);
 }
 
 .chain-add-btn:hover {

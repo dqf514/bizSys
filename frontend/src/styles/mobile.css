@@ -135,6 +135,26 @@
     font-size: var(--bs-typography-font-size-sm);
   }
 
+  /* 树表、设置页与弹层中的裸表格统一使用横向滚动兜底；
+     标准业务列表仍由 ResponsiveTable 降级为卡片，避免破坏既有页面布局。 */
+  .bs-page .el-table,
+  .el-dialog .el-table,
+  .el-drawer .el-table {
+    max-width: 100%;
+  }
+
+  .bs-page .el-table__inner-wrapper,
+  .el-dialog .el-table__inner-wrapper,
+  .el-drawer .el-table__inner-wrapper {
+    overflow-x: auto;
+  }
+
+  .bs-page .el-table__body,
+  .el-dialog .el-table__body,
+  .el-drawer .el-table__body {
+    min-width: max-content;
+  }
+
   /* 页签与菜单项 */
   .el-tabs__item {
     min-height: 44px;

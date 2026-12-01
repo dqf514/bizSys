@@ -191,7 +191,11 @@
     "itemCount": "{count} 项",
     "pin": "置顶",
     "unpin": "取消置顶",
-    "deleteFolderConfirm": "确认删除文件夹「{name}」？其中的文档会一并移入回收站。"
+    "deleteFolderConfirm": "确认删除文件夹「{name}」？其中的文档会一并移入回收站。",
+    "back": "后退",
+    "forward": "前进",
+    "listMode": "列表视图",
+    "gridMode": "网格视图"
   },
   "share": {
     "title": "外部分享",

@@ -162,6 +162,7 @@
     },
     "home": {
       "title": "Portal Home",
+      "loadFailed": "Portal information could not be loaded. Check your connection and try again.",
       "heroSub": "Partner service portal — tenders, entrusts, visit booking, progress and billing in one place.",
       "browseTenders": "Browse tenders",
       "bookVisit": "Book a visit",

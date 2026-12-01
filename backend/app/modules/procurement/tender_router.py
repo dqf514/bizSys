@@ -818,6 +818,9 @@ def reset_partner_password(
     audit(db, user_id=current.id, module="procurement", action="partner_reset_pwd",
           biz_type="partner_user", biz_id=pid, detail={"username": p.username})
     db.commit()
+    from app.modules.portal import service as portal_service
+
+    portal_service.revoke_sessions(p.id)
     return {"id": p.id, "username": p.username, "password": new_pwd}
 
 

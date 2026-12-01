@@ -56,9 +56,17 @@ export function portalLogout() {
   return portalRequest<void>({ url: '/auth/logout', method: 'post' })
 }
 
-/** 门户站点信息（公开） */
+let portalBrandingPromise: Promise<PortalBranding> | null = null
+
+/** 门户站点信息（公开，布局与首页共享同一次请求） */
 export function portalBranding() {
-  return portalRequest<PortalBranding>({ url: '/branding', method: 'get' })
+  if (!portalBrandingPromise) {
+    portalBrandingPromise = portalRequest<PortalBranding>({ url: '/branding', method: 'get' }).catch((error) => {
+      portalBrandingPromise = null
+      throw error
+    })
+  }
+  return portalBrandingPromise
 }
 
 /** 账号信息（自助维护） */

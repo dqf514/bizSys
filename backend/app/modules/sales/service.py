@@ -262,7 +262,11 @@ def _snapshot_layout(q: SalesQuotation) -> dict:
         data = json.loads(q.layout_snapshot or "{}")
     except ValueError:
         data = {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        data = {}
+    data["introHtml"] = q.intro_html or ""
+    data["termsHtml"] = q.terms_html or ""
+    return data
 
 
 def _load(db: Session, qid: int) -> SalesQuotation:
@@ -330,6 +334,13 @@ def _apply(db: Session, q: SalesQuotation, body: S.QuotationIn, is_create: bool)
         q.tpl_version = tpl.tpl_version
         q.layout_snapshot = tpl.layout_json or "{}"
         layout = _layout_of(tpl)
+        if is_create:
+            q.intro_html = q.intro_html or layout.get("introHtml", "")
+            q.terms_html = q.terms_html or layout.get("termsHtml", "")
+            snapshot = dict(layout)
+            snapshot["introHtml"] = q.intro_html
+            snapshot["termsHtml"] = q.terms_html
+            q.layout_snapshot = json.dumps(snapshot, ensure_ascii=False)
         if is_create and body.valid_until is None and layout.get("validDays"):
             q.valid_until = date.today() + timedelta(days=int(layout["validDays"]))
     else:

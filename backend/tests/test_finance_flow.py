@@ -495,3 +495,68 @@ def test_settlement_links_and_finance_summary(client, admin_headers, manager_hea
 
     # 不存在的合同 → 10002
     assert client.get("/api/v1/contract/contracts/99999999/finance-summary", headers=headers).json()["code"] == 10002
+
+
+
+def test_revenue_customer_filter_applies_to_all_three_measures(db):
+    from datetime import date
+
+    from app.modules.contract.models import Contract
+    from app.modules.finance.models import Payment, Settlement
+    from app.modules.sales.revenue_router import _build_board
+
+    suffix = uuid.uuid4().hex[:8]
+    today = date.today()
+    contracts = []
+    settlements = []
+    payments = []
+    try:
+        for cid, amount, settled, paid in ((910001, 100, 50, 20), (910002, 200, 70, 30)):
+            contract = Contract(
+                contract_no=f"REV-{suffix}-{cid}",
+                name=f"客户{cid}",
+                customer_id=cid,
+                customer_name=f"客户{cid}",
+                amount=amount,
+                status="approved",
+                start_date=today,
+            )
+            db.add(contract)
+            db.flush()
+            settlement = Settlement(
+                settlement_no=f"REVS-{suffix}-{cid}",
+                task_id=9_000_000_000_000 + cid,
+                contract_id=contract.id,
+                customer_id=cid,
+                customer_name=f"客户{cid}",
+                amount=settled,
+                invoiceable_amount=settled,
+                status="paid",
+                confirm_status="confirmed",
+            )
+            db.add(settlement)
+            db.flush()
+            payment = Payment(
+                payment_no=f"REVP-{suffix}-{cid}",
+                settlement_id=settlement.id,
+                payer_name="测试",
+                amount=paid,
+                paid_at=today,
+                status="confirmed",
+            )
+            db.add(payment)
+            contracts.append(contract)
+            settlements.append(settlement)
+            payments.append(payment)
+        db.commit()
+        board = _build_board(db, today, today, None, 910001)
+        assert board["summary"]["contractAmount"] == 100
+        assert board["summary"]["settledAmount"] == 50
+        assert board["summary"]["receivedAmount"] == 20
+        assert board["summary"]["customerCount"] == 1
+        assert [row["customerId"] for row in board["byCustomer"]] == [910001]
+    finally:
+        db.rollback()
+        for row in (*payments, *settlements, *contracts):
+            db.delete(row)
+        db.commit()

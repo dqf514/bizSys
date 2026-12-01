@@ -31,7 +31,15 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <div class="chain-node-card" :class="`type-${node.nodeType}`" @click="emit('edit')">
+  <div
+    class="chain-node-card"
+    :class="`type-${node.nodeType}`"
+    role="button"
+    tabindex="0"
+    @click="emit('edit')"
+    @keydown.enter.prevent="emit('edit')"
+    @keydown.space.prevent="emit('edit')"
+  >
     <div class="card-header">
       <span class="card-type">{{ typeLabel }}</span>
       <el-popconfirm
@@ -42,7 +50,7 @@ const summary = computed(() => {
         @confirm="emit('remove')"
       >
         <template #reference>
-          <button type="button" class="card-del" @click.stop>
+          <button type="button" class="card-del" :aria-label="t('common.action.delete')" @click.stop>
             <el-icon><Close /></el-icon>
           </button>
         </template>
@@ -67,9 +75,11 @@ const summary = computed(() => {
   background: var(--bs-color-bg-surface);
   box-shadow: var(--bs-shadow-elevation1, 0 1px 4px rgba(15, 23, 42, 0.06));
   cursor: pointer;
+  padding: 0;
+  text-align: left;
   transition:
-    box-shadow 0.2s,
-    border-color 0.2s;
+    box-shadow var(--bs-motion-base) var(--bs-motion-curve),
+    border-color var(--bs-motion-base) var(--bs-motion-curve);
 }
 
 .chain-node-card:hover {

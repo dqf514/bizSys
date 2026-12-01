@@ -18,7 +18,7 @@ from app.modules.auth.models import User
 from app.modules.finance.models import Invoice, Payment, Settlement
 from app.modules.maintenance import scheduler
 from app.modules.maintenance import service as svc
-from app.modules.maintenance.backup import delete_backup, list_backups, resolve_backup
+from app.modules.maintenance.backup import delete_backup, list_backups, resolve_backup, resolve_files_backup
 from app.modules.maintenance.schemas import MaintenanceSettingsIn, PurgeIn, RetimeIn
 from app.modules.report.models import Report
 from app.modules.settings.service import get_value
@@ -67,6 +67,19 @@ def list_backup_files(
     db: Session = Depends(get_db),
 ):
     return list_backups(get_value(db, svc.KEY_BACKUP_DIR))
+
+
+@router.get("/backups/{name}/files/download")
+def download_backup_files(
+    name: str,
+    _: User = Depends(require_perm("admin:backup:view")),
+    db: Session = Depends(get_db),
+):
+    try:
+        dest = resolve_files_backup(name, get_value(db, svc.KEY_BACKUP_DIR))
+    except FileNotFoundError:
+        raise BizException(R.GENERIC_NOT_FOUND, "附件与审计锚点归档不存在") from None
+    return FileResponse(dest, media_type="application/gzip", filename=dest.name)
 
 
 @router.get("/backups/{name}/download")

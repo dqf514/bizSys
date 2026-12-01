@@ -134,6 +134,7 @@ def instance_detail(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    service.assert_instance_access(db, instance_id, user)
     data = service.instance_snapshot(db, instance_id)
     if not data:
         raise BizException(R.GENERIC_NOT_FOUND)
@@ -164,6 +165,7 @@ def timeline_by_instance(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    service.assert_instance_access(db, instance_id, user)
     return service.instance_timeline(db, instance_id)
 
 
@@ -174,6 +176,9 @@ def instance_timeline(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    inst = service.latest_instance(db, biz_type, biz_id)
+    if inst:
+        service.assert_instance_access(db, inst.id, user)
     return service.timeline(db, biz_type, biz_id)
 
 

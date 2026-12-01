@@ -162,3 +162,25 @@ def test_purge_unknown_entry(client, admin_headers):
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+
+def test_task_delete_and_restore_includes_children(client, admin_headers):
+    suffix = uuid.uuid4().hex[:8]
+    name = f"回收任务_{suffix}"
+    created = client.post(
+        "/api/v1/task/tasks",
+        headers=admin_headers,
+        json={"taskName": name, "items": [{"name": "子条目"}], "samples": [{"name": "样品"}]},
+    ).json()
+    assert created["code"] == 0, created
+    tid = created["data"]["id"]
+    assert client.delete(f"/api/v1/task/tasks/{tid}", headers=admin_headers).json()["code"] == 0
+    entry = _bin_entry(client, admin_headers, "task", name)
+    assert entry["resourceId"] == tid
+    restored = client.post(f"/api/v1/admin/recycle/{entry['id']}/restore", headers=admin_headers).json()
+    assert restored["code"] == 0, restored
+    detail = client.get(f"/api/v1/task/tasks/{tid}", headers=admin_headers).json()["data"]
+    assert detail["id"] == tid
+    assert len(detail["items"]) == 1
+    assert len(detail["samples"]) == 1

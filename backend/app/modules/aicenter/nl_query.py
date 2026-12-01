@@ -197,7 +197,11 @@ def _run_receivable(db: Session, user: User, intent: Intent) -> dict:
         paid_map = dict(
             db.execute(
                 select(Payment.settlement_id, func.coalesce(func.sum(Payment.amount), 0))
-                .where(Payment.deleted == 0, Payment.settlement_id.in_([s.id for s in settlements]))
+                .where(
+                    Payment.deleted == 0,
+                    Payment.status == "confirmed",
+                    Payment.settlement_id.in_([s.id for s in settlements]),
+                )
                 .group_by(Payment.settlement_id)
             ).all()
         )
@@ -205,7 +209,7 @@ def _run_receivable(db: Session, user: User, intent: Intent) -> dict:
         (s, _money(s.amount) - _money(paid_map.get(s.id)))
         for s in settlements
     ]
-    total = sum(v for _, v in outstanding)
+    total = sum(max(0.0, v) for _, v in outstanding)
     owing = [(s, v) for s, v in outstanding if v > 0.005]
     owing.sort(key=lambda x: x[1], reverse=True)
     text = f"{_range_desc(intent)}应收未收合计 {_fmt_money(total)}（涉及 {len(owing)} 笔结算单）"

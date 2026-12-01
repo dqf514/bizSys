@@ -491,3 +491,46 @@ def test_quote_biz_user_allowed(client, manager_headers):
     ).json()
     assert r["code"] == 0
     assert client.get(f"{BASE}/quotations", headers=manager_headers).status_code == 200
+
+
+
+def test_custom_intro_and_terms_survive_in_detail_layout(client, admin_headers):
+    cust = _create_customer(client, admin_headers)
+    tid = _create_template(client, admin_headers)
+    created = _create_quotation(
+        client,
+        admin_headers,
+        cust,
+        tid,
+        introHtml="自定义报价说明",
+        termsHtml="自定义付款条款",
+    )
+    assert created["code"] == 0, created
+    qid = created["data"]["id"]
+    assert created["data"]["layout"]["introHtml"] == "自定义报价说明"
+    assert created["data"]["layout"]["termsHtml"] == "自定义付款条款"
+    detail = _get(client, admin_headers, f"quotations/{qid}")["data"]
+    assert detail["layout"]["introHtml"] == "自定义报价说明"
+    assert detail["layout"]["termsHtml"] == "自定义付款条款"
+
+
+
+def test_rich_html_is_sanitized_before_storage(client, admin_headers):
+    cust = _create_customer(client, admin_headers)
+    tid = _create_template(client, admin_headers)
+    created = _create_quotation(
+        client,
+        admin_headers,
+        cust,
+        tid,
+        introHtml=(
+            '<p>说明<img src=x onerror=alert(1)><script>alert(2)</script>'
+            '<a href="javascript:alert(3)">链接</a></p>'
+        ),
+        termsHtml='<table><tr><td colspan="2">条款</td></tr></table>',
+    )
+    assert created["code"] == 0, created
+    html = created["data"]["layout"]["introHtml"]
+    assert "<p>说明" in html
+    assert "script" not in html and "onerror" not in html and "javascript:" not in html
+    assert 'colspan="2"' in created["data"]["layout"]["termsHtml"]

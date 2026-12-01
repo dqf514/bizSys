@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 from app.core import response as R
 from app.core.deps import SUPER_ROLE
 from app.core.exceptions import BizException
+from app.modules.approval import service as approval_service
 from app.modules.approval.graph import parse_json
-from app.modules.approval.models import ApprovalCc, ApprovalInstance, ApprovalRecord, ApprovalTask
+from app.modules.approval.models import ApprovalInstance, ApprovalRecord
 from app.modules.auth.models import User
 from app.services import prompts
 
@@ -25,26 +26,7 @@ _SNAPSHOT_MAX_VAL = 200
 
 
 def _can_access_instance(db: Session, inst: ApprovalInstance, user: User) -> bool:
-    """实例相关人（发起/待办已办/被抄送）或有 approval:view 权限才可调用助手。"""
-    if SUPER_ROLE in (user.role_codes or []) or "approval:view" in set(user.perm_codes or []):
-        return True
-    if inst.initiator_id == user.id:
-        return True
-    uid = user.id
-    involved = db.scalar(
-        select(func.count(ApprovalTask.id)).where(
-            ApprovalTask.instance_id == inst.id, ApprovalTask.assignee_id == uid, ApprovalTask.deleted == 0
-        )
-    )
-    if involved:
-        return True
-    return bool(
-        db.scalar(
-            select(func.count(ApprovalCc.id)).where(
-                ApprovalCc.instance_id == inst.id, ApprovalCc.user_id == uid, ApprovalCc.deleted == 0
-            )
-        )
-    )
+    return approval_service.can_access_instance(db, inst, user)
 
 
 def _truncate_snapshot(snap: dict) -> dict:
@@ -112,7 +94,12 @@ def _contract_history(db: Session, user: User, inst: ApprovalInstance) -> dict |
         paid = db.execute(
             select(func.coalesce(func.sum(Payment.amount), 0))
             .join(Settlement, Payment.settlement_id == Settlement.id)
-            .where(Settlement.customer_id == c.customer_id, Settlement.deleted == 0, Payment.deleted == 0)
+            .where(
+                Settlement.customer_id == c.customer_id,
+                Settlement.deleted == 0,
+                Payment.deleted == 0,
+                Payment.status == "confirmed",
+            )
         ).scalar_one()
         out["paidTotal"] = float(paid)
     return out

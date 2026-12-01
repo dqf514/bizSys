@@ -123,7 +123,11 @@ function gotoPage(page: number) {
         v-for="row in props.data"
         :key="rowKeyOf(row)"
         class="card-item"
+        role="button"
+        tabindex="0"
         @click="emit('row-click', row)"
+        @keydown.enter.prevent="emit('row-click', row)"
+        @keydown.space.prevent="emit('row-click', row)"
       >
         <div v-if="titleCol" class="card-item-head">
           <span class="card-item-title">
@@ -261,7 +265,7 @@ function gotoPage(page: number) {
   align-items: center;
   justify-content: space-between;
   gap: var(--bs-space-3);
-  padding: var(--bs-space-2) var(--bs-space-3);
+  padding: var(--bs-space-2) calc(var(--bs-space-5) + 48px + var(--bs-space-2)) var(--bs-space-2) var(--bs-space-3);
   border-top: 1px solid var(--bs-color-border-subtle);
   background: var(--bs-color-bg-surface);
   flex-shrink: 0;
@@ -287,9 +291,10 @@ function gotoPage(page: number) {
 }
 
 @media (max-width: 767px) {
-  /* 窄屏右下角有悬浮助手按钮（48px）：分页条右侧留位，别压住「下一页」 */
+  /* 窄屏悬浮助手位于左下角，分页条左侧留位 */
   .table-pagination {
-    padding-right: calc(var(--bs-space-5) + 48px + var(--bs-space-2));
+    padding-right: var(--bs-space-3);
+    padding-left: calc(var(--bs-space-5) + 48px + var(--bs-space-2));
   }
 }
 

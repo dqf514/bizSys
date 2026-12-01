@@ -228,7 +228,7 @@ onMounted(() => void aiCaps.ensureLoaded())
       <div v-for="g in groups" :key="g.category || '_'" class="catalog-group">
         <div class="group-title">{{ categoryLabel(g.category) }}</div>
         <div class="card-grid">
-          <div v-for="f in g.forms" :key="f.id" class="form-card" @click="openApply(f)">
+          <button v-for="f in g.forms" :key="f.id" type="button" class="form-card" @click="openApply(f)">
             <div class="card-icon">
               <el-icon :size="22"><component :is="iconOf(f.icon) || 'Document'" /></el-icon>
             </div>
@@ -236,8 +236,8 @@ onMounted(() => void aiCaps.ensureLoaded())
               <div class="card-name">{{ f.name }}</div>
               <div class="card-desc">{{ f.description || '-' }}</div>
             </div>
-            <el-button type="primary" plain size="small">{{ t('oa.catalog.apply') }}</el-button>
-          </div>
+            <span class="form-card-action">{{ t('oa.catalog.apply') }}</span>
+          </button>
         </div>
       </div>
     </div>
@@ -326,12 +326,22 @@ onMounted(() => void aiCaps.ensureLoaded())
   border-radius: var(--bs-radius-md);
   background: var(--bs-color-bg-surface);
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  text-align: left;
+  transition: border-color var(--bs-motion-fast) var(--bs-motion-curve), box-shadow var(--bs-motion-fast) var(--bs-motion-curve);
 }
 
 .form-card:hover {
   border-color: var(--bs-color-primary);
   box-shadow: var(--bs-shadow-elevation2);
+}
+
+.form-card-action {
+  flex: none;
+  padding: var(--bs-space-1) var(--bs-space-3);
+  border: 1px solid var(--bs-color-primary);
+  border-radius: var(--bs-radius-sm);
+  color: var(--bs-color-primary);
+  font-size: var(--bs-typography-font-size-sm);
 }
 
 .card-icon {

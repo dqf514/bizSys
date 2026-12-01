@@ -303,3 +303,17 @@ def test_messaging_test_endpoint_requires_admin(client, manager_headers):
         json={"channel": "sms", "target": "13800000000"},
     )
     assert r.status_code == 403
+
+
+
+def test_production_rejects_weak_jwt_secret():
+    import pytest
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValueError, match="JWT_SECRET"):
+        Settings(env="prod", jwt_secret="change-me-in-prod")
+    with pytest.raises(ValueError, match="JWT_SECRET"):
+        Settings(env="prod", jwt_secret="short")
+    settings = Settings(env="prod", jwt_secret="a-very-long-random-secret-for-production")
+    assert settings.is_dev is False

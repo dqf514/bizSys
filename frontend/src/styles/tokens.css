@@ -108,7 +108,7 @@
   --bs-color-bg-overlay: rgba(15, 23, 42, 0.45);
   --bs-color-fg-default: #1f2329;
   --bs-color-fg-secondary: #5a6472;
-  --bs-color-fg-muted: #8a94a3;
+  --bs-color-fg-muted: #66717f;
   --bs-color-fg-inverse: #ffffff;
   --bs-color-fg-link: #2563eb;
   --bs-color-brand-primary: #2563eb;
@@ -160,7 +160,7 @@ html[data-theme="dark"] {
   --bs-color-bg-overlay: rgba(0, 0, 0, 0.55);
   --bs-color-fg-default: #e8eaed;
   --bs-color-fg-secondary: #a8b0ba;
-  --bs-color-fg-muted: #7a838f;
+  --bs-color-fg-muted: #8b95a3;
   --bs-color-fg-inverse: #111318;
   --bs-color-fg-link: #6ea8fe;
   --bs-color-brand-primary: #3b82f6;

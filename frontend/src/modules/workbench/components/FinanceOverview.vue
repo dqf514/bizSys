@@ -82,12 +82,12 @@ onMounted(() => {
 <template>
   <WidgetShell :title="t('workbench.widget.financeOverview')" :loading="loading">
     <div class="fin-grid">
-      <div v-for="d in visibleDefs" :key="d.key" class="fin-card" @click="router.push(d.path)">
-        <div class="fin-label">{{ t(d.labelKey) }}</div>
-        <div class="fin-value" :style="{ color: d.color }">
+      <button v-for="d in visibleDefs" :key="d.key" type="button" class="fin-card" @click="router.push(d.path)">
+        <span class="fin-label">{{ t(d.labelKey) }}</span>
+        <span class="fin-value" :style="{ color: d.color }">
           <CountUp :value="values[d.key] ?? 0" />
-        </div>
-      </div>
+        </span>
+      </button>
     </div>
   </WidgetShell>
 </template>
@@ -105,6 +105,7 @@ onMounted(() => {
   border-radius: var(--bs-radius-md);
   background: var(--bs-color-bg-app);
   cursor: pointer;
+  text-align: left;
 }
 
 .fin-card:hover {
@@ -112,11 +113,13 @@ onMounted(() => {
 }
 
 .fin-label {
+  display: block;
   font-size: var(--bs-typography-font-size-sm);
   color: var(--bs-color-fg-secondary);
 }
 
 .fin-value {
+  display: block;
   margin-top: var(--bs-space-1);
   font-size: var(--bs-typography-font-size-xxl);
   font-weight: 700;

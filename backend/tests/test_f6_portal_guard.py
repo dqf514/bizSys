@@ -163,6 +163,8 @@ def test_portal_refresh_rotates_and_logout_revokes(client, admin_headers):
     assert out.status_code == 200, out
     after = client.post("/api/v1/portal/auth/refresh", json={"refresh_token": new_refresh}).json()
     assert after["code"] == 20001, after
+    revoked_access = client.get("/api/v1/portal/auth/me", headers={"Authorization": f"Bearer {new_access}"})
+    assert revoked_access.status_code == 401, revoked_access.text
 
 
 def test_portal_refresh_rejects_garbage(client):
@@ -177,7 +179,7 @@ def test_portal_refresh_rejects_garbage(client):
 
 def test_portal_account_update_and_password(client, admin_headers):
     """合作方可自助维护联系方式与改密；不能改往来单位绑定。"""
-    _acc, _ref, headers = _register_and_review(client, admin_headers, scopes="entrust,staff")
+    _acc, refresh, headers = _register_and_review(client, admin_headers, scopes="entrust,staff")
 
     upd = client.put(
         "/api/v1/portal/account",
@@ -202,3 +204,31 @@ def test_portal_account_update_and_password(client, admin_headers):
         json={"old_password": "Portal@123456", "new_password": "Portal@1234567"},
     ).json()
     assert ok["code"] == 0, ok
+    assert client.get("/api/v1/portal/auth/me", headers=headers).status_code == 401
+    old_refresh = client.post("/api/v1/portal/auth/refresh", json={"refresh_token": refresh})
+    assert old_refresh.status_code == 401
+
+
+
+def test_contract_scope_is_required(client, admin_headers, db):
+    from app.modules.contract.models import Contract
+    from app.modules.portal.models import PartnerUser
+
+    _acc, _ref, headers = _register_and_review(client, admin_headers, scopes="visit")
+    partner = db.query(PartnerUser).order_by(PartnerUser.id.desc()).first()
+    contract = Contract(
+        contract_no=f"SCOPE-{uuid.uuid4().hex[:8]}",
+        name="未授权合同",
+        customer_id=partner.customer_id,
+        customer_name=partner.company_name,
+        amount=100,
+        status="approved",
+    )
+    db.add(contract)
+    db.commit()
+    try:
+        resp = client.get("/api/v1/portal/contracts", headers=headers)
+        assert resp.json()["code"] == 96008
+    finally:
+        db.delete(contract)
+        db.commit()
