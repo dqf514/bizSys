@@ -275,7 +275,9 @@ async function openEdit(row: OaForm) {
     description: row.description,
     flowDefinitionId: row.flowDefinitionId,
     fields: (row.fields ?? []).map((f) => ({ ...f, options: f.options ? [...f.options] : undefined })),
-    sections: row.sections?.length ? structuredClone(row.sections) : [{ id: 'section_1', title: '', collapsed: false }],
+    // row 是表格行的 reactive 代理，structuredClone 对 Proxy 会抛 DataCloneError
+    // （列表接口对无分区的旧表单会补默认 sections，必走到这里）；用 JSON 深拷贝。
+    sections: row.sections?.length ? JSON.parse(JSON.stringify(row.sections)) : [{ id: 'section_1', title: '', collapsed: false }],
     print: row.print ?? { enabled: true, pageSize: 'A4', orientation: 'portrait', marginMm: 12, showTitle: true, showDescription: true, showInitiator: true, showPrintTime: true, showApprovalHistory: true },
     scope: {
       depts: [...(row.scope?.depts ?? [])],
