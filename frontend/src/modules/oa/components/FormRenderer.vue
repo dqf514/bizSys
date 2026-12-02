@@ -187,6 +187,7 @@ function recalc(data: Record<string, unknown>) {
 }
 
 function setVal(key: string, value: unknown) {
+  if (props.design) return
   const next = { ...props.modelValue, [key]: value }
   for (const field of props.fields) {
     if (field.cascade?.parent !== key || !field.key || isEmptyValue(next[field.key])) continue
@@ -205,12 +206,14 @@ function setVal(key: string, value: unknown) {
 }
 
 function applyData(patch: Record<string, unknown>) {
+  if (props.design) return
   const next = { ...props.modelValue, ...patch }
   recalc(next)
   emit('update:modelValue', next)
 }
 
 function onResourcePick(field: OaField, item: OaResourceItem | null) {
+  if (props.design) return
   const next = { ...props.modelValue, [field.key]: item ? { id: item.id, name: item.label } : null }
   for (const mapping of field.mappings ?? []) {
     if (mapping.to) next[mapping.to] = item ? (item.fields?.[mapping.from] ?? '') : ''
@@ -274,7 +277,7 @@ defineExpose({ validate })
     :rules="rules"
     :label-position="effectiveDevice === 'mobile' ? 'top' : 'left'"
     label-width="110px"
-    :disabled="disabled"
+    :disabled="design || disabled"
     class="fr-form"
   >
     <section v-for="group in groupedFields" v-show="visibleSection(group.section)" :key="group.section.id" class="fr-section">
@@ -301,7 +304,7 @@ defineExpose({ validate })
             'fr-mobile': effectiveDevice === 'mobile',
           }"
           :style="{ flexBasis: fieldSpanBasis(field, effectiveDevice) }"
-          @click="design && emit('select', field.key)"
+          @click.stop="design && emit('select', field.key)"
           @dragover="design && onDragOver($event, fieldIndex)"
           @dragleave="design && (dropIdx = null)"
           @drop="design && onDrop($event, fieldIndex)"
@@ -334,7 +337,7 @@ defineExpose({ validate })
               :fields="fields"
               :form-data="modelValue"
               :model-value="modelValue[field.key]"
-              :disabled="disabled || readonlyOf(field)"
+              :disabled="design || disabled || readonlyOf(field)"
               @update:model-value="setVal(field.key, $event)"
             />
             <OaControl
@@ -343,7 +346,7 @@ defineExpose({ validate })
               :fields="fields"
               :model-value="modelValue[field.key]"
               :form-data="modelValue"
-              :disabled="disabled || readonlyOf(field)"
+              :disabled="design || disabled || readonlyOf(field)"
               @update:model-value="setVal(field.key, $event)"
               @pick="onResourcePick(field, $event)"
               @apply-data="applyData"
@@ -432,6 +435,10 @@ defineExpose({ validate })
   border-radius: var(--bs-radius-md);
   padding: 2px var(--bs-space-2) 2px var(--bs-space-6, 24px);
   cursor: pointer;
+}
+
+.fr-design :deep(.el-form-item__content) {
+  pointer-events: none;
 }
 
 .fr-design:hover,

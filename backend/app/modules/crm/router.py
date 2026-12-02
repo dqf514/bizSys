@@ -84,6 +84,7 @@ def _out(c: Customer) -> dict:
         "contactPhone": c.contact_phone or "",
         "licenseFileId": c.license_file_id,
         "supplyCategory": c.supply_category,
+        "supplyCategories": [item for item in c.supply_category.split(",") if item],
         "supplierRating": c.supplier_rating,
         "remark": c.remark or "",
         "createTime": _t(c.create_time),
@@ -119,7 +120,11 @@ def _apply(c: Customer, body: S.CustomerIn) -> None:
     c.contact_person = body.contact_person
     c.contact_phone = body.contact_phone
     c.license_file_id = body.license_file_id
-    c.supply_category = body.supply_category
+    c.supply_category = (
+        ",".join(body.supply_categories)
+        if body.supply_categories is not None
+        else body.supply_category
+    )
     c.supplier_rating = body.supplier_rating
     c.remark = body.remark
 

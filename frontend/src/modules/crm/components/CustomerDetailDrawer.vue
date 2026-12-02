@@ -75,8 +75,9 @@ function attCatLabel(value: unknown) {
 }
 
 function supplyLabel(value: unknown) {
-  const v = String(value ?? '')
-  return supplyOpts.opts.value.find((x) => x.value === v)?.label || v || '-'
+  const values = String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean)
+  if (!values.length) return '-'
+  return values.map((v) => supplyOpts.opts.value.find((x) => x.value === v)?.label || v).join(', ')
 }
 
 function typeLabel(value: unknown) {

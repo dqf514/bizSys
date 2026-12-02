@@ -1,6 +1,6 @@
 """CRM 入参模型。"""
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.core.schemas import CamelModel, OptionalDate
 
@@ -23,9 +23,20 @@ class CustomerIn(CamelModel):
     contact_person: str = Field("", max_length=64)
     contact_phone: str = Field("", max_length=32)
     license_file_id: str | None = None
-    supply_category: str = Field("", max_length=32)
+    supply_category: str = Field("", max_length=255)
+    supply_categories: list[str] | None = Field(None, max_length=20)
     supplier_rating: str = Field("", max_length=8)
     remark: str = Field("", max_length=2000)
+
+    @field_validator("supply_categories")
+    @classmethod
+    def validate_supply_categories(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        normalized = list(dict.fromkeys(item.strip() for item in value if item.strip()))
+        if any(len(item) > 32 or "," in item for item in normalized):
+            raise ValueError("invalid supply category")
+        return normalized
 
 
 class ContactIn(CamelModel):

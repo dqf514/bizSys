@@ -456,6 +456,7 @@ export interface Customer {
   contactPhone: string
   licenseFileId: string | number | null
   supplyCategory: string
+  supplyCategories?: string[]
   supplierRating: string
   remark: string
   createTime: string

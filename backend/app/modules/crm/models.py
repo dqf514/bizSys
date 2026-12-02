@@ -33,7 +33,9 @@ class Customer(BaseModel):
     contact_person: Mapped[str | None] = mapped_column(String(64), nullable=True, comment="联系人")
     contact_phone: Mapped[str | None] = mapped_column(String(32), nullable=True, comment="联系电话")
     license_file_id: Mapped[str | None] = mapped_column(String(64), nullable=True, comment="营业执照附件ID")
-    supply_category: Mapped[str] = mapped_column(String(32), default="", comment="字典 supply_category（供应商）")
+    supply_category: Mapped[str] = mapped_column(
+        String(255), default="", comment="字典 supply_category 多值，逗号分隔（供应商）"
+    )
     supplier_rating: Mapped[str] = mapped_column(String(8), default="", comment="复用字典 customer_grade（供应商评级）")
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)
 

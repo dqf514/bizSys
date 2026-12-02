@@ -188,7 +188,7 @@ const saving = ref(false)
 const editingId = ref<number | null>(null)
 const form = reactive({
   name: '',
-  partnerType: 'customer' as 'customer' | 'supplier' | 'both',
+  partnerTypes: ['customer'] as ('customer' | 'supplier')[],
   code: '',
   customerType: '',
   taxNo: '',
@@ -203,10 +203,17 @@ const form = reactive({
   payOrg: '',
   contactPerson: '',
   contactPhone: '',
-  supplyCategory: '',
+  supplyCategories: [] as string[],
   supplierRating: '',
   remark: '',
 })
+
+watch(
+  () => form.partnerTypes.includes('supplier'),
+  (isSupplier) => {
+    if (!isSupplier) form.supplyCategories = []
+  },
+)
 
 const detailVisible = ref(false)
 const detailId = ref<number | null>(null)
@@ -245,7 +252,7 @@ function openCreate() {
   dialogTitle.value = t('crm.customer.create')
   Object.assign(form, {
     name: '',
-    partnerType: 'customer',
+    partnerTypes: ['customer'],
     code: '',
     customerType: '',
     taxNo: '',
@@ -260,7 +267,7 @@ function openCreate() {
     payOrg: '',
     contactPerson: '',
     contactPhone: '',
-    supplyCategory: '',
+    supplyCategories: [] as string[],
     supplierRating: '',
     remark: '',
   })
@@ -272,7 +279,7 @@ function openEdit(row: Customer) {
   dialogTitle.value = t('crm.customer.edit')
   Object.assign(form, {
     name: row.name,
-    partnerType: row.partnerType ?? 'customer',
+    partnerTypes: row.partnerType === 'both' ? ['customer', 'supplier'] : [row.partnerType ?? 'customer'],
     code: row.code ?? '',
     customerType: row.customerType ?? '',
     taxNo: row.taxNo ?? '',
@@ -287,7 +294,7 @@ function openEdit(row: Customer) {
     payOrg: row.payOrg ?? '',
     contactPerson: row.contactPerson ?? '',
     contactPhone: row.contactPhone ?? '',
-    supplyCategory: row.supplyCategory ?? '',
+    supplyCategories: row.supplyCategories ?? (row.supplyCategory ?? '').split(',').filter(Boolean),
     supplierRating: row.supplierRating ?? '',
     remark: row.remark ?? '',
   })
@@ -300,8 +307,14 @@ async function save() {
   if (!ok) return
   saving.value = true
   try {
-    if (editingId.value) await updateCustomer(editingId.value, { ...form })
-    else await createCustomer({ ...form })
+    const { partnerTypes, supplyCategories, ...values } = form
+    const payload = {
+      ...values,
+      partnerType: (partnerTypes.length === 2 ? 'both' : (partnerTypes[0] ?? 'customer')) as Customer['partnerType'],
+      supplyCategories,
+    }
+    if (editingId.value) await updateCustomer(editingId.value, payload)
+    else await createCustomer(payload)
     recordSmartHistory('crm.customer.country', form.country)
     recordSmartHistory('crm.customer.province', form.province)
     recordSmartHistory('crm.customer.city', form.city)
@@ -438,12 +451,11 @@ async function doImport() {
           </el-form-item>
         </el-col>
         <el-col :span="12">
-          <el-form-item :label="t('crm.customer.partnerType')" prop="partnerType" :rules="[{ required: true, message: t('common.form.required') }]">
-            <el-radio-group v-model="form.partnerType">
-              <el-radio value="customer">{{ t('crm.customer.partnerTypeCustomer') }}</el-radio>
-              <el-radio value="supplier">{{ t('crm.customer.partnerTypeSupplier') }}</el-radio>
-              <el-radio value="both">{{ t('crm.customer.partnerTypeBoth') }}</el-radio>
-            </el-radio-group>
+          <el-form-item :label="t('crm.customer.partnerType')" prop="partnerTypes" :rules="[{ required: true, type: 'array', min: 1, message: t('common.form.required') }]">
+            <el-checkbox-group v-model="form.partnerTypes" class="checkbox-options">
+              <el-checkbox value="customer">{{ t('crm.customer.partnerTypeCustomer') }}</el-checkbox>
+              <el-checkbox value="supplier">{{ t('crm.customer.partnerTypeSupplier') }}</el-checkbox>
+            </el-checkbox-group>
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -535,20 +547,16 @@ async function doImport() {
             <el-input v-model="form.contactPhone" :maxlength="32" />
           </el-form-item>
         </el-col>
-        <el-col :span="12" v-if="form.partnerType !== 'customer'">
+        <el-col :span="12" v-if="form.partnerTypes.includes('supplier')">
           <el-form-item :label="t('crm.customer.supplyCategory')">
-            <el-select
-              v-model="form.supplyCategory"
-              clearable
-              filterable
-              :placeholder="t('common.form.placeholderSelect')"
-              style="width: 100%"
-            >
-              <el-option v-for="o in supplyOpts.opts.value" :key="o.value" :label="o.label" :value="o.value" />
-            </el-select>
+            <el-checkbox-group v-model="form.supplyCategories" class="checkbox-options">
+              <el-checkbox v-for="o in supplyOpts.opts.value" :key="o.value" :value="o.value">
+                {{ o.label }}
+              </el-checkbox>
+            </el-checkbox-group>
           </el-form-item>
         </el-col>
-        <el-col :span="12" v-if="form.partnerType !== 'customer'">
+        <el-col :span="12" v-if="form.partnerTypes.includes('supplier')">
           <el-form-item :label="t('crm.customer.supplierRating')">
             <el-select
               v-model="form.supplierRating"
@@ -611,6 +619,16 @@ async function doImport() {
 
 .account-body {
   padding: var(--bs-space-2) var(--bs-layout-content-padding) var(--bs-layout-content-padding);
+}
+
+.checkbox-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bs-space-1) var(--bs-space-4);
+}
+
+.checkbox-options :deep(.el-checkbox) {
+  margin-right: 0;
 }
 
 .import-tip {

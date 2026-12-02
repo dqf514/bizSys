@@ -90,6 +90,12 @@ _ensure_columns(
     },
 )
 
+_modify_column(
+    "crm_customer",
+    "supply_category",
+    "VARCHAR(255) NOT NULL DEFAULT '' COMMENT '字典 supply_category 多值，逗号分隔（供应商）'",
+)
+
 # B4 补充：存货呆滞预警阈值（ast_item.stagnant_days）
 _ensure_columns(
     "ast_item",

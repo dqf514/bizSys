@@ -163,10 +163,10 @@
 
 ## CRM 往来单位 /crm（客户/供应商统一档案，partner_type ∈ customer/supplier/both）
 - `GET /crm/customers` 分页：字段
-  `{id,customerNo,name,partnerType,code,customerType,taxNo,grade,status,address,country,province,city,bankName,bankAccount,payOrg,licenseFileId,supplyCategory,supplierRating,remark,createTime,updateTime}`
+  `{id,customerNo,name,partnerType,code,customerType,taxNo,grade,status,address,country,province,city,bankName,bankAccount,payOrg,licenseFileId,supplyCategory,supplyCategories,supplierRating,remark,createTime,updateTime}`
   检索：`q`（name/customerNo/taxNo）、`status`（enabled/disabled/all）、`filters[partner_type]`（customer/supplier/both）
 - `POST /crm/customers` · `PUT /crm/customers/{id}` · `DELETE /crm/customers/{id}`
-  （partner_type 默认 customer；供应商附加 supplyCategory（字典 supply_category）/supplierRating（复用 customer_grade））
+  （partner_type 默认 customer；供应商附加 supplyCategories（字典 supply_category 多值数组，入库按逗号连接）/supplierRating（复用 customer_grade）；保留 supplyCategory 字符串兼容旧调用方，supplyCategories 与 supplyCategory 同时传入时以数组为准）
 - `POST /crm/customers/export` · `GET /crm/customers/template` · `POST /crm/customers/import`（multipart file；导出/模板含 partnerType 列）
 - `GET /crm/customers/options?q=&limit=20&partner_type=` → `[{id,label,sub,partnerType,payOrg,taxNo,...}]`
   （模糊选择器专用；partner_type=supplier 仅供应商含 both，=customer 仅客户含 both，缺省不过滤）
@@ -2443,5 +2443,5 @@ TPC 的 `input` → `text`、`date_range` → `daterange`、`checkbox_group` →
 
 ### 6. 迁移与清库
 
-当前 head：`ni2b3c4d5e6_oa_tpc_form_parity.py`（新增 4 张 OA 表及 3 个审批节点 JSON 列）。
-新增 OA 表已加入 `maintenance/service.py::_PURGE_TABLES`；迁移前必须备份。
+当前 head：`nj2b3c4d5e6_partner_supply_categories.py`（将 `crm_customer.supply_category` 扩展为 `varchar(255)`，保存逗号分隔的多分类）。
+上一迁移 `ni2b3c4d5e6_oa_tpc_form_parity.py` 新增 4 张 OA 表及 3 个审批节点 JSON 列；新增 OA 表已加入 `maintenance/service.py::_PURGE_TABLES`；迁移前必须备份。

@@ -79,6 +79,10 @@ function validate(file: File): string | null {
 
 async function onChange(event: Event) {
   const input = event.target as HTMLInputElement
+  if (props.disabled) {
+    input.value = ''
+    return
+  }
   const selected = Array.from(input.files ?? [])
   input.value = ''
   if (!selected.length) return

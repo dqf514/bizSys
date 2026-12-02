@@ -99,6 +99,40 @@ def test_partner_type_extension(client, admin_headers):
     assert r["code"] == 0 and r["data"]["partnerType"] == "both"
 
 
+def test_partner_supply_categories_multiple(client, admin_headers):
+    supplier = _create_partner(client, admin_headers, "supplier", f"pp_多分类供应商{UUID}")
+    categories = ["equipment", "consumable", "service", "other"]
+    r = client.put(
+        f"/api/v1/crm/customers/{supplier['id']}",
+        headers=admin_headers,
+        json={
+            "name": supplier["name"],
+            "partner_type": "both",
+            "tax_no": supplier["taxNo"],
+            "status": "enabled",
+            "supply_categories": [*categories, "equipment"],
+        },
+    ).json()
+    assert r["code"] == 0, r
+    assert r["data"]["supplyCategories"] == categories
+    assert r["data"]["supplyCategory"] == ",".join(categories)
+    assert len(r["data"]["supplyCategory"]) > 32
+
+    legacy = client.put(
+        f"/api/v1/crm/customers/{supplier['id']}",
+        headers=admin_headers,
+        json={
+            "name": supplier["name"],
+            "partner_type": "supplier",
+            "tax_no": supplier["taxNo"],
+            "status": "enabled",
+            "supply_category": "equipment",
+        },
+    ).json()
+    assert legacy["code"] == 0
+    assert legacy["data"]["supplyCategories"] == ["equipment"]
+
+
 def test_purchase_request_flow(client, admin_headers, manager_headers, leader_headers):
     """申请：CRUD → 提交（发 PR 号）→ 两级审批 → approved；驳回/撤回路径；counts/q/导出。"""
     req = _mk_request(client, admin_headers, f"pp_采购申请{UUID}")
