@@ -16,7 +16,7 @@
     "sample_ocr": "样品拍照识别",
     "invoice_ocr": "发票识别",
     "price_ref": "采购价格参考",
-    "assistant": "AI 全局助手",
+    "assistant": "AI 全局助手（浮动按钮）",
     "daily_digest": "AI 每日摘要",
     "knowledge": "AI 知识库"
   },

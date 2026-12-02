@@ -136,7 +136,7 @@
   - `GET /admin/ai/settings` → `{enabled,features:{...},quota:{userDailyCalls,userDailyTokens,globalDailyTokens},masking:off|standard|strict,modelPrices:[{model,input,output}]}`
   - `PUT /admin/ai/settings` `{features?,quota?,masking?,modelPrices?}`（quota 0=不限；masking 语义见 docs/ai-center.md §4，
     个人信息类 feature 强制 standard 起步；modelPrices 为每千 token 输入/输出单价，同模型重复行后者为准，
-    空数组清空；审计 ai_settings_update）
+    空数组清空；审计 ai_settings_update）。`features.assistant=false` 同时隐藏全局浮动入口与聊天面板，前端保存后刷新 `/ai/capabilities` 缓存
 - 提示词注册表（只读，admin:ai:settings）：`GET /admin/ai/prompts` →
   `[{key,feature,name,version,systemPreview(前100字)}]`；模板集中维护在 `app/services/prompts.py`（report_assist 拆
   conclusion/proofread/completeness 三条），在线不可编辑，调整需改代码并递增 version

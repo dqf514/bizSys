@@ -95,6 +95,7 @@ function goto(reply: AssistantReply) {
 
 <template>
   <button
+    v-if="aiCaps.featureOn('assistant')"
     type="button"
     class="ai-assistant-entry"
     :class="{ mobile: isMobile }"
@@ -105,7 +106,7 @@ function goto(reply: AssistantReply) {
   </button>
 
   <Teleport to="body">
-    <div v-if="open" class="ai-assistant-panel" :class="{ mobile: isMobile }" role="dialog">
+    <div v-if="open && aiCaps.featureOn('assistant')" class="ai-assistant-panel" :class="{ mobile: isMobile }" role="dialog">
       <div class="panel-head">
         <span class="panel-title">{{ t('ai.assistant.title') }}</span>
         <el-button link class="panel-kb" @click="open = false; router.push('/ai/knowledge')">
@@ -206,7 +207,7 @@ function goto(reply: AssistantReply) {
 .ai-assistant-entry.mobile {
   right: auto;
   left: var(--bs-space-3);
-  bottom: calc(56px + env(safe-area-inset-bottom) + var(--bs-space-4));
+  bottom: calc(var(--bs-layout-mobile-dock-height) + env(safe-area-inset-bottom) + var(--bs-space-4));
 }
 
 .ai-assistant-panel {
@@ -231,7 +232,7 @@ function goto(reply: AssistantReply) {
   right: var(--bs-space-3);
   left: var(--bs-space-3);
   width: auto;
-  bottom: calc(56px + env(safe-area-inset-bottom) + var(--bs-space-4) + 56px);
+  bottom: calc(var(--bs-layout-mobile-dock-height) + env(safe-area-inset-bottom) + var(--bs-space-4) + 56px);
 }
 
 .panel-head {

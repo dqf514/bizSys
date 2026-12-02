@@ -5,10 +5,12 @@ import { ElMessage } from 'element-plus'
 import { getAiCenterSettings, listAiPrompts, updateAiCenterSettings } from '@/api/ai'
 import type { AiFeatureKey, AiMaskingLevel, AiModelPrice, AiPromptInfo } from '@/api/types'
 import PageHeader from '@/components/common/PageHeader.vue'
+import { useAiCapabilities } from '@/composables/useAiCapabilities'
 
 defineOptions({ name: 'AiSettings' })
 
 const { t } = useI18n()
+const aiCaps = useAiCapabilities()
 
 const FEATURES: AiFeatureKey[] = [
   'quote',
@@ -103,6 +105,7 @@ async function save() {
       masking: masking.value,
       modelPrices: modelPrices.value.filter((p) => p.model.trim()),
     })
+    await aiCaps.refresh()
     ElMessage.success(t('common.message.saveSuccess'))
   } catch {
     /* http layer already notified */

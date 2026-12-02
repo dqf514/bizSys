@@ -99,6 +99,7 @@
   --bs-layout-dialog-md: 640px;
   --bs-layout-dialog-lg: 760px;
   --bs-layout-dialog-xl: 1080px;
+  --bs-layout-mobile-dock-height: 56px;
   --bs-layout-portal-bottom-nav-height: 58px;
   /* light theme colors */
   --bs-color-bg-app: #f4f5f7;

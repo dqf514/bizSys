@@ -572,7 +572,7 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
 - `components/common/`：`BackButton`（页面级返回，**放右上角**）、`PageHeader`（**唯一的页面标题组件**，props `title` + slot `actions`）、`StatusTag`、`CountUp`、**`ResponsiveTable`**（桌面表格 / 窄屏卡片流，列表页统一走它；**分页条由它统一渲染**：`.table-pagination` = 左「共 N 条」+ 右 `el-pagination`，`showPagination` 默认 `true`，内嵌表格传 `:show-pagination="false"` 关掉）、**`SignaturePad`**（canvas 手写签名板，触屏可用）
 - `components/form/`：`RemoteSelect` `ContractSelect` `CustomerSelect` `SmartInput`（本地历史）`UploadFiles`
 - `components/flow/`：`FlowChainDesigner` `FlowChainNode` `FlowChainConnector` `FlowGraphViewer` + `flowModel.ts`（`process_graph` 双写兼容 LogicFlow）
-- `components/assistant/AiAssistant.vue`（全局悬浮助手）
+- `components/assistant/AiAssistant.vue`（全局悬浮助手；入口和面板统一读取 `useAiCapabilities().featureOn('assistant')`，后台 AI 设置保存后刷新缓存）
 - `layout/`：`AppShell`（grid: topbar / [sidenav | main | context] / statusbar）、`SideNav` `SideNavItem` `TopBar` `NotifyBell` `ShortcutBar` `CommandPalette`（Ctrl/Cmd+K）`ContextPanel` `TabWorkspace`（KeepAlive + 滚动记忆）`MobileNavDrawer` `MobileDock` `DockSettingsDialog` `NavSortDialog`
 - `composables/`：`useListPage`（列表页状态机：query/load/search/reset/setStatus/onSortChange/exportList，挂载与 KeepAlive `onActivated` 自动刷新）、`useDict`、`useIsMobile`（`matchMedia('(max-width: 767px)')`）、`useAiCapabilities`、`useHotkeys`、`useShortcuts`、`useDocumentTitle`、`usePopoverA11y`
 - `layout/useDock.ts`（底部 Dock 快捷项，持久化到用户 prefs `dockShortcuts`，按权限过滤，默认 todo/tasks/contracts/OA-apply）、`layout/useNavZones.ts`（业务分区 + 固定的「系统管理」分区）
@@ -594,7 +594,7 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
 - **状态页签**：每个 tab 显示计数（含 `all`），`all` 永远最左；缺计数接口时按 `task counts` 的模式补 `…/counts`。
 - **关闭/返回/页脚**：抽屉与弹窗只用内置右上角 `X`，不要额外的自定义关闭按钮；页面级返回用 `src/components/common/BackButton.vue` 放右上角。弹窗页脚：次要操作在左、主要操作在右。
 - **导航**：系统管理区固定在侧边导航**底部**（图标 + 文字，仅在存在可见的管理菜单时显示，展开态点击弹出向上的 popover、折叠态向右弹出）。折叠/展开按钮同在该底部工具条，**绝不在左上角**。折叠态只显示图标（原生 `title` 提示），系统管理入口折叠态仅图标但 popover 仍可用。导航分区排序在 `NavSortDialog`，入口在 TopBar 头像菜单（同时承载外观/语言）。展开态分区**手风琴**（一次只展开一个分区，分区头可点击折叠 + 计数徽标；展开状态记 `localStorage['bs.navZoneOpen']`）；折叠态为**图标轨 + 分区浮层**（悬停分区图标弹出该分区菜单）。
-- **移动端外壳**（<768px，`useIsMobile`）：侧边导航收进汉堡抽屉（`MobileNavDrawer`，同样的分区/菜单数据与权限过滤，分区头同样可手风琴折叠，与桌面共用 `bs.navZoneOpen`）；右侧上下文面板变浮动按钮 + 右抽屉；状态栏隐藏。底部常驻 `MobileDock`：放大的中间 Workbench 按钮 + 4 个可自定义快捷项（长按 Dock 或头像菜单「Dock Shortcuts」打开 `DockSettingsDialog`；存用户 prefs `dockShortcuts`，按权限过滤，默认 todo/tasks/contracts/OA-apply）。全局覆盖样式在 `src/styles/mobile.css`。
+- **移动端外壳**（<768px，`useIsMobile`）：侧边导航收进汉堡抽屉（`MobileNavDrawer`，同样的分区/菜单数据与权限过滤，分区头同样可手风琴折叠，与桌面共用 `bs.navZoneOpen`）；右侧上下文面板变浮动按钮 + 右抽屉；状态栏隐藏。底部常驻 `MobileDock`：放大的中间 Workbench 按钮 + 4 个可自定义快捷项（长按 Dock 或头像菜单「Dock Shortcuts」打开 `DockSettingsDialog`；存用户 prefs `dockShortcuts`，按权限过滤，默认 todo/tasks/contracts/OA-apply）。全局覆盖样式在 `src/styles/mobile.css`。Dock、内容底部预留及悬浮按钮统一使用 `--bs-layout-mobile-dock-height`，中央按钮与固定元素必须叠加 `env(safe-area-inset-bottom)`。
 - **动效**：见上文「样式与动效」。
 - **移动优先**（窄屏判定统一用 `useIsMobile()`，断点 **767px**）：
   - **表格 → 卡片**：列表一律走 `components/common/ResponsiveTable.vue`（`ListTable.vue` 是它的适配层）。桌面 `el-table`、窄屏自动降级为卡片流（首列作卡片标题，其余列渲染「标签：值」行）。单元格内容统一走 `#cell="{ row, col }"` 具名作用域插槽 —— 桌面表格与移动卡片因此永远同源。表格里没有对应位置的「操作」列，用 `#cardFooter` 补到卡片底部。**新列表页不要直接写裸 `<el-table>`**。

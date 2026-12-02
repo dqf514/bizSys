@@ -74,10 +74,9 @@ watch(
   background: var(--bs-color-bg-app);
 }
 
-/* 移动端：底部 Dock（56px + 安全区）遮挡留白 */
 @media (max-width: 767px) {
   .tab-content {
-    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--bs-layout-mobile-dock-height) + env(safe-area-inset-bottom) + var(--bs-space-10) + var(--bs-space-6));
   }
 }
 </style>

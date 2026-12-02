@@ -204,7 +204,7 @@ watch(
 .ctx-fab {
   position: fixed;
   right: var(--bs-space-2);
-  bottom: calc(72px + env(safe-area-inset-bottom));
+  bottom: calc(var(--bs-layout-mobile-dock-height) + env(safe-area-inset-bottom) + var(--bs-space-4));
   z-index: 2050;
   display: flex;
   align-items: center;

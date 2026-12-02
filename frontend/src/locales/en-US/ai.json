@@ -16,7 +16,7 @@
     "sample_ocr": "Sample Photo OCR",
     "invoice_ocr": "Invoice OCR",
     "price_ref": "Price Reference",
-    "assistant": "AI Assistant",
+    "assistant": "AI Assistant (Floating Button)",
     "daily_digest": "AI Daily Digest",
     "knowledge": "AI Knowledge Base"
   },

@@ -126,6 +126,7 @@
     "dialogMd": "640px",
     "dialogLg": "760px",
     "dialogXl": "1080px",
+    "mobileDockHeight": "56px",
     "portalBottomNavHeight": "58px"
   }
 }
