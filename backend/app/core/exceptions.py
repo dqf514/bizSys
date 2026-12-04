@@ -37,12 +37,33 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError):
-        detail = "; ".join(
-            f"{'.'.join(str(x) for x in e.get('loc', []) if x != 'body')}: {e.get('msg')}" for e in exc.errors()[:5]
-        )
+        """422：既给一句可读摘要，也给**结构化字段错误**。
+
+        旧实现把 `exc.errors()[:5]` 用 `"; "` 拍平成一个字符串、`data=None`：
+        ① 字段数组在服务端即被销毁，前端无法把错误挂到对应 `el-form-item`；
+        ② 第 6 个起的错误被静默丢弃，用户只看到前 5 条；
+        ③ 摘要里的 `"; "` 与字段名/消息内容无法可靠切分。
+        现在 `data.errors` 给全量结构化条目（`field` 是点号路径，`message` 是
+        Pydantic 原文），前端 `parseValidationMessage` / `useServerFieldErrors` 已就绪。
+        """
+        errors = exc.errors()
+        structured = [
+            {
+                "field": ".".join(str(x) for x in e.get("loc", []) if x != "body"),
+                "message": str(e.get("msg") or ""),
+                "type": str(e.get("type") or ""),
+            }
+            for e in errors
+        ]
+        detail = "; ".join(f"{item['field']}: {item['message']}" for item in structured[:5])
         return JSONResponse(
             status_code=422,
-            content=R.err(R.GENERIC_PARAM, detail or None, _trace_id(request)),
+            content=R.err(
+                R.GENERIC_PARAM,
+                detail or None,
+                _trace_id(request),
+                {"errors": structured, "total": len(structured)},
+            ),
         )
 
     @app.exception_handler(Exception)

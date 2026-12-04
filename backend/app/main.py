@@ -1,22 +1,27 @@
 """FastAPI 应用入口。"""
 
 import logging
+import re
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core import reqctx
 from app.core import response as R
 from app.core.client_ip import client_ip
 from app.core.config import settings
+from app.core.deps import require_perm
 from app.core.exceptions import register_exception_handlers
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,
     format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
 )
+
+# 客户端可传入的 trace id 格式：16~32 位十六进制（与 sys_audit_log.trace_id VARCHAR(32) 对齐）
+_TRACE_ID_RE = re.compile(r"[0-9a-f]{16,32}")
 
 
 @asynccontextmanager
@@ -48,7 +53,12 @@ app.add_middleware(
 
 @app.middleware("http")
 async def trace_middleware(request: Request, call_next):
-    trace_id = request.headers.get("X-Trace-Id") or uuid.uuid4().hex[:16]
+    # trace id 只接受服务端格式（16~32 位十六进制）。此前无条件采信客户端
+    # X-Trace-Id：① 可伪造审计链 trace_id，破坏 C1 取证可归因性；
+    # ② 传 >32 字符会让 sys_audit_log.trace_id VARCHAR(32) 抛 DataError，
+    #    任意客户端都能主动触发审计写失败 → 业务 500 + 证据缺口。
+    incoming = request.headers.get("X-Trace-Id") or ""
+    trace_id = incoming if _TRACE_ID_RE.fullmatch(incoming) else uuid.uuid4().hex[:16]
     request.state.trace_id = trace_id
     # 合规取证上下文（B9）：审计链需要自动带上终端 / IP，不必改 280+ 个 record() 调用点
     ctx_token = reqctx.set_context(
@@ -74,6 +84,44 @@ app.router.route_class = EnvelopeRoute
 
 @app.get("/api/v1/health")
 def health():
+    """存活探针（免鉴权）。
+
+    **P2 加固**：旧实现把 DB / Redis 的连通细节（`ok` / `error: OperationalError`）
+    连同**版本号**一起回给任何匿名调用者 —— 攻击者据此可以：
+    ① 精确指纹当前版本（对照公开 CVE / 已知弱点）；
+    ② 判断后端依赖是否降级（挑故障窗口下手）；
+    ③ 通过错误类名反推 DB 驱动与拓扑。
+
+    现在免鉴权端点**只回 `status`**（`up` / `degraded`，保持探针语义不变）。
+    细节（db / redis / version）移到需要登录的 `GET /api/v1/health/detail`。
+    """
+    ok = True
+    try:
+        from sqlalchemy import text
+
+        from app.core.db import engine
+
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception as exc:  # noqa: BLE001
+        ok = False
+        logging.getLogger("bizsys.health").warning("health: db 不可用（%s）", exc.__class__.__name__)
+    try:
+        from app.core.redis import get_redis
+
+        get_redis().ping()
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger("bizsys.health").warning("health: redis 不可用（%s）", exc.__class__.__name__)
+    return R.ok({"status": "up" if ok else "degraded"})
+
+
+@app.get("/api/v1/health/detail")
+def health_detail(user=Depends(require_perm("admin:setting:list"))):
+    """依赖连通细节 + 版本号（**需 `admin:setting:list`**，供运维 / 监控使用）。
+
+    权限码不能只挂「登录」：版本号 + DB/Redis 连通性是给运维看的，
+    任何登录用户都能读到属于不必要的信息暴露。
+    """
     data = {"status": "up", "version": app.version, "db": "unknown", "redis": "unknown"}
     try:
         from sqlalchemy import text

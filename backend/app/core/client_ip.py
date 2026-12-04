@@ -12,14 +12,17 @@ nginx 侧已按标准透传 `X-Forwarded-For`（追加语义 `$proxy_add_x_forwa
 
 - **跳数模式**（Django `USE_X_FORWARDED_FOR` 同款）：`X-Forwarded-For` 从右往左数
   `trusted_proxy_hops` 跳。每个受控代理都会在链尾追加它看到的对端地址，
-  所以链尾第 N 条就是真实客户端。链比预期短时（直连、无网关）取最左一条。
+  所以链尾第 N 条就是真实客户端。**链长必须 ≥ 跳数才采信**；链比预期短说明请求
+  没走完代理链（直连 / 少一层网关），此时 XFF 全部不可信 → 回落 TCP 对端。
 - **网段模式**（Spring Tomcat `RemoteIpValve` 同款）：从右往左跳过落在
   `trusted_proxy_cidrs` 里的地址（显式配置的网关网段），取第一条非代理地址。
   配了网段就以网段为准（跳数忽略），适合"不同访问路径跳数不同"的场景。
+  整条链都是受信任代理时回落 TCP 对端，**不回落链首**（链首客户端可控）。
 
 安全前提：代理必须用**追加语义**设置 `X-Forwarded-For`（nginx：
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`）；若代理原样透传
-客户端自带的 `X-Forwarded-For`，链首可被伪造。
+客户端自带的 `X-Forwarded-For`，链首可被伪造 —— 链长守卫挡不住这种配置错误，
+必须由网关侧保证追加语义（见 deploy/DEPLOY.md）。
 """
 
 import ipaddress
@@ -87,11 +90,24 @@ def client_ip(request: Request) -> str:
         for entry in reversed(entries):
             if entry != peer and not _is_trusted_proxy(entry, cidrs):
                 return entry
-        return entries[0]
+        # 整条链都是受信任代理（或就是 TCP 对端自己）：链里没有客户端地址，
+        # 返回 TCP 对端。**不要回落 entries[0]** —— 那是链首，客户端可控。
+        return peer
 
     hops = settings.trusted_proxy_hops
     if hops <= 0:
         # 0 = 不信任任何代理头，只认 TCP 对端
         return peer
-    # 跳数模式：链尾第 N 条即真实客户端；链短于跳数时取最左一条
-    return entries[max(0, len(entries) - hops)]
+    # 跳数模式：链尾第 N 条即真实客户端。
+    #
+    # **链长必须 ≥ 跳数才采信**。历史实现是「链比跳数短时取最左一条」，这正是
+    # 伪造点：容器 nginx 把 18080/8080 暴露在 0.0.0.0（deploy/docker-compose.yml 的
+    # WEB_BIND 默认值），攻击者直连并自带一条 `X-Forwarded-For: 1.2.3.4`（链长 1
+    # < hops 2）→ 旧逻辑取最左 = 1.2.3.4，审计 / 登录日志 / NDA 签名绑定的 IP
+    # **完全由攻击者指定**，B9 证据链的可归因性失效。
+    #
+    # 链长不足说明请求**没走完预期的代理链**（直连 / 少一层网关），此时任何
+    # XFF 条目都不可信，只能回落 TCP 对端。
+    if len(entries) < hops:
+        return peer
+    return entries[len(entries) - hops]

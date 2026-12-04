@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     debug: bool = False
     # 应用版本号（语义化版本）：必须与 CHANGELOG.md 顶部版本、frontend/package.json、
     # backend/pyproject.toml 三处一致（tests/test_changelog.py 校验）
-    app_version: str = "0.15.3"
+    app_version: str = "0.16.0"
 
     db_url: str = "mysql+pymysql://root:bizsys123@127.0.0.1:3307/bizsys?charset=utf8mb4"
     redis_url: str = "redis://127.0.0.1:6379/0"
@@ -21,6 +21,19 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-secret-change-me-0123456789abcdef"  # 仅开发默认值，生产必须经 JWT_SECRET 环境变量更换
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
+
+    # —— 根密钥分离（B9 加固）——
+    # 历史上审计链 HMAC、电子签名、配置加密、PII 加密全部由 jwt_secret 一处派生：
+    # 一旦 jwt_secret 泄露（.env / 备份包 / 镜像层），攻击者同时获得伪造超管 JWT、
+    # 解密全部身份证号、伪造 NDA 与报告签章、重算整条审计链并重签锚点的能力，
+    # C1/C2/C3 三条控制点同时失效。下面四个独立根密钥就是为切断这条链而设。
+    #
+    # 全部留空 = 回落 jwt_secret，派生结果与历史**逐字节一致**（零迁移、存量密文/签名/链照常可验）。
+    # 生产建议四个都配（各 ≥32 字节随机值），配了哪个，对应用途的 key_version 就升到 v2。
+    audit_chain_key: str = ""  # AUDIT_CHAIN_KEY：审计哈希链 + 锚点签名
+    evidence_sign_key: str = ""  # EVIDENCE_SIGN_KEY：NDA / 报告签章 HMAC
+    pii_key: str = ""  # PII_KEY：身份证号 / 银行卡号等个人信息 AES-GCM
+    config_secret_key: str = ""  # CONFIG_SECRET_KEY：sys_config 密钥加密
     # 登录页「记住登录状态」两档口径：
     #   remember=true  → refresh token 30 天（跨浏览器重启免登录）
     #   remember=false → refresh token 12 小时（仅本次浏览器会话，前端存 sessionStorage）
@@ -42,6 +55,21 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = 2  # 受控代理跳数（从 X-Forwarded-For 右侧往左数）；0 = 不信任代理头
     trusted_proxy_cidrs: str = ""  # 可选：显式受信任代理的 IP/CIDR 列表；填了则以网段判定（优先于跳数）
 
+    # —— 备份 / 恢复 ——
+    # 备份根目录白名单：`maintenance/backup.py` 的 `backup.dir` 只能在该根目录下
+    # （留空 = 用默认 `./backups`），避免管理员把备份写到容器内任意路径。
+    backup_root_dir: str = "./backups"
+    # 备份全局锁不可用（Redis 挂 / 抢锁失败）时是否**允许无锁执行备份**。
+    # 默认 False = 宁可本次不备份，也不让两个调度器同时写同一个备份文件。
+    # 显式开启会失去「同一时刻只有一个备份在跑」的保护，仅用于应急。
+    backup_allow_no_lock: bool = False
+
+    # —— 企微扫码登录 redirect_uri 白名单 ——
+    # 未鉴权的 `GET /auth/wecom/authorize` 会把调用方给的 redirect_uri 原样透传进企微
+    # 扫码 URL（开放重定向 + 登录态被钓）。留空 = 回落 `portal_base_url` 的 host；
+    # 多个用逗号分隔，可写 host 或完整 origin。
+    wecom_redirect_allowed_hosts: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
@@ -54,6 +82,27 @@ class Settings(BaseSettings):
     def is_dev(self) -> bool:
         return self.env in ("dev", "sit", "test")
 
+    @property
+    def wecom_redirect_host_list(self) -> list[str]:
+        """企微 redirect_uri 允许的 host 列表。
+
+        优先级：显式 `WECOM_REDIRECT_ALLOWED_HOSTS` > 门户地址的 host + `CORS_ORIGINS` 的 host。
+        后两者都是**管理员配置的本站前端 origin**（`Login.vue` 固定传
+        `${window.location.origin}/login`），所以默认不会打断现有企微登录，
+        但仍然挡掉攻击者自己的域名。列表为空 = 拒绝一切自定义 redirect_uri。
+        """
+        from urllib.parse import urlparse
+
+        raw = [h.strip() for h in self.wecom_redirect_allowed_hosts.split(",") if h.strip()]
+        if raw:
+            return raw
+        hosts: list[str] = []
+        for origin in [self.portal_base_url, *self.cors_origin_list]:
+            host = (urlparse(origin).hostname or "") if origin else ""
+            if host and host not in hosts:
+                hosts.append(host)
+        return hosts
+
     @model_validator(mode="after")
     def validate_production_security(self):
         if not self.is_dev and (
@@ -61,6 +110,13 @@ class Settings(BaseSettings):
             or self.jwt_secret in {"change-me-in-prod", "dev-secret-change-me-0123456789abcdef"}
         ):
             raise ValueError("生产环境 JWT_SECRET 必须为至少 32 字节的随机强密钥")
+        # 独立根密钥一旦配置就必须是强密钥 —— 弱密钥比不配更危险（以为已分离实则好猜）
+        for field in ("audit_chain_key", "evidence_sign_key", "pii_key", "config_secret_key"):
+            value = (getattr(self, field, "") or "").strip()
+            if value and len(value.encode("utf-8")) < 32:
+                raise ValueError(f"生产环境 {field.upper()} 必须为至少 32 字节的随机强密钥")
+            if value and value == self.jwt_secret:
+                raise ValueError(f"{field.upper()} 不得与 JWT_SECRET 相同（根密钥分离的意义即在此）")
         return self
 
 
