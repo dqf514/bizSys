@@ -8,6 +8,156 @@
 
 ---
 
+## [0.16.0] - 2026-12-04
+
+> 全量代码审计（`docs/audit-report-2026-12-04.md`）的集中修复：15 条严重、32 条高、60+ 条中、30+ 条低。
+> 本版本含 **1 个手写迁移**（`nk2b3c4d5e6_audit_2026_12_hardening.py`）与 **1 个数据修复脚本**
+> （`backend/scripts/repair_2026_12_audit.py`，**写但未执行**，需 DBA 在备份后手工跑）。
+> 部署前必读 `deploy/DEPLOY.md` 的「发布顺序」与 `deploy/RESTORE.md`。
+
+### Security
+
+- **任意文件读取（严重）**：`POST /task/tasks/{tid}/progress` 的 `imagePath` 未经校验直接落库，`GET /task/progress-images/{id}` 用 `Path(upload_dir) / image_path` 直出 `FileResponse` —— 持 `task:edit` + `task:list`（`biz_user` 默认持有）即可读 `/etc/passwd`、`.env`（含 `JWT_SECRET`）。现在写入与读取两侧共用白名单 `task_progress/<uuid4hex>.<ext>`，读取侧再加 `resolve().is_relative_to(upload_dir)` 兜底。
+- **审批实例详情越权（严重）**：`can_access_instance` 用 `approval:view` 放行，而该权限码由默认角色 `biz_user` 持有 —— 任意员工遍历 id 即可读到付款单银行账号、定标各投标人报价、人事事务与合同金额。改为只认发起人 / 待办人 / 抄送人 / 超管，跨实例查看另设 `approval:view:all`（已登记 `MENU_TREE`，授予 `security_officer`）。
+- **根密钥分离（严重）**：审计链 HMAC、锚点签名、电子签名、配置加密、员工证件号加密此前全部由 `jwt_secret` 一处派生 —— 一处泄露即可伪造超管 JWT、解密全部身份证号、伪造 NDA/报告签章、重算整条审计链。新增 `AUDIT_CHAIN_KEY` / `EVIDENCE_SIGN_KEY` / `PII_KEY` / `CONFIG_SECRET_KEY` 四个独立根密钥；**留空即回落 `jwt_secret`，派生结果与加固前逐字节一致（零迁移）**；校验侧接受 v1/v2 双密钥以支持平滑轮换。生产配置后 `key_version` 自动升 v2。
+- **证据表不再被「一键清空」销毁（严重）**：`RETAINED_AUDIT_TABLES` 从 4 张扩到 9 张 —— 新增 `hr_authorization_event`（授权变更轨迹）、`sys_login_log`、`approval_instance` + `approval_record`（审批实例与时间线，成对保留以满足外键）、`sys_recycle_bin`（保留期内的回收站条目，此前清空会绕过 180 天闸门）。
+- **审计缺口可见化（严重）**：`_note_failure` 原在**已被毒化的同一 session** 上写台账，必然失败且被吞掉 —— 结果是「业务 500 + 数据丢失 + 合规台账为空」。改为独立 session；同时 `record()` 内用 `begin_nested()`（SAVEPOINT）包住写审计，失败时回滚到保存点，外层事务恢复可用（真正兑现「审计失败不阻断业务」）；`sys_audit_chain_head.write_failures` 开始递增（此前全仓无递增代码、恒为 0）；新增 `GET /admin/audit-failures` 查询台账。
+- **审计链 trace id 可伪造 + 可主动触发 500（严重）**：`X-Trace-Id` 无校验直落 `sys_audit_log.trace_id VARCHAR(32)` —— 可伪造审计链 trace id，传 >32 字符还能让任意客户端主动触发上面的 500 + 审计缺口。改为白名单 `^[0-9a-f]{16,32}$`。
+- **「流程与事件开关」面板可写任意 `sys_config`（严重）**：`AutomationEventIn.key` 无白名单直进 `set_value`（键不存在还会新建行）—— 持 `admin:automation:edit` 者可改写 `audit.strict.enabled` / `auth.enforce.report` / `auth.enforce.task` / `ai.masking.level`，绕过 B9 三个控制点与 AI 脱敏。改为对 `registered_switches()` 做白名单，未登记 key 抛 400（不再静默 `continue`）。
+- **知识库文件夹外链越权（严重）**：`POST /knowledge/links` 的 folder 分支只查存在性、不校验资源级 `manage` —— 任何持 `knowledge:link:create` 者可为**他人个人空间**的文件夹开公开外链。补 `assert_folder_perm(PERM_MANAGE)`；同批补 spaces / folders 的资源级权限（`perm_of_folder` / `perm_of_space`）、`GET /links` 的 creator 过滤（token 仅创建者回显）、`DELETE /links/{id}` 归属校验、文档移动的目标文件夹校验。
+- **报告职责分离（SoD）可被一人绕过（严重）**：`resolve_report_roles` 把审批人按**人**去重后取 `[0]`/`[1]` —— 同一人通过两个节点时 `approverId` 为空，`assert_sod` 只校验剩下两个 id 不抛 63008，`assert_report_sod` 又 `continue` 跳过批准人授权校验。改为按 `ApprovalRecord.seq` 分节点取人，**缺人即抛 63008**。
+- **NDA 验签必然失败（严重）**：签名载荷用 `body.title or "保密协议"`、落库用 `body.title or "访客保密协议"` —— 前端标题非必填，凡未填标题的 NDA 验签恒 invalid 并持续写「签名被伪造」审计。统一为单一来源 `访客保密协议`（存量数据由修复脚本重签）。
+- **固定资产折旧基数错误（严重）**：`depreciable = 原值 - 残值 - 累计` 再除以月数是**几何级数衰减**而非直线法 —— 10 万/60 月/无残值首月 1666.67、次月 1638.89……60 个月后只计提约 63%，剩余 36% 永不折旧。改为 `(原值-残值)/life`（与累计无关）；年数总和法同修；双倍余额递减基数改为 `原值 - 累计`。**存量 `accum_depreciation` 需跑修复脚本重算。**
+- **排程物料可超额占用 + 缺料不置 `conflict`（严重）**：`on_hand_map` 只算一次、循环里从不扣减已分配量（3 个任务各需 10 件、库存 15 件全部判「不缺料」）；且 `status` 只看时段冲突，缺料行仍是 `scheduled`。改为分配后扣减 + 缺料参与状态判定。
+- **编辑部门会静默清空负责人（严重）**：`update_dept` 用 `model_dump()` 全量覆盖，省略 `managerId` 即得 `None` → 清空本部门全部 `is_leader`、打断该部门全部 `DEPT_LEADER` 审批链且无任何报错。改 `exclude_unset`（顺带修掉「编辑部门会重置 `site_code`/`address`/`dept_type`/有效期」这一整类问题）。
+- **编辑员工档案会静默解绑账号并重置状态（严重）**：前端编辑表单不发 `userId`/`status`，后端 `model_dump()` 全量覆盖 → `link_user(None)` 解绑账号并清 `sys_user.employee_no`/`hire_date`、`status` 落回 `enabled`；后续离职清权（禁号/撤 MFA/撤 B9 授权/代理失效/清 A/B 角）因 `user_id=None` 全部跳过。改 `exclude_unset`；并**禁止经档案编辑改 `employ_status`**（必须走人事事务单据，否则绕过五项清权）。
+- **OA 附件预览 100% 失败（严重）**：`getOaAttachmentBlob` 用 `request<Blob>` 取二进制，而拦截器对 blob 响应原样返回、`request<T>` 返回 `resp.data.data` → 恒 `undefined`，`URL.createObjectURL(undefined)` 抛 TypeError。改 `http.request(...).data as Blob`。
+- **自授超管 / 改超管密码**：`POST/PUT /admin/users` 的 `role_ids` 零校验；超管账号的改/删/重置密码无额外守卫。新增 `assert_can_grant_roles`（授 `super` 要求调用者是 super，角色必须真实存在），超管账号操作要求 super + step-up。
+- **外部人员身份证号 / 银行卡号明文**：`crm_partner_staff` / `vis_visit` / `vis_nda` / `vis_blacklist` 的 `id_no` 与 `user_bank_account.card_no` 全部明文落库、明文出参、明文可检索。新增 `EncryptedIdNo` TypeDecorator（落库密文 / 读出明文），出参一律掩码，`search_cols` 去掉 `id_no`，4 个明文出口端点（新权限码 `crm:staff:idno`、`visitor:idno:view` 已登记）。**NDA 签名口径不变**（TypeDecorator 保证 `nda_sign_payload` 拿到明文，存量签名继续有效）。存量明文由修复脚本加密。
+- **证件号唯一性改为盲索引**：`hr_employee.id_no_hash`（HMAC，域 `hr-employee-idno-index`）让唯一性校验从「解密全表逐条比对」变成一条 SQL。
+- **全站限流**（此前 `grep slowapi|Limiter|rate_limit` 零命中）：新增 `core/ratelimit.py`（Redis 计数、IP+账号双维、fail-open、零新依赖），接入验证码生成、登录、MFA、refresh、step-up（**此前不计入失败守卫**，可暴力猜密码换 step-up token 读银行卡明文）、门户注册/登录、知识库分享验证码（冷却改按**手机号+IP**，此前按 link token 可短信轰炸）。新错误码 `AUTH_RATE_LIMITED = 20015`。
+- **密码强度统一**：`validate_password_strength`（≥10 位、四类字符、弱口令表、禁含登录名）接入内部改密、管理员建号/重置、门户注册/改密、HR 入职手填密码与自动生成密码。
+- **客户端 IP 不可伪造**：跳数模式增加「XFF 链长必须 ≥ `trusted_proxy_hops` 才采信，否则回落 TCP 对端」守卫（此前链比跳数短时取最左一条，攻击者直连 8080 自带 XFF 即可完全伪造审计 IP）。
+- **AI 出网白名单**：`assert_base_url_allowed`（仅 http/https；配了白名单则主机必须命中，否则 DNS 全解析结果必须公网，禁私网/回环/链路本地含 `169.254.169.254`），堵住管理员级 SSRF；设置页新增 `baseUrlAllowlist` 配置项。
+- **备份下载提权**：两个全库转储下载端点改 `admin:backup:manage` + step-up + `audit(strict=True)`（此前只要「查看」权限且完全不写审计，而 `.sql.gz` 含 `password_hash` 与全部业务数据）。
+- **AI 知识库附件下载 IDOR**：改挂 `admin:ai:knowledge` + 审计（此前只校验登录，任意账号按 id 遍历即可下载全部附件）。
+- **上传不再全量入内存**：新增 `core/upload.py`（64KB 分块 + 累计超限即中断），替换 20 处 `file.file.read()`（`upload_max_mb` 默认 50MB，此前每次上传先分配 50MB，批量上传会同时持有多份）。
+- **OA 附件内容校验补齐**：`doc/docx/xls/xlsx` 此前 `magic=None` 完全跳过校验（任意内容改名即可上传）。现在 docx/xlsx/pptx 验 ZIP 魔数 + zipfile 可开 + 含 `[Content_Types].xml`，doc/xls/ppt 验 OLE2 头。
+- **其余**：`GET /auth/avatar/{uid}` 改需登录（此前免鉴权且 uid 可枚举）；`POST /admin/audit-logs/anchor` 改 `admin:audit:manage`（此前写文件只要读权限）；`/api/v1/health` 只回 `status`，细节移到需 `admin:setting:list` 的 `/health/detail`；企微 `redirect_uri` 加域名白名单；分享 access token 改按令牌分键（此前单键会被第二人覆盖）+ `hmac.compare_digest`；Excel 导出补 `\t`/`\r` 前导（CSV 注入）；列表 `q` 转义 `%`/`_` + 限长 100；排序列加 `getattr` 守卫（不再 500）；备份目录强制落在 `BACKUP_ROOT_DIR` 之下；`retime` 移除 `approval_record` 与 `report.seal_time`（此前可改写签章签名载荷与审批时间线）。
+- **HR 职责分离**：`hr:staff:idno` 从 `hr_manager` 移除，新增 `hr_idno_viewer` 角色；证件号明文出口新增运行时 SoD（拒绝「调用者就是该档案最近修改人」）。
+
+### Fixed
+
+- **审批引擎并发**：`approve`/`reject`/`withdraw`/`add_sign`/`transfer` 此前只锁 `ApprovalTask` 行、从不锁 `ApprovalInstance` —— 或签两人同时同意会**交叉等锁死锁 1213**（一方 500），时序错开则后到者不复查 status 导致二次推进 / `ApprovalCompleted` 重复发布；`withdraw` 与 `approve` 竞态还会让**实例 withdrawn 而单据 approved**。现在统一「先锁实例行再锁待办行」并在锁内复查 status，`_cancel_pending` 固定加锁顺序。
+- **`apply_result` 无行锁**：两个审批人并发处理同一实例的两个 task 会让 `on_approved` 钩子**执行两次**（回款核销、入库流水等副作用重复）。加行锁。
+- **报告签章静默跳过**：`apply_seal_watermark` 的 `db.flush()` 异常被吞并 `return False`，毒化 session 后 router 后续全部撞 `PendingRollbackError` → 500，且 **C2 的 `seal_content_hash` 从未写入**。改用 `begin_nested()`；返回 False 时记 warning。
+- **120s LibreOffice 跑在审批行锁内**：报告审批通过时 `convert_to_pdf`（`soffice`，超时 120s）在 `approval/engine.py` 持有的 `approval_task` 行锁内执行 —— 一次审批最长占 120s 线程 + 连接 + 行锁，40 个 worker 可被 40 个审批打满；同锁内还有企微 httpx 与 SMTP/短信。改为后台任务（独立 session，与请求事务和行锁完全解耦）；转换未完成期间 `pdf_file_id` 为空，下载回落原件、列表 `pdfReady=false`。
+- **流程总开关只覆盖 9/19**：10 类单据直接调 `engine.start`、从不查 `flow.<bizType>.enabled`。开关断言**下沉到 `engine.start()` 入口**，19 类全部受约束；`task` 的人工直通分支补 `require_manual`。
+- **停用账号建待办导致流程永久卡死**：`_spawn_next_sequential` / `add_sign` / `transfer` 不校验目标用户状态。新增 `_active_user` 校验，不可用时降级到节点空审批人兜底。
+- **加签并发产生重复待办**：查重改行锁；并加 `uq_approval_task_pending` 唯一索引（生成列）。
+- **`timesheet` 直通态分叉**：`pass_through_status="submitted"` ≠ `approved_status="approved"`（下游按 approved 计成本会漏单）。统一为 `approved`（存量 `submitted` 行由修复脚本回填）。
+- **`report_seal` 直通口径不一致**：报告用章是 C2 电子签名绑定的闸门却 `pass_through=True`。改 `pass_through=False`（**行为变更**：未配流程定义时无法提交用章申请）。
+- **`wiring.install()` 装配顺序与注释相反**：改为「域处理器先装、通用运行时最后装」（域订阅者以 `status == "approving"` 为守卫，通用回写先跑会让域钩子静默 no-op）。
+- **编号跨日边界**：`format_no` 内部重新 `datetime.now()` 与 `next_no` 的 `now` 非同一时刻，跨日/跨月/跨年时 `period_key` 与日期位不一致且计数器取自错误周期。改为接收 `now` 参数；`reset_seq` 补 `begin_nested()`。
+- **客户批量导入**循环内持编号行锁直到导入结束（阻塞所有并发建客户），且 `except BizException` 捕不到 `ValidationError`/`IntegrityError`（一行脏数据让整批 500 全量回滚）。改每 200 条 commit + 四类异常按行报错。
+- **定时任务多副本重复执行**：Redis 不可用时 `pass` 掉日锁 → 每个副本各备份一份；失败不释放锁（TTL 24h，当天不再重试）；只 `logger.exception` 无告警；`shutdown(wait=False)` 可能留下半个备份文件。改为 Redis 不可用**拒绝执行**（`BACKUP_ALLOW_NO_LOCK` 显式放行）、失败释放锁、`_alert()` 写 `sys_audit_log`、`shutdown(wait=True)`。
+- **非 critical 事件处理器无护栏**：异常发生在 `db.add` 之后时 pending 对象会被 router 一起提交（半成品副作用）。用 `begin_nested()` 包住。
+- **回收站**：`soft_delete` 无条件写 `deleted=1` 但 7 张表唯一键含 `deleted` → 二次软删撞键（新增 `DELETED_AS_ID_TABLES`）；`restore_entry` 改走 ORM + 递增 `version` + 校验行存在；`purge_entry` 按外键反射清子表并拒绝删合规留痕子表（新错误码 `RECYCLE_PURGE_BLOCKED = 30010`）。
+- **开关缓存多进程陈旧**：`_switch_cache` 是进程级 dict，`invalidate_switch` 只清当前进程。改 Redis 共享缓存 + pub/sub 失效。
+- **权限码每请求 3 条 SQL**：`user_perms()` docstring 称「带 token 缓存」但函数体只有 `return set(user.perm_codes)`。改为请求内 memo + 进程内 TTL（`PERM_CACHE_TTL_SECONDS` 默认 5s，置 0 关闭）；`require_any_perm` 只取一次集合再判任一。
+- **审计链头单行 `FOR UPDATE NOWAIT` 是全站吞吐天花板**：并发下不是变慢而是直接失败。改为 NOWAIT 重试 8 次（指数退避，每 attempt 独立 SAVEPOINT）后降级阻塞等待。**不分片** —— 分片会破坏 `chain_seq` 唯一 + `prev_hash` 链接 + `verify_chain` 四项校验。
+- **响应信封双倍序列化**：`EnvelopeRoute` 对每个 JSON 响应 `json.loads` + 重序列化（全站 715 个端点的公共出口）。≥256KB 走字节拼接快速路径。
+- **乐观锁**：合同/任务前端补 `version` 回传（此前后保存者静默覆盖前者）；`asset/bom_router.py::update_bom` 补 `version += 1`（此前调了 `check_version` 却从不递增，乐观锁永久失效）。
+- **资产域库存守卫**：`update_ledger` / `delete_ledger` 此前无守卫（改一条 in 流水为 out 即可把 `qty_on_hand` 改负），现在与 `create_ledger` 共用 `_stock_available`；**建草稿验收单不再关闭采购订单**（此前删掉草稿单后订单永久 `closed` 且无回退路径），结单移到 `accept_receipt` 与审批通过路径，并按订单行校验累计验收量 ≤ 订单量（此前可无限超收）；**盘点 `book_qty` 改服务端实时取账面数**（此前完全取自请求体，传 `book_qty=0, actual_qty=100` 即凭空盘盈 100 入库），盘亏不得为负。
+- **资产预警筛选**：分页后过滤导致 `total` 是 0~20 的随机数、第 2 页起必然空页、符合条件但不在首页的物料**永远翻不到**（导出用 `size=100000` 所以口径不一致）。改 SQL 下推（`EXISTS` 子查询）；`/items/counts` 同改（此前全表载入只为算 3 个计数）。
+- **资产软删后重建同编码 500**：13 处 `unique=True` 的物理唯一索引不含 `deleted`、应用层却按「未删」判重。5 处用户可填唯一码补 `restore_fields` + `#del{id}` 让位。
+- **回款无累计上限**：注释写「锁结算单行：累计到账判断串行化」但函数体只有状态校验，可对同一结算单登记任意多笔回款、累计远超结算金额仍被确认；结算单 `paid` 后遗留 draft 回款仍可继续累加。新增 `_assert_payment_within_settlement`（已确认 + 在途 + 本次 ≤ 结算额），create/submit 双检。
+- **开票申请无直通分支**：停用/删除 `invoice_apply` 定义后 `engine.start` 抛 404（不是 70006），结算单永久卡 `pending`。补直通分支。
+- **入职单可指定 super 角色**：`roleIds` 未校验即可写 `sys_user_role`，审批生效后产出超管账号。改为校验角色存在且拒绝 `super`/`admin`/`hr_manager`/`security_officer`。
+- **排程发布与编辑无锁无状态白名单**：两个方案并发各自通过 `detect_conflicts` 后同时写 `published`；`update_schedule` 可把已发布行改到与他人重叠的时段，`if body.status: row.status = body.status` 允许任意状态注入（草稿直接置 `published`），还无条件清空 `conflict_reason`。加 plan 行锁 + 状态白名单 + 已发布行改期重跑冲突检测。
+- **空 `role_group` 是可见性旁路**：`if task.role_group and ...` 短路，委托生成的任务 `role_group=""` → 列表不可见但 get/update/delete/工序接口全放行。改 `not in groups`，dispatch 补 `role_group_of`。
+- **工序并发双 running**：`start_process` 加 `task_task` 行锁 + `uq_task_process_running` 唯一索引（生成列）。
+- **安全巡检状态机**：隐患 `verify` 只拦 `closed`（允许 `open`/`rectifying` 直接验证通过，**无需整改即可关闭**）；巡检/隐患 `status` 可由入参直写（可建 `submitted`/`closed` 记录跳过 submit、异常项不生成隐患）。加状态机守卫 + 状态从入参移除。
+- **门户越权与信息泄露**：`progress`/`my_reports`/`billing`/`handovers` 四个端点无 `require_scope`（纯供应商账号只要绑了 `customer_id` 即可读到该客户报告与对账）；`timeline` 逐条透出内部 `ApprovalRecord.comment` 与 `flowInstanceId`（与「绝不把内部审批人/意见透出」的自述矛盾）；`idNo` 回明文。全部修正。
+- **OA 公式求值失败静默跳过**：`_eval_formula` 吞掉全部异常返回 None → 除零/NameError 时服务端不覆盖，**客户端提交的金额原样入库并通过 `validate_data`**。改为抛 `OA_DATA_INVALID`。
+- **采购**：`void_request`/`void_contract` 此前只拦 `approving`/`voided`，已批准且下游已生成合同/入库单时仍可作废；入库数量完全不校验采购量（`StockOrderItem` 与 `PurchaseRequestItem` 无外键无映射）。加下游单据校验 + 按品名规格累计入库量校验。
+- **营收看板跨期相减**：`unsettledAmount`/`unreceivedAmount` 把三口径按不同归期做减法（上月签合同本月结算时为负数），而文档明写「三口径不可相加」。改同合同维度 + 逐合同 0 截断。
+- **知识库设置无条件覆盖**：`PUT /knowledge/settings` 省略 `allowedExt` 即清空并回落默认格式集，与「不传即保持不变」相反。改 `Optional` 区分 `None`（不变）与 `[]`（清空）。
+- **审批绑定元数据错误**：`sales_quotation.doc_no_field` 指向不存在的 `quotation_no`（实为 `quote_no`）；`invoice.model_path=Invoice` 但 `finance/router.py` 传的是 Settlement 的 id；`settlement.submit_from=("draft","rejected")` 是死配置（结算单从不出现 `draft`）却会下发给前端；`submit_perm` 声明了不存在的 `report:report:submit` / `sales:quotation:submit`。全部修正。
+- **422 字段级错误**：后端此前把 `exc.errors()[:5]` 用 `"; "` 拍平成字符串、`data=None` —— 字段数组在服务端即被销毁、第 6 个起静默丢弃。现在下发结构化 `data.errors = [{field, message, type}]`（全量不截断），前端 `parseValidationErrors` + `useServerFieldErrors` 就绪。
+- **Redis `refresh:user:{uid}` 永不过期**：`sadd` 后 `ttl()` 返回 `-1`，而守卫对 `-1` 显式跳过 → `expire` 永不执行，每个登录过的用户留一个永久 set（内存泄漏）。修守卫。
+- **深分页无保护**：`PAGE_MAX = 10**9` → `?page=1000000000&size=200` 会 `OFFSET 2e11` 全表扫描后丢弃（不报错只挂住）。改 `100000`。
+- **迁移漂移 71 处归零**：`tests/conftest.py` 用 `create_all` 不跑 alembic，导致模型与迁移链的索引漂移**在架构上永远测不出来**。新增 `scripts/check_migration_drift.py`（记录型 fake op 静态重放迁移链）并接入 CI 作为硬门禁；34 处通过**改模型向库看齐**消除（`saf_*` 唯一索引显式命名、`vis_*` 24 个索引补 `index=True`、8 处 `unique=True, index=True` 改 `unique=True`），其余由迁移 `nk2b3c4d5e6` 处理（23 个 create + 6 个 drop）。**当前漂移 0。**
+- **错误码双侧镜像**：`frontend/src/api/types.ts` 的 8 个 `*_ERR` 常量共 47 个码此前**全仓零 import（100% 死代码）**，后端 146 个码里 99 个未镜像。新增 `scripts/check_error_code_mirror.py` 并改为单一 `export const ERR`；**当前 147 vs 147 一致。**
+- **前端**：OA 条件真值表与后端 `condition.py` 对齐（此前字段在前端被隐藏、服务端却判必填，用户提交后收到 62002 且看不到出错字段）+ 51 个用例固化；金额运算改走 `utils/money.ts`（整数分 + 银行家舍入，此前与后端 `Decimal.quantize` 口径不同、预览合计与保存后差 1 分）；`TabWorkspace` 滚动恢复改有界轮询（此前 `nextTick` 时列表数据未回来、`scrollTop` 被钳到 0，「滚动记忆」实际不生效）；`ListPage` 加错误条 + 重试（此前 `error` 状态被赋值但全仓零渲染，加载失败只剩空白且无重试入口）；`ResponsiveTable`/`ListTable` 泛型化（`as unknown as` 227 → 35）；`scan-literal.mjs` 补 CJK 标点与全角区间（此前 36 行中文标点逃过 CI 闸门）+ `stripComments` 保留换行（此前 115 个文件报错行号偏移）；`Maintenance.vue` 的 `defineOptions.name` 与文件名不符导致 KeepAlive 永久失效；`storage` 事件跨标签同步（此前 A 标签登出后 B 标签仍显示已登录，直到 401 才整页跳转、正在填的表单直接丢失）；排程/工序时间不再整体早 8 小时（`toISOString().slice()` 取 UTC）；报价有效期不再少一天；`StaffList` 授权/代理两列恒空白（后端不下发 `authTypeText`/`statusText`）；`http.ts` 的 `download()` `fallbackName` 死参数 + blob 重复解析；`tabs.ts::close()` 的 `persist()` 早于 return；`theme.applyFromPrefs` 副作用重复触发。
+- **`http.ts` 核心逻辑此前零测试**（只有 5 个 token 存储用例，而 CLAUDE.md 记录过「只存 access token 导致下一轮续期 401 被踢回登录页」的真实故障）。补到 23 个用例（refresh 单飞、20001 重放、不无限重试、blob 下载与 fallbackName、`toQuery` 的 filters/range、content-disposition 解析、422 字段还原）。
+- **工程化**：CI 加 `alembic check` + 漂移脚本两道硬门禁、`uv sync --frozen`、`pytest --cov`（`--cov-fail-under` 起步 45，需按实测调整）、`timeout-minutes`、`concurrency`、`permissions: contents: read`、7 个 action 钉 SHA、`uvx pip-audit` / `pnpm audit`、Docker 镜像构建验证 job；`test_changelog.py` 补 `backend/uv.lock` 版本断言；`test_zz_purge.py` 全文包 `try/finally` 并断言恰好 9 张保留表（此前断言失败会静默损坏后续全部审批用例）；补 5 个零测试模块的 HTTP 层测试（safety 22 / equipment 14 / workapply 6 / capacity 2 / revenue 3 端点）+ 3 个并发用例（或签并发、withdraw 竞态、`apply_result` 幂等）+ OA 公式真值表 60+ 断言；备份 meta 加 sha256 + 行数、三个产物改原子替换、mysqldump 补 `--routines --events --hex-blob`；`deploy/RESTORE.md` 新建；`deploy/.env.example` 新建；`wecom_templates` 单模板失败改 SAVEPOINT（此前会回滚已导入的前 N-1 个并仍打印 "seed ok"）。
+- **部署**：迁移与启动解耦（镜像 CMD 只留 uvicorn，迁移改为 `docker compose run --rm backend alembic upgrade head` 前置）；backend 加 healthcheck 探 `/api/v1/health`、frontend 改 `condition: service_healthy`；四服务统一日志轮转（json-file 50m×5）+ `deploy.resources` 限额；nginx 补 `server_tokens off` + gzip + 7 个安全响应头 + `X-Forwarded-Proto`；数据卷从匿名卷改 bind mount（**升级时需先迁移数据，否则会丢**）；自动备份默认开启（种子 `backup.enabled=1`）+ 锚点目录移出备份包 + 每日 03:17 独立锚点任务；`ENV=prod` 跳过 11 个演示账号与 40 个 mock 账号种子。
+
+### Changed
+
+- **`sys_audit_log` 新增 `key_version` 列**（v1 = jwt_secret 派生 / v2 = 独立根密钥）。不参与 `row_hash`（不在 `_HASH_FIELDS`），因此加列不破坏历史链；校验时按行版本选密钥，存量行按 v1。
+- **审批实例/待办/工序新增生成列 + 唯一索引**（MySQL 无部分唯一索引，用 `GENERATED ALWAYS AS ... STORED` 表达「同单据只能一个 running」「同节点同人只能一个 pending」「同任务只能一道 running」）。建索引前迁移会检测存量重复并**抛错中止 + 打印清理 SQL**，不静默跳过。
+- **复合索引**：`approval_task(assignee_id,status,deleted)`、`approval_instance(biz_type,biz_id,deleted)`、`approval_instance(initiator_id,status,create_time)`、`task_task(owner_id,status,deleted)`、`task_task(customer_id,status,create_time)`、`sys_audit_log(create_time)`（此前该列无索引而审计列表按它排序）、`prd_schedule(resource_type,resource_id,plan_start,plan_end)`。`deleted` 一律放末位以便 `filters.py` 的 `deleted != 0` 走索引条件下推。
+- **5 张「只追加」合规留痕表补 `BEFORE UPDATE`/`BEFORE DELETE` 触发器**（`vis_access_log` / `vis_nda` / `hr_authorization_event` / `kb_link_log` / `sys_audit_failure`）—— 此前只有 `sys_audit_log` 有，其余只靠应用层约束。
+- **敏感列加宽**：`crm_partner_staff.id_no` / `vis_visit.id_no` / `vis_nda.id_no` / `vis_blacklist.id_no`（64→255）、`user_bank_account.card_no`（32→255）—— 密文（`enc:` + base64）存不下，不加宽生产写入即截断。
+- **`approval_instance` 新增 `running_key` / `approval_task` 新增 `pending_key` / `task_process` 新增 `running_key`**（生成列，见上）。
+- **列表与导出**：`oa/service.py` 的 7 个 `_search_*` 补 `page`/`size`（分页契约唯一形状不一致处）；`my_instances`/`admin_instances` 改用 `apply_list_filters`（`q` + `filters[]` + `range[]`，`keyword` 仍兼容）；`task` 进度列表由裸数组改 `{items,total,page,size}`；`export_xlsx_styled` 改 `write_only=True`；`hr/employee` 与 `hr/org` 的列表/导出改批量版（`employee_out_batch` / `position_out_batch`，N+1 由 40 万次查询降到 5 次）；`approval/service` 的「我发起的」批量预取（40 → 3）；OA 公共日历由最多 3000 次查询降到 3；`oa/stats` 改纯 SQL 聚合；产能看板两遍遍历合并为一遍、下钻不再重建整看板；营收看板两条全表扫描按「本次需归类的合同 id 集合」`IN` 收紧。
+- **前端首屏**：i18n 改按 locale 懒加载（52 个 locale JSON 此前全部静态 import 进首屏，两种语言都下载）—— 入口 chunk **960KB → 72KB**；`manualChunks` 拆 `vendor-element` / `vendor-icons` / `locale-zh-CN` / `locale-en-US`。
+- **门户外壳与导航**：门户首页按 `hasScope()` 隐藏入口（progress/reports/billing 需 `entrust`、handovers 需 `visit`）；访客登记改为「保存草稿」+「提交审批」双按钮（新增内部 `POST /visitor/visits/{id}/submit`，`registry.py::BINDINGS` 的 `visitor_visit` 不再是死条目）；流程启用时内网访客单不再允许走遗留审批链（违背 ADR-0004 单一引擎）。
+- **`core` 不再反向依赖业务模型**：`core/deps.py` 的 `User` 改函数内导入 + duck typing，`SUPER_ROLE` 上提为常量。
+- **5 个巨型前端组件拆分**（零行为变更的纯重构，除下述窄屏降级）：`DocumentCenter.vue` 1852→1410、`EquipmentList.vue` 1523→770、`InspectionList.vue` 1486→515、`TaskDetailPanel.vue` 1138→281、`CustomerDetailDrawer.vue` 1023→888，共拆出 34 个子组件 + 6 个 composable（`useDriveNavigation` / `useDocumentUpload` / `useShareLink` / `useEquipmentAlerts` / `useSafetyStatusMaps` / `useSafetyCounts` / `useTaskDetail`）。对外接口（`componentKey`、props、emits、`defineOptions.name`）逐字未变；新组件 `name` 与文件名一致（KeepAlive 依赖）。**唯一用户可见变更**：客户详情抽屉的 8 张裸 `el-table` 换 `ResponsiveTable`（窄屏自动降级卡片流），crm 域裸表归零。
+- **`frontend/src/api/types.ts` 刻意不拆**（4315 行）：跨 21 个域被上百处引用，按域拆会引入循环依赖与大量 re-export，回归面大于收益；建议单独立项走「按域增量拆分 + 旧文件保留为 barrel」。
+
+### Added
+
+- `docs/audit-report-2026-12-04.md` —— 全量审计报告（15 严重 / 32 高 / 60+ 中 / 30+ 低，含「已核查未发现问题」与 24 项「待确认」）。
+- `backend/alembic/versions/nk2b3c4d5e6_audit_2026_12_hardening.py` —— 索引漂移对齐 + 敏感列加宽 + 复合索引 + 生成列部分唯一索引 + 只追加触发器。
+- `backend/scripts/repair_2026_12_audit.py` —— 存量数据修复（折旧重算 / PII 加密 / 盲索引回填 / NDA 重签 / 工时直通态回填），**写但未执行**，需 DBA 备份后按 `--dry-run` → `--apply --only <项>` 手工跑。
+- `backend/scripts/check_migration_drift.py` —— 静态重放迁移链与模型元数据比对（不连库），CI 硬门禁。
+- `backend/scripts/check_error_code_mirror.py` —— 后端错误码与前端镜像比对，CI 门禁。
+- `backend/app/core/ratelimit.py` / `backend/app/core/upload.py` —— 限流与分块上传 helper（零新依赖）。
+- `backend/app/modules/settings/automation.py` 白名单校验、`backend/app/modules/knowledge/service.py` 的 `perm_of_folder` / `perm_of_space` / `assert_folder_perm` / `assert_space_perm`。
+- `GET /admin/audit-failures`（证据缺口台账）、`GET /admin/backups/{name}/verify`（sha256 + 行数校验）、`POST /visitor/visits/{id}/submit`、`GET /api/v1/health/detail`。
+- `deploy/RESTORE.md`、`.github/workflows/release.yml`、`frontend/e2e/*` + `frontend/playwright.config.ts`（骨架，**需 `pnpm add -D @playwright/test` 才能跑**）。
+- 新权限码：`approval:view:all`、`crm:staff:idno`、`visitor:idno:view`、`visitor:visit:submit`、`admin:audit:manage`（均已登记 `MENU_TREE`）；新角色 `hr_idno_viewer`。
+- 新错误码：`RECYCLE_PURGE_BLOCKED = 30010`、`AUTH_RATE_LIMITED = 20015`（双侧已登记）。
+- 前端：`composables/useRowBusy.ts`、`utils/money.ts`、`composables/useServerFieldErrors.ts`、审计失败台账视图、备份校验弹窗。
+
+### Deprecated
+
+- `hr/schemas.py::EmployeeIn.submit`（工时 create/update 不再执行提交，必须走 `POST /hr/timesheets/{tid}/submit`）。
+- `asset/schemas.py::StockCountItemIn.book_qty`（服务端实时取账面数，入参仅用于显示差异）。
+- `oa/service.py` 管理端列表的 `keyword` 参数（改用 `q`，仍兼容）。
+
+### Removed
+
+- `settings/automation.py` 对未登记 `sys_config` key 的静默写入能力。
+- `maintenance/service.py` 对 `hr_authorization_event` / `sys_login_log` / `approval_instance` / `approval_record` / `sys_recycle_bin` 的清空。
+- `maintenance/router.py::retime` 对 `approval_record` 与 `report.seal_time` 的支持。
+- `hr/schemas.py::EmployeeIn.employ_status` 的**更新**能力（建档仍可指定初始值，更新必须走人事事务单据）。
+- `safety/schemas.py::InspectionIn.status` / `HazardIn.status`。
+- `frontend/src/api/types.ts` 的 8 个零引用 `*_ERR` 分散对象（合并为单一 `export const ERR`）。
+- `backend/scripts/` 的迁移漂移与错误码镜像不可见性（改为 CI 门禁）。
+
+### Known Issues
+
+- **`sys_audit_log` 无分区/归档策略**：该表有 `BEFORE DELETE` 触发器，只能无限增长；`approval_record` / `ast_ledger` / `vis_access_log` 同样无上限。分区要求把分区键并入主键并重建表、且与触发器语义冲突，属独立工程（本版本未做）。
+- **`--cov-fail-under=45` 是猜测值**，首次 CI 运行后需按实测覆盖率调整。
+- **`pip-audit` / `pnpm audit` 暂为 `continue-on-error`**（先建立可见性，基线清干净后应转硬门禁）。
+- **nginx 新增 CSP（`script-src 'self'`）** —— 若前端有内联脚本会白屏，需实测。
+- **`@vitejs/plugin-vue@5` peer 要求 `vite ^5` 而 `package.json` 声明 `vite ^6`**，pnpm 装了两份 vite —— 阻塞把 `tsconfig.node.json` 纳入 typecheck，也可能影响构建产物，需单独处理。
+- **`production/capacity_router.py::detect_conflicts` 只比相邻两条**（排序后 i-1 vs i），长区间跨多个短区间时漏检重叠；`publish_plan` 的 `others` 用 `plan_id != pid`，`plan_id IS NULL` 的已发布行被 SQL NULL 比较排除、不参与冲突检测。
+- **`create_user_account` 不校验口令强度** —— HR 入职单手填密码的路径已在本版本补上校验，但 `hr/employment.py` 的其余调用点仍需复核。
+- **`registry.require_manual` 现在多一次 `resolve_definition` 查询** —— `settlement` / `task` / `oa` 这类 `definition_code=""` 的绑定会走 `approval_svc.resolve_definition`；高频调用点可考虑传入已解析结果。
+- **`PII_KEY` 配错时 `EncryptedIdNo` 解密抛错会让访客/CRM 列表端点整体 500** —— 响亮失败优于静默错数据，但需要运维告警。
+- **约 83 处详情页/抽屉内嵌裸 `<el-table>` 未改 `ResponsiveTable`**（窄屏仍横向滚动）；`frontend/src/api/types.ts` 的 `no-explicit-any` 存量 58 个文件已豁免（清单只许变短）。
+- **`_PURGE_TABLES` 仍清空 `SettlementConfirmRecord` 与 `VisitorApproval`** —— 与已保留的 `vis_access_log` / `vis_nda` 同属放行证据链，建议合规评审后决定是否保留。
+- **`hr/employee.py::_has_id_no_hash_column` 运行时探测已多余**（迁移已上），每次建档多一次 SAVEPOINT 探测，可简化。
+- **`/admin/users/options` 与 `/admin/dict/items` 未收紧权限** —— `userOptions` 被 `ApprovalActionbar`（加签/转办）与 `OaControl`（表单选人）用于普通用户，`dictItems` 是全站 `useDict` 数据源，收紧会打断全站功能。
+
+---
+
 ## [0.15.3] - 2026-12-02
 
 ### Added
