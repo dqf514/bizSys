@@ -6,39 +6,34 @@
  * 列表一律走 `components/list/ListTable.vue`（内部适配 ResponsiveTable，窄屏自动降级为卡片流）。
  * 页面根用 `.bs-page .bs-page--fill`，el-tabs 需要撑满剩余高度，表格才能拿到确定高度。
  */
-import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
-import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
+import StatusTabs from '@/components/list/StatusTabs.vue'
 import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
 import {
-  createEquipment,
-  createEquipmentAlert,
-  createEquipmentMetric,
   deleteEquipment,
-  equipmentAlertCounts,
   equipmentCounts,
   getEquipment,
-  handleEquipmentAlert,
-  listEquipmentAlerts,
   listEquipmentMetrics,
   listEquipments,
-  scanEquipmentAlerts,
-  updateEquipment,
 } from '@/api/asset'
 import type { Equipment, EquipmentAlert, EquipmentDetail, EquipmentMetric } from '@/api/asset'
-import { useDeptTree, useSupplierOptions } from '../composables/useAssetOptions'
+import EquipmentAlertDialog from '../components/EquipmentAlertDialog.vue'
+import EquipmentAlertHandleDialog from '../components/EquipmentAlertHandleDialog.vue'
+import EquipmentDetailDrawer from '../components/EquipmentDetailDrawer.vue'
+import EquipmentFormDialog from '../components/EquipmentFormDialog.vue'
+import EquipmentMetricDialog from '../components/EquipmentMetricDialog.vue'
+import { useEquipmentAlerts } from '../composables/useEquipmentAlerts'
 
 defineOptions({ name: 'EquipmentList' })
 
 const { t } = useI18n()
-const deptTree = useDeptTree()
-const suppliers = useSupplierOptions()
 
 const activeTab = ref('ledger')
 
@@ -46,17 +41,6 @@ const activeTab = ref('ledger')
 
 const STATUS_OPTIONS = ['idle', 'running', 'maintenance', 'fault', 'scrapped'] as const
 const CATEGORY_OPTIONS = ['wind_tunnel', 'cfd', 'machining', 'test', 'other'] as const
-const SHIFT_OPTIONS = ['morning', 'day', 'night'] as const
-const SOURCE_OPTIONS = ['manual', 'schedule'] as const
-const RULE_OPTIONS = [
-  'maintain_overdue',
-  'energy_abnormal',
-  'low_utilization',
-  'fault',
-  'status_abnormal',
-] as const
-const LEVEL_OPTIONS = ['info', 'warning', 'critical'] as const
-const HANDLE_STATUS_OPTIONS = ['processing', 'closed'] as const
 
 function statusOptions() {
   return STATUS_OPTIONS.map((s) => ({ value: s, label: t(`asset.equipment.statusOptions.${s}`) }))
@@ -64,29 +48,6 @@ function statusOptions() {
 
 function categoryOptions() {
   return CATEGORY_OPTIONS.map((s) => ({ value: s, label: t(`asset.equipment.categoryOptions.${s}`) }))
-}
-
-function shiftOptions() {
-  return SHIFT_OPTIONS.map((s) => ({ value: s, label: t(`asset.equipment.metric.shiftOptions.${s}`) }))
-}
-
-function sourceOptions() {
-  return SOURCE_OPTIONS.map((s) => ({ value: s, label: t(`asset.equipment.metric.sourceOptions.${s}`) }))
-}
-
-function ruleOptions() {
-  return RULE_OPTIONS.map((s) => ({ value: s, label: t(`asset.equipment.alert.ruleOptions.${s}`) }))
-}
-
-function levelOptions() {
-  return LEVEL_OPTIONS.map((s) => ({ value: s, label: t(`asset.equipment.alert.levelOptions.${s}`) }))
-}
-
-function handleStatusOptions() {
-  return HANDLE_STATUS_OPTIONS.map((s) => ({
-    value: s,
-    label: t(`asset.equipment.alert.statusOptions.${s}`),
-  }))
 }
 
 /* ---------------- 统计卡片 ---------------- */
@@ -330,225 +291,39 @@ const metricColumns: ListColumn[] = [
 
 /* ---------------- 页签三：设备预警 ---------------- */
 
-const alertSearch = ref<Record<string, any>>({ q: '', equipmentId: '', ruleType: '', level: '' })
-
-const alertFields = computed<SearchField[]>(() => [
-  {
-    key: 'q',
-    labelKey: 'asset.equipment.keyword',
-    placeholderKey: 'common.form.placeholderSearch',
-    width: 200,
-  },
-  {
-    key: 'equipmentId',
-    labelKey: 'asset.equipment.name',
-    type: 'select',
-    width: 220,
-    options: equipmentOptions.value,
-  },
-  {
-    key: 'ruleType',
-    labelKey: 'asset.equipment.alert.ruleType',
-    type: 'select',
-    width: 150,
-    options: ruleOptions(),
-  },
-  {
-    key: 'level',
-    labelKey: 'asset.equipment.alert.level',
-    type: 'select',
-    width: 130,
-    options: levelOptions(),
-  },
-])
-
-const alertTabs = ref<StatusTabItem[]>([
-  { value: 'all', labelKey: 'common.action.all', count: 0 },
-  { value: 'open', labelKey: 'asset.equipment.alert.statusOptions.open', count: 0 },
-  { value: 'processing', labelKey: 'asset.equipment.alert.statusOptions.processing', count: 0 },
-  { value: 'closed', labelKey: 'asset.equipment.alert.statusOptions.closed', count: 0 },
-])
-
-async function loadAlertCounts() {
-  try {
-    const data = await equipmentAlertCounts()
-    const map = (data ?? {}) as unknown as Record<string, number>
-    for (const tab of alertTabs.value) {
-      tab.count = map[tab.value] ?? 0
-    }
-  } catch {
-    /* 计数允许为空 */
-  }
-}
-
-const alert = useListPage<EquipmentAlert>({
-  autoLoad: false,
-  fetch: async (params) => {
-    const data = await listEquipmentAlerts({
-      ...params,
-      q: alertSearch.value.q || undefined,
-      filters: {
-        equipment_id: alertSearch.value.equipmentId || undefined,
-        rule_type: alertSearch.value.ruleType || undefined,
-        level: alertSearch.value.level || undefined,
-      },
-    })
-    return { items: data.items ?? [], total: data.total ?? 0 }
-  },
-  onLoaded: () => {
-    void loadAlertCounts()
-  },
-})
-
-const alertColumns: ListColumn[] = [
-  {
-    prop: 'alertNo',
-    labelKey: 'asset.equipment.alert.alertNo',
-    width: 150,
-    fixed: 'left',
-    sortable: 'alert_no',
-  },
-  { prop: 'equipmentName', labelKey: 'asset.equipment.name', minWidth: 150 },
-  {
-    prop: 'ruleType',
-    labelKey: 'asset.equipment.alert.ruleType',
-    width: 130,
-    sortable: 'rule_type',
-  },
-  { prop: 'level', labelKey: 'asset.equipment.alert.level', width: 110, sortable: 'level' },
-  { prop: 'title', labelKey: 'asset.equipment.alert.title', minWidth: 180 },
-  {
-    prop: 'triggeredAt',
-    labelKey: 'asset.equipment.alert.triggeredAt',
-    width: 160,
-    sortable: 'triggered_at',
-  },
-  { prop: 'status', labelKey: 'asset.equipment.alert.status', width: 110, sortable: 'status' },
-  { prop: 'handlerName', labelKey: 'asset.equipment.alert.handler', width: 110 },
-]
-
-function alertActions(row: EquipmentAlert): ActionItem[] {
-  const acts: ActionItem[] = []
-  if (row.status !== 'closed') {
-    acts.push({
-      key: 'handle',
-      tip: 'asset.equipment.alert.handle',
-      icon: 'CircleCheck',
-      perm: 'asset:equipment:alert:handle',
-    })
-  }
-  return acts
-}
-
-function onAlertAction(key: string, row: EquipmentAlert) {
-  if (key === 'handle') openHandleDialog(row)
-}
+const {
+  alertSearch,
+  alertFields,
+  alertTabs,
+  alertColumns,
+  alert,
+  alertActions,
+  onAlertAction,
+  scanning,
+  scanAlerts,
+  resetAlertSearch,
+  ruleOptions,
+  levelOptions,
+} = useEquipmentAlerts({ equipmentOptions, onHandleAlert: openHandleDialog })
 
 /* ---------------- 设备表单 ---------------- */
 
 const formVisible = ref(false)
-const formSaving = ref(false)
-const formRef = ref<FormInstance>()
-const editingId = ref<number | null>(null)
-
-const form = reactive({
-  equipmentNo: '',
-  name: '',
-  category: 'other',
-  model: '',
-  spec: '',
-  workshop: '',
-  location: '',
-  vendorId: null as number | null,
-  purchaseDate: '',
-  commissionDate: '',
-  originalValue: 0,
-  status: 'idle',
-  ownerName: '',
-  deptId: null as number | null,
-  maintainCycleDays: 0,
-  lastMaintainDate: '',
-  nextMaintainDate: '',
-  runHours: 0,
-  remark: '',
-  version: null as number | null,
-})
-
-function resetForm() {
-  Object.assign(form, {
-    equipmentNo: '',
-    name: '',
-    category: 'other',
-    model: '',
-    spec: '',
-    workshop: '',
-    location: '',
-    vendorId: null,
-    purchaseDate: '',
-    commissionDate: '',
-    originalValue: 0,
-    status: 'idle',
-    ownerName: '',
-    deptId: null,
-    maintainCycleDays: 0,
-    lastMaintainDate: '',
-    nextMaintainDate: '',
-    runHours: 0,
-    remark: '',
-    version: null,
-  })
-}
+const editingRow = ref<Equipment | null>(null)
 
 function openCreate() {
-  editingId.value = null
-  resetForm()
+  editingRow.value = null
   formVisible.value = true
 }
 
 function openEdit(row: Equipment) {
-  editingId.value = row.id
-  Object.assign(form, {
-    equipmentNo: row.equipmentNo,
-    name: row.name,
-    category: row.category,
-    model: row.model,
-    spec: row.spec,
-    workshop: row.workshop,
-    location: row.location,
-    vendorId: row.vendorId ?? null,
-    purchaseDate: row.purchaseDate ?? '',
-    commissionDate: row.commissionDate ?? '',
-    originalValue: row.originalValue ?? 0,
-    status: row.status,
-    ownerName: row.ownerName,
-    deptId: row.deptId ?? null,
-    maintainCycleDays: row.maintainCycleDays,
-    lastMaintainDate: row.lastMaintainDate ?? '',
-    nextMaintainDate: row.nextMaintainDate ?? '',
-    runHours: row.runHours ?? 0,
-    remark: row.remark,
-    version: row.version ?? null,
-  })
+  editingRow.value = row
   formVisible.value = true
 }
 
-async function saveForm() {
-  if (!formRef.value) return
-  const ok = await formRef.value.validate().catch(() => false)
-  if (!ok) return
-  formSaving.value = true
-  try {
-    if (editingId.value) await updateEquipment(editingId.value, { ...form })
-    else await createEquipment({ ...form })
-    ElMessage.success(t('common.message.saveSuccess'))
-    formVisible.value = false
-    ledger.refresh()
-    void loadEquipmentOptions()
-  } catch {
-    /* http 层已提示 */
-  } finally {
-    formSaving.value = false
-  }
+function onFormSaved() {
+  ledger.refresh()
+  void loadEquipmentOptions()
 }
 
 async function removeEquipment(row: Equipment) {
@@ -572,143 +347,42 @@ async function removeEquipment(row: Equipment) {
 /* ---------------- 能耗登记 ---------------- */
 
 const metricVisible = ref(false)
-const metricSaving = ref(false)
-
-const metricForm = reactive({
-  equipmentId: null as number | null,
-  statDate: '',
-  shift: 'day',
-  runHours: 0,
-  downtimeHours: 0,
-  energy: 0,
-  outputQty: 0,
-  source: 'manual',
-  remark: '',
-})
+const metricSeedId = ref<number | null>(null)
 
 function openMetricDialog(equipmentId?: number) {
-  Object.assign(metricForm, {
-    equipmentId: equipmentId ?? null,
-    statDate: '',
-    shift: 'day',
-    runHours: 0,
-    downtimeHours: 0,
-    energy: 0,
-    outputQty: 0,
-    source: 'manual',
-    remark: '',
-  })
+  metricSeedId.value = equipmentId ?? null
   metricVisible.value = true
 }
 
-async function submitMetric() {
-  const equipmentId = metricForm.equipmentId
-  if (!equipmentId) {
-    ElMessage.warning(t('common.form.required'))
-    return
-  }
-  metricSaving.value = true
-  try {
-    await createEquipmentMetric({ ...metricForm, equipmentId })
-    ElMessage.success(t('common.message.saveSuccess'))
-    metricVisible.value = false
-    metric.refresh()
-    ledger.refresh()
-  } catch {
-    /* http 层已提示 */
-  } finally {
-    metricSaving.value = false
-  }
+function onMetricSaved() {
+  metric.refresh()
+  ledger.refresh()
 }
 
 /* ---------------- 预警登记 ---------------- */
 
 const alertVisible = ref(false)
-const alertSaving = ref(false)
-
-const alertForm = reactive({
-  equipmentId: null as number | null,
-  ruleType: 'status_abnormal',
-  level: 'warning',
-  title: '',
-  content: '',
-  remark: '',
-})
 
 function openAlertDialog() {
-  Object.assign(alertForm, {
-    equipmentId: null,
-    ruleType: 'status_abnormal',
-    level: 'warning',
-    title: '',
-    content: '',
-    remark: '',
-  })
   alertVisible.value = true
 }
 
-async function submitAlert() {
-  const equipmentId = alertForm.equipmentId
-  if (!equipmentId) {
-    ElMessage.warning(t('common.form.required'))
-    return
-  }
-  alertSaving.value = true
-  try {
-    await createEquipmentAlert({ ...alertForm, equipmentId })
-    ElMessage.success(t('asset.equipment.message.registerSuccess'))
-    alertVisible.value = false
-    alert.refresh()
-  } catch {
-    /* http 层已提示 */
-  } finally {
-    alertSaving.value = false
-  }
+function onAlertSaved() {
+  alert.refresh()
 }
 
 /* ---------------- 预警处理 ---------------- */
 
 const handleVisible = ref(false)
-const handleSaving = ref(false)
 const handleRow = ref<EquipmentAlert | null>(null)
-const handleForm = reactive({ status: 'processing', handleResult: '' })
 
 function openHandleDialog(row: EquipmentAlert) {
   handleRow.value = row
-  Object.assign(handleForm, { status: 'processing', handleResult: '' })
   handleVisible.value = true
 }
 
-async function submitHandle() {
-  if (!handleRow.value) return
-  handleSaving.value = true
-  try {
-    await handleEquipmentAlert(handleRow.value.id, { ...handleForm })
-    ElMessage.success(t('asset.equipment.message.handleSuccess'))
-    handleVisible.value = false
-    alert.refresh()
-  } catch {
-    /* http 层已提示 */
-  } finally {
-    handleSaving.value = false
-  }
-}
-
-const scanning = ref(false)
-
-async function scanAlerts() {
-  scanning.value = true
-  try {
-    const res = await scanEquipmentAlerts()
-    ElMessage.success(
-      t('asset.equipment.message.scanDone', { created: res?.created ?? 0, skipped: res?.skipped ?? 0 }),
-    )
-    alert.refresh()
-  } catch {
-    /* http 层已提示 */
-  } finally {
-    scanning.value = false
-  }
+function onHandleSaved() {
+  alert.refresh()
 }
 
 /* ---------------- 详情抽屉 ---------------- */
@@ -795,7 +469,7 @@ watch(activeTab, (tab) => {
           <div class="pane-table">
             <ListTable
               :columns="ledgerColumns"
-              :data="ledger.items.value as unknown as Record<string, unknown>[]"
+              :data="ledger.items.value"
               :loading="ledger.loading.value"
               :total="ledger.total.value"
               :page="Number(ledger.query.page)"
@@ -822,8 +496,8 @@ watch(activeTab, (tab) => {
                 >
                   <template #default="{ row }">
                     <ActionBar
-                      :actions="ledgerActions(row as unknown as Equipment)"
-                      @select="(k) => onLedgerAction(k, row as unknown as Equipment)"
+                      :actions="ledgerActions(row)"
+                      @select="(k) => onLedgerAction(k, row)"
                     />
                   </template>
                 </el-table-column>
@@ -856,7 +530,7 @@ watch(activeTab, (tab) => {
           <div class="pane-table">
             <ListTable
               :columns="metricColumns"
-              :data="metric.items.value as unknown as Record<string, unknown>[]"
+              :data="metric.items.value"
               :loading="metric.loading.value"
               :total="metric.total.value"
               :page="Number(metric.query.page)"
@@ -888,7 +562,7 @@ watch(activeTab, (tab) => {
               v-model="alertSearch"
               :fields="alertFields"
               @search="alert.search()"
-              @reset="alertSearch = { q: '', equipmentId: '', ruleType: '', level: '' }; alert.reset()"
+              @reset="resetAlertSearch()"
             />
           </div>
           <div class="pane-toolbar">
@@ -903,7 +577,7 @@ watch(activeTab, (tab) => {
           <div class="pane-table">
             <ListTable
               :columns="alertColumns"
-              :data="alert.items.value as unknown as Record<string, unknown>[]"
+              :data="alert.items.value"
               :loading="alert.loading.value"
               :total="alert.total.value"
               :page="Number(alert.query.page)"
@@ -930,8 +604,8 @@ watch(activeTab, (tab) => {
                 >
                   <template #default="{ row }">
                     <ActionBar
-                      :actions="alertActions(row as unknown as EquipmentAlert)"
-                      @select="(k) => onAlertAction(k, row as unknown as EquipmentAlert)"
+                      :actions="alertActions(row)"
+                      @select="(k) => onAlertAction(k, row)"
                     />
                   </template>
                 </el-table-column>
@@ -944,449 +618,44 @@ watch(activeTab, (tab) => {
   </div>
 
   <!-- 设备表单 -->
-  <el-dialog
-    v-model="formVisible"
-    :title="editingId ? t('asset.equipment.edit') : t('asset.equipment.create')"
-    width="var(--bs-layout-dialog-lg)"
-    append-to-body
-  >
-    <el-form ref="formRef" :model="form" label-width="120px">
-      <el-row :gutter="12">
-        <el-col :span="8">
-          <el-form-item
-            :label="t('asset.equipment.equipmentNo')"
-            prop="equipmentNo"
-            :rules="[{ required: true, message: t('common.form.required') }]"
-          >
-            <el-input v-model="form.equipmentNo" :maxlength="32" />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item
-            :label="t('asset.equipment.name')"
-            prop="name"
-            :rules="[{ required: true, message: t('common.form.required') }]"
-          >
-            <el-input v-model="form.name" :maxlength="128" />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.category')">
-            <el-select v-model="form.category" style="width: 100%">
-              <el-option v-for="o in categoryOptions()" :key="o.value" :label="o.label" :value="o.value" />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.model')">
-            <el-input v-model="form.model" :maxlength="64" />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.spec')">
-            <el-input v-model="form.spec" :maxlength="255" />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.workshop')">
-            <el-input v-model="form.workshop" :maxlength="64" />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.location')">
-            <el-input v-model="form.location" :maxlength="128" />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.vendor')">
-            <el-select
-              v-model="form.vendorId"
-              filterable
-              remote
-              clearable
-              :remote-method="(q: string) => suppliers.search(q)"
-              :loading="suppliers.loading.value"
-              style="width: 100%"
-            >
-              <el-option
-                v-for="o in suppliers.opts.value"
-                :key="o.value"
-                :label="o.label"
-                :value="o.value"
-              />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.dept')">
-            <el-tree-select
-              v-model="form.deptId"
-              :data="deptTree.deptTree.value"
-              :props="{ label: 'name', value: 'id', children: 'children' }"
-              check-strictly
-              clearable
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.owner')">
-            <el-input v-model="form.ownerName" :maxlength="64" />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.purchaseDate')">
-            <el-date-picker
-              v-model="form.purchaseDate"
-              type="date"
-              value-format="YYYY-MM-DD"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.commissionDate')">
-            <el-date-picker
-              v-model="form.commissionDate"
-              type="date"
-              value-format="YYYY-MM-DD"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.originalValue')">
-            <el-input-number
-              v-model="form.originalValue"
-              :min="0"
-              :precision="2"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.status')">
-            <el-select v-model="form.status" style="width: 100%">
-              <el-option v-for="o in statusOptions()" :key="o.value" :label="o.label" :value="o.value" />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.maintainCycleDays')">
-            <el-input-number
-              v-model="form.maintainCycleDays"
-              :min="0"
-              :max="3650"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.lastMaintainDate')">
-            <el-date-picker
-              v-model="form.lastMaintainDate"
-              type="date"
-              value-format="YYYY-MM-DD"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.nextMaintainDate')">
-            <el-date-picker
-              v-model="form.nextMaintainDate"
-              type="date"
-              value-format="YYYY-MM-DD"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :span="8">
-          <el-form-item :label="t('asset.equipment.runHours')">
-            <el-input-number
-              v-model="form.runHours"
-              :min="0"
-              :precision="2"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </el-col>
-      </el-row>
-      <el-form-item :label="t('asset.equipment.remark')">
-        <el-input v-model="form.remark" type="textarea" :rows="2" :maxlength="500" />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="formVisible = false">{{ t('common.action.cancel') }}</el-button>
-      <el-button type="primary" :loading="formSaving" @click="saveForm">
-        {{ t('common.action.save') }}
-      </el-button>
-    </template>
-  </el-dialog>
+  <EquipmentFormDialog
+    v-model:visible="formVisible"
+    :row="editingRow"
+    :status-options="statusOptions()"
+    :category-options="categoryOptions()"
+    @saved="onFormSaved"
+  />
 
   <!-- 能耗登记 -->
-  <el-dialog
-    v-model="metricVisible"
-    :title="t('asset.equipment.metric.register')"
-    width="var(--bs-layout-dialog-sm)"
-    append-to-body
-  >
-    <el-alert :title="t('asset.equipment.metric.registerTip')" type="info" :closable="false" />
-    <el-form :model="metricForm" label-width="110px" style="margin-top: var(--bs-space-3)">
-      <el-form-item :label="t('asset.equipment.name')" required>
-        <el-select v-model="metricForm.equipmentId" filterable style="width: 100%">
-          <el-option
-            v-for="o in equipmentOptions"
-            :key="o.value"
-            :label="o.label"
-            :value="o.value"
-          />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.metric.statDate')">
-        <el-date-picker
-          v-model="metricForm.statDate"
-          type="date"
-          value-format="YYYY-MM-DD"
-          style="width: 100%"
-        />
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.metric.shift')">
-        <el-select v-model="metricForm.shift" style="width: 100%">
-          <el-option v-for="o in shiftOptions()" :key="o.value" :label="o.label" :value="o.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.metric.runHours')">
-        <el-input-number
-          v-model="metricForm.runHours"
-          :min="0"
-          :precision="2"
-          :controls="false"
-          style="width: 100%"
-        />
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.metric.downtimeHours')">
-        <el-input-number
-          v-model="metricForm.downtimeHours"
-          :min="0"
-          :precision="2"
-          :controls="false"
-          style="width: 100%"
-        />
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.metric.energy')">
-        <el-input-number
-          v-model="metricForm.energy"
-          :min="0"
-          :precision="2"
-          :controls="false"
-          style="width: 100%"
-        />
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.metric.outputQty')">
-        <el-input-number
-          v-model="metricForm.outputQty"
-          :min="0"
-          :precision="2"
-          :controls="false"
-          style="width: 100%"
-        />
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.metric.source')">
-        <el-select v-model="metricForm.source" style="width: 100%">
-          <el-option v-for="o in sourceOptions()" :key="o.value" :label="o.label" :value="o.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('common.form.remark')">
-        <el-input v-model="metricForm.remark" type="textarea" :rows="2" :maxlength="255" />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="metricVisible = false">{{ t('common.action.cancel') }}</el-button>
-      <el-button type="primary" :loading="metricSaving" @click="submitMetric">
-        {{ t('common.action.confirm') }}
-      </el-button>
-    </template>
-  </el-dialog>
+  <EquipmentMetricDialog
+    v-model:visible="metricVisible"
+    :equipment-id="metricSeedId"
+    :equipment-options="equipmentOptions"
+    @saved="onMetricSaved"
+  />
 
   <!-- 预警登记 -->
-  <el-dialog
-    v-model="alertVisible"
-    :title="t('asset.equipment.alert.registerTitle')"
-    width="var(--bs-layout-dialog-sm)"
-    append-to-body
-  >
-    <el-form :model="alertForm" label-width="110px">
-      <el-form-item :label="t('asset.equipment.name')" required>
-        <el-select v-model="alertForm.equipmentId" filterable style="width: 100%">
-          <el-option
-            v-for="o in equipmentOptions"
-            :key="o.value"
-            :label="o.label"
-            :value="o.value"
-          />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.alert.ruleType')">
-        <el-select v-model="alertForm.ruleType" style="width: 100%">
-          <el-option v-for="o in ruleOptions()" :key="o.value" :label="o.label" :value="o.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.alert.level')">
-        <el-select v-model="alertForm.level" style="width: 100%">
-          <el-option v-for="o in levelOptions()" :key="o.value" :label="o.label" :value="o.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.alert.title')">
-        <el-input v-model="alertForm.title" :maxlength="128" />
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.alert.content')">
-        <el-input v-model="alertForm.content" type="textarea" :rows="3" :maxlength="500" />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="alertVisible = false">{{ t('common.action.cancel') }}</el-button>
-      <el-button type="primary" :loading="alertSaving" @click="submitAlert">
-        {{ t('common.action.confirm') }}
-      </el-button>
-    </template>
-  </el-dialog>
+  <EquipmentAlertDialog
+    v-model:visible="alertVisible"
+    :equipment-options="equipmentOptions"
+    :rule-options="ruleOptions()"
+    :level-options="levelOptions()"
+    @saved="onAlertSaved"
+  />
 
   <!-- 预警处理 -->
-  <el-dialog
-    v-model="handleVisible"
-    :title="t('asset.equipment.alert.handleTitle')"
-    width="var(--bs-layout-dialog-sm)"
-    append-to-body
-  >
-    <el-form :model="handleForm" label-width="110px">
-      <el-form-item :label="t('asset.equipment.name')">
-        {{ handleRow?.equipmentName || '-' }}
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.alert.ruleType')">
-        {{ handleRow?.ruleTypeText || '-' }}
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.alert.status')">
-        <el-radio-group v-model="handleForm.status">
-          <el-radio v-for="o in handleStatusOptions()" :key="o.value" :value="o.value">
-            {{ o.label }}
-          </el-radio>
-        </el-radio-group>
-      </el-form-item>
-      <el-form-item :label="t('asset.equipment.alert.handleResult')">
-        <el-input
-          v-model="handleForm.handleResult"
-          type="textarea"
-          :rows="3"
-          :maxlength="500"
-          :placeholder="t('asset.equipment.alert.handleResultPlaceholder')"
-        />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button @click="handleVisible = false">{{ t('common.action.cancel') }}</el-button>
-      <el-button type="primary" :loading="handleSaving" @click="submitHandle">
-        {{ t('common.action.confirm') }}
-      </el-button>
-    </template>
-  </el-dialog>
+  <EquipmentAlertHandleDialog
+    v-model:visible="handleVisible"
+    :row="handleRow"
+    @saved="onHandleSaved"
+  />
 
   <!-- 设备详情 -->
-  <el-drawer v-model="detailVisible" size="var(--bs-layout-drawer-lg)">
-    <template #header>
-      <div class="drawer-header">
-        <span class="drawer-title">{{ detail?.equipmentNo || t('asset.equipment.detailTitle') }}</span>
-        <StatusTag
-          v-if="detail"
-          :status="detail.status"
-          i18n-prefix="asset.equipment.statusOptions"
-        />
-      </div>
-    </template>
-    <div v-loading="detailLoading" class="drawer-body">
-      <template v-if="detail">
-        <el-descriptions :column="2" border size="small">
-          <el-descriptions-item :label="t('asset.equipment.name')">{{ detail.name }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.category')">
-            {{ detail.categoryText || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.model')">{{ detail.model || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.spec')">{{ detail.spec || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.workshop')">{{ detail.workshop || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.location')">{{ detail.location || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.vendor')">{{ detail.vendorName || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.dept')">{{ detail.deptName || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.owner')">{{ detail.ownerName || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.purchaseDate')">
-            {{ detail.purchaseDate || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.commissionDate')">
-            {{ detail.commissionDate || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.originalValue')">
-            {{ detail.originalValue ?? '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.runHours')">{{ detail.runHours ?? '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.maintainCycleDays')">
-            {{ detail.maintainCycleDays }}
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.lastMaintainDate')">
-            {{ detail.lastMaintainDate || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('asset.equipment.nextMaintainDate')">
-            {{ detail.nextMaintainDate || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('common.form.remark')" :span="2">
-            {{ detail.remark || '-' }}
-          </el-descriptions-item>
-        </el-descriptions>
-
-        <div class="section-title">{{ t('asset.equipment.detail.metrics') }}</div>
-        <el-table :data="detail.metrics ?? []" border stripe size="small">
-          <el-table-column
-            :label="t('asset.equipment.metric.statDate')"
-            prop="statDate"
-            width="110"
-          />
-          <el-table-column :label="t('asset.equipment.metric.shift')" prop="shiftText" width="90" />
-          <el-table-column
-            :label="t('asset.equipment.metric.runHours')"
-            prop="runHours"
-            width="100"
-            align="right"
-          />
-          <el-table-column
-            :label="t('asset.equipment.metric.energy')"
-            prop="energy"
-            width="110"
-            align="right"
-          />
-          <el-table-column
-            :label="t('asset.equipment.metric.outputQty')"
-            prop="outputQty"
-            width="90"
-            align="right"
-          />
-        </el-table>
-
-        <div class="section-title">{{ t('asset.equipment.detail.alerts') }}</div>
-        <el-table :data="detail.alerts ?? []" border stripe size="small">
-          <el-table-column
-            :label="t('asset.equipment.alert.alertNo')"
-            prop="alertNo"
-            width="140"
-          />
-          <el-table-column :label="t('asset.equipment.alert.ruleType')" prop="ruleTypeText" width="120" />
-          <el-table-column :label="t('asset.equipment.alert.level')" prop="levelText" width="90" />
-          <el-table-column :label="t('asset.equipment.alert.status')" prop="statusText" width="90" />
-          <el-table-column :label="t('asset.equipment.alert.triggeredAt')" prop="triggeredAt" min-width="150" />
-        </el-table>
-      </template>
-    </div>
-  </el-drawer>
+  <EquipmentDetailDrawer
+    v-model:visible="detailVisible"
+    :loading="detailLoading"
+    :detail="detail"
+  />
 </template>
 
 <style scoped>
@@ -1497,27 +766,5 @@ watch(activeTab, (tab) => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-.drawer-header {
-  display: flex;
-  align-items: center;
-  gap: var(--bs-space-2);
-}
-
-.drawer-title {
-  font-size: var(--bs-typography-font-size-lg);
-  font-weight: 600;
-}
-
-.drawer-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-3);
-}
-
-.section-title {
-  font-weight: 600;
-  color: var(--bs-color-fg-default);
 }
 </style>

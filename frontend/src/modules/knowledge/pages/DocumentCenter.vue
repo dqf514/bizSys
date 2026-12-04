@@ -8,6 +8,9 @@
  *
  * 分类不再作为独立导航入口（可选项，后期供企业门户展示制度文档），
  * 分类树在左栏「分类」页签内浏览，管理能力由页面内的分类管理抽屉承担。
+ *
+ * 结构：导航历史栈 / 上传 / 外部分享链接三块纯逻辑在 `composables/`，六个弹窗与抽屉
+ * 在 `components/`；本页只保留左栏 + 主区 + 数据加载。
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -29,24 +32,26 @@ import type { ListColumn, SortChange } from '@/components/list/types'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import CategoryManager from '@/modules/knowledge/components/CategoryManager.vue'
 import SpaceManager from '@/modules/knowledge/components/SpaceManager.vue'
+import DocumentPermissionDrawer from '@/modules/knowledge/components/DocumentPermissionDrawer.vue'
+import DocumentPreviewDrawer from '@/modules/knowledge/components/DocumentPreviewDrawer.vue'
+import DocumentVersionDrawer from '@/modules/knowledge/components/DocumentVersionDrawer.vue'
+import NewFolderDialog from '@/modules/knowledge/components/NewFolderDialog.vue'
+import ShareLinkDialog from '@/modules/knowledge/components/ShareLinkDialog.vue'
+import UploadDialog from '@/modules/knowledge/components/UploadDialog.vue'
+import { useDocumentUpload } from '@/modules/knowledge/composables/useDocumentUpload'
+import { useDriveNavigation } from '@/modules/knowledge/composables/useDriveNavigation'
+import { useShareLink } from '@/modules/knowledge/composables/useShareLink'
+import type { DriveOption, DriveRow } from '@/modules/knowledge/types'
 import {
   browseKnowledge,
   createKnowledgeFolder,
-  createKnowledgeLink,
   deleteKnowledgeDocument,
   deleteKnowledgeFolder,
   knowledgeFolderTree,
   listKnowledgeCategories,
   listKnowledgeDocuments,
-  listKnowledgePermissions,
   listKnowledgeSpaces,
-  listKnowledgeVersions,
   previewKnowledgeDocument,
-  rollbackKnowledgeVersion,
-  setKnowledgePermissions,
-  uploadKnowledgeDocument,
-  uploadKnowledgeDocuments,
-  uploadKnowledgeVersion,
 } from '@/api/knowledge'
 import { download, http } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
@@ -57,10 +62,8 @@ import type {
   KnowledgeCategory,
   KnowledgeDocument,
   KnowledgeFolder,
-  KnowledgePermission,
   KnowledgePreview,
   KnowledgeSpace,
-  KnowledgeVersion,
 } from '@/api/types'
 
 defineOptions({ name: 'DocumentCenter' })
@@ -79,15 +82,10 @@ const loading = ref(false)
 const currentUserId = computed(() => auth.user?.id ?? null)
 
 /* ---------------- 视图状态 ---------------- */
-const view = ref<'files' | 'categories'>('files')
 const viewMode = ref<'list' | 'grid'>('list')
 const keyword = ref('')
-const spaceId = ref<number | null>(null)
-const folderId = ref<number | null>(null)
-const categoryId = ref<number | null>(null)
 const sort = ref('updateTime')
 const order = ref<'asc' | 'desc'>('desc')
-const page = ref(1)
 const size = ref(50)
 
 const browseResult = ref<KnowledgeBrowseResult | null>(null)
@@ -95,58 +93,21 @@ const folders = ref<KnowledgeBrowseFolder[]>([])
 const docs = ref<KnowledgeBrowseDocument[]>([])
 const total = ref(0)
 
-/* ---------------- 导航历史 ---------------- */
-interface DriveLocation {
-  spaceId: number | null
-  folderId: number | null
-  categoryId: number | null
-}
-const history = ref<DriveLocation[]>([{ spaceId: null, folderId: null, categoryId: null }])
-const historyIndex = ref(0)
-const canBack = computed(() => historyIndex.value > 0)
-const canForward = computed(() => historyIndex.value < history.value.length - 1)
-
-function applyLocation(loc: DriveLocation) {
-  spaceId.value = loc.spaceId
-  folderId.value = loc.folderId
-  categoryId.value = loc.categoryId
-  view.value = loc.categoryId != null ? 'categories' : 'files'
-  page.value = 1
-  void load()
-}
-
-function navigate(loc: DriveLocation) {
-  history.value = history.value.slice(0, historyIndex.value + 1)
-  history.value.push(loc)
-  historyIndex.value = history.value.length - 1
-  applyLocation(loc)
-}
-
-function goBack() {
-  if (!canBack.value) return
-  historyIndex.value -= 1
-  const loc = history.value[historyIndex.value]
-  if (loc) applyLocation(loc)
-}
-
-function goForward() {
-  if (!canForward.value) return
-  historyIndex.value += 1
-  const loc = history.value[historyIndex.value]
-  if (loc) applyLocation(loc)
-}
-
-function goSpace(s: KnowledgeSpace | null) {
-  navigate({ spaceId: s?.id ?? null, folderId: null, categoryId: null })
-}
-
-function goFolder(f: KnowledgeBrowseFolder) {
-  navigate({ spaceId: f.spaceId, folderId: f.id, categoryId: null })
-}
-
-function goCategory(c: KnowledgeCategory) {
-  navigate({ spaceId: null, folderId: null, categoryId: c.id })
-}
+/* ---------------- 导航历史（composable） ---------------- */
+const {
+  view,
+  spaceId,
+  folderId,
+  categoryId,
+  page,
+  canBack,
+  canForward,
+  goBack,
+  goForward,
+  goSpace,
+  goFolder,
+  goCategory,
+} = useDriveNavigation({ load })
 
 /* ---------------- 左栏分组 ---------------- */
 const mySpaces = computed(() =>
@@ -351,21 +312,6 @@ const currentTitle = computed(() => {
 })
 
 /* ---------------- 行模型 ---------------- */
-interface DriveRow extends Record<string, unknown> {
-  id: string
-  kind: 'folder' | 'document'
-  name: string
-  ext: string
-  updateTime: string
-  updater: string
-  size: number
-  docCount: number
-  externalAccess: boolean
-  restricted: boolean
-  folder: KnowledgeBrowseFolder | null
-  document: KnowledgeBrowseDocument | null
-}
-
 const rows = computed<DriveRow[]>(() => {
   const out: DriveRow[] = []
   for (const f of folders.value) {
@@ -491,11 +437,11 @@ function onAction(key: string, row: DriveRow) {
     return
   }
   if (key === 'versions' && row.document) {
-    void openVersions(row.document)
+    openVersions(row.document)
     return
   }
   if (key === 'perm' && row.document) {
-    void openPermissions(row.document)
+    openPermissions(row.document)
     return
   }
   if (key === 'link') {
@@ -553,20 +499,30 @@ async function doDownload(row: KnowledgeDocument) {
   )
 }
 
-/* ---------------- 上传 ---------------- */
-const uploadVisible = ref(false)
-const uploadMode = ref<'single' | 'batch'>('single')
-const uploadFile = ref<File | null>(null)
-const uploadFiles = ref<File[]>([])
-const uploadTitle = ref('')
-const uploadSpaceId = ref<number | null>(null)
-const uploadFolderId = ref<number | null>(null)
-const uploadCategoryId = ref<number | null>(null)
-const uploading = ref(false)
+/* ---------------- 上传（composable） ---------------- */
+const {
+  uploadVisible,
+  uploadMode,
+  uploadTitle,
+  uploadSpaceId,
+  uploadFolderId,
+  uploadCategoryId,
+  uploading,
+  spaceOptions,
+  openUpload,
+  onSingleChange,
+  onBatchChange,
+  submitUpload,
+} = useDocumentUpload({
+  spaces,
+  spaceId,
+  folderId,
+  categoryId,
+  reload: load,
+})
 
-const spaceOptions = computed(() => spaces.value.map((s) => ({ label: s.name, value: s.id })))
-const categoryOptions = computed(() => {
-  const out: { label: string; value: number }[] = []
+const categoryOptions = computed<DriveOption[]>(() => {
+  const out: DriveOption[] = []
   const walk = (nodes: KnowledgeCategory[]) => {
     for (const n of nodes) {
       out.push({ label: n.name, value: n.id })
@@ -576,71 +532,6 @@ const categoryOptions = computed(() => {
   walk(categories.value)
   return out
 })
-
-function openUpload(mode: 'single' | 'batch') {
-  uploadMode.value = mode
-  uploadFile.value = null
-  uploadFiles.value = []
-  uploadTitle.value = ''
-  uploadSpaceId.value = spaceId.value ?? spaces.value[0]?.id ?? null
-  uploadFolderId.value = folderId.value
-  uploadCategoryId.value = categoryId.value
-  uploadVisible.value = true
-}
-
-function onSingleChange(file: { raw?: File }) {
-  uploadFile.value = file.raw ?? null
-  if (!uploadTitle.value && file.raw) uploadTitle.value = file.raw.name.replace(/\.[^.]+$/, '')
-}
-
-function onBatchChange(file: { raw?: File }) {
-  if (file.raw && !uploadFiles.value.includes(file.raw)) uploadFiles.value.push(file.raw)
-}
-
-async function submitUpload() {
-  const sid = uploadSpaceId.value
-  if (!sid) {
-    ElMessage.warning(t('knowledge.doc.selectSpace'))
-    return
-  }
-  uploading.value = true
-  try {
-    if (uploadMode.value === 'single') {
-      if (!uploadFile.value) {
-        ElMessage.warning(t('knowledge.doc.selectTarget'))
-        return
-      }
-      const fd = new FormData()
-      fd.append('file', uploadFile.value)
-      fd.append('title', uploadTitle.value || uploadFile.value.name)
-      fd.append('space_id', String(sid))
-      if (uploadFolderId.value) fd.append('folder_id', String(uploadFolderId.value))
-      if (uploadCategoryId.value) fd.append('category_id', String(uploadCategoryId.value))
-      await uploadKnowledgeDocument(fd)
-      ElMessage.success(t('knowledge.doc.uploadSuccess', { name: uploadTitle.value || uploadFile.value.name }))
-    } else {
-      if (!uploadFiles.value.length) {
-        ElMessage.warning(t('knowledge.doc.selectTarget'))
-        return
-      }
-      const fd = new FormData()
-      for (const f of uploadFiles.value) fd.append('files', f)
-      fd.append('space_id', String(sid))
-      if (uploadFolderId.value) fd.append('folder_id', String(uploadFolderId.value))
-      if (uploadCategoryId.value) fd.append('category_id', String(uploadCategoryId.value))
-      const res = await uploadKnowledgeDocuments(fd)
-      ElMessage.success(t('knowledge.doc.batchDone', { success: res.success, total: res.total }))
-      const failed = res.items.filter((i) => !i.ok).map((i) => i.name)
-      if (failed.length) ElMessage.warning(t('knowledge.doc.batchFailed', { names: failed.join('、') }))
-    }
-    uploadVisible.value = false
-    await load()
-  } catch {
-    /* http 层已提示 */
-  } finally {
-    uploading.value = false
-  }
-}
 
 /* ---------------- 新建文件夹 ---------------- */
 const folderVisible = ref(false)
@@ -721,181 +612,35 @@ function closePreview() {
   previewImageUrl.value = ''
 }
 
-/* ---------------- 版本 ---------------- */
+/* ---------------- 版本 / 权限（抽屉自带加载逻辑） ---------------- */
 const versionVisible = ref(false)
 const versionRow = ref<KnowledgeDocument | null>(null)
-const versions = ref<KnowledgeVersion[]>([])
-const versionComment = ref('')
-const versionFile = ref<File | null>(null)
 
-async function openVersions(row: KnowledgeDocument) {
+function openVersions(row: KnowledgeDocument) {
   versionRow.value = row
   versionVisible.value = true
-  versionComment.value = ''
-  versionFile.value = null
-  await loadVersions()
 }
 
-async function loadVersions() {
-  if (!versionRow.value) return
-  try {
-    const data = await listKnowledgeVersions(versionRow.value.id)
-    versions.value = data.items ?? []
-  } catch {
-    versions.value = []
-  }
-}
-
-function onVersionChange(file: { raw?: File }) {
-  versionFile.value = file.raw ?? null
-}
-
-async function submitVersion() {
-  if (!versionRow.value || !versionFile.value) return
-  const fd = new FormData()
-  fd.append('file', versionFile.value)
-  fd.append('comment', versionComment.value)
-  await uploadKnowledgeVersion(versionRow.value.id, fd)
-  ElMessage.success(t('common.message.saveSuccess'))
-  versionComment.value = ''
-  versionFile.value = null
-  await loadVersions()
-  await load()
-}
-
-async function doRollback(ver: KnowledgeVersion) {
-  if (!versionRow.value) return
-  await rollbackKnowledgeVersion(versionRow.value.id, ver.id)
-  ElMessage.success(t('knowledge.doc.rollbackDone', { v: ver.versionNo }))
-  await loadVersions()
-  await load()
-}
-
-/* ---------------- 权限 ---------------- */
 const permVisible = ref(false)
 const permRow = ref<KnowledgeDocument | null>(null)
-const permissions = ref<KnowledgePermission[]>([])
-const permForm = reactive({
-  subjectType: 'user',
-  subjectId: null as number | null,
-  subjectName: '',
-  perm: 'read',
-  isExternal: 0,
-})
 
-async function openPermissions(row: KnowledgeDocument) {
+function openPermissions(row: KnowledgeDocument) {
   permRow.value = row
   permVisible.value = true
-  resetPermForm()
-  await loadPermissions()
 }
 
-function resetPermForm() {
-  permForm.subjectType = 'user'
-  permForm.subjectId = null
-  permForm.subjectName = ''
-  permForm.perm = 'read'
-  permForm.isExternal = 0
-}
-
-async function loadPermissions() {
-  if (!permRow.value) return
-  try {
-    const data = await listKnowledgePermissions(permRow.value.id)
-    permissions.value = data.items ?? []
-  } catch {
-    permissions.value = []
-  }
-}
-
-async function addPermission() {
-  if (!permRow.value || !permForm.subjectId) {
-    ElMessage.warning(t('knowledge.perm.add'))
-    return
-  }
-  const next = [
-    ...permissions.value.map((p) => ({
-      subjectType: p.subjectType,
-      subjectId: p.subjectId,
-      subjectName: p.subjectName,
-      perm: p.perm,
-      isExternal: p.isExternal,
-      expireAt: p.expireAt ? p.expireAt : null,
-    })),
-    {
-      subjectType: permForm.subjectType,
-      subjectId: permForm.subjectId,
-      subjectName: permForm.subjectName,
-      perm: permForm.perm,
-      isExternal: permForm.isExternal,
-      expireAt: null,
-    },
-  ]
-  const res = await setKnowledgePermissions(permRow.value.id, next as never)
-  permissions.value = res.items ?? []
-  resetPermForm()
-  ElMessage.success(t('knowledge.perm.saved'))
-}
-
-async function removePermission(p: KnowledgePermission) {
-  if (!permRow.value) return
-  await setKnowledgePermissions(
-    permRow.value.id,
-    permissions.value
-      .filter((x) => x.id !== p.id)
-      .map((x) => ({
-        subjectType: x.subjectType,
-        subjectId: x.subjectId,
-        subjectName: x.subjectName,
-        perm: x.perm,
-        isExternal: x.isExternal,
-        expireAt: x.expireAt ? x.expireAt : null,
-      })) as never,
-  )
-  await loadPermissions()
-}
-
-/* ---------------- 外部分享链接 ---------------- */
-const linkVisible = ref(false)
-const linkTarget = ref<DriveRow | null>(null)
-const linkPerm = ref<'read' | 'upload' | 'edit'>('read')
-const linkExpireDays = ref(7)
-const linkRequirePhone = ref(true)
-const linkResult = ref('')
-
-function openLinkDialog(row: DriveRow) {
-  linkTarget.value = row
-  linkPerm.value = 'read'
-  linkExpireDays.value = 7
-  linkRequirePhone.value = true
-  linkResult.value = ''
-  linkVisible.value = true
-}
-
-async function submitLink() {
-  const row = linkTarget.value
-  if (!row) return
-  const res = await createKnowledgeLink({
-    resourceType: row.kind === 'folder' ? 'folder' : 'document',
-    resourceId: row.kind === 'folder' ? row.folder!.id : row.document!.id,
-    perm: linkPerm.value,
-    requirePhone: linkRequirePhone.value ? 1 : 0,
-    expireDays: linkExpireDays.value,
-  })
-  linkResult.value = `${window.location.origin}/knowledge/share/${res.token}`
-  ElMessage.success(t('knowledge.link.created'))
-  await load()
-}
-
-async function copyLink() {
-  if (!linkResult.value) return
-  try {
-    await navigator.clipboard.writeText(linkResult.value)
-    ElMessage.success(t('knowledge.link.copied'))
-  } catch {
-    ElMessage.warning(t('knowledge.link.copied'))
-  }
-}
+/* ---------------- 外部分享链接（composable） ---------------- */
+const {
+  linkVisible,
+  linkTarget,
+  linkPerm,
+  linkExpireDays,
+  linkRequirePhone,
+  linkResult,
+  openLinkDialog,
+  submitLink,
+  copyLink,
+} = useShareLink({ reload: load })
 </script>
 
 <template>
@@ -1168,7 +913,7 @@ async function copyLink() {
         <ListTable
           v-if="viewMode === 'list'"
           :columns="columns"
-          :data="rows as unknown as Record<string, unknown>[]"
+          :data="rows"
           :loading="loading"
           :total="total"
           :page="page"
@@ -1208,7 +953,7 @@ async function copyLink() {
             <ActionBar
               :actions="row.kind === 'folder' ? folderActions : docActions"
               :max-inline="3"
-              @select="(key: string) => onAction(key, row as unknown as DriveRow)"
+              @select="(key: string) => onAction(key, row)"
             />
           </template>
         </ListTable>
@@ -1272,228 +1017,69 @@ async function copyLink() {
   </div>
 
   <!-- 上传 -->
-  <el-dialog v-model="uploadVisible" :title="t('knowledge.doc.upload')" width="var(--bs-layout-dialog-md)" append-to-body>
-    <el-form label-position="top">
-      <el-form-item v-if="uploadMode === 'single'" :label="t('knowledge.doc.docTitle')">
-        <el-input v-model="uploadTitle" />
-      </el-form-item>
-      <el-form-item :label="t('knowledge.common.space')">
-        <el-select v-model="uploadSpaceId" style="width: 100%">
-          <el-option v-for="o in spaceOptions" :key="o.value" :label="o.label" :value="o.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('knowledge.common.folder')">
-        <el-tree-select
-          v-model="uploadFolderId"
-          :data="folderTree"
-          node-key="id"
-          :props="{ label: 'name', children: 'children' }"
-          check-strictly
-          clearable
-          style="width: 100%"
-        />
-      </el-form-item>
-      <el-form-item :label="t('knowledge.common.category')">
-        <el-select v-model="uploadCategoryId" clearable style="width: 100%">
-          <el-option v-for="c in categoryOptions" :key="c.value" :label="c.label" :value="c.value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('knowledge.doc.upload')">
-        <el-upload
-          v-if="uploadMode === 'single'"
-          :auto-upload="false"
-          :show-file-list="true"
-          :limit="1"
-          :on-change="onSingleChange"
-        >
-          <el-button>{{ t('common.action.upload') }}</el-button>
-        </el-upload>
-        <el-upload
-          v-else
-          :auto-upload="false"
-          :show-file-list="true"
-          multiple
-          :on-change="onBatchChange"
-        >
-          <el-button>{{ t('common.action.upload') }}</el-button>
-        </el-upload>
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <div class="dialog-footer">
-        <el-button @click="uploadVisible = false">{{ t('common.action.cancel') }}</el-button>
-        <el-button type="primary" :loading="uploading" @click="submitUpload()">
-          {{ t('common.action.submit') }}
-        </el-button>
-      </div>
-    </template>
-  </el-dialog>
+  <UploadDialog
+    v-model:visible="uploadVisible"
+    v-model:doc-title="uploadTitle"
+    v-model:space-id="uploadSpaceId"
+    v-model:folder-id="uploadFolderId"
+    v-model:category-id="uploadCategoryId"
+    :mode="uploadMode"
+    :uploading="uploading"
+    :space-options="spaceOptions"
+    :folder-tree="folderTree"
+    :category-options="categoryOptions"
+    @single-change="onSingleChange"
+    @batch-change="onBatchChange"
+    @submit="submitUpload()"
+  />
 
   <!-- 新建文件夹 -->
-  <el-dialog v-model="folderVisible" :title="t('knowledge.common.newFolder')" width="var(--bs-layout-dialog-sm)" append-to-body>
-    <el-form label-position="top">
-      <el-form-item :label="t('knowledge.common.name')">
-        <el-input v-model="folderForm.name" />
-      </el-form-item>
-      <el-form-item :label="t('knowledge.common.parentFolder')">
-        <el-tree-select
-          v-model="folderForm.parentId"
-          :data="folderTree"
-          node-key="id"
-          :props="{ label: 'name', children: 'children' }"
-          check-strictly
-          clearable
-          style="width: 100%"
-        />
-      </el-form-item>
-      <el-form-item :label="t('knowledge.common.category')">
-        <el-select v-model="folderForm.categoryId" clearable style="width: 100%">
-          <el-option v-for="c in categoryOptions" :key="c.value" :label="c.label" :value="c.value" />
-        </el-select>
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <div class="dialog-footer">
-        <el-button @click="folderVisible = false">{{ t('common.action.cancel') }}</el-button>
-        <el-button type="primary" @click="submitFolder()">{{ t('common.action.save') }}</el-button>
-      </div>
-    </template>
-  </el-dialog>
+  <NewFolderDialog
+    v-model:visible="folderVisible"
+    :name="folderForm.name"
+    :parent-id="folderForm.parentId"
+    :category-id="folderForm.categoryId"
+    :folder-tree="folderTree"
+    :category-options="categoryOptions"
+    @update:name="folderForm.name = $event"
+    @update:parent-id="folderForm.parentId = $event"
+    @update:category-id="folderForm.categoryId = $event"
+    @submit="submitFolder()"
+  />
 
   <!-- 外部分享链接 -->
-  <el-dialog v-model="linkVisible" :title="t('knowledge.link.create')" width="var(--bs-layout-dialog-sm)" append-to-body>
-    <el-form label-position="top">
-      <el-form-item :label="t('knowledge.link.resourceType')">
-        <el-input :model-value="linkTarget?.name" disabled />
-      </el-form-item>
-      <el-form-item :label="t('knowledge.link.perm')">
-        <el-select v-model="linkPerm" style="width: 100%">
-          <el-option :label="t('knowledge.link.permRead')" value="read" />
-          <el-option :label="t('knowledge.link.permUpload')" value="upload" />
-          <el-option :label="t('knowledge.link.permEdit')" value="edit" />
-        </el-select>
-      </el-form-item>
-      <el-form-item :label="t('knowledge.link.expireDays')">
-        <el-input-number v-model="linkExpireDays" :min="0" :max="365" />
-      </el-form-item>
-      <el-form-item :label="t('knowledge.link.requirePhone')">
-        <el-switch v-model="linkRequirePhone" />
-      </el-form-item>
-      <el-form-item v-if="linkResult" :label="t('knowledge.link.token')">
-        <el-input :model-value="linkResult" readonly>
-          <template #append>
-            <el-button @click="copyLink()">{{ t('knowledge.link.copy') }}</el-button>
-          </template>
-        </el-input>
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <div class="dialog-footer">
-        <el-button @click="linkVisible = false">{{ t('common.action.cancel') }}</el-button>
-        <el-button type="primary" @click="submitLink()">{{ t('common.action.submit') }}</el-button>
-      </div>
-    </template>
-  </el-dialog>
+  <ShareLinkDialog
+    v-model:visible="linkVisible"
+    v-model:perm="linkPerm"
+    v-model:expire-days="linkExpireDays"
+    v-model:require-phone="linkRequirePhone"
+    :target="linkTarget"
+    :result="linkResult"
+    @submit="submitLink()"
+    @copy="copyLink()"
+  />
 
   <!-- 在线浏览 -->
-  <el-drawer
-    v-model="previewVisible"
-    :title="previewTitle || t('knowledge.doc.preview')"
-    size="var(--bs-layout-drawer-lg)"
-    append-to-body
+  <DocumentPreviewDrawer
+    v-model:visible="previewVisible"
+    :title="previewTitle"
+    :data="previewData"
+    :image-url="previewImageUrl"
     @closed="closePreview"
-  >
-    <div v-if="previewData?.kind === 'image'" class="preview-image">
-      <img :src="previewImageUrl" :alt="previewTitle" />
-    </div>
-    <pre v-else-if="previewData?.kind === 'text'" class="preview-text">{{ previewData.text }}</pre>
-    <el-empty v-else :description="previewData?.message || t('knowledge.doc.noPreview')" />
-  </el-drawer>
+  />
 
   <!-- 版本历史 -->
-  <el-drawer
-    v-model="versionVisible"
-    :title="t('knowledge.doc.versions')"
-    size="var(--bs-layout-drawer-md)"
-    append-to-body
-  >
-    <div class="version-upload">
-      <el-upload :auto-upload="false" :show-file-list="true" :limit="1" :on-change="onVersionChange">
-        <el-button>{{ t('knowledge.doc.newVersion') }}</el-button>
-      </el-upload>
-      <el-input v-model="versionComment" :placeholder="t('knowledge.doc.versionComment')" style="margin-top: 8px" />
-      <el-button type="primary" style="margin-top: 8px" @click="submitVersion()">
-        {{ t('common.action.submit') }}
-      </el-button>
-    </div>
-    <el-table :data="versions" size="small" style="margin-top: 12px">
-      <el-table-column prop="versionNo" :label="t('knowledge.doc.version')" width="80" />
-      <el-table-column prop="fileName" :label="t('knowledge.common.name')" min-width="180" />
-      <el-table-column prop="operatorName" :label="t('knowledge.common.operator')" width="110" />
-      <el-table-column prop="createTime" :label="t('knowledge.common.createTime')" min-width="150" />
-      <el-table-column :label="t('common.action.operate')" width="120" align="center">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="doRollback(row as KnowledgeVersion)">
-            {{ t('knowledge.doc.rollback') }}
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-  </el-drawer>
+  <DocumentVersionDrawer
+    v-model:visible="versionVisible"
+    :document="versionRow"
+    @changed="load()"
+  />
 
   <!-- 权限与分享 -->
-  <el-drawer
-    v-model="permVisible"
-    :title="t('knowledge.perm.title')"
-    size="var(--bs-layout-drawer-md)"
-    append-to-body
-  >
-    <el-alert :title="t('knowledge.perm.hint')" type="info" :closable="false" show-icon />
-    <el-form label-position="top" style="margin-top: 12px">
-      <el-form-item :label="t('knowledge.perm.subjectType')">
-        <el-radio-group v-model="permForm.subjectType">
-          <el-radio value="user">{{ t('knowledge.perm.subjectUser') }}</el-radio>
-          <el-radio value="role">{{ t('knowledge.perm.subjectRole') }}</el-radio>
-          <el-radio value="dept">{{ t('knowledge.perm.subjectDept') }}</el-radio>
-        </el-radio-group>
-      </el-form-item>
-      <el-form-item :label="t('knowledge.perm.subject')">
-        <el-input-number v-model="permForm.subjectId" :min="1" style="width: 160px" />
-        <el-input v-model="permForm.subjectName" :placeholder="t('knowledge.perm.subject')" style="width: 220px; margin-left: 8px" />
-      </el-form-item>
-      <el-form-item :label="t('knowledge.perm.perm')">
-        <el-select v-model="permForm.perm" style="width: 160px">
-          <el-option :label="t('knowledge.perm.permRead')" value="read" />
-          <el-option :label="t('knowledge.perm.permEdit')" value="edit" />
-          <el-option :label="t('knowledge.perm.permManage')" value="manage" />
-        </el-select>
-        <el-checkbox v-model="permForm.isExternal" :true-value="1" :false-value="0" style="margin-left: 16px">
-          {{ t('knowledge.perm.external') }}
-        </el-checkbox>
-      </el-form-item>
-      <el-button type="primary" @click="addPermission()">{{ t('knowledge.perm.add') }}</el-button>
-    </el-form>
-
-    <el-table :data="permissions" size="small" style="margin-top: 12px">
-      <el-table-column prop="subjectName" :label="t('knowledge.perm.subject')" min-width="140" />
-      <el-table-column prop="subjectType" :label="t('knowledge.perm.subjectType')" width="110" />
-      <el-table-column prop="perm" :label="t('knowledge.perm.perm')" width="100" />
-      <el-table-column :label="t('knowledge.perm.internal')" width="90" align="center">
-        <template #default="{ row }">
-          <el-tag size="small" :type="row.isExternal ? 'warning' : 'info'">
-            {{ row.isExternal ? t('knowledge.perm.external') : t('knowledge.perm.internal') }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column :label="t('common.action.operate')" width="90" align="center">
-        <template #default="{ row }">
-          <el-button link type="danger" @click="removePermission(row as KnowledgePermission)">
-            {{ t('common.action.delete') }}
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-  </el-drawer>
+  <DocumentPermissionDrawer
+    v-model:visible="permVisible"
+    :document="permRow"
+  />
 
   <!-- 分类管理 -->
   <CategoryManager
@@ -1797,34 +1383,6 @@ async function copyLink() {
   display: flex;
   justify-content: center;
   padding: var(--bs-space-2) 0;
-}
-
-/* ---------------- 预览 ---------------- */
-.preview-image {
-  text-align: center;
-}
-
-.preview-image img {
-  max-width: 100%;
-}
-
-.preview-text {
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: inherit;
-  line-height: 1.7;
-  margin: 0;
-}
-
-.version-upload {
-  padding-bottom: var(--bs-space-2);
-  border-bottom: 1px solid var(--bs-color-border-subtle);
-}
-
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--bs-space-2);
 }
 
 @media (max-width: 767px) {

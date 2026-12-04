@@ -5,10 +5,18 @@ import { ElMessage, ElMessageBox, type FormInstance, type UploadFile } from 'ele
 import { useI18n } from 'vue-i18n'
 import StatusTag from '@/components/common/StatusTag.vue'
 import CountUp from '@/components/common/CountUp.vue'
-import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
+import { type ActionItem } from '@/components/list/ActionBar.vue'
 import SettlementDetailDrawer from '@/modules/finance/components/SettlementDetailDrawer.vue'
 import PartnerAccountFormDialog from './PartnerAccountFormDialog.vue'
 import PartnerAccountResetDialog from './PartnerAccountResetDialog.vue'
+import CustomerPurchaseContractTable from './CustomerPurchaseContractTable.vue'
+import CustomerPurchaseRequestTable from './CustomerPurchaseRequestTable.vue'
+import CustomerContractTable from './CustomerContractTable.vue'
+import CustomerTaskTable from './CustomerTaskTable.vue'
+import CustomerSettlementTable from './CustomerSettlementTable.vue'
+import CustomerContactTable from './CustomerContactTable.vue'
+import CustomerAttachmentTable from './CustomerAttachmentTable.vue'
+import CustomerAccountTable from './CustomerAccountTable.vue'
 import { useDictOptions } from '@/composables/useDict'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -620,42 +628,16 @@ async function disableAccount(row: PartnerAccount) {
             </template>
             <div v-loading="relatedLoading" class="tab-stack">
               <div class="section-title">{{ t('crm.detail.purchaseContracts') }}</div>
-              <el-table :data="procurement.contracts" border stripe size="small">
-                <el-table-column :label="t('procurement.contract.contractNo')" prop="contractNo" width="150">
-                  <template #default="{ row }">
-                    <el-button link type="primary" @click="openPurchaseContract(row.id)">
-                      {{ row.contractNo || '-' }}
-                    </el-button>
-                  </template>
-                </el-table-column>
-                <el-table-column :label="t('procurement.contract.name')" prop="name" min-width="150" />
-                <el-table-column :label="t('procurement.contract.amount')" prop="amount" width="110" align="right">
-                  <template #default="{ row }">{{ fmtMoney(row.amount) }}</template>
-                </el-table-column>
-                <el-table-column :label="t('common.form.status')" prop="status" width="110">
-                  <template #default="{ row }">
-                    <StatusTag :status="String(row.status)" i18n-prefix="common.status" />
-                  </template>
-                </el-table-column>
-                <el-table-column :label="t('procurement.contract.signDate')" prop="signDate" width="110" />
-              </el-table>
+              <CustomerPurchaseContractTable
+                :rows="procurement.contracts"
+                :format-money="fmtMoney"
+                @open="openPurchaseContract"
+              />
               <div class="section-title">{{ t('crm.detail.purchaseRequests') }}</div>
-              <el-table :data="procurement.requests" border stripe size="small">
-                <el-table-column :label="t('procurement.request.requestNo')" prop="requestNo" width="150">
-                  <template #default="{ row }">
-                    <el-button link type="primary" @click="openPurchaseRequest(row.id)">
-                      {{ row.requestNo || '-' }}
-                    </el-button>
-                  </template>
-                </el-table-column>
-                <el-table-column :label="t('procurement.request.requestTitle')" prop="title" min-width="150" />
-                <el-table-column :label="t('common.form.status')" prop="status" width="110">
-                  <template #default="{ row }">
-                    <StatusTag :status="String(row.status)" i18n-prefix="common.status" />
-                  </template>
-                </el-table-column>
-                <el-table-column :label="t('procurement.contract.createTime')" prop="createTime" width="160" />
-              </el-table>
+              <CustomerPurchaseRequestTable
+                :rows="procurement.requests"
+                @open="openPurchaseRequest"
+              />
             </div>
           </el-tab-pane>
 
@@ -664,24 +646,12 @@ async function disableAccount(row: PartnerAccount) {
               {{ t('crm.detail.contracts') }}
               <span v-if="contractTotal" class="bs-tab-count">({{ contractTotal }})</span>
             </template>
-            <el-table v-loading="relatedLoading" :data="contracts" border stripe size="small">
-              <el-table-column :label="t('contract.contract.contractNo')" prop="contractNo" width="150" sortable>
-                <template #default="{ row }">
-                  <el-button link type="primary" @click="openContract(row as unknown as Contract)">
-                    {{ row.contractNo }}
-                  </el-button>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('contract.contract.name')" prop="name" min-width="160" sortable />
-              <el-table-column :label="t('contract.contract.amount')" prop="amount" width="120" sortable align="right">
-                <template #default="{ row }">{{ fmtMoney(row.amount) }}</template>
-              </el-table-column>
-              <el-table-column :label="t('common.form.status')" prop="status" width="110" sortable>
-                <template #default="{ row }">
-                  <StatusTag :status="String(row.status)" i18n-prefix="contract.contract.status" />
-                </template>
-              </el-table-column>
-            </el-table>
+            <CustomerContractTable
+              :rows="contracts"
+              :loading="relatedLoading"
+              :format-money="fmtMoney"
+              @open="openContract"
+            />
           </el-tab-pane>
 
           <el-tab-pane name="tasks">
@@ -689,21 +659,7 @@ async function disableAccount(row: PartnerAccount) {
               {{ t('crm.detail.tasks') }}
               <span v-if="taskTotal" class="bs-tab-count">({{ taskTotal }})</span>
             </template>
-            <el-table v-loading="relatedLoading" :data="tasks" border stripe size="small">
-              <el-table-column :label="t('task.task.taskNo')" prop="taskNo" width="150" sortable>
-                <template #default="{ row }">
-                  <el-button link type="primary" @click="openTask(row as unknown as Task)">
-                    {{ row.taskNo }}
-                  </el-button>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('task.task.taskName')" prop="taskName" min-width="160" sortable />
-              <el-table-column :label="t('common.form.status')" prop="status" width="110" sortable>
-                <template #default="{ row }">
-                  <StatusTag :status="String(row.status)" i18n-prefix="task.task.status" />
-                </template>
-              </el-table-column>
-            </el-table>
+            <CustomerTaskTable :rows="tasks" :loading="relatedLoading" @open="openTask" />
           </el-tab-pane>
 
           <el-tab-pane name="settlements">
@@ -711,23 +667,12 @@ async function disableAccount(row: PartnerAccount) {
               {{ t('crm.detail.settlements') }}
               <span v-if="settlementTotal" class="bs-tab-count">({{ settlementTotal }})</span>
             </template>
-            <el-table v-loading="relatedLoading" :data="settlements" border stripe size="small">
-              <el-table-column :label="t('finance.settlement.settlementNo')" prop="settlementNo" min-width="150" sortable>
-                <template #default="{ row }">
-                  <el-button link type="primary" @click="openSettlement(row as unknown as Settlement)">
-                    {{ row.settlementNo }}
-                  </el-button>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('finance.settlement.amount')" prop="amount" width="120" sortable align="right">
-                <template #default="{ row }">{{ fmtMoney(row.amount) }}</template>
-              </el-table-column>
-              <el-table-column :label="t('common.form.status')" prop="status" width="110" sortable>
-                <template #default="{ row }">
-                  <StatusTag :status="String(row.status)" i18n-prefix="finance.settlement.status" />
-                </template>
-              </el-table-column>
-            </el-table>
+            <CustomerSettlementTable
+              :rows="settlements"
+              :loading="relatedLoading"
+              :format-money="fmtMoney"
+              @open="openSettlement"
+            />
           </el-tab-pane>
 
           <el-tab-pane name="contacts">
@@ -740,28 +685,11 @@ async function disableAccount(row: PartnerAccount) {
                 {{ t('crm.contact.add') }}
               </el-button>
             </div>
-            <el-table :data="contacts" border stripe size="small">
-              <el-table-column :label="t('crm.contact.name')" prop="name" min-width="100">
-                <template #default="{ row }">
-                  {{ row.name }}
-                  <el-tag v-if="row.isPrimary" size="small" type="warning" effect="plain" class="primary-tag">
-                    {{ t('crm.contact.primaryTag') }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('crm.contact.position')" prop="position" width="110" />
-              <el-table-column :label="t('crm.contact.phone')" prop="phone" width="130" />
-              <el-table-column :label="t('crm.contact.email')" prop="email" min-width="140" />
-              <el-table-column :label="t('crm.contact.remark')" prop="remark" min-width="100" show-overflow-tooltip />
-              <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
-                <template #default="{ row }">
-                  <ActionBar
-                    :actions="contactRowActions()"
-                    @select="(key: string) => onContactAction(key, row as unknown as PartnerContact)"
-                  />
-                </template>
-              </el-table-column>
-            </el-table>
+            <CustomerContactTable
+              :rows="contacts"
+              :actions="contactRowActions()"
+              @row-action="onContactAction"
+            />
           </el-tab-pane>
 
           <el-tab-pane name="attachments">
@@ -783,67 +711,26 @@ async function disableAccount(row: PartnerAccount) {
                 {{ t('crm.attachment.upload') }}
               </el-button>
             </div>
-            <el-table :data="attachments" border stripe size="small">
-              <el-table-column :label="t('crm.attachment.fileName')" prop="fileName" min-width="170" show-overflow-tooltip />
-              <el-table-column :label="t('crm.attachment.category')" width="110">
-                <template #default="{ row }">{{ attCatLabel(row.category) }}</template>
-              </el-table-column>
-              <el-table-column :label="t('crm.attachment.size')" width="90" align="right">
-                <template #default="{ row }">{{ fmtSize(row.size) }}</template>
-              </el-table-column>
-              <el-table-column :label="t('crm.attachment.uploader')" prop="uploaderName" width="90" />
-              <el-table-column :label="t('crm.attachment.uploadTime')" prop="createTime" width="150" />
-              <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
-                <template #default="{ row }">
-                  <ActionBar
-                    :actions="attachmentRowActions()"
-                    @select="(key: string) => onAttachmentAction(key, row as unknown as PartnerAttachment)"
-                  />
-                </template>
-              </el-table-column>
-            </el-table>
+            <CustomerAttachmentTable
+              :rows="attachments"
+              :actions="attachmentRowActions()"
+              :category-label="attCatLabel"
+              :format-size="fmtSize"
+              @row-action="onAttachmentAction"
+            />
           </el-tab-pane>
           <el-tab-pane v-if="canViewAccounts" name="accounts">
             <template #label>
               {{ t('crm.detail.portalAccounts') }}
               <span v-if="accountTotal" class="bs-tab-count">({{ accountTotal }})</span>
             </template>
-            <el-table :data="portalAccounts" border stripe size="small">
-              <el-table-column :label="t('crm.account.username')" prop="username" width="130" />
-              <el-table-column :label="t('crm.account.contactName')" prop="contactName" width="100" />
-              <el-table-column :label="t('crm.account.phone')" prop="phone" width="130" />
-              <el-table-column :label="t('crm.account.email')" prop="email" min-width="140" show-overflow-tooltip />
-              <el-table-column :label="t('crm.account.status')" width="90">
-                <template #default="{ row }">
-                  <StatusTag :status="String(row.status)" i18n-prefix="common.status" />
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('crm.account.createTime')" prop="createTime" width="150" />
-              <el-table-column :label="t('crm.account.reviewInfo')" min-width="150">
-                <template #default="{ row }">
-                  {{ [row.reviewName, row.reviewAt].filter(Boolean).join(' · ') || '-' }}
-                </template>
-              </el-table-column>
-              <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
-                <template #default="{ row }">
-                  <ActionBar
-                    :actions="accountRowActions(row as unknown as PartnerAccount)"
-                    @select="(key: string) => onAccountAction(key, row as unknown as PartnerAccount)"
-                  />
-                </template>
-              </el-table-column>
-              <template #empty>
-                <div class="account-empty">
-                  <p>{{ t('crm.account.emptyTip') }}</p>
-                  <p class="portal-url-row">
-                    <span>{{ t('crm.account.portalRegisterTip') }}：{{ portalRegisterUrl }}</span>
-                    <el-button size="small" text type="primary" @click="copyPortalUrl">
-                      {{ t('common.action.copy') }}
-                    </el-button>
-                  </p>
-                </div>
-              </template>
-            </el-table>
+            <CustomerAccountTable
+              :rows="portalAccounts"
+              :actions-of="accountRowActions"
+              :portal-register-url="portalRegisterUrl"
+              @row-action="onAccountAction"
+              @copy-url="copyPortalUrl"
+            />
           </el-tab-pane>
         </el-tabs>
       </template>
@@ -990,10 +877,6 @@ async function disableAccount(row: PartnerAccount) {
   justify-content: space-between;
 }
 
-.primary-tag {
-  margin-left: var(--bs-space-1);
-}
-
 .picked-file {
   margin-left: var(--bs-space-2);
   font-size: var(--bs-typography-font-size-sm);
@@ -1001,23 +884,5 @@ async function disableAccount(row: PartnerAccount) {
 
 .picked-empty {
   color: var(--bs-color-fg-secondary);
-}
-
-.account-empty {
-  padding: var(--bs-space-4) var(--bs-space-3);
-  color: var(--bs-color-fg-muted);
-  font-size: var(--bs-typography-font-size-sm);
-  text-align: center;
-}
-
-.account-empty p {
-  margin: 0 0 var(--bs-space-2);
-}
-
-.portal-url-row {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--bs-space-1);
-  word-break: break-all;
 }
 </style>
