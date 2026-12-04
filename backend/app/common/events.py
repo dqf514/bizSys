@@ -91,19 +91,35 @@ def _switch_on(db: Any, key: str) -> bool:
 
 
 def publish(event: Any) -> None:
-    """发布事件（同一事务内同步派发，精确类型匹配）。"""
+    """发布事件（同一事务内同步派发，精确类型匹配）。
+
+    `critical=False` 的处理器**必须包在 SAVEPOINT 里**（P1-31）：只记日志不等于无副作用。
+    处理器若在 `db.add` 之后抛异常，pending 对象会留在 session 里被 router 一起 commit
+    （半成品副作用）；若抛的是 DB 错误，session 直接被毒化 → 后续 commit 抛
+    `PendingRollbackError` → 整请求 500。回滚到保存点后外层事务恢复可用。
+    """
     db = getattr(event, "db", None)
     for h in list(_handlers.get(type(event), [])):
         if h.key and not _switch_on(db, h.key):
             logger.info("event handler skipped (switch off): %s / %s", type(event).__name__, h.name)
             continue
-        try:
-            h.fn(event)
-        except Exception:
-            logger.exception("event handler failed: %s / %s", type(event).__name__, h.name)
-            if h.critical:
+        if h.critical:
+            try:
+                h.fn(event)
+            except Exception:
+                logger.exception("event handler failed: %s / %s", type(event).__name__, h.name)
                 # 事件处理失败不能吞掉业务事务语义：向上抛由调用方决定回滚
                 raise
+            continue
+        # 非 critical：尽力而为，但失败不得污染业务事务
+        try:
+            if db is not None and hasattr(db, "begin_nested"):
+                with db.begin_nested():
+                    h.fn(event)
+            else:
+                h.fn(event)
+        except Exception:  # noqa: BLE001
+            logger.exception("event handler failed (non-critical): %s / %s", type(event).__name__, h.name)
 
 
 def registered_switches() -> list[dict[str, Any]]:

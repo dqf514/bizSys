@@ -108,7 +108,56 @@ def role_menu_ids(db: Session, role_id: int) -> list[int]:
     return list(db.scalars(select(RoleMenu.menu_id).where(RoleMenu.role_id == role_id, RoleMenu.deleted == 0)).all())
 
 
-def set_user_roles(db: Session, user_id: int, role_ids: list[int]) -> None:
+# ---------------- 角色授予的提权守卫（P1-2） ----------------
+
+SUPER_ROLE_CODE = "super"  # 与 app/core/deps.py::SUPER_ROLE 同值（此处不 import，避免循环依赖）
+
+
+def role_codes_of(db: Session, role_ids: list[int]) -> set[str]:
+    """这些 role_id 对应的角色码（已删角色不算）。"""
+    if not role_ids:
+        return set()
+    rows = db.scalars(select(Role.code).where(Role.id.in_(role_ids), Role.deleted == 0)).all()
+    return set(rows)
+
+
+def assert_can_grant_roles(db: Session, role_ids: list[int], operator: User | None) -> None:
+    """授予角色前的提权校验。
+
+    历史漏洞：`POST/PUT /admin/users` 的 `role_ids` **零校验**，`set_user_roles` 直接
+    写库。持 `admin:user:edit`（biz 级管理员）的人可以给自己挂 `super` 角色 —— 而
+    `app/core/deps.py::require_perm` 对 `super` 是**全绕过**，等于一次请求拿到全站权限。
+
+    规则：
+    - 目标角色集合含 `super` → 调用者**必须本身是 super**；
+    - `operator is None`（如 HR 入职生效这类系统内部调用）→ **不允许授予 super**；
+    - role_ids 里的 id 必须真实存在（否则 `sys_user_role` 会写入悬空外键）。
+    """
+    if not role_ids:
+        return
+    ids = [int(r) for r in role_ids]
+    codes = role_codes_of(db, ids)
+    found = db.scalars(select(Role.id).where(Role.id.in_(ids), Role.deleted == 0)).all()
+    missing = sorted(set(ids) - {int(i) for i in found})
+    if missing:
+        raise BizException(R.GENERIC_PARAM, f"角色不存在：{missing}")
+    if SUPER_ROLE_CODE in codes:
+        caller_codes = getattr(operator, "role_codes", ()) or ()
+        if SUPER_ROLE_CODE not in caller_codes:
+            raise BizException(
+                R.AUTH_FORBIDDEN,
+                "只有超级管理员可以授予超级管理员角色",
+                http_status=403,
+            )
+
+
+def set_user_roles(db: Session, user_id: int, role_ids: list[int], operator: User | None = None) -> None:
+    """整体覆盖用户角色。
+
+    `operator` 缺省 = None → 按「非超管」处理（拒绝授予 super），这样任何忘记传
+    调用者的内部路径都是安全的默认值。
+    """
+    assert_can_grant_roles(db, role_ids, operator)
     db.execute(delete(UserRole).where(UserRole.user_id == user_id))
     for rid in role_ids:
         db.add(UserRole(user_id=user_id, role_id=rid))
@@ -133,12 +182,16 @@ def create_user_account(
     hire_date: date | None = None,
     status: str = "enabled",
     operator_id: int | None = None,
+    operator: User | None = None,
 ) -> User:
     """创建系统账号（`admin/router.py::create_user` 与 HR 入职生效共用）。
 
     **只 flush 不 commit** —— 事务边界在调用方（人事生效必须与档案变更同事务）。
 
     登录名重复直接抛 `ADMIN_USERNAME_EXISTS`，由调用方决定转成什么业务错误。
+
+    `operator` 传调用者对象时才会做角色授予的提权校验；缺省 None = 按非超管处理
+    （HR 入职生效不允许给新账号挂 super）。
     """
     if db.scalar(select(User).where(User.username == username, User.deleted == 0)):
         raise BizException(R.ADMIN_USERNAME_EXISTS, f"登录名已存在：{username}")
@@ -158,7 +211,7 @@ def create_user_account(
     db.add(u)
     db.flush()
     sync_primary_membership(db, u)
-    set_user_roles(db, u.id, role_ids or [])
+    set_user_roles(db, u.id, role_ids or [], operator=operator)
     db.flush()
     return u
 

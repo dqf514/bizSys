@@ -72,6 +72,34 @@ def _user_out(db: Session, u: User, with_roles: bool = True) -> dict:
 
 
 # ---------------- 用户 ----------------
+
+
+def _assert_can_touch_super(target: User, current: User, what: str) -> None:
+    """超管账号只能由超管本人操作（P1-2）。
+
+    历史漏洞：`PUT /admin/users/{uid}` 与 `POST /admin/users/{uid}/reset-password` 只挂
+    `admin:user:edit`，**不校验目标是不是超管** —— 任意系统管理员可以改超管密码、
+    把超管状态改成 disabled（等于把超管关在门外），配合 `role_ids` 零校验还能给
+    自己挂 super 完成完整提权链。
+    """
+    if SUPER_ROLE in (target.role_codes or ()) and SUPER_ROLE not in (current.role_codes or ()):
+        raise BizException(R.AUTH_FORBIDDEN, f"只有超级管理员可以{what}超级管理员账号", http_status=403)
+
+
+def _require_step_up_for_super(request: Request, current: User, what: str) -> None:
+    """对超管账号做敏感变更（改密 / 改状态 / 删除）时要求 step-up 二次验证。"""
+    from app.modules.auth.service import verify_step_up
+
+    try:
+        verify_step_up(current, request.headers.get("x-step-up-token", ""))
+    except BizException:
+        raise BizException(
+            R.AUTH_STEP_UP_REQUIRED,
+            f"{what}超级管理员账号需要二次验证（X-Step-Up-Token）",
+            http_status=403,
+        ) from None
+
+
 @router.get("/users/options")
 def user_options(
     q: str = Query("", max_length=64),
@@ -133,10 +161,13 @@ def create_user(
     current: User = Depends(require_perm("admin:user:create")),
     db: Session = Depends(get_db),
 ):
+    from app.modules.auth.service import validate_password_strength
+
     if db.scalar(select(User).where(User.username == body.username, User.deleted == 0)):
         raise BizException(R.ADMIN_USERNAME_EXISTS)
     if not body.password:
         raise BizException(R.GENERIC_PARAM, "初始密码必填")
+    validate_password_strength(body.password, body.username)
     u = svc.create_user_account(
         db,
         username=body.username,
@@ -151,6 +182,7 @@ def create_user(
         hire_date=body.hire_date,
         status=body.status,
         operator_id=current.id,
+        operator=current,  # 角色授予的提权校验（授予 super 要求调用者本身是 super）
     )
     u.job_level = body.job_level
     audit(db, user_id=current.id, module="admin", action="user_create", biz_type="user", biz_id=u.id)
@@ -162,14 +194,28 @@ def create_user(
 def update_user(
     uid: int,
     body: S.UserIn,
+    request: Request,
     current: User = Depends(require_perm("admin:user:edit")),
     db: Session = Depends(get_db),
 ):
+    from app.modules.auth.service import validate_password_strength
+
     u = db.get(User, uid)
     if not u or u.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     if body.username != u.username and db.scalar(select(User).where(User.username == body.username, User.deleted == 0)):
         raise BizException(R.ADMIN_USERNAME_EXISTS)
+    _assert_can_touch_super(u, current, "修改")
+    target_is_super = SUPER_ROLE in (u.role_codes or ())
+    # 敏感变更 = 改密码 / 改状态（可把超管 disabled 或 locked）；对超管账号要求 step-up
+    sensitive = bool(body.password) or body.status != u.status
+    if target_is_super and sensitive:
+        _require_step_up_for_super(request, current, "修改密码或状态：")
+    if body.password:
+        validate_password_strength(body.password, body.username)
+    # 角色变更前先做提权校验（授予 super 要求调用者本身是 super），
+    # 避免「先写库后校验」把脏数据落盘
+    svc.assert_can_grant_roles(db, body.role_ids, current)
     u.username = body.username
     u.name = body.name
     u.dept_id = body.dept_id
@@ -184,7 +230,7 @@ def update_user(
     if body.password:
         u.password_hash = hash_password(body.password)
     org.sync_primary_membership(db, u)
-    svc.set_user_roles(db, u.id, body.role_ids)
+    svc.set_user_roles(db, u.id, body.role_ids, operator=current)
     audit(db, user_id=current.id, module="admin", action="user_update", biz_type="user", biz_id=u.id)
     db.commit()
     return _user_out(db, u)
@@ -193,6 +239,7 @@ def update_user(
 @router.delete("/users/{uid}")
 def delete_user(
     uid: int,
+    request: Request,
     current: User = Depends(require_perm("admin:user:delete")),
     db: Session = Depends(get_db),
 ):
@@ -201,6 +248,9 @@ def delete_user(
     u = db.get(User, uid)
     if not u or u.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    _assert_can_touch_super(u, current, "删除")
+    if SUPER_ROLE in (u.role_codes or ()):
+        _require_step_up_for_super(request, current, "删除")
     recycle.soft_delete(
         db, User, u, user=current, module="admin", resource="User",
         restore_fields={"username": u.username},
@@ -216,12 +266,19 @@ def delete_user(
 def reset_password(
     uid: int,
     body: S.ResetPasswordIn,
+    request: Request,
     current: User = Depends(require_perm("admin:user:edit")),
     db: Session = Depends(get_db),
 ):
+    from app.modules.auth.service import validate_password_strength
+
     u = db.get(User, uid)
     if not u or u.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    _assert_can_touch_super(u, current, "重置密码：")
+    if SUPER_ROLE in (u.role_codes or ()):
+        _require_step_up_for_super(request, current, "重置密码：")
+    validate_password_strength(body.password, u.username)
     u.password_hash = hash_password(body.password)
     audit(db, user_id=current.id, module="admin", action="user_reset_pwd", biz_type="user", biz_id=uid)
     db.commit()
@@ -770,6 +827,38 @@ def list_audit_logs(
     }
 
 
+@router.get("/audit-failures")
+def list_audit_failure_rows(
+    page: int = Query(1, ge=1, le=PAGE_MAX),
+    size: int = Query(20, ge=1, le=200),
+    module: str = Query("", max_length=32),
+    action: str = Query("", max_length=64),
+    start: datetime | None = Query(None),
+    end: datetime | None = Query(None),
+    current: User = Depends(require_perm("admin:audit:list")),
+    db: Session = Depends(get_db),
+):
+    """审计写入失败记录（`sys_audit_failure`）—— **审计缺口可见化**。
+
+    该表此前只有写入、没有任何查询端点：缺口写进去了但没人看得见，等于没有可发现性
+    （合规上「审计开了不等于合格」）。沿用 `admin:audit:list` 读权限，不另设权限码。
+    """
+    from app.common import audit as audit_svc
+
+    data = audit_svc.list_audit_failures(
+        db, page=page, size=size, module=module.strip(), action=action.strip(), start=start, end=end
+    )
+    audit(
+        db,
+        user_id=current.id,
+        module="admin",
+        action="audit_failure_list",
+        detail={"page": page, "size": size, "module": module, "action": action},
+    )
+    db.commit()
+    return data
+
+
 # ---------------- 登录日志 ----------------
 @router.get("/login-logs")
 def list_login_logs(
@@ -849,10 +938,16 @@ def list_audit_anchors(
 
 @router.post("/audit-logs/anchor")
 def create_audit_anchor(
-    current: User = Depends(require_perm("admin:audit:list")),
+    current: User = Depends(require_perm("admin:audit:manage")),
     db: Session = Depends(get_db),
 ):
-    """立即锚定当前链头。"""
+    """立即锚定当前链头。
+
+    **写操作**：往 DB 之外的 `audit-anchor/anchor-YYYYMMDD.txt`（只追加）落一条锚点。
+    旧实现只要求 `admin:audit:list`（**读**权限）—— 只读审计员可以反复制造锚点、
+    污染锚点历史。改挂 `admin:audit:manage`（已在 `init_data.py::MENU_TREE` 登记为
+    「审计日志」页的按钮子项）。
+    """
     info = write_anchor(db)
     audit(
         db,
@@ -1078,11 +1173,18 @@ def update_dept(
     if not d or d.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     before = hr_org.dept_out(db, d)
-    data = body.model_dump()
+    # **必须 exclude_unset**：`model_dump()` 会带上所有字段，没传的 `manager_id` 变成
+    # None，于是 `apply_dept_manager(db, d, None)` 走「清除本部门全部 is_leader」分支 ——
+    # 一次普通的改部门名/改排序就静默清空负责人，而审批引擎的 DEPT_LEADER 读的正是
+    # 任职表的 is_leader，结果是该部门全部审批链被打断且无任何报错。
+    data = body.model_dump(exclude_unset=True)
+    has_manager = "manager_id" in data
     manager_id = data.pop("manager_id", None)
     for k, v in data.items():
         setattr(d, k, v)
-    org.apply_dept_manager(db, d, manager_id)
+    # 只有显式传了 managerId 才动负责人；显式传 null 才表示「清空」
+    if has_manager:
+        org.apply_dept_manager(db, d, manager_id)
     db.flush()
     after = hr_org.dept_out(db, d)
     change_type = "move" if before.get("parentId") != after.get("parentId") else "update"
@@ -1106,10 +1208,15 @@ def update_dept(
 @router.get("/depts/{did}/members")
 def list_dept_members(
     did: int,
-    current: User = Depends(get_current_user),
+    current: User = Depends(require_perm("admin:dept:list")),
     db: Session = Depends(get_db),
 ):
-    """部门任职成员（登录即可读，供流程设计/部门管理展示）。"""
+    """部门任职成员。
+
+    **权限收紧**：旧实现 `get_current_user`（登录即可读）—— 任何登录用户都能遍历
+    `did` 把全公司组织架构（谁在哪个部门、谁是负责人）拉出来。前端没有任何页面读这个
+    端点（`admin.ts::deptMembers` 零调用），收紧到 `admin:dept:list` 无兼容风险。
+    """
     rows = db.scalars(
         select(UserDept).where(UserDept.dept_id == did, UserDept.deleted == 0)
     ).all()

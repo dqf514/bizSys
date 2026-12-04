@@ -11,16 +11,21 @@
 - 文件：uploads 下 contract/report/portal 业务目录（branding 品牌文件保留）。
 
 **保留（合规证据，B9）**：审计日志（sys_audit_log）、访客通行审计（vis_access_log）、
-访客保密协议（vis_nda）—— 见 `RETAINED_AUDIT_TABLES`。
+访客保密协议（vis_nda）、授权变更轨迹（hr_authorization_event）、登录日志（sys_login_log）、
+审批实例与时间线（approval_instance / approval_record）、回收站登记表（sys_recycle_bin）
+—— 见 `RETAINED_AUDIT_TABLES`。
 《合规开发原则》4.4 要求审计日志只追加、不可清空；一键清空会直接构成"审计日志可后台清空"
 这一评审高频不符合项，因此合规相关表一律不参与清空。
 其余保留：流程定义与节点、角色/菜单/权限、字典、编号规则、部门、系统配置（sys_config）、admin 账号。
 """
 
+import logging
 from pathlib import Path
 
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger("bizsys.maintenance")
 
 from app.core import response as R
 from app.core.config import settings
@@ -178,8 +183,7 @@ _PURGE_TABLES = [
     KnowledgeFolder,
     KnowledgeCategory,
     KnowledgeSpace,
-    # 全站回收站登记表
-    RecycleBin,
+    # 注意：全站回收站登记表 RecycleBin **不参与清空** —— 见 RETAINED_AUDIT_TABLES
     # 生产排程 / 项目与甘特域（B5，子表在前）
     ProdSchedule,
     ProdPlan,
@@ -198,11 +202,13 @@ _PURGE_TABLES = [
     VisitorBlacklist,
     VisitorVisit,
     VisitorZone,
+    # 审批引擎：待办 / 抄送 / 已读态是**流转状态**，可清空；
+    # 但 ApprovalInstance + ApprovalRecord 是审批证据（谁在何时同意了什么），
+    # **不参与清空** —— 见 RETAINED_AUDIT_TABLES。
+    # 保留父表、清空子表不会触发外键问题（approval_record.instance_id → approval_instance.id）。
     ApprovalViewState,
     ApprovalCc,
     ApprovalTask,
-    ApprovalRecord,
-    ApprovalInstance,
     OaAttachment,
     OaInstance,
     OaForm,
@@ -210,9 +216,10 @@ _PURGE_TABLES = [
     OaRecordSet,
     OaSerialCounter,
     HrTimesheet,
-    # 人员授权台账（B9-C3）：事件表（只追加）先于授权行删除；
-    # 授权行必须一起清空 —— AU 单号计数器同步归零，否则下次取号会撞唯一键
-    HrAuthorizationEvent,
+    # 人员授权台账（B9-C3）：
+    # HrAuthorizationEvent（只追加的授权变更轨迹）**不参与清空** —— 见 RETAINED_AUDIT_TABLES；
+    # 授权行本身必须一起清空 —— AU 单号计数器同步归零，否则下次取号会撞唯一键。
+    # （事件表 authorization_id 是普通 BigInteger、无外键，保留事件不影响清空授权行）
     HrAuthorization,
     # HR L1 组织架构 / 员工主数据 / 人事事务（B10-1）：事件与轨迹表先于主表删除；
     # 人事事务单号 EM 的计数器同步归零，否则下次取号会撞唯一键
@@ -280,18 +287,31 @@ _PURGE_TABLES = [
     PartnerStaff,
     Customer,
     Notify,
-    LoginLog,
+    # 注意：登录日志 LoginLog 是安全事件证据，**不参与清空** —— 见 RETAINED_AUDIT_TABLES
     NumberSeq,
     UserEmergencyContact,
     UserBankAccount,
 ]
 
 # 合规证据表：一键清空**不触碰**（《合规开发原则》4.4 审计日志只追加、不可清空）
+#
+# 这张清单是「一个 admin 账号 + 密码 + "CLEAR" 能不能销毁证据」的唯一闸门。
+# 历史上它只列了 4 张表，导致清空会物理删除：
+#   · hr_authorization_event（只追加的授权变更轨迹 —— B9-C3 的核心证据）
+#   · sys_login_log（登录证据）
+#   · approval_record + approval_instance（审批时间线 —— 谁在何时同意了什么）
+#   · sys_recycle_bin（未到 180 天保留期的回收站条目 —— 绕过保留闸门）
+# 而 sys_audit_log 被保留，于是表面「审计没丢」，实际四条证据链被清空。
 RETAINED_AUDIT_TABLES = (
     AuditLog,  # sys_audit_log —— 审计追踪 + 哈希链
     KnowledgeLinkLog,  # kb_link_log —— 外部分享访问/上传留痕（只追加）
     VisitorAccessLog,  # vis_access_log —— 访客通行审计（只追加）
     VisitorNda,  # vis_nda —— 保密协议电子签证据
+    HrAuthorizationEvent,  # hr_authorization_event —— 授权变更轨迹（只追加，B9-C3）
+    LoginLog,  # sys_login_log —— 登录/失败/MFA 事件
+    ApprovalInstance,  # approval_instance —— 审批实例（含表单快照）
+    ApprovalRecord,  # approval_record —— 审批时间线（与实例成对保留：record 有指向 instance 的外键）
+    RecycleBin,  # sys_recycle_bin —— 保留期内的回收站条目（清空会绕过 180 天闸门）
 )
 
 # uploads 下属于业务数据的子目录（branding 等品牌文件保留）
@@ -335,6 +355,17 @@ def do_backup(db: Session, kind: str) -> dict:
     info = backup_svc.run_backup(kind=kind, configured_dir=get_value(db, KEY_BACKUP_DIR))
     retention = int(get_value(db, KEY_BACKUP_RETENTION, str(DEFAULT_RETENTION)) or DEFAULT_RETENTION)
     backup_svc.apply_retention(retention, get_value(db, KEY_BACKUP_DIR))
+    # 备份成功后自动锚定审计链（docs/compliance-baseline.md 的承诺）。
+    # 锚点写失败不能影响备份本身 —— 备份是数据安全底线，锚点是取证增强。
+    try:
+        from app.common import audit as audit_svc
+
+        anchor = audit_svc.write_anchor(db)
+        db.commit()
+        info["anchorSeq"] = anchor.get("seq")
+    except Exception:  # noqa: BLE001
+        logger.exception("备份后写审计锚点失败（不影响备份结果）")
+        db.rollback()
     return info
 
 

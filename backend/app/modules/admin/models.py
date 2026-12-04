@@ -7,6 +7,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -135,6 +136,11 @@ class AuditLog(AppendOnlyModel):
     """
 
     __tablename__ = "sys_audit_log"
+    __table_args__ = (
+        # 审计列表按 create_time 排序/范围过滤（`admin/router.py` 的 sort_cols 含它），
+        # 此前该列无索引 → 大表上全表扫描。
+        Index("ix_sys_audit_log_create_time", "create_time"),
+    )
 
     # 毫秒精度：row_hash 含 create_time，秒精度会导致重算哈希必然不一致
     create_time: Mapped[datetime] = mapped_column(
@@ -162,6 +168,10 @@ class AuditLog(AppendOnlyModel):
     prev_hash: Mapped[str] = mapped_column(String(64), default="", comment="上一行哈希")
     row_hash: Mapped[str] = mapped_column(String(64), default="", comment="本行哈希")
     hash_alg: Mapped[str] = mapped_column(String(16), default="", comment="哈希算法标识")
+    # 密钥版本：v1 = jwt_secret 派生（历史），v2 = 独立根密钥 AUDIT_CHAIN_KEY。
+    # 不参与 row_hash（见 app/common/audit.py::_HASH_FIELDS），因此加列不破坏历史链；
+    # 校验时按本列选密钥，存量行 NULL/空按 v1 处理。
+    key_version: Mapped[str] = mapped_column(String(16), default="v1", comment="哈希密钥版本")
 
 
 # audit.record 里的别名
