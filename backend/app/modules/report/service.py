@@ -11,6 +11,7 @@ import logging
 import shutil
 import subprocess
 import tempfile
+import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +33,61 @@ from app.services import prompts
 logger = logging.getLogger("bizsys.report")
 
 CONVERT_TIMEOUT = 120  # soffice 转换超时（秒）
+
+# ---- PDF 转换的后台执行器（避免 120s 外部进程跑在审批行锁里） ----
+_defer_scheduler = None
+_defer_lock = threading.Lock()
+
+
+def _get_defer_scheduler():
+    """惰性启动一个 daemon 调度器（apscheduler 已是既有依赖，不引入新包）。"""
+    global _defer_scheduler
+    if _defer_scheduler is not None:
+        return _defer_scheduler
+    with _defer_lock:
+        if _defer_scheduler is None:
+            from apscheduler.schedulers.background import BackgroundScheduler
+
+            sched = BackgroundScheduler(daemon=True)
+            sched.start()
+            _defer_scheduler = sched
+    return _defer_scheduler
+
+
+def _run_pdf_convert(report_id: int, operator_id: int | None) -> None:
+    """独立 session 执行转换 —— 与请求事务、审批行锁完全解耦。"""
+    from app.core.db import SessionLocal
+
+    db = SessionLocal()
+    try:
+        r = db.get(Report, report_id)
+        if not r or r.deleted:
+            return
+        convert_to_pdf(db, r, operator_id=operator_id)
+        db.commit()
+        logger.info("report %s PDF 转换完成（后台）", report_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("report %s PDF 后台转换失败", report_id)
+        db.rollback()
+    finally:
+        db.close()
+
+
+def _defer_pdf_convert(report_id: int, operator_id: int | None) -> None:
+    """把 PDF 转换排到后台；排不上只记日志，不阻断审批（下载会回落原件）。"""
+    try:
+        sched = _get_defer_scheduler()
+        sched.add_job(
+            _run_pdf_convert,
+            trigger="date",
+            run_date=datetime.now(),
+            args=[report_id, operator_id],
+            id=f"report_pdf_{report_id}_{uuid.uuid4().hex[:8]}",
+            replace_existing=False,
+            misfire_grace_time=300,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("report %s PDF 转换排期失败（下载将回落原件）", report_id)
 
 
 def snapshot(r: Report) -> dict:
@@ -107,7 +163,8 @@ def convert_to_pdf(db: Session, r: Report, operator_id: int | None = None) -> No
     except Exception as exc:  # noqa: BLE001
         logger.warning("report %s pdf convert failed: %s", r.id, exc)
         r.pdf_file_id = r.file_id
-        r.remark = _append_remark(r.remark, f"PDF 转换失败（{exc.__class__.__name__}），PDF 下载返回原件")
+        # P1-17：异常类名不得写进业务 remark（会泄露内部实现/库表结构给业务用户）
+        r.remark = _append_remark(r.remark, "PDF 转换失败，PDF 下载返回原件")
 
 
 def _append_remark(remark: str | None, note: str) -> str:
@@ -116,7 +173,15 @@ def _append_remark(remark: str | None, note: str) -> str:
 
 
 def apply_seal_watermark(db: Session, r: Report, operator_name: str) -> bool:
-    """签章占位适配器：pypdf 可用时在 PDF 末页叠加文字水印；不可用则仅状态+留痕（CA 未定前占位）。"""
+    """签章占位适配器：pypdf 可用时在 PDF 末页叠加文字水印；不可用则仅状态+留痕（CA 未定前占位）。
+
+    P1-20：写库部分必须包在 **SAVEPOINT** 里。旧实现 `db.add(nf)` + `db.flush()` 抛异常时
+    只 `return False` 吞掉 —— session 已被毒化，`report/router.py` 之后的
+    `sign_seal` / `sync_item_status` / `audit` / `commit` 全部撞 `PendingRollbackError` → 500，
+    且 **C2 的 `seal_content_hash` 从未写入**（这段代码的目的被静默跳过），违反本函数
+    「失败不阻断」的语义。`ROLLBACK TO SAVEPOINT` 后外层事务恢复可用（写法同
+    `services/numbering.py` 已验证正确的 `begin_nested()`）。
+    """
     try:
         from pypdf import PdfReader, PdfWriter  # noqa: PLC0415
         from pypdf.annotations import FreeText  # noqa: PLC0415
@@ -154,9 +219,13 @@ def apply_seal_watermark(db: Session, r: Report, operator_name: str) -> bool:
             path=str(sealed_rel),
             create_by=r.seal_by,
         )
-        db.add(nf)
-        db.flush()
-        r.pdf_file_id = nf.id
+        # 写库放 SAVEPOINT：flush 失败只回滚本条新文件登记，不毒化外层业务事务。
+        # r.pdf_file_id 在 savepoint 成功后才赋值（回滚时不能指向一个不存在的文件 id）。
+        with db.begin_nested():
+            db.add(nf)
+            db.flush()
+            new_file_id = nf.id
+        r.pdf_file_id = new_file_id
         return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("report %s seal watermark failed: %s", r.id, exc)
@@ -313,14 +382,22 @@ def resolve_report_roles(db: Session, r: Report) -> dict:
                 .where(ApprovalRecord.instance_id == inst.id, ApprovalRecord.action == "agree")
                 .order_by(ApprovalRecord.seq, ApprovalRecord.id)
             ).all()
-            approvers: list[int] = []
+            # **按节点取人，不能按人去重**。
+            # 旧实现把 operator_id 收进一个去重列表再取 [0] / [1]：同一人通过两个节点时
+            # 列表只剩 1 人 → approver_id 保持 None → `assert_sod` 只校验剩下的两个 id
+            # （`ids = [i for i in (...) if i]`）→ 不抛 63008，`assert_report_sod` 又因
+            # `if not uid: continue` 跳过批准人授权校验。结果是复核 + 批准可由一人包办，
+            # 而 SoD 硬拦截「通过」。这里按 ApprovalRecord.seq（节点序号）分组，
+            # 每个节点取第一个实际处理人，缺人就让 assert_report_sod 直接报错。
+            by_node: dict[int, int] = {}
             for rec in records:
-                if rec.operator_id and rec.operator_id not in approvers:
-                    approvers.append(rec.operator_id)
-            if not reviewer_id and len(approvers) >= 1:
-                reviewer_id = approvers[0]
-            if not approver_id and len(approvers) >= 2:
-                approver_id = approvers[1]
+                if rec.operator_id and rec.seq not in by_node:
+                    by_node[rec.seq] = rec.operator_id
+            node_seqs = sorted(by_node)
+            if not reviewer_id and len(node_seqs) >= 1:
+                reviewer_id = by_node[node_seqs[0]]
+            if not approver_id and len(node_seqs) >= 2:
+                approver_id = by_node[node_seqs[1]]
 
     names: dict[int, str] = {}
     ids = [i for i in (preparer_id, reviewer_id, approver_id) if i]
@@ -377,14 +454,16 @@ def assert_report_sod(db: Session, r: Report) -> dict:
         reviewer_id=roles["reviewerId"] or None,
         approver_id=roles["approverId"] or None,
     )
-    # 三方各自须持对应角色授权（缺一即不合规）
-    for role, uid in (
-        (auth.ROLE_PREPARER, roles["preparerId"]),
-        (auth.ROLE_REVIEWER, roles["reviewerId"]),
-        (auth.ROLE_APPROVER, roles["approverId"]),
+    # 三方各自须持对应角色授权。**缺人即不合规**，不能 continue 跳过 ——
+    # 「批准人解析不出来」正是 SoD 被绕过的形态（同一人包办两个节点时旧实现
+    # 会让 approverId 为空，然后在这里被静默放过）。
+    for role, uid, label in (
+        (auth.ROLE_PREPARER, roles["preparerId"], "编制"),
+        (auth.ROLE_REVIEWER, roles["reviewerId"], "复核"),
+        (auth.ROLE_APPROVER, roles["approverId"], "批准"),
     ):
         if not uid:
-            continue
+            raise BizException(R.HR_AUTH_SOD_VIOLATION, f"三级审核下未能解析出{label}人，无法证明职责分离")
         auth.assert_authorized(
             db,
             _UserRef(uid),
@@ -412,7 +491,17 @@ _ROLE_CN = {"preparer": "编制", "reviewer": "复核", "approver": "批准", "s
 
 
 def _handle_completed(event: ApprovalCompleted) -> None:
-    """签批通过 → approved + 自动转 PDF（同事务，失败降级不阻断）。"""
+    """签批通过 → approved + **异步**转 PDF。
+
+    PDF 转换（`soffice`，超时 120s）**不能留在审批事务里**：它跑在
+    `approval/engine.py` 持有的 `approval_task` 行锁内，一次报告审批通过最长占用
+    120s 线程 + 数据库连接 + 行锁；40 个 worker 线程可被 40 个审批打满，
+    同锁内还有企微 httpx 与 SMTP/短信。
+
+    因此这里只改状态，转换交给独立 session 的后台任务（`_defer_pdf_convert`）。
+    转换未完成期间 `pdf_file_id` 为空 —— 下载端点 `router.py:468` 会回落原件，
+    列表 `pdfReady` 为 false，前端可据此提示「PDF 生成中」。
+    """
     if event.biz_type != "report":
         return
     db: Session = event.db
@@ -422,9 +511,9 @@ def _handle_completed(event: ApprovalCompleted) -> None:
     r.status = "approved"
     r.approval_instance_id = event.instance_id
     r.update_time = datetime.now()
-    convert_to_pdf(db, r, operator_id=event.operator_id)
     sync_item_status(db, r.task_item_id, "approved")
     db.flush()
+    _defer_pdf_convert(r.id, event.operator_id)
 
 
 def _rollback_uploaded(db: Session, biz_id: int, instance_id: int, status: str) -> None:

@@ -354,6 +354,10 @@ def update_bom(
     _replace_lines(db, bom, body.lines)
     bom.update_by = current.id
     bom.update_time = datetime.now()
+    # **P2 乐观锁失效**：`check_version(bom, body.version)` 只**读** `version`，
+    # 全域 16 个 update 端点里只有这里从不 `version += 1` → 两个人并发编辑同一 BOM 时
+    # 后写者静默覆盖前写者（`bom_version` 是业务版本号，与乐观锁列无关，见 CLAUDE.md）。
+    bom.version = (bom.version or 0) + 1
     audit(
         db, user_id=current.id, module="asset", action="bom_update",
         biz_type="bom", biz_id=bid,

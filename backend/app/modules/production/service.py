@@ -243,11 +243,18 @@ def generate_plan(
                 item = items.get(a.resource_id)
                 name_txt = item.name if item else (a.resource_name or str(a.resource_id))
                 shortage.append(f"物料 {name_txt} 缺料（需 {need}{a.unit or ''}，可用 {available}{a.unit or ''}）")
+            # **必须扣减已分配量**：物料是「数量占用」型资源，同一次排程里前面的任务
+            # 已经把库存吃掉一部分。旧实现只读一次 on_hand_map 从不扣减，
+            # 于是 3 个任务各需 10 件、库存 15 件时全部判「不缺料」。
+            stock[a.resource_id] = available - need
         # 时段冲突只影响独占型资源（人 / 机 / 样车），缺料只影响物料行；
         # 任务级冲突计数按任务去重。
         time_conflict = bool(notes)
-        status = "conflict" if time_conflict else "scheduled"
-        reason = "；".join(shortage or notes)
+        # 缺料同样要落 conflict —— 「能顺延到空档就算正常排期（scheduled），
+        # 只有排不下或物料缺量才 conflict」是本模块的口径；旧实现只看 time_conflict，
+        # 缺料行仍是 scheduled（只把原因写进 conflict_reason），排产结果不可信。
+        status = "conflict" if (time_conflict or shortage) else "scheduled"
+        reason = "；".join([*shortage, *notes])
         if time_conflict or shortage:
             conflict_count += 1
 

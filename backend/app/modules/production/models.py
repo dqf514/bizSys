@@ -9,7 +9,7 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Index, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.common.models import BaseModel
@@ -51,6 +51,11 @@ class ProdSchedule(BaseModel):
     """
 
     __tablename__ = "prd_schedule"
+    __table_args__ = (
+        # 冲突检测与产能看板都按 (resource_type, resource_id) + 时段过滤，
+        # 原来只有各自的单列索引。
+        Index("ix_prd_sched_res_time", "resource_type", "resource_id", "plan_start", "plan_end"),
+    )
 
     schedule_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="排程编号 SC...")
     plan_id: Mapped[int | None] = mapped_column(ForeignKey("prd_plan.id"), index=True)

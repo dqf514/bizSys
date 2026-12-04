@@ -61,14 +61,30 @@ def next_asset_no(db: Session, biz_type: str) -> str:
     """取资产域单号，自动跳过已被占用的号。
 
     编号计数器（sys_number_seq）在「一键清空」或管理员重置序列后可能落后于存量数据，
-    直接取号会撞唯一索引；这里逐个试探，直到拿到未被占用的号。
+    直接取号会撞唯一索引。
+
+    **P2**：旧实现是「最多 100 轮逐号试探」—— 每轮都要 `next_no()`（持 `sys_number_seq`
+    **行锁**）+ 一次唯一性 SELECT。计数器落后 ≥100 就直接抛 `ADMIN_NUMBER_CONFLICT`
+    （清库后重建 200 条数据就会踩到），而且 100 轮里前 99 轮全是白跑。
+
+    现在：先用**一条** `SELECT MAX(单号)` 把计数器一次性推到存量最大值，再取下一个号。
+    单号形如 `LJ202611210001`（前缀 + 日期位 + 流水），同一前缀下按字符串比较即可得到
+    最大流水（位数固定）；仍保留 3 轮试探兜底「同秒并发 / 手工插入」这类边角情况。
     """
-    from app.services.numbering import next_no
+    from app.services.numbering import current_head, next_no, sync_seq_to_existing
 
     model, col = _NO_SOURCES[biz_type]
-    for _ in range(100):
+    col_attr = getattr(model, col)
+    # 一次性把计数器推到存量最大值：一条 SELECT MAX 定位 + 一次计数器更新，
+    # 替代旧的「最多 100 轮逐号试探」（每轮都持 sys_number_seq 行锁 + 一次唯一性 SELECT）。
+    head = current_head(db, biz_type)
+    if head:
+        top = db.scalar(select(func.max(col_attr)).where(col_attr.like(f"{head}%")))
+        if top:
+            sync_seq_to_existing(db, biz_type, str(top))
+    for _ in range(3):
         no = next_no(db, biz_type)
-        taken = db.scalar(select(model.id).where(getattr(model, col) == no).limit(1))
+        taken = db.scalar(select(model.id).where(col_attr == no).limit(1))
         if taken is None:
             return no
     raise BizException(R.ADMIN_NUMBER_CONFLICT, f"单号生成失败（连续冲突）：{biz_type}")
@@ -292,28 +308,40 @@ def months_elapsed(purchase_date: date | None, period: str) -> int:
 def depreciation_amount(asset: FixedAsset, method: str, period: str) -> float:
     """本期折旧额。
 
-    - straight_line 平均年限法：(原值 - 残值) / 使用月数
-    - double_declining 双倍余额递减：净值 × 2 / 剩余使用月数
-    - sum_of_years 年数总和法：净值 × 剩余年限 / 年数总和
+    - straight_line 平均年限法：**(原值 - 残值) / 使用月数**（与累计无关，每月等额）
+    - double_declining 双倍余额递减：期初净值 × 2 / 剩余使用月数
+    - sum_of_years 年数总和法：(原值 - 残值) × 剩余年限 / 年数总和
+
+    历史上三种方法都把「可折旧基数」算成 `原值 - 残值 - 累计`，再除以使用月数：
+    那不是直线法，而是**几何级数衰减** —— 10 万 / 60 月 / 无残值首月 1666.67、
+    次月 1638.89……逐月递减，60 个月后只计提约 63%，剩余 36% 永不折旧。
+    年数总和法同病（基数不应含累计）；双倍余额递减的基数应为「原值 - 累计」，
+    不减残值。
     """
     original = float(asset.original_value or 0)
     salvage = original * float(asset.salvage_rate or 0)
     life = max(int(asset.useful_life_months or 0), 1)
     elapsed = months_elapsed(asset.purchase_date, period)
     accum = float(asset.accum_depreciation or 0)
-    depreciable = max(original - salvage - accum, 0.0)
-    if depreciable <= 0:
+    # 尚未计提的折旧空间（用于封顶，避免最后一期超提）
+    remaining_book = max(original - salvage - accum, 0.0)
+    if remaining_book <= 0:
         return 0.0
     if method == "double_declining":
+        # 双倍余额递减：基数是期初净值（原值 - 累计折旧），不减残值
+        net_book = max(original - accum, 0.0)
         remaining = max(life - elapsed, 1)
-        amount = depreciable * 2 / remaining
+        amount = net_book * 2 / remaining
     elif method == "sum_of_years":
+        # 年数总和法：基数固定为 (原值 - 残值)，与累计无关
+        base = max(original - salvage, 0.0)
         total = life * (life + 1) / 2
         remaining_years = max(life - elapsed, 1)
-        amount = depreciable * remaining_years / total
+        amount = base * remaining_years / total
     else:
-        amount = depreciable / life
-    return round(min(amount, depreciable), 2)
+        # 平均年限法：每月等额，与累计无关
+        amount = max(original - salvage, 0.0) / life
+    return round(min(amount, remaining_book), 2)
 
 
 def asset_net_value(asset: FixedAsset) -> float:
@@ -597,4 +625,86 @@ def accept_receipt(db: Session, r: Receipt, operator) -> str:
     r.update_by = getattr(operator, "id", 0) or 0
     r.update_time = datetime.now()
     db.flush()
+    # P2（L12）：按订单行累计合格量关闭采购订单。
+    # 结单逻辑原先只挂在**人工直通**端点（router.py::accept_receipt）上，审批通过路径
+    # （flow_handlers.on_receipt_approved / accept_receipt_pass_through）走的是本函数，
+    # 于是「走流程验收」永远不会结单 —— 采购订单永远停在 confirmed。
+    # 下沉到这里，两条路径共用同一段结单口径。
+    close_purchase_order_if_fulfilled(db, r)
     return r.status
+
+
+# ---------------- 采购订单结单（按验收累计量） ----------------
+
+
+def order_line_limits(po: PurchaseOrder) -> dict[tuple[str, object], float]:
+    """订单行的数量上限，按「存货 id」与「存货名称」两个口径各建一个桶。
+
+    P1-35：验收单行与订单行之间没有外键，只能双口径匹配 —— 两条口径都会参与
+    累计校验，任何一条超收都会被拦下。
+    """
+    limits: dict[tuple[str, object], float] = {}
+    for line in po.items or []:
+        if line.deleted:
+            continue
+        qty = float(line.quantity or 0)
+        if line.item_id:
+            limits[("id", line.item_id)] = limits.get(("id", line.item_id), 0.0) + qty
+        if line.item_name:
+            limits[("name", line.item_name)] = limits.get(("name", line.item_name), 0.0) + qty
+    return limits
+
+
+def accepted_qty_map(db: Session, po: PurchaseOrder, exclude_receipt_id: int | None = None) -> dict:
+    """该订单**已验收合格**的累计量（accepted / partial 状态的验收单）。"""
+    from app.modules.asset.models import ReceiptItem
+
+    stmt = (
+        select(ReceiptItem.item_id, ReceiptItem.item_name, func.coalesce(func.sum(ReceiptItem.qualified_qty), 0))
+        .join(Receipt, Receipt.id == ReceiptItem.receipt_id)
+        .where(
+            Receipt.order_id == po.id,
+            Receipt.deleted == 0,
+            Receipt.status.in_(("accepted", "partial")),
+            ReceiptItem.deleted == 0,
+        )
+        .group_by(ReceiptItem.item_id, ReceiptItem.item_name)
+    )
+    if exclude_receipt_id:
+        stmt = stmt.where(Receipt.id != exclude_receipt_id)
+    done: dict[tuple[str, object], float] = {}
+    for item_id, item_name, qty in db.execute(stmt).all():
+        qty = float(qty or 0)
+        if item_id:
+            done[("id", item_id)] = done.get(("id", item_id), 0.0) + qty
+        if item_name:
+            done[("name", item_name)] = done.get(("name", item_name), 0.0) + qty
+    return done
+
+
+def maybe_close_purchase_order(db: Session, po: PurchaseOrder) -> bool:
+    """订单全部行累计合格量达到订单量 → 置为 closed（未收齐保持 confirmed，可继续验收）。"""
+    if po.status != "confirmed":
+        return False
+    limits = order_line_limits(po)
+    if not limits:
+        return False
+    done = accepted_qty_map(db, po)
+    if any(round(done.get(key, 0.0), 2) + 0.0001 < round(limit, 2) for key, limit in limits.items()):
+        return False
+    po.status = "closed"
+    po.version = (po.version or 0) + 1
+    po.update_time = datetime.now()
+    db.flush()
+    return True
+
+
+def close_purchase_order_if_fulfilled(db: Session, receipt: Receipt) -> bool:
+    """验收单落库后，按其来源订单尝试结单（无来源订单 / 订单已删 → 跳过）。"""
+    if not receipt.order_id:
+        return False
+    po = db.get(PurchaseOrder, receipt.order_id)
+    if po is None or po.deleted:
+        return False
+    db.flush()  # 本单的 qualified_qty / status 要先落库，累计量查询才看得到
+    return maybe_close_purchase_order(db, po)

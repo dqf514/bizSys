@@ -179,6 +179,22 @@ def _load_equipment_rows(db: Session) -> dict[int, Any]:
         return {}
 
 
+def _load_equipment_one(db: Session, equipment_id: int) -> Any | None:
+    """按 id 读一行设备台账。表未建 / 查询失败时返回 None（不抛错，同 `_load_equipment_rows`）。"""
+    model = _equipment_model()
+    if model is None:
+        return None
+    deleted_col = getattr(model, "deleted", None)
+    try:
+        with db.begin_nested():
+            stmt = select(model).where(model.id == equipment_id)
+            if deleted_col is not None:
+                stmt = stmt.where(deleted_col == 0)
+            return db.scalar(stmt)
+    except Exception:
+        return None
+
+
 def _availability_factor(status: str) -> float:
     """设备可用系数：维护 / 故障按 50%，报废不计。"""
     if status in ("maintenance", "fault"):
@@ -238,7 +254,7 @@ def _hours(row: ProdSchedule) -> float:
 
 def _match_entry(
     row: ProdSchedule,
-    ledger: dict[int, Any],
+    ledger: dict[int, dict],
     by_no: dict[str, dict],
     by_name: dict[str, dict],
     pseudo: dict[tuple, dict],
@@ -246,17 +262,24 @@ def _match_entry(
     """把一条排程行定位到设备条目；台账里找不到时按排程行自身建「未登记设备」条目。
 
     匹配优先级（**编号 > 名称 > id**）：排程行的 `resource_id` 没有到台账的外键约束，
-    直接按 id 关联可能误配，所以只有在排程行**没有给出编号**时才用 id 兜底；
-    给了编号但台账里查不到，说明该编号未登记 —— 按「未登记设备」处理（不猜 id）。
+    直接按 id 关联可能误配，所以只有在排程行**没有给出编号**时才用名称 / id 兜底。
+
+    **P2 修正**：旧实现在「给了编号但 `by_no` 查不到」时仍会 **fall through 到按名称匹配**
+    —— 与本文件顶部口径（第 7 条：「给了编号但台账查不到 → 按未登记设备处理，不按 id 猜」）
+    自相矛盾，结果是把工时误记到**同名**的另一台台账设备上。现在给了编号就只认编号。
     """
     code = (row.resource_code or "").strip()
     name = (row.resource_name or "").strip()
-    if code and code in by_no:
-        return by_no[code]
-    if name and name in by_name:
-        return by_name[name]
-    if not code and row.resource_id is not None and row.resource_id in ledger:
-        return ledger[row.resource_id]
+    if code:
+        entry = by_no.get(code)
+        if entry is not None:
+            return entry
+        # 给了编号却查不到台账 → 视为未登记设备，不再按名称 / id 猜
+    else:
+        if name and name in by_name:
+            return by_name[name]
+        if row.resource_id is not None and row.resource_id in ledger:
+            return ledger[row.resource_id]
     key = ("id", row.resource_id) if row.resource_id is not None else ("name", name)
     entry = pseudo.get(key)
     if entry is None:
@@ -356,20 +379,55 @@ def _build_board(
 
     pseudo: dict[tuple, dict] = {}
     conflict_rows: list[tuple[ProdSchedule, dict]] = []
+
+    # ---------------- 趋势桶（与设备聚合**同一次遍历**，P2） ----------------
+    # 旧实现把 `rows` 遍历两遍（设备聚合一遍、趋势一遍）。这里一次循环同时喂两边。
+    by_week = days > 31
+    buckets = _bucket_plan(date_from, date_to, by_week)
+    trend_map: dict[str, dict] = {}
+    for key, eff_start, eff_end in buckets:
+        span = (eff_end - eff_start).days + 1
+        trend_map[key.isoformat()] = {
+            "bucket": key.isoformat(),
+            "scheduleHours": 0.0,
+            "availableHours": 0.0,  # 过滤后再按 daily_factor 回填
+            "span": span,
+            "utilization": 0.0,
+            "scheduleCount": 0,
+            "conflictCount": 0,
+        }
+
     for row in rows:
         entry = _match_entry(row, ledger_by_id, by_no, by_name, pseudo)
-        if row.status == CONFLICT_STATUS:
+        is_conflict = row.status == CONFLICT_STATUS
+        if is_conflict:
             entry["conflictCount"] += 1
             conflict_rows.append((row, entry))
-            continue
-        entry["scheduleHours"] += _hours(row)
-        entry["scheduleCount"] += 1
-        if row.task_id:
-            entry["tasks"].add(("id", row.task_id))
-        elif row.task_no:
-            entry["tasks"].add(("no", row.task_no))
-        if row.plan_end and (entry["lastEnd"] is None or row.plan_end > entry["lastEnd"]):
-            entry["lastEnd"] = row.plan_end
+        else:
+            entry["scheduleHours"] += _hours(row)
+            entry["scheduleCount"] += 1
+            if row.task_id:
+                entry["tasks"].add(("id", row.task_id))
+            elif row.task_no:
+                entry["tasks"].add(("no", row.task_no))
+            if row.plan_end and (entry["lastEnd"] is None or row.plan_end > entry["lastEnd"]):
+                entry["lastEnd"] = row.plan_end
+
+        # —— 同一次循环里累计趋势 ——
+        if row.plan_start:
+            row_date = row.plan_start.date()
+            bucket_key = (
+                (row_date - timedelta(days=row_date.weekday())).isoformat()
+                if by_week
+                else row_date.isoformat()
+            )
+            bucket = trend_map.get(bucket_key)
+            if bucket is not None:
+                if is_conflict:
+                    bucket["conflictCount"] += 1
+                else:
+                    bucket["scheduleHours"] += _hours(row)
+                    bucket["scheduleCount"] += 1
 
     entries.extend(pseudo.values())
 
@@ -453,40 +511,11 @@ def _build_board(
         )
     workshop_list = sorted(by_workshop.values(), key=lambda b: b["utilization"], reverse=True)
 
-    # ---------------- 趋势 ----------------
-    by_week = days > 31
+    # ---------------- 趋势（已在上面的单次遍历里累计完） ----------------
     daily_factor = sum(e["factor"] for e in entries)
-    buckets = _bucket_plan(date_from, date_to, by_week)
-    trend_map: dict[str, dict] = {}
-    for key, eff_start, eff_end in buckets:
-        span = (eff_end - eff_start).days + 1
-        trend_map[key.isoformat()] = {
-            "bucket": key.isoformat(),
-            "scheduleHours": 0.0,
-            "availableHours": _round(span * 24 * daily_factor),
-            "utilization": 0.0,
-            "scheduleCount": 0,
-            "conflictCount": 0,
-        }
-    for row in rows:
-        if not row.plan_start:
-            continue
-        row_date = row.plan_start.date()
-        key = row_date.isoformat()
-        if not by_week:
-            bucket_key = key
-        else:
-            bucket_key = (row_date - timedelta(days=row_date.weekday())).isoformat()
-        bucket = trend_map.get(bucket_key)
-        if bucket is None:
-            continue
-        if row.status == CONFLICT_STATUS:
-            bucket["conflictCount"] += 1
-            continue
-        bucket["scheduleHours"] += _hours(row)
-        bucket["scheduleCount"] += 1
     trend = []
     for item in trend_map.values():
+        item["availableHours"] = _round(item.pop("span") * 24 * daily_factor)
         item["scheduleHours"] = _round(item["scheduleHours"])
         item["utilization"] = (
             _round(item["scheduleHours"] / item["availableHours"] * 100)
@@ -559,40 +588,25 @@ def capacity_equipment(
     user: User = Depends(require_perm("production:capacity:list")),
     db: Session = Depends(get_db),
 ):
-    """单设备下钻：设备指标 + 期间排程明细 + 每日利用率曲线。"""
+    """单设备下钻：设备指标 + 期间排程明细 + 每日利用率曲线。
+
+    **P2 性能**：旧实现先 `_build_board(db, frm, to, None, None)` —— 为了拿一台设备的指标，
+    把**整段区间的全部排程行 + 整张 `ast_equipment`** 全量载入并聚合一遍（下钻一次 =
+    重建整个看板）。现在只按 `equipment_id` 取一行台账 + 该设备的排程行。
+
+    口径变化（更自洽）：设备指标与 `schedules` 明细**同源**（都按 `resource_id`），
+    旧实现里两者可能不一致（指标来自按编号/名称匹配的看板，明细按 id 查）。
+    """
     today = date.today()
     to = date_to or today
     frm = date_from or (to - timedelta(days=DEFAULT_PERIOD_DAYS - 1))
     if frm > to:
         frm, to = to, frm
+    days = max(1, (to - frm).days + 1)
 
-    board = _build_board(db, frm, to, None, None)
-    target = next((o for o in board["equipment"] if o["equipmentId"] == equipment_id), None)
-    if target is None:
-        # 设备明细表最多返回 100 条，超出部分仍允许下钻
-        ledger = _load_equipment_rows(db)
-        eq = ledger.get(equipment_id)
-        if eq is None:
-            raise BizException(PRODUCTION_CAPACITY_NOT_FOUND, "设备不存在或不在统计范围内")
-        target = {
-            "equipmentId": eq.id,
-            "equipmentNo": getattr(eq, "equipment_no", "") or "",
-            "equipmentName": getattr(eq, "name", "") or "",
-            "category": getattr(eq, "category", "other") or "other",
-            "categoryText": _text(CATEGORY_CN, getattr(eq, "category", "other") or "other"),
-            "workshop": getattr(eq, "workshop", "") or "",
-            "status": getattr(eq, "status", "idle") or "idle",
-            "statusText": _text(EQUIPMENT_STATUS_CN, getattr(eq, "status", "idle") or "idle"),
-            "scheduleHours": 0.0,
-            "availableHours": 0.0,
-            "utilization": 0.0,
-            "scheduleCount": 0,
-            "conflictCount": 0,
-            "taskCount": 0,
-            "runHours": _round(_f(getattr(eq, "run_hours", 0))),
-            "lastScheduleEnd": "",
-            "overloaded": False,
-        }
+    eq = _load_equipment_one(db, equipment_id)
+    if eq is None:
+        raise BizException(PRODUCTION_CAPACITY_NOT_FOUND, "设备不存在或不在统计范围内")
 
     start_dt = datetime.combine(frm, datetime.min.time())
     end_dt = datetime.combine(to, datetime.max.time())
@@ -610,6 +624,30 @@ def capacity_equipment(
             .order_by(ProdSchedule.plan_start, ProdSchedule.id)
         ).all()
     )
+
+    entry = _new_entry(
+        eq.id,
+        getattr(eq, "equipment_no", "") or "",
+        getattr(eq, "name", "") or "",
+        getattr(eq, "category", "other") or "other",
+        getattr(eq, "workshop", "") or "",
+        getattr(eq, "status", "idle") or "idle",
+        _f(getattr(eq, "run_hours", 0)),
+    )
+    for r in rows:
+        if r.status == CONFLICT_STATUS:
+            entry["conflictCount"] += 1
+            continue
+        entry["scheduleHours"] += _hours(r)
+        entry["scheduleCount"] += 1
+        if r.task_id:
+            entry["tasks"].add(("id", r.task_id))
+        elif r.task_no:
+            entry["tasks"].add(("no", r.task_no))
+        if r.plan_end and (entry["lastEnd"] is None or r.plan_end > entry["lastEnd"]):
+            entry["lastEnd"] = r.plan_end
+    target = _entry_out(entry, days)
+
     schedules = [
         {
             "id": r.id,

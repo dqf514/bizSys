@@ -29,6 +29,10 @@ from app.services.numbering import next_no
 
 router = APIRouter(prefix="/production", tags=["production"], route_class=EnvelopeRoute)
 
+# P1-42：排程行状态白名单 —— 编辑接口只允许在这几个状态之间切换；
+# published / confirmed / done 必须走 /plans/{id}/publish 与 /schedules/{id}/confirm。
+SCHEDULE_EDITABLE_STATUSES = ("scheduled", "conflict", "cancelled")
+
 PLAN_STATUS_CN = {
     "draft": "草稿",
     "published": "已发布",
@@ -139,15 +143,15 @@ def _schedule_out(s: ProdSchedule) -> dict:
     }
 
 
-def _load_plan(db: Session, pid: int) -> ProdPlan:
-    plan = db.get(ProdPlan, pid)
+def _load_plan(db: Session, pid: int, lock: bool = False) -> ProdPlan:
+    plan = db.get(ProdPlan, pid, with_for_update=True) if lock else db.get(ProdPlan, pid)
     if not plan or plan.deleted:
         raise BizException(R.PRODUCTION_PLAN_NOT_FOUND)
     return plan
 
 
-def _load_schedule(db: Session, sid: int) -> ProdSchedule:
-    row = db.get(ProdSchedule, sid)
+def _load_schedule(db: Session, sid: int, lock: bool = False) -> ProdSchedule:
+    row = db.get(ProdSchedule, sid, with_for_update=True) if lock else db.get(ProdSchedule, sid)
     if not row or row.deleted:
         raise BizException(R.PRODUCTION_SCHEDULE_NOT_FOUND)
     return row
@@ -326,25 +330,34 @@ def publish_plan(
     db: Session = Depends(get_db),
 ):
     """发布方案：二次校验资源时段冲突，通过后占用资源并回写任务排期。"""
-    plan = _load_plan(db, pid)
+    plan = _load_plan(db, pid, lock=True)
     if plan.status not in ("draft", "published"):
         raise BizException(R.PRODUCTION_INVALID_STATE, "当前方案状态不允许发布")
+    # P1-42：发布是 SELECT-then-UPDATE —— 两个方案并发各自通过 detect_conflicts 后
+    # 会同时写 published，同设备时段重叠。这里按 id 顺序锁住全部未删除排程行（检测与
+    # 写入之间的互斥靠行锁 + InnoDB 间隙锁），并对本方案行加锁，避免死锁用固定加锁顺序。
+    db.execute(
+        select(ProdSchedule.id).where(ProdSchedule.deleted == 0).order_by(ProdSchedule.id).with_for_update()
+    ).all()
     rows = list(
         db.scalars(
             select(ProdSchedule)
             .where(ProdSchedule.plan_id == pid, ProdSchedule.deleted == 0)
             .order_by(ProdSchedule.seq, ProdSchedule.id)
+            .with_for_update()
         ).all()
     )
     if not rows:
         raise BizException(R.PRODUCTION_INVALID_STATE, "方案内没有排程行")
     others = list(
         db.scalars(
-            select(ProdSchedule).where(
+            select(ProdSchedule)
+            .where(
                 ProdSchedule.deleted == 0,
                 ProdSchedule.status.in_(("published", "confirmed")),
                 ProdSchedule.plan_id != pid,
             )
+            .with_for_update()
         ).all()
     )
     problems = svc.detect_conflicts(rows + others)
@@ -484,7 +497,7 @@ def update_schedule(
     db: Session = Depends(get_db),
 ):
     """人工调整排程行（资源 / 时间 / 数量）。调整后置 source=manual。"""
-    row = _load_schedule(db, sid)
+    row = _load_schedule(db, sid, lock=True)
     if row.status == "confirmed":
         raise BizException(R.PRODUCTION_INVALID_STATE, "已确认的排程行不可修改")
     if body.version is not None and body.version != row.version:
@@ -508,14 +521,36 @@ def update_schedule(
     if body.plan_start and body.plan_end and body.plan_end <= body.plan_start:
         raise BizException(R.GENERIC_PARAM, "计划结束时间必须晚于开始时间")
     if body.status:
+        # P1-42：状态白名单 —— 编辑接口不得直接把草稿行置成 published/confirmed/done
+        # （那是 /plans/{id}/publish 与 /schedules/{id}/confirm 的职责）
+        if body.status not in SCHEDULE_EDITABLE_STATUSES:
+            raise BizException(
+                R.PRODUCTION_INVALID_STATE,
+                f"排程行状态不允许通过编辑设置为「{body.status}」（仅 {list(SCHEDULE_EDITABLE_STATUSES)}）",
+            )
         row.status = body.status
     if body.remark:
         row.remark = body.remark
     row.source = "manual"
-    row.conflict_reason = ""
     if row.plan_start and row.plan_end:
         row.duration_hours = round((row.plan_end - row.plan_start).total_seconds() / 3600, 2)
     db.flush()
+    # P1-42：已发布的行改期/改资源后必须重跑冲突检测；conflict_reason 不再无条件清空
+    problems: list[str] = []
+    if row.status in ("published", "confirmed"):
+        others = list(
+            db.scalars(
+                select(ProdSchedule).where(
+                    ProdSchedule.deleted == 0,
+                    ProdSchedule.status.in_(("published", "confirmed")),
+                    ProdSchedule.id != row.id,
+                )
+            ).all()
+        )
+        problems = svc.detect_conflicts([row] + others)
+    row.conflict_reason = "；".join(problems[:5]) if problems else ""
+    if problems:
+        raise BizException(R.PRODUCTION_SCHEDULE_CONFLICT, "；".join(problems[:5]))
     audit(
         db, user_id=current.id, module="production", action="schedule_update",
         biz_type="prod_schedule", biz_id=row.id, detail={"scheduleNo": row.schedule_no},

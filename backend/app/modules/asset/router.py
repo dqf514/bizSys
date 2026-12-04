@@ -8,7 +8,7 @@ from datetime import date, datetime
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.common import recycle
@@ -387,6 +387,17 @@ def get_warehouse(
     return data
 
 
+def _release_unique_code(obj, field: str, max_len: int) -> None:
+    """软删后把物理唯一键改成 ``#del{id}`` 让位（P1-37）。
+
+    资产域 12 个唯一列都是**物理唯一索引**（不含 `deleted`），应用层查重却按「未删」判定 ——
+    不让位的话「软删 → 重建同编码」必 500。恢复时由 ``restore_fields`` 回填原值。
+    """
+    origin = getattr(obj, field, "") or ""
+    suffix = f"#del{obj.id}"
+    setattr(obj, field, f"{origin[: max(1, max_len - len(suffix))]}{suffix}")
+
+
 @router.post("/warehouses", status_code=201)
 def create_warehouse(
     body: S.WarehouseIn,
@@ -474,7 +485,18 @@ def delete_warehouse(
     ) or 0
     if loc_count:
         raise BizException(R.ASSET_INVALID_STATE, "仓库下仍有库位，请先删除库位")
-    recycle.soft_delete(db, Warehouse, w, user=current, module="asset", resource="Warehouse")
+    recycle.soft_delete(
+        db,
+        Warehouse,
+        w,
+        user=current,
+        module="asset",
+        resource="Warehouse",
+        restore_fields={"code": w.code},
+    )
+    # P1-37：code 有**物理唯一索引**（不含 deleted），而应用层查重只看 deleted==0 ——
+    # 不让位的话软删后重建同编码会直接撞唯一索引 500。恢复时由 restore_fields 回填原码。
+    _release_unique_code(w, "code", 32)
     w.update_time = datetime.now()
     audit(
         db, user_id=current.id, module="asset", action="warehouse_delete",
@@ -717,6 +739,65 @@ def _item_out_full(db: Session, item: Item) -> dict:
     return _item_out(item, db, stock_map.get(item.id, 0.0), warn_map.get(item.id, {}))
 
 
+def _item_ledger_subquery():
+    """每个存货的现存数量与最近出入库时间（按 item_id 聚合的派生表）。"""
+    return (
+        select(
+            StockLedger.item_id.label("item_id"),
+            func.coalesce(
+                func.sum(
+                    case((StockLedger.direction == "in", StockLedger.quantity), else_=-StockLedger.quantity)
+                ),
+                0,
+            ).label("qty"),
+            func.max(StockLedger.happen_at).label("last_move"),
+        )
+        .where(StockLedger.deleted == 0, StockLedger.item_id.isnot(None))
+        .group_by(StockLedger.item_id)
+        .subquery()
+    )
+
+
+def _item_alert_exprs(ledger):
+    """由流水派生表推出的预警表达式 —— 与 ``svc.item_warning_map`` / ``_item_out`` 同口径。
+
+    P1-38：预警维度（低库存 / 呆滞分级 / 呆滞 / 全部预警）原先是**分页后内存过滤**，
+    ``total`` 被改成当前页过滤后的条数（呆滞页签显示 12 条、列表却「共 3 条」且翻页
+    拿不到其余 9 条）。这里把同一套判定下推成 SQL 条件，total 与分页都正确，
+    顺带不再为筛选而全表载入存货。
+    """
+    qty = func.coalesce(ledger.c.qty, 0)
+    base = func.coalesce(ledger.c.last_move, Item.create_time)
+    idle = func.datediff(func.curdate(), func.date(base))
+    threshold = Item.stagnant_days
+    level = case(
+        (threshold <= 0, "normal"),
+        (idle < threshold, "normal"),
+        (idle < threshold * 2, "slow"),
+        (idle < threshold * 3, "stagnant"),
+        else_="dead",
+    )
+    low_stock = and_(Item.safety_stock > 0, qty < Item.safety_stock)
+    stagnant = and_(level != "normal", qty > 0)
+    return qty, level, low_stock, stagnant
+
+
+def _item_alert_where(ledger, query_params) -> list:
+    """把预警筛选翻译成 SQL 条件（列表用；导出仍走内存过滤，两端口径一致）。"""
+    _qty, level, low_stock, stagnant = _item_alert_exprs(ledger)
+    conds: list = []
+    if (query_params.get("filters[low_stock]") or "") == "1":
+        conds.append(low_stock)
+    lvl = query_params.get("filters[stagnant_level]")
+    if lvl:
+        conds.append(level == lvl)
+    if (query_params.get("filters[stagnant]") or "") == "1":
+        conds.append(stagnant)
+    if (query_params.get("filters[warning]") or "") == "1":
+        conds.append(or_(low_stock, stagnant))
+    return conds
+
+
 def _apply_item_alert_filters(items: list[dict], query_params) -> list[dict]:
     """预警维度的后置筛选（低库存 / 呆滞分级 / 呆滞 / 全部预警）。
 
@@ -743,8 +824,9 @@ def list_items(
     user: User = Depends(require_any_perm("asset:item:list", "asset:material:list")),
     db: Session = Depends(get_db),
 ):
+    ledger = _item_ledger_subquery()
     stmt, total = apply_list_filters(
-        select(Item),
+        select(Item).outerjoin(ledger, ledger.c.item_id == Item.id),
         Item,
         request.query_params,
         db,
@@ -753,14 +835,12 @@ def list_items(
         filter_cols={"status", "category", "supplier_id", "dept_id", "default_warehouse_id"},
         range_cols={"create_time"},
         sort_cols={"update_time", "create_time", "id", "code", "name", "unit_price", "status"},
+        extra_where=_item_alert_where(ledger, request.query_params),
     )
     rows = list(db.scalars(stmt).all())
     stock_map = svc.item_stock_map(db, [i.id for i in rows])
     warn_map = svc.item_warning_map(db, rows, stock_map)
     items = [_item_out(i, db, stock_map.get(i.id, 0.0), warn_map.get(i.id, {})) for i in rows]
-    items = _apply_item_alert_filters(items, request.query_params)
-    if len(items) != len(rows):
-        total = len(items)
     return {"items": items, "total": total, "page": page, "size": size}
 
 
@@ -771,24 +851,25 @@ def item_counts(
 ):
     """存货计数 + 预警计数（低于安全库存 / 呆滞）。"""
     data = _counts(db, Item, ("enabled", "disabled"))
-    rows = list(db.scalars(select(Item).where(Item.deleted == 0)).all())
-    stock_map = svc.item_stock_map(db, [i.id for i in rows])
-    warn_map = svc.item_warning_map(db, rows, stock_map)
-    low = 0
-    stagnant = 0
-    amount = 0.0
-    for item in rows:
-        qty = float(stock_map.get(item.id, 0.0))
-        if float(item.safety_stock or 0) > 0 and qty < float(item.safety_stock or 0):
-            low += 1
-        warn = warn_map.get(item.id, {})
-        if warn.get("stagnant"):
-            stagnant += 1
-            amount += float(warn.get("stagnantAmount", 0))
+    ledger = _item_ledger_subquery()
+    qty, _level, low_stock, stagnant = _item_alert_exprs(ledger)
+    low, stagnant_n, amount = db.execute(
+        select(
+            func.coalesce(func.sum(case((low_stock, 1), else_=0)), 0),
+            func.coalesce(func.sum(case((stagnant, 1), else_=0)), 0),
+            func.coalesce(func.sum(case((stagnant, qty * Item.unit_price), else_=0)), 0),
+        )
+        .select_from(Item)
+        .outerjoin(ledger, ledger.c.item_id == Item.id)
+        .where(Item.deleted == 0)
+    ).one()
+    low = int(low or 0)
+    stagnant_n = int(stagnant_n or 0)
+    amount = float(amount or 0)
     data["lowStock"] = low
-    data["stagnant"] = stagnant
+    data["stagnant"] = stagnant_n
     data["stagnantAmount"] = round(amount, 2)
-    data["warning"] = low + stagnant
+    data["warning"] = low + stagnant_n
     return data
 
 
@@ -920,7 +1001,11 @@ def delete_item(
     stock = svc.item_stock(db, iid)
     if stock != 0:
         raise BizException(R.ASSET_INVALID_STATE, "该存货仍有库存，不能删除")
-    recycle.soft_delete(db, Item, item, user=current, module="asset", resource="Item")
+    recycle.soft_delete(
+        db, Item, item, user=current, module="asset", resource="Item", restore_fields={"code": item.code}
+    )
+    # P1-37：存货编码有物理唯一索引，软删后让位（见 _release_unique_code）
+    _release_unique_code(item, "code", 32)
     item.update_time = datetime.now()
     audit(
         db, user_id=current.id, module="asset", action="item_delete",
@@ -1339,6 +1424,38 @@ def get_receipt(
     return _receipt_out(r)
 
 
+def _line_bucket(line) -> list[tuple[str, object]]:
+    return ([("id", line.item_id)] if line.item_id else []) + ([("name", line.item_name)] if line.item_name else [])
+
+
+def _assert_not_over_received(db: Session, po: PurchaseOrder, receipt: Receipt | None = None) -> None:
+    """累计验收量（含本单）不得超过订单量。
+
+    结单口径（`order_line_limits` / `accepted_qty_map` / `maybe_close_purchase_order`）
+    已下沉到 `asset/service.py`，人工直通与审批通过两条路径共用 —— 见 L12。
+    """
+    limits = svc.order_line_limits(po)
+    if not limits:
+        return
+    done = svc.accepted_qty_map(db, po, exclude_receipt_id=receipt.id if receipt is not None and receipt.id else None)
+    pending: dict[tuple[str, object], float] = {}
+    if receipt is not None:
+        for line in receipt.items or []:
+            if line.deleted:
+                continue
+            qty = float(line.qualified_qty or 0)
+            for key in _line_bucket(line):
+                pending[key] = pending.get(key, 0.0) + qty
+    for key, limit in limits.items():
+        total = round(done.get(key, 0.0) + pending.get(key, 0.0), 2)
+        if total > round(limit, 2) + 0.0001:
+            label = f"存货ID {key[1]}" if key[0] == "id" else f"存货「{key[1]}」"
+            raise BizException(
+                R.ASSET_INVALID_STATE,
+                f"累计验收量超过订单量（{label}：累计 {total} > 订单 {round(limit, 2)}）",
+            )
+
+
 @router.post("/receipts", status_code=201)
 def create_receipt(
     body: S.ReceiptIn,
@@ -1346,7 +1463,7 @@ def create_receipt(
     db: Session = Depends(get_db),
 ):
     order_no = ""
-    order_status = ""
+    po: PurchaseOrder | None = None
     if body.order_id:
         po = db.get(PurchaseOrder, body.order_id)
         if not po or po.deleted:
@@ -1354,7 +1471,6 @@ def create_receipt(
         if po.status == "draft":
             raise BizException(R.ASSET_INVALID_STATE, "采购订单尚未确认，不能验收")
         order_no = po.order_no
-        order_status = po.status
     warehouse_id, warehouse_name = svc.load_warehouse(db, body.warehouse_id)
     supplier_name = svc.load_supplier_name(db, body.supplier_id)
     r = Receipt(
@@ -1394,9 +1510,10 @@ def create_receipt(
         )
     db.add(r)
     db.flush()
-    if order_status == "confirmed":
-        po.status = "closed"
-        po.update_time = datetime.now()
+    # P1-35：建草稿验收单**不再**关闭采购订单（原实现会让删掉草稿单后订单永久 closed），
+    # 结单改由 accept_receipt / 审批通过钩子在「全部行收齐」时触发；同时此处先做一次超收预检。
+    if po is not None:
+        _assert_not_over_received(db, po, r)
     audit(
         db, user_id=current.id, module="asset", action="receipt_create",
         biz_type="receipt", biz_id=r.id,
@@ -1448,6 +1565,10 @@ def update_receipt(
                 remark=it.remark,
             )
         )
+    if r.order_id:
+        po = db.get(PurchaseOrder, r.order_id)
+        if po is not None and not po.deleted:
+            _assert_not_over_received(db, po, r)
     r.version += 1
     r.update_by = current.id
     r.update_time = datetime.now()
@@ -1489,6 +1610,10 @@ def submit_receipt(
     r = db.get(Receipt, rid, with_for_update=True)
     if not r or r.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    # P1-35：提交审批前复检累计验收量（直通口径下提交即验收，必须在写流水前拦住超收）
+    po = db.get(PurchaseOrder, r.order_id) if r.order_id else None
+    if po is not None and not po.deleted:
+        _assert_not_over_received(db, po, r)
     instance, _row = registry.submit_flow(
         db,
         "asset_receipt",
@@ -1530,7 +1655,11 @@ def accept_receipt(
         raise BizException(R.GENERIC_NOT_FOUND)
     registry.require_manual(db, "asset_receipt")
     svc.check_editable(r.status, ("draft",), "仅草稿验收单可确认")
+    po = db.get(PurchaseOrder, r.order_id) if r.order_id else None
+    if po is not None and not po.deleted:
+        _assert_not_over_received(db, po, r)
     status = svc.accept_receipt(db, r, current)
+    # 结单已下沉到 `svc.accept_receipt`（L12）—— 人工直通与审批通过两条路径共用
     audit(
         db, user_id=current.id, module="asset", action="receipt_accept",
         biz_type="receipt", biz_id=rid, detail={"receiptNo": r.receipt_no, "status": status},
@@ -1654,6 +1783,32 @@ def get_ledger_row(
     return _ledger_out(row)
 
 
+def _stock_available(
+    db: Session,
+    item_id: int | None,
+    loc_id: int | None,
+    exclude: StockLedger | None = None,
+) -> float:
+    """可用库存（流水净额），可排除一条尚未 flush 的流水行（update 场景）。
+
+    P1-34：`svc.location_stock` / `svc.item_stock` 走的是 SQL 聚合，看不到本会话里
+    尚未 flush 的改动；`update_ledger` 要先扣掉「本行旧贡献」再判新值，否则把一条
+    in 流水改成 out、或把数量调大，就能把 `Location.qty_on_hand` 改负。
+    """
+    if loc_id:
+        base = svc.location_stock(db, loc_id)
+        same_scope = exclude is not None and exclude.location_id == loc_id
+    elif item_id:
+        base = svc.item_stock(db, item_id)
+        same_scope = exclude is not None and exclude.item_id == item_id
+    else:
+        return 0.0
+    if same_scope and not exclude.deleted:
+        qty = float(exclude.quantity or 0)
+        base -= qty if exclude.direction == "in" else -qty
+    return round(base, 2)
+
+
 @router.post("/ledger", status_code=201)
 def create_ledger(
     body: S.LedgerIn,
@@ -1669,7 +1824,7 @@ def create_ledger(
     if loc_id and not warehouse_id:
         warehouse_id, warehouse_name = svc.load_warehouse(db, loc_warehouse)
     if body.direction == "out":
-        stock = svc.location_stock(db, loc_id) if loc_id else svc.item_stock(db, item_id)
+        stock = _stock_available(db, item_id, loc_id)
         if stock < float(body.quantity):
             raise BizException(R.ASSET_STOCK_NOT_ENOUGH, "出库数量超过可用库存")
     row = svc.write_ledger(
@@ -1712,7 +1867,7 @@ def update_ledger(
     current: User = Depends(require_perm("asset:ledger:edit")),
     db: Session = Depends(get_db),
 ):
-    row = db.get(StockLedger, lid)
+    row = db.get(StockLedger, lid, with_for_update=True)
     if not row or row.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     if (row.biz_type or "manual") != "manual":
@@ -1726,6 +1881,12 @@ def update_ledger(
     old_qty = float(row.quantity or 0)
     old_dir = row.direction
     old_loc_id = row.location_id
+    # P1-34：编辑流水同样要过库存守卫（先扣掉本行旧贡献再判新值），
+    # 否则把 in 改成 out / 调大数量即可把 Location.qty_on_hand 改负。
+    if body.direction == "out":
+        stock = _stock_available(db, item_id, loc_id, exclude=row)
+        if stock < float(body.quantity):
+            raise BizException(R.ASSET_STOCK_NOT_ENOUGH, "出库数量超过可用库存")
     row.direction = body.direction
     row.item_id = item_id
     row.item_code = item_code
@@ -1763,11 +1924,19 @@ def delete_ledger(
     current: User = Depends(require_perm("asset:ledger:delete")),
     db: Session = Depends(get_db),
 ):
-    row = db.get(StockLedger, lid)
+    row = db.get(StockLedger, lid, with_for_update=True)
     if not row or row.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     if (row.biz_type or "manual") != "manual":
         raise BizException(R.ASSET_INVALID_STATE, "系统单据产生的流水不可删除")
+    # P1-34 配套：删掉一条入库流水等于把库存改小，同样不能把在库数改负
+    if row.direction == "in":
+        avail = _stock_available(db, row.item_id, row.location_id, exclude=row)
+        if avail < 0:
+            raise BizException(
+                R.ASSET_STOCK_NOT_ENOUGH,
+                f"删除该入库流水会导致库存为负（当前可用 {avail}）",
+            )
     svc.apply_location_stock(
         db, row.location_id, -(float(row.quantity or 0) if row.direction == "in" else -float(row.quantity or 0))
     )
@@ -1915,8 +2084,10 @@ def create_count(
     for it in body.items:
         item_id, item_code, item_name, unit, price = svc.load_item(db, it.item_id)
         loc_id, loc_code, _, _ = svc.load_location(db, it.location_id)
-        book = float(it.book_qty)
+        # P1-36：账面数量**一律由服务端实时取**，忽略入参（前端传的值只用于显示差异提示）。
+        # 否则传 book_qty=0 / actual_qty=100 即可凭空盘盈 100 入库。
         actual = float(it.actual_qty)
+        book = _stock_available(db, item_id, loc_id)
         c.items.append(
             StockCountItem(
                 item_id=item_id,
@@ -1935,6 +2106,7 @@ def create_count(
         )
     db.add(c)
     db.flush()
+    c.diff_count = len([i for i in (c.items or []) if float(i.diff_qty or 0) != 0])
     audit(
         db, user_id=current.id, module="asset", action="count_create",
         biz_type="stock_count", biz_id=c.id,
@@ -1968,8 +2140,9 @@ def update_count(
     for it in body.items:
         item_id, item_code, item_name, unit, price = svc.load_item(db, it.item_id)
         loc_id, loc_code, _, _ = svc.load_location(db, it.location_id)
-        book = float(it.book_qty)
+        # P1-36：账面数量一律服务端实时取（见 create_count）
         actual = float(it.actual_qty)
+        book = _stock_available(db, item_id, loc_id)
         diff = round(actual - book, 2)
         if diff != 0:
             diff_count += 1
@@ -2058,6 +2231,14 @@ def finish_count(
         diff = float(line.diff_qty or 0)
         if diff == 0:
             continue
+        if diff < 0:
+            # P1-36 配套：盘亏不得把库位/存货在库数写成负数
+            avail = _stock_available(db, line.item_id, line.location_id)
+            if avail < abs(diff):
+                raise BizException(
+                    R.ASSET_STOCK_NOT_ENOUGH,
+                    f"盘亏数量超过可用库存（{line.item_name}：可用 {avail} < 盘亏 {abs(diff)}）",
+                )
         svc.write_ledger(
             db,
             direction="in" if diff > 0 else "out",
@@ -2293,7 +2474,17 @@ def delete_prototype(
     open_loan = svc.open_prototype_loan(db, pid)
     if open_loan:
         raise BizException(R.ASSET_INVALID_STATE, "样件尚有未归还的借出记录")
-    recycle.soft_delete(db, Prototype, p, user=current, module="asset", resource="Prototype")
+    recycle.soft_delete(
+        db,
+        Prototype,
+        p,
+        user=current,
+        module="asset",
+        resource="Prototype",
+        restore_fields={"code": p.code},
+    )
+    # P1-37：样件编号有物理唯一索引，软删后让位
+    _release_unique_code(p, "code", 64)
     p.update_time = datetime.now()
     audit(
         db, user_id=current.id, module="asset", action="prototype_delete",

@@ -301,7 +301,13 @@ def import_equipment(db: Session) -> int:
 
     # 预警样例
     for spec in _ALERTS:
-        eq = db.scalar(select(Equipment).where(Equipment.equipment_no == spec["equipment_no"]).limit(1))
+        # **必须带 `deleted == 0`**：演示设备被软删后重跑种子，旧实现会命中已删行
+        # → 预警样例挂到一条已删除的设备上（或跳过重建），页面看不出原因。
+        eq = db.scalar(
+            select(Equipment)
+            .where(Equipment.equipment_no == spec["equipment_no"], Equipment.deleted == 0)
+            .limit(1)
+        )
         if eq is None:
             continue
         already = db.scalar(

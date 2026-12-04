@@ -28,6 +28,17 @@ from app.services.excel import export_xlsx_styled, now_filename
 
 router = APIRouter(prefix="/asset", tags=["asset"], route_class=EnvelopeRoute)
 
+
+def _release_unique_code(obj, field: str, max_len: int) -> None:
+    """软删后把物理唯一键改成 ``#del{id}`` 让位（P1-37）。
+
+    资产编号 / 工具编号是**物理唯一索引**（不含 `deleted`），应用层查重却按「未删」判定 ——
+    不让位的话「软删 → 重建同编号」必 500。恢复时由 ``restore_fields`` 回填原值。
+    """
+    origin = getattr(obj, field, "") or ""
+    suffix = f"#del{obj.id}"
+    setattr(obj, field, f"{origin[: max(1, max_len - len(suffix))]}{suffix}")
+
 ASSET_EXPORT_COLS = [
     {"key": "assetNo", "label": "资产编号", "width": 16},
     {"key": "name", "label": "资产名称", "width": 24},
@@ -335,7 +346,17 @@ def delete_asset(
     )
     if open_disposal:
         raise BizException(R.ASSET_INVALID_STATE, "该资产存在未完结的处置单，不能删除")
-    recycle.soft_delete(db, FixedAsset, a, user=current, module="asset", resource="FixedAsset")
+    recycle.soft_delete(
+        db,
+        FixedAsset,
+        a,
+        user=current,
+        module="asset",
+        resource="FixedAsset",
+        restore_fields={"asset_no": a.asset_no},
+    )
+    # P1-37：资产编号有物理唯一索引，软删后让位
+    _release_unique_code(a, "asset_no", 32)
     a.update_time = datetime.now()
     audit(
         db, user_id=current.id, module="asset", action="asset_delete",
@@ -1083,7 +1104,11 @@ def delete_tool(
         raise BizException(R.GENERIC_NOT_FOUND)
     if svc.open_tool_loan(db, tid):
         raise BizException(R.ASSET_INVALID_STATE, "该工具尚有未归还的领用记录")
-    recycle.soft_delete(db, Tool, t, user=current, module="asset", resource="Tool")
+    recycle.soft_delete(
+        db, Tool, t, user=current, module="asset", resource="Tool", restore_fields={"tool_no": t.tool_no}
+    )
+    # P1-37：工具编号有物理唯一索引，软删后让位
+    _release_unique_code(t, "tool_no", 32)
     t.update_time = datetime.now()
     audit(
         db, user_id=current.id, module="asset", action="tool_delete",

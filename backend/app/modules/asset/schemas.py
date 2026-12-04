@@ -169,7 +169,14 @@ class StockCountItemIn(CamelModel):
     item_name: str = Field(..., min_length=1, max_length=128)
     unit: str = Field("", max_length=16)
     location_id: int | None = None
-    book_qty: float = Field(0, ge=0, le=9999999999.99)
+    #: **只读 / 已废弃** —— 服务端一律按「该存货 × 该库位」实时取账面数，忽略入参。
+    #: 保留字段只是为了让前端旧版本仍能原样提交（不会 422），**不要**依赖它。
+    book_qty: float = Field(
+        0,
+        ge=0,
+        le=9999999999.99,
+        deprecated="账面数量由服务端实时计算，入参被忽略",
+    )
     actual_qty: float = Field(0, ge=0, le=9999999999.99)
     reason: str = Field("", max_length=255)
 

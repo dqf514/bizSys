@@ -4,6 +4,8 @@ from datetime import datetime
 from types import SimpleNamespace
 from urllib.parse import quote
 
+import logging
+
 from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -18,6 +20,7 @@ from app.core.db import get_db
 from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.core.upload import max_upload_bytes, read_upload_limited
 from app.modules.approval import registry
 from app.modules.approval import service as approval_svc
 from app.modules.auth.models import User
@@ -29,6 +32,8 @@ from app.modules.task.models import Task, TaskItem
 from app.services.excel import export_xlsx_styled, now_filename
 
 router = APIRouter(prefix="/report", tags=["report"], route_class=EnvelopeRoute)
+
+logger = logging.getLogger("bizsys.report")
 
 STATUS_CN = {
     "uploaded": "已上传待审",
@@ -234,11 +239,9 @@ def create_report(
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext not in ALLOWED_EXT or ext not in settings.upload_ext_set:
         raise BizException(R.GENERIC_PARAM, f"不支持的文件类型：{ext or '无扩展名'}（允许 pdf/doc/docx）")
-    data = file.file.read()
+    data = read_upload_limited(file, max_upload_bytes())
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
-    if len(data) > settings.upload_max_mb * 1024 * 1024:
-        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
     f = svc.save_file(data, filename, file.content_type or "")
     f.create_by = current.id
     db.add(f)
@@ -331,6 +334,16 @@ def seal_report(
     stamped = svc.apply_seal_watermark(db, r, current.name or current.username)
     if stamped:
         r.remark = svc._append_remark(r.remark, "已叠加签章水印(占位)")
+    else:
+        # P2（L16）：叠章失败此前是**静默**的 —— 报告照样置 sealed、照样做密码学签名，
+        # 但 PDF 上没有签章水印，签出来的证据与肉眼所见不一致。至少要留痕（服务端日志 +
+        # 审计 detail 里的 watermark=false），否则事后无法解释「为什么这份报告没有章」。
+        logger.warning(
+            "报告签章水印叠加失败：report_id=%s report_no=%s operator=%s（报告仍按已签章处理）",
+            r.id,
+            r.report_no,
+            current.id,
+        )
     if body and body.comment:
         r.remark = svc._append_remark(r.remark, body.comment)
     # B9：签章密码学绑定 —— 内容哈希必须在叠章之后算（盖章会产出新 PDF）
