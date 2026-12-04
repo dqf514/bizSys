@@ -11,12 +11,15 @@ import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
 import { aiPrefillOaForm, applyOa, listOaCatalog } from '@/api/oa'
 import { useDict } from '@/composables/useDict'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useAuthStore } from '@/stores/auth'
 import type { OaCatalogGroup, OaForm } from '@/api/types'
 
 defineOptions({ name: 'ApplyForm' })
 
 const { t } = useI18n()
+/** F5：OA 审批流程总开关（关闭时只留「保存草稿」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -257,7 +260,7 @@ onMounted(() => void aiCaps.ensureLoaded())
         <template #actions>
           <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
           <el-button @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
-          <el-button type="primary" :loading="submitting" @click="submit">
+          <el-button v-if="flowEnabled('oa')" type="primary" :loading="submitting" @click="submit">
             {{ t('common.action.submitApproval') }}
           </el-button>
         </template>
@@ -275,7 +278,7 @@ onMounted(() => void aiCaps.ensureLoaded())
         <el-alert
           v-if="prefilledLabels.length"
           type="warning"
-          :title="t('oa.form.aiPrefillNote', { fields: prefilledLabels.join('、') })"
+          :title="t('oa.form.aiPrefillNote', { fields: prefilledLabels.join(t('common.format.listSep')) })"
           :closable="false"
           class="direct-tip"
         />

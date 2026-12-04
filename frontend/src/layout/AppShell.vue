@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import TopBar from './TopBar.vue'
 import SideNav from './SideNav.vue'
 import TabWorkspace from './TabWorkspace.vue'
@@ -11,14 +12,47 @@ import MobileNavDrawer from './MobileNavDrawer.vue'
 import DockSettingsDialog from './DockSettingsDialog.vue'
 import AiAssistant from '@/components/assistant/AiAssistant.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useThemeStore } from '@/stores/theme'
 import { useCommandPalette } from '@/composables/useHotkeys'
 import { useIsMobile } from '@/composables/useIsMobile'
 
 const auth = useAuthStore()
+const themeStore = useThemeStore()
+const router = useRouter()
 const { t } = useI18n()
 const navCollapsed = ref(localStorage.getItem('bs.navCollapsed') === '1')
 const { commandVisible } = useCommandPalette()
 const { isMobile } = useIsMobile()
+
+/**
+ * 跨标签同步（`storage` 事件只在**其它**标签触发，本标签不会收到自己的写入）。
+ *
+ * 此前全仓零监听：A 标签登出后 B 标签仍显示已登录 UI，直到下一次请求 401 才被
+ * `handleAuthFailure` 整页 `location.href='/login'` —— **B 标签正在填的表单直接丢失**。
+ * 主题 / 语言切换也不同步。
+ *
+ * 这里只做**本地**清理（`auth.clearLocalSession()`，不重发请求：B 标签的 refresh token
+ * 已被服务端吊销，再调 logout 只会 401），然后路由内跳登录页，保住 SPA 状态。
+ */
+const THEME_KEYS = ['bs.theme', 'bs.density', 'bs.accent', 'bs.locale']
+
+function onStorage(e: StorageEvent) {
+  if (!e.key) return
+  if (e.key === 'bs.access_token') {
+    // 被删除（登出）或被替换（另一标签重新登录）
+    if (e.newValue === null) {
+      auth.clearLocalSession()
+      if (!router.currentRoute.value.path.startsWith('/login')) {
+        void router.replace({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } })
+      }
+    }
+    return
+  }
+  if (THEME_KEYS.includes(e.key)) themeStore.syncFromStorage()
+}
+
+onMounted(() => window.addEventListener('storage', onStorage))
+onUnmounted(() => window.removeEventListener('storage', onStorage))
 
 // 移动端：左侧导航改为抽屉
 const navDrawerVisible = ref(false)

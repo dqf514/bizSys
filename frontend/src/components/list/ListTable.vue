@@ -1,14 +1,17 @@
-<script setup lang="ts">
+<script lang="ts">
+// 类型再导出必须放在普通 <script> 里：<script setup>（尤其带 generic）不允许 export 声明
+export type { ListColumn, SortChange } from '@/components/list/types'
+</script>
+
+<script setup lang="ts" generic="T extends object">
 import { computed } from 'vue'
 import ResponsiveTable from '@/components/common/ResponsiveTable.vue'
 import type { ListColumn, SortChange } from './types'
 
-export type { ListColumn, SortChange }
-
 const props = withDefaults(
   defineProps<{
     columns: ListColumn[]
-    data: Record<string, unknown>[]
+    data: T[]
     loading?: boolean
     total?: number
     page?: number
@@ -28,8 +31,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'update:page', v: number): void
   (e: 'update:size', v: number): void
-  (e: 'selection-change', rows: Record<string, unknown>[]): void
-  (e: 'row-click', row: Record<string, unknown>): void
+  (e: 'selection-change', rows: T[]): void
+  (e: 'row-click', row: T): void
   (e: 'sort-change', payload: SortChange): void
 }>()
 
@@ -49,6 +52,15 @@ const tableColumns = computed<ListColumn[]>(() => {
     i === cols.length - 1 ? { ...c, width: undefined, minWidth: c.minWidth ?? c.width ?? 100 } : c,
   )
 })
+
+/** 列 formatter 的形参类型是 Record<string, unknown>，这里统一收口成一次断言 */
+function formatCell(col: ListColumn, row: T): string {
+  return col.formatter ? col.formatter(row as Record<string, unknown>) : ''
+}
+
+function rawCell(row: T, prop: string): unknown {
+  return (row as Record<string, unknown>)[prop]
+}
 </script>
 
 <template>
@@ -72,7 +84,7 @@ const tableColumns = computed<ListColumn[]>(() => {
   >
     <template #cell="{ row, col }">
       <slot :name="col.slot || col.prop" :row="row">
-        <span>{{ col.formatter ? col.formatter(row) : (row[col.prop] ?? '-') }}</span>
+        <span>{{ col.formatter ? formatCell(col, row) : (rawCell(row, col.prop) ?? '-') }}</span>
       </slot>
     </template>
     <template #extraColumns>

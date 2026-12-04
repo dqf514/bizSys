@@ -132,6 +132,7 @@
     "create": "Create Share Link",
     "copy": "Copy Link",
     "copied": "Link copied",
+    "tokenHidden": "This link was created by someone else, so its address is not available",
     "close": "Close Link",
     "closeConfirm": "Close this share link? Visitors will no longer be able to open it.",
     "resourceType": "Share Target",

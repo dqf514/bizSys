@@ -11,6 +11,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useRowBusy } from '@/composables/useRowBusy'
 import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useDictOptions } from '@/composables/useDict'
 import {
@@ -31,6 +32,8 @@ import { useFixedAssetOptions } from '../composables/useAssetOptions'
 defineOptions({ name: 'DisposalList' })
 
 const { t } = useI18n()
+/** 行内异步动作防重入（双击会产生两条重复的审批实例） */
+const busy = useRowBusy()
 const { load: loadFlowCaps, flowEnabled } = useFlowCapability()
 const route = useRoute()
 const router = useRouter()
@@ -131,7 +134,12 @@ function rowActions(row: AssetDisposal): ActionItem[] {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'asset:disposal:edit' })
     // F5：处置流程启用时走审批，流程停用才恢复人工直批
     if (flowEnabled('asset_disposal')) {
-      acts.push({ key: 'submit', tip: 'asset.disposal.submit', perm: 'asset:disposal:submit' })
+      acts.push({
+        key: 'submit',
+        tip: 'asset.disposal.submit',
+        perm: 'asset:disposal:submit',
+        loading: busy.isBusy(row.id),
+      })
     } else {
       acts.push({ key: 'approve', tip: 'asset.disposal.approve', perm: 'asset:disposal:approve' })
     }
@@ -140,7 +148,12 @@ function rowActions(row: AssetDisposal): ActionItem[] {
     acts.push({ key: 'complete', tip: 'asset.disposal.complete', icon: 'CircleCheck', perm: 'asset:disposal:complete' })
   } else if (s === 'rejected') {
     if (flowEnabled('asset_disposal')) {
-      acts.push({ key: 'submit', tip: 'asset.disposal.submit', perm: 'asset:disposal:submit' })
+      acts.push({
+        key: 'submit',
+        tip: 'asset.disposal.submit',
+        perm: 'asset:disposal:submit',
+        loading: busy.isBusy(row.id),
+      })
     }
     acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:disposal:delete' })
   }
@@ -163,13 +176,16 @@ async function doSubmit(row: AssetDisposal) {
   } catch {
     return
   }
-  try {
-    await submitDisposal(row.id)
-    ElMessage.success(t('common.message.submitSuccess'))
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
+  // 防重入：双击会产生两条重复的审批实例
+  await busy.run(row.id, async () => {
+    try {
+      await submitDisposal(row.id)
+      ElMessage.success(t('common.message.submitSuccess'))
+      list.refresh()
+    } catch {
+      /* http notifies */
+    }
+  })
 }
 
 /* ---------- form ---------- */
@@ -349,7 +365,7 @@ watch(
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -370,8 +386,8 @@ watch(
           <el-table-column :label="t('common.action.operate')" width="150" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as AssetDisposal)"
-                @select="(k) => onRowAction(k, row as unknown as AssetDisposal)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>

@@ -90,7 +90,7 @@ async function save() {
           <el-input-number v-model="form.previewMaxChars" :min="1000" :max="200000" :step="1000" />
         </el-form-item>
 
-        <div class="settings-tip">{{ t('knowledge.settings.defaultExt') }}：{{ defaultExt.join(', ') }}</div>
+        <div class="settings-tip">{{ t('knowledge.settings.defaultExt') }}{{ t('common.format.colon') }}{{ defaultExt.join(', ') }}</div>
       </el-form>
     </div>
   </div>

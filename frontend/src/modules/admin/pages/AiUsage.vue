@@ -343,7 +343,7 @@ function statusTagType(s: string) {
       <template #table>
         <ListTable
           :columns="columns"
-          :data="list.items.value as unknown as Record<string, unknown>[]"
+          :data="list.items.value"
           :loading="list.loading.value"
           :total="list.total.value"
           :page="Number(list.query.page)"
@@ -353,11 +353,11 @@ function statusTagType(s: string) {
           @sort-change="list.onSortChange"
         >
           <template #feature="{ row }">
-            {{ featureLabel((row as unknown as AiUsageRow).feature) }}
+            {{ featureLabel((row).feature) }}
           </template>
           <template #status="{ row }">
-            <el-tag :type="statusTagType((row as unknown as AiUsageRow).status)" size="small">
-              {{ t(`ai.status.${(row as unknown as AiUsageRow).status}`) }}
+            <el-tag :type="statusTagType((row).status)" size="small">
+              {{ t(`ai.status.${(row).status}`) }}
             </el-tag>
           </template>
         </ListTable>

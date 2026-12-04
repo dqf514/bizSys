@@ -53,6 +53,7 @@ const services = computed<ServiceCard[]>(() => {
       titleKey: 'portal.portal.progress.navTitle',
       descKey: 'portal.portal.home.services.progressDesc',
       auth: true,
+      scope: 'entrust',
     },
     {
       to: '/portal/reports',
@@ -60,6 +61,7 @@ const services = computed<ServiceCard[]>(() => {
       titleKey: 'portal.portal.reports.navTitle',
       descKey: 'portal.portal.home.services.reportDesc',
       auth: true,
+      scope: 'entrust',
     },
     {
       to: '/portal/billing',
@@ -67,6 +69,7 @@ const services = computed<ServiceCard[]>(() => {
       titleKey: 'portal.portal.billing.navTitle',
       descKey: 'portal.portal.home.services.billingDesc',
       auth: true,
+      scope: 'entrust',
     },
     {
       to: '/portal/handovers',
@@ -74,6 +77,7 @@ const services = computed<ServiceCard[]>(() => {
       titleKey: 'portal.portal.handovers.navTitle',
       descKey: 'portal.portal.home.services.handoverDesc',
       auth: true,
+      scope: 'visit',
     },
     {
       to: '/portal/orders',
@@ -121,6 +125,8 @@ onMounted(async () => {
   } catch {
     /* 失效由 portalHttp 处理 */
   }
+  // 进度看板端点要求 entrust scope；没有该 scope 的账号直接跳过，否则会撞 96008
+  if (!hasScope('entrust')) return
   try {
     const p = await portalProgress()
     summary.value = p.summary

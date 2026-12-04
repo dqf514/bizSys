@@ -31,6 +31,8 @@ const categoryDict = useDictOptions('asset_category')
 
 const counts = ref<Record<string, number>>({})
 const tools = ref<AssetTool[]>([])
+/** 服务端总条数：超过 200 时提示「仅显示前 N 条」，避免超出的部分静默消失 */
+const toolsTotal = ref(0)
 const keyword = ref('')
 const statusFilter = ref('')
 const loading = ref(false)
@@ -70,6 +72,8 @@ async function loadTools() {
       filters: { status: statusFilter.value || undefined },
     })
     tools.value = data.items ?? []
+    // 主从布局暂无分页条：超出 200 条必须显式告知，否则第 201 条起在界面上凭空消失
+    toolsTotal.value = data.total ?? tools.value.length
     if (!tools.value.length) {
       currentId.value = null
       loans.value = []
@@ -80,6 +84,7 @@ async function loadTools() {
     if (!stillThere && first) await selectTool(first.id)
   } catch {
     tools.value = []
+    toolsTotal.value = 0
   } finally {
     loading.value = false
   }
@@ -406,6 +411,13 @@ async function removeLoan(row: AssetToolLoan) {
             </div>
           </div>
           <el-empty v-if="!loading && !tools.length" :description="t('common.table.empty')" />
+          <el-alert
+            v-if="toolsTotal > tools.length"
+            type="warning"
+            :closable="false"
+            show-icon
+            :title="t('common.table.truncated', { shown: tools.length, total: toolsTotal })"
+          />
         </div>
       </section>
 

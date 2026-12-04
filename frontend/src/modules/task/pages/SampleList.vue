@@ -117,7 +117,7 @@ function onRowAction(key: string, row: SampleRow) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -130,11 +130,11 @@ function onRowAction(key: string, row: SampleRow) {
         <template #inStock="{ row }">
           <StatusTag :status="String(row.inStock)" i18n-prefix="task.sample.stock" />
           <el-tag v-if="row.pendingOrder" size="small" type="warning" class="pending-tag">
-            {{ pendingLabel(row as unknown as SampleRow) }}
+            {{ pendingLabel(row) }}
           </el-tag>
         </template>
         <template #taskNo="{ row }">
-          <el-button link type="primary" @click="openTask(row as unknown as SampleRow)">
+          <el-button link type="primary" @click="openTask(row)">
             {{ row.taskNo || '-' }}
           </el-button>
         </template>
@@ -142,8 +142,8 @@ function onRowAction(key: string, row: SampleRow) {
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as SampleRow)"
-                @select="(k) => onRowAction(k, row as unknown as SampleRow)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>

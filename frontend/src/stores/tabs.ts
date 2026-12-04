@@ -44,7 +44,11 @@ export const useTabsStore = defineStore('tabs', () => {
 
   const openTabs = computed(() => tabs.value)
 
-  // throttle full sessionStorage serialization (scroll tracking fires often)
+  // 滚动位置跟踪很频繁：整体序列化 sessionStorage 做 300ms 节流。
+  //
+  // 注意：定时器回调在**触发时**才读 `tabs.value` / `active.value`（不是注册时取快照），
+  // 所以窗口内后续的 scrollTop 会被带进这次写入 —— 不会丢最后一次值。
+  // 真正会丢的只有「窗口内发生、随后页面就卸载/关闭」那一次，`persistNow()` 负责兜底。
   let persistTimer: ReturnType<typeof setTimeout> | null = null
   function persist() {
     if (persistTimer) return
@@ -120,6 +124,10 @@ export const useTabsStore = defineStore('tabs', () => {
     if (active.value === key && navigateAway) {
       const next = tabs.value[idx] ?? tabs.value[idx - 1] ?? tabs.value[0]
       active.value = next?.key ?? ''
+      // 必须在 return 之前落盘：旧实现直接 return，移除没有持久化，
+      // 只靠随后导航的 afterEach → openFromRoute → persist() 兜住 —— 一旦调用方
+      // 没有触发导航（取消、异常、路由守卫拦截），关掉的标签就会在刷新后复活。
+      persist()
       return true // caller should navigate
     }
     persist()

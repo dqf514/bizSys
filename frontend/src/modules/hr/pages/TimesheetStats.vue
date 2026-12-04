@@ -3,6 +3,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
+import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -22,6 +23,36 @@ const ctrlSize = computed(() => (isMobile.value ? 'large' : 'default'))
 
 type Dimension = 'user' | 'task' | 'contract'
 const dimension = ref<Dimension>('user')
+
+/** 三个统计维度的列定义（桌面表格 / 窄屏卡片共用；`sortable: 'local'` = 前端本地排序） */
+const userColumns: ListColumn[] = [
+  { prop: 'userName', labelKey: 'hr.stats.userName', minWidth: 120 },
+  { prop: 'deptName', labelKey: 'hr.stats.deptName', minWidth: 120 },
+  { prop: 'totalHours', labelKey: 'hr.stats.totalHours', width: 130, sortable: 'local' },
+  { prop: 'entryCount', labelKey: 'hr.stats.entryCount', width: 110 },
+  { prop: 'taskCount', labelKey: 'hr.stats.taskCount', width: 100 },
+  { prop: 'dayCount', labelKey: 'hr.stats.dayCount', width: 110 },
+]
+
+const taskColumns: ListColumn[] = [
+  { prop: 'taskNo', labelKey: 'hr.stats.taskNo', width: 150 },
+  { prop: 'taskName', labelKey: 'hr.stats.taskName', minWidth: 180 },
+  { prop: 'contractNo', labelKey: 'hr.stats.contractNo', width: 150 },
+  { prop: 'customerName', labelKey: 'hr.stats.customerName', minWidth: 140 },
+  { prop: 'totalHours', labelKey: 'hr.stats.totalHours', width: 130, sortable: 'local' },
+  { prop: 'entryCount', labelKey: 'hr.stats.entryCount', width: 110 },
+  { prop: 'userCount', labelKey: 'hr.stats.userCount', width: 90 },
+]
+
+const contractColumns: ListColumn[] = [
+  { prop: 'contractNo', labelKey: 'hr.stats.contractNo', width: 150 },
+  { prop: 'customerName', labelKey: 'hr.stats.customerName', minWidth: 160 },
+  { prop: 'totalHours', labelKey: 'hr.stats.totalHours', width: 130, sortable: 'local' },
+  { prop: 'entryCount', labelKey: 'hr.stats.entryCount', width: 110 },
+  { prop: 'userCount', labelKey: 'hr.stats.userCount', width: 90 },
+  { prop: 'taskCount', labelKey: 'hr.stats.taskCount', width: 100 },
+]
+
 const dateRange = ref<[string, string] | null>(null)
 const deptId = ref<number>()
 const userId = ref<number>()
@@ -191,40 +222,35 @@ onMounted(async () => {
       <span class="tip">{{ t('hr.stats.onlySubmitted') }}</span>
     </div>
 
-    <el-table v-if="dimension === 'user'" :data="stats?.rows ?? []" v-loading="loading" border>
-      <el-table-column prop="userName" :label="t('hr.stats.userName')" min-width="120">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="openDrill(row)">{{ row.userName }}</el-button>
-        </template>
-      </el-table-column>
-      <el-table-column prop="deptName" :label="t('hr.stats.deptName')" min-width="120" />
-      <el-table-column prop="totalHours" :label="t('hr.stats.totalHours')" width="130" sortable />
-      <el-table-column prop="entryCount" :label="t('hr.stats.entryCount')" width="110" />
-      <el-table-column prop="taskCount" :label="t('hr.stats.taskCount')" width="100" />
-      <el-table-column prop="dayCount" :label="t('hr.stats.dayCount')" width="110" />
-      <template #empty>{{ t('hr.stats.empty') }}</template>
-    </el-table>
+    <!-- 三个维度各一张统计表：走 ListTable（内部 ResponsiveTable），窄屏降级为卡片流。
+         统计表无分页 → 显式 :show-pagination="false"。 -->
+    <ListTable
+      v-if="dimension === 'user'"
+      :columns="userColumns"
+      :data="stats?.rows ?? []"
+      :loading="loading"
+      :show-pagination="false"
+    >
+      <template #userName="{ row }">
+        <el-button link type="primary" @click="openDrill(row)">{{ row.userName }}</el-button>
+      </template>
+    </ListTable>
 
-    <el-table v-else-if="dimension === 'task'" :data="stats?.rows ?? []" v-loading="loading" border>
-      <el-table-column prop="taskNo" :label="t('hr.stats.taskNo')" width="150" />
-      <el-table-column prop="taskName" :label="t('hr.stats.taskName')" min-width="180" />
-      <el-table-column prop="contractNo" :label="t('hr.stats.contractNo')" width="150" />
-      <el-table-column prop="customerName" :label="t('hr.stats.customerName')" min-width="140" />
-      <el-table-column prop="totalHours" :label="t('hr.stats.totalHours')" width="130" sortable />
-      <el-table-column prop="entryCount" :label="t('hr.stats.entryCount')" width="110" />
-      <el-table-column prop="userCount" :label="t('hr.stats.userCount')" width="90" />
-      <template #empty>{{ t('hr.stats.empty') }}</template>
-    </el-table>
+    <ListTable
+      v-else-if="dimension === 'task'"
+      :columns="taskColumns"
+      :data="stats?.rows ?? []"
+      :loading="loading"
+      :show-pagination="false"
+    />
 
-    <el-table v-else :data="stats?.rows ?? []" v-loading="loading" border>
-      <el-table-column prop="contractNo" :label="t('hr.stats.contractNo')" width="150" />
-      <el-table-column prop="customerName" :label="t('hr.stats.customerName')" min-width="160" />
-      <el-table-column prop="totalHours" :label="t('hr.stats.totalHours')" width="130" sortable />
-      <el-table-column prop="entryCount" :label="t('hr.stats.entryCount')" width="110" />
-      <el-table-column prop="userCount" :label="t('hr.stats.userCount')" width="90" />
-      <el-table-column prop="taskCount" :label="t('hr.stats.taskCount')" width="100" />
-      <template #empty>{{ t('hr.stats.empty') }}</template>
-    </el-table>
+    <ListTable
+      v-else
+      :columns="contractColumns"
+      :data="stats?.rows ?? []"
+      :loading="loading"
+      :show-pagination="false"
+    />
 
     <div v-if="stats" class="grand-total">{{ t('hr.stats.grandTotal', { hours: stats.grandTotalHours }) }}</div>
 

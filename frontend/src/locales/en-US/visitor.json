@@ -53,7 +53,8 @@
     "statsPending": "Pending",
     "statsTodayCheckins": "Today's Check-ins",
     "statsOpenAlerts": "Open Alerts",
-    "statusApproving": "Approving"
+    "statusApproving": "Approving",
+    "createdButSubmitFailed": "The visit was saved, but submitting for approval failed. You can resubmit it from the list."
   },
   "zone": {
     "title": "Zones & Access Levels",

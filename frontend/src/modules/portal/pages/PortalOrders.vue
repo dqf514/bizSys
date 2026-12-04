@@ -262,7 +262,7 @@ function typeLabel(v: string) {
         <ResponsiveTable
           v-loading="loading"
           :columns="entrustColumns"
-          :data="entrusts as unknown as Record<string, unknown>[]"
+          :data="entrusts"
           :show-pagination="false"
         >
           <template #cell="{ row, col }">
@@ -274,14 +274,14 @@ function typeLabel(v: string) {
             />
             <el-button
               v-else-if="col.prop === '__operate'"
-              :disabled="!canCancel(row as unknown as PortalEntrust)"
+              :disabled="!canCancel(row)"
               link
               type="danger"
-              @click="cancel(row as unknown as PortalEntrust)"
+              @click="cancel(row)"
             >
-              {{ canCancel(row as unknown as PortalEntrust) ? t('portal.portal.entrust.cancel') : '-' }}
+              {{ canCancel(row) ? t('portal.portal.entrust.cancel') : '-' }}
             </el-button>
-            <span v-else>{{ row[col.prop] ?? '-' }}</span>
+            <span v-else>{{ (row as Record<string, unknown>)[col.prop] ?? '-' }}</span>
           </template>
         </ResponsiveTable>
       </el-tab-pane>

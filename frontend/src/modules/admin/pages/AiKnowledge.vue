@@ -130,7 +130,7 @@ async function onAttachFile(e: Event) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -141,28 +141,28 @@ async function onAttachFile(e: Event) {
       >
         <template #attachment="{ row }">
           <el-button
-            v-if="(row as unknown as KnowledgeEntry).hasAttachment"
+            v-if="(row).hasAttachment"
             link
             type="primary"
             size="small"
             @click="
               downloadKnowledgeAttachment(
-                (row as unknown as KnowledgeEntry).id,
-                (row as unknown as KnowledgeEntry).attachmentName || 'attachment',
+                (row).id,
+                (row).attachmentName || 'attachment',
               )
             "
           >
-            {{ (row as unknown as KnowledgeEntry).attachmentName }}
+            {{ (row).attachmentName }}
           </el-button>
           <span v-else>-</span>
         </template>
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="120" fixed="right" align="center">
             <template #default="{ row }">
-              <el-button link type="primary" size="small" @click="openEdit(row as unknown as KnowledgeEntry)">
+              <el-button link type="primary" size="small" @click="openEdit(row)">
                 {{ t('common.action.edit') }}
               </el-button>
-              <el-button link type="danger" size="small" @click="remove(row as unknown as KnowledgeEntry)">
+              <el-button link type="danger" size="small" @click="remove(row)">
                 {{ t('common.action.delete') }}
               </el-button>
             </template>

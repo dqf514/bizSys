@@ -327,7 +327,7 @@ async function save() {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -338,7 +338,7 @@ async function save() {
         @sort-change="list.onSortChange"
       >
         <template #code="{ row }">
-          <el-button link type="primary" @click="openEdit(row as unknown as HrPosition)">
+          <el-button link type="primary" @click="openEdit(row)">
             {{ row.code }}
           </el-button>
         </template>
@@ -358,7 +358,7 @@ async function save() {
             <template #default="{ row }">
               <ActionBar
                 :actions="rowActions()"
-                @select="(k) => onRowAction(k, row as unknown as HrPosition)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>

@@ -196,7 +196,13 @@
     "viewLogin": "登录日志",
     "loginResult": "结果",
     "loginSuccess": "成功",
-    "loginFailed": "失败"
+    "loginFailed": "失败",
+    "viewFailures": "写入失败台账",
+    "failureId": "编号",
+    "userId": "用户 ID",
+    "attemptedSeq": "尝试序号",
+    "failureError": "失败原因",
+    "failureTip": "这里是审计写入失败的记录（证据缺口）。出现记录说明有操作没能留下审计痕迹，需要人工核查；该台账只追加、不可修改或删除。"
   },
   "dept": {
     "title": "部门管理",
@@ -470,7 +476,16 @@
     "retimeNewRequired": "请选择新时间",
     "retimeReason": "修改原因",
     "retimeReasonRequired": "请填写修改原因（留痕必填）",
-    "retimePickFirst": "请先检索单据"
+    "retimePickFirst": "请先检索单据",
+    "verify": "校验",
+    "verifyTitle": "备份校验",
+    "verifyOk": "校验通过：sha256 与基线一致",
+    "verifyFailed": "校验未通过：备份可能被改动，或缺少基线",
+    "verifyTarget": "校验对象",
+    "verifyExpected": "基线 sha256",
+    "verifyActual": "重算 sha256",
+    "verifyResult": "一致",
+    "verifyTotalRows": "基线总行数"
   },
   "automation": {
     "title": "流程与事件开关",

@@ -57,7 +57,7 @@ async function resetSort() {
 </script>
 
 <template>
-  <ElDialog v-model="navSortVisible" :title="t('common.navSort.title')" width="360px" append-to-body>
+  <ElDialog v-model="navSortVisible" :title="t('common.navSort.title')" width="var(--bs-layout-dialog-xs)" append-to-body>
     <p class="sort-hint">{{ t('common.navSort.hint') }}</p>
     <ul class="sort-list">
       <li

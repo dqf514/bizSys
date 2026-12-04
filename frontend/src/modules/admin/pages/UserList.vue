@@ -41,19 +41,8 @@ const statusTabs = ref<StatusTabItem[]>([
 const counts = ref<Record<string, number>>({})
 
 async function loadCounts() {
-  try {
-    counts.value = (await userCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts.value[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  counts.value = await list.loadCounts(userCounts, statusTabs.value)
 }
 
 onMounted(() => void loadCounts())
@@ -313,7 +302,7 @@ function onReset() {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -330,12 +319,12 @@ function onReset() {
           <el-tag v-for="r in (row.roles as string[])" :key="r" size="small" class="role-tag">{{ r }}</el-tag>
         </template>
         <template #username="{ row }">
-          <el-button link type="primary" @click="openEdit(row as unknown as AdminUser)">{{ row.username }}</el-button>
+          <el-button link type="primary" @click="openEdit(row)">{{ row.username }}</el-button>
         </template>
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions(row as unknown as AdminUser)" @select="(k) => onRowAction(k, row as unknown as AdminUser)" />
+              <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>

@@ -93,6 +93,8 @@
     "serialPending": "Generated on formal submission",
     "mustModify": "This approval node requires changes to “{label}” before continuing",
     "detailRequired": "Complete the required detail column “{label}”",
+    "formulaError": "The formula for “{label}” cannot be evaluated. Check the expression and the fields it references.",
+    "formulaErrorDetail": "The formula for column “{column}” of detail “{label}” cannot be evaluated. Check the expression and the fields it references.",
     "columnTotal": "{label} total: {value}",
     "recordSaved": "Saved to personal records",
     "recordPick": "Search a saved record or fill in the fields below",

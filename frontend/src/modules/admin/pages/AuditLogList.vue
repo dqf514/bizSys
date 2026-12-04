@@ -13,18 +13,30 @@ import {
   createAuditAnchor,
   exportAuditLogs,
   getAuditEvidence,
+  listAuditFailures,
   listAuditLogs,
   listLoginLogs,
   verifyAuditChain,
 } from '@/api/admin'
-import type { AuditChainVerifyResult, AuditEvidenceDetail, AuditLog, LoginLog } from '@/api/types'
+import type {
+  AuditChainVerifyResult,
+  AuditEvidenceDetail,
+  AuditFailureRow,
+  AuditLog,
+  LoginLog,
+} from '@/api/types'
 
 defineOptions({ name: 'AuditLogList' })
 
 const { t } = useI18n()
 
-/** 视图切换：审计日志 / 登录日志（同一页签内切换，共用 admin:audit:list 权限） */
-const view = ref<'audit' | 'login'>('audit')
+/**
+ * 视图切换：审计日志 / 登录日志 / **写入失败台账**（同一页签内切换，共用 admin:audit:list 权限）。
+ *
+ * 第三个视图是合规关键：`sys_audit_failure` 此前只有写入、没有任何查询端点 ——
+ * 审计写失败的缺口在系统里完全不可见（「审计开了不等于合格」）。
+ */
+const view = ref<'audit' | 'login' | 'failures'>('audit')
 
 const searchModel = ref<Record<string, any>>({ q: '' })
 const searchFields: SearchField[] = [
@@ -70,15 +82,36 @@ const loginList = useListPage<LoginLog>({
   },
 })
 
-function switchView(next: 'audit' | 'login') {
+const failureSearchModel = ref<Record<string, any>>({ module: '', action: '' })
+const failureSearchFields: SearchField[] = [
+  { key: 'module', labelKey: 'admin.audit.module', width: 180 },
+  { key: 'action', labelKey: 'admin.audit.action', width: 180 },
+]
+
+const failureList = useListPage<AuditFailureRow>({
+  fetch: async (params) => {
+    // 该端点不走 apply_list_filters：module / action 是普通查询参数
+    const data = await listAuditFailures({
+      page: Number(params.page),
+      size: Number(params.size),
+      module: failureSearchModel.value.module || undefined,
+      action: failureSearchModel.value.action || undefined,
+    })
+    return { items: data.items ?? [], total: data.total ?? 0 }
+  },
+})
+
+function switchView(next: 'audit' | 'login' | 'failures') {
   view.value = next
   if (next === 'login') loginList.refresh()
+  else if (next === 'failures') failureList.refresh()
   else list.refresh()
 }
 
-/** 刷新当前视图的数据（审计 / 登录两套列表各自维护分页与检索） */
+/** 刷新当前视图的数据（审计 / 登录 / 失败台账三套列表各自维护分页与检索） */
 function refreshCurrent() {
   if (view.value === 'login') loginList.refresh()
+  else if (view.value === 'failures') failureList.refresh()
   else list.refresh()
 }
 
@@ -104,6 +137,19 @@ const loginColumns: ListColumn[] = [
   { prop: 'ip', labelKey: 'admin.audit.ip', width: 130 },
   { prop: 'userAgent', labelKey: 'admin.audit.userAgent', minWidth: 200 },
   { prop: 'createTime', labelKey: 'admin.audit.createTime', width: 160, sortable: 'create_time' },
+]
+
+const failureColumns: ListColumn[] = [
+  { prop: 'id', labelKey: 'admin.audit.failureId', width: 80 },
+  { prop: 'userId', labelKey: 'admin.audit.userId', width: 90 },
+  { prop: 'module', labelKey: 'admin.audit.module', width: 110 },
+  { prop: 'action', labelKey: 'admin.audit.action', width: 150 },
+  { prop: 'bizType', labelKey: 'admin.audit.bizType', width: 110 },
+  { prop: 'bizId', labelKey: 'admin.audit.bizId', width: 90 },
+  { prop: 'attemptedSeq', labelKey: 'admin.audit.attemptedSeq', width: 110 },
+  { prop: 'error', labelKey: 'admin.audit.failureError', minWidth: 220 },
+  { prop: 'detail', labelKey: 'admin.audit.detail', minWidth: 180 },
+  { prop: 'createTime', labelKey: 'admin.audit.createTime', width: 160 },
 ]
 
 /* ---------------- 详情（字段级证据） ---------------- */
@@ -175,7 +221,13 @@ function brokenReasonLabel(reason: string) {
 </script>
 
 <template>
-  <ListPage :title="t('admin.audit.title')" :loading="list.loading.value">
+  <!-- 本页有 audit / login / failures 三个 useListPage，inject 只能拿到最后一个 → 显式传当前视图的错误态 -->
+  <ListPage
+    :title="t('admin.audit.title')"
+    :loading="view === 'audit' ? list.loading.value : view === 'login' ? loginList.loading.value : failureList.loading.value"
+    :error="view === 'audit' ? list.error.value : view === 'login' ? loginList.error.value : failureList.error.value"
+    @retry="refreshCurrent()"
+  >
     <template #actions>
       <el-button v-permission="'admin:audit:list'" @click="chainVisible = true">
         {{ t('admin.audit.chainPanel') }}
@@ -191,9 +243,14 @@ function brokenReasonLabel(reason: string) {
     </template>
 
     <template #toolbar>
-      <el-radio-group :model-value="view" size="small" @update:model-value="switchView($event as 'audit' | 'login')">
+      <el-radio-group
+        :model-value="view"
+        size="small"
+        @update:model-value="switchView($event as 'audit' | 'login' | 'failures')"
+      >
         <el-radio-button value="audit">{{ t('admin.audit.viewAudit') }}</el-radio-button>
         <el-radio-button value="login">{{ t('admin.audit.viewLogin') }}</el-radio-button>
+        <el-radio-button value="failures">{{ t('admin.audit.viewFailures') }}</el-radio-button>
       </el-radio-group>
     </template>
 
@@ -206,11 +263,18 @@ function brokenReasonLabel(reason: string) {
         @reset="searchModel = { q: '', module: '' }; list.reset()"
       />
       <SearchBar
-        v-else
+        v-else-if="view === 'login'"
         v-model="loginSearchModel"
         :fields="loginSearchFields"
         @search="loginList.search()"
         @reset="loginSearchModel = { q: '', success: '' }; loginList.reset()"
+      />
+      <SearchBar
+        v-else
+        v-model="failureSearchModel"
+        :fields="failureSearchFields"
+        @search="failureList.search()"
+        @reset="failureSearchModel = { module: '', action: '' }; failureList.reset()"
       />
     </template>
 
@@ -218,7 +282,7 @@ function brokenReasonLabel(reason: string) {
       <ListTable
         v-if="view === 'audit'"
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -243,16 +307,16 @@ function brokenReasonLabel(reason: string) {
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="[{ key: 'view', tip: 'admin.audit.viewDetail' }]" @select="viewDetail(row as unknown as AuditLog)" />
+              <ActionBar :actions="[{ key: 'view', tip: 'admin.audit.viewDetail' }]" @select="viewDetail(row)" />
             </template>
           </el-table-column>
         </template>
       </ListTable>
 
       <ListTable
-        v-else
+        v-else-if="view === 'login'"
         :columns="loginColumns"
-        :data="loginList.items.value as unknown as Record<string, unknown>[]"
+        :data="loginList.items.value"
         :loading="loginList.loading.value"
         :total="loginList.total.value"
         :page="Number(loginList.query.page)"
@@ -270,6 +334,34 @@ function brokenReasonLabel(reason: string) {
           <IpCell :ip="row.ip as string" :region="row.ipRegion as string" />
         </template>
       </ListTable>
+
+      <template v-else>
+        <el-alert
+          :title="t('admin.audit.failureTip')"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="failure-alert"
+        />
+        <ListTable
+          :columns="failureColumns"
+          :data="failureList.items.value"
+          :loading="failureList.loading.value"
+          :total="failureList.total.value"
+          :page="Number(failureList.query.page)"
+          :size="Number(failureList.query.size)"
+          @update:page="failureList.setPage"
+          @update:size="failureList.setSize"
+        >
+          <template #attemptedSeq="{ row }">
+            <span v-if="row.attemptedSeq">#{{ row.attemptedSeq }}</span>
+            <span v-else>-</span>
+          </template>
+          <template #error="{ row }">
+            <span class="failure-error">{{ row.error || '-' }}</span>
+          </template>
+        </ListTable>
+      </template>
     </template>
   </ListPage>
 
@@ -353,7 +445,10 @@ function brokenReasonLabel(reason: string) {
       <el-button type="primary" :loading="chainLoading" @click="runVerify()">
         {{ t('admin.audit.chainVerify') }}
       </el-button>
-      <el-button @click="doAnchor">{{ t('admin.audit.anchor') }}</el-button>
+      <!-- 写操作：锚点落 DB 之外的文件，只读审计员不能反复制造锚点污染历史 → 需要 admin:audit:manage -->
+      <el-button v-permission="'admin:audit:manage'" @click="doAnchor">
+        {{ t('admin.audit.anchor') }}
+      </el-button>
     </div>
 
     <div v-loading="chainLoading" class="chain-body">
@@ -428,6 +523,15 @@ function brokenReasonLabel(reason: string) {
 .legacy-mark {
   color: var(--bs-color-fg-muted);
   font-size: var(--bs-typography-font-size-xs);
+}
+
+.failure-alert {
+  margin-bottom: var(--bs-space-2);
+}
+
+.failure-error {
+  color: var(--bs-color-semantic-danger);
+  word-break: break-all;
 }
 
 .value-old {

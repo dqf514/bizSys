@@ -20,6 +20,25 @@ function flatten(obj, prefix = '') {
   return keys
 }
 
+/**
+ * 收集「叶子值」：键 → 值。
+ *
+ * 旧实现只比**键集**，不比值 —— `en-US` 里 4 个空串（`common.table.pageUnit`、
+ * `common.unit.item/record/count`）因此完全不可见：键集一致，CI 全绿，但英文模式下
+ * 这些位置静默回落到中文（`i18n.ts` 又关了 `missingWarn` / `fallbackWarn`，连告警都没有）。
+ */
+function flattenValues(obj, prefix = '', out = new Map()) {
+  for (const [k, v] of Object.entries(obj)) {
+    const key = prefix ? `${prefix}.${k}` : k
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      flattenValues(v, key, out)
+    } else {
+      out.set(key, v)
+    }
+  }
+  return out
+}
+
 const zhDir = join(localesDir, 'zh-CN')
 const enDir = join(localesDir, 'en-US')
 const zhFiles = readdirSync(zhDir).filter((f) => f.endsWith('.json')).sort()
@@ -53,6 +72,23 @@ for (const file of zhFiles) {
     failed = 1
     console.error(`[i18n-check] ${domain}: missing in zh-CN:`)
     for (const k of missingZh) console.error(`   ${domain}.${k}`)
+  }
+
+  // 值必须是非空字符串 —— 键集一致但值为空串 = 英文模式静默回落中文
+  for (const [locale, obj] of [
+    ['zh-CN', zh],
+    ['en-US', en],
+  ]) {
+    const empty = []
+    for (const [k, v] of flattenValues(obj)) {
+      if (typeof v !== 'string') empty.push(`${k} (非字符串：${JSON.stringify(v)})`)
+      else if (v.trim() === '') empty.push(`${k} (空串)`)
+    }
+    if (empty.length) {
+      failed = 1
+      console.error(`[i18n-check] ${domain}: empty / non-string values in ${locale}:`)
+      for (const k of empty) console.error(`   ${domain}.${k}`)
+    }
   }
 }
 
@@ -92,4 +128,6 @@ if (failed) {
   console.error('[i18n-check] FAILED')
   process.exit(1)
 }
-console.log(`[i18n-check] OK — ${zhFiles.length} domains, key sets identical, ${used.size} used keys all defined`)
+console.log(
+  `[i18n-check] OK — ${zhFiles.length} domains, key sets identical, all values non-empty, ${used.size} used keys all defined`,
+)

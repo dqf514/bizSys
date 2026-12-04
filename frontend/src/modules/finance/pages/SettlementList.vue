@@ -13,6 +13,8 @@ import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.
 import PaymentCreateDialog from '../components/PaymentCreateDialog.vue'
 import SettlementDetailDrawer from '../components/SettlementDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useRowBusy } from '@/composables/useRowBusy'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import {
   listSettlements,
   settlementCounts,
@@ -29,6 +31,10 @@ import type { Settlement } from '@/api/types'
 defineOptions({ name: 'SettlementList' })
 
 const { t } = useI18n()
+/** 行内异步动作防重入（双击会产生两条重复的审批实例） */
+const busy = useRowBusy()
+/** F5：结算审批流程总开关（关闭时隐藏「提交审批」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 
 const searchModel = ref<Record<string, any>>({ q: '' })
 const searchFields: SearchField[] = [
@@ -48,19 +54,8 @@ const statusTabs = ref<StatusTabItem[]>([
 const counts = ref<Record<string, number>>({})
 
 async function loadCounts() {
-  try {
-    counts.value = (await settlementCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts.value[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  counts.value = await list.loadCounts(settlementCounts, statusTabs.value)
 }
 
 onMounted(() => void loadCounts())
@@ -84,9 +79,10 @@ const list = useListPage<Settlement>({
   },
 })
 
-function fmtAmount(row: Record<string, unknown>, prop: string) {
-  const n = Number(row[prop] ?? 0)
-  return Number.isFinite(n) ? n.toLocaleString() : String(row[prop] ?? '-')
+function fmtAmount(row: Settlement, prop: string) {
+  const raw = (row as unknown as Record<string, unknown>)[prop]
+  const n = Number(raw ?? 0)
+  return Number.isFinite(n) ? n.toLocaleString() : String(raw ?? '-')
 }
 
 const columns: ListColumn[] = [
@@ -105,8 +101,13 @@ const columns: ListColumn[] = [
 /** 行内动作随状态/确认态变化 */
 function rowActions(row: Settlement): ActionItem[] {
   const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
-  if (row.status === 'rejected') {
-    acts.push({ key: 'submit', tip: 'finance.settlement.resubmit', perm: 'finance:settlement:create' })
+  if (row.status === 'rejected' && flowEnabled('settlement')) {
+    acts.push({
+      key: 'submit',
+      tip: 'finance.settlement.resubmit',
+      perm: 'finance:settlement:create',
+      loading: busy.isBusy(row.id),
+    })
   }
   if (row.status === 'pending' && row.confirmStatus !== 'confirmed') {
     acts.push({ key: 'sendConfirm', tip: 'finance.settlement.sendConfirm', icon: 'Position', perm: 'finance:settlement:confirm' })
@@ -224,13 +225,16 @@ async function doResubmit(row: Settlement) {
   } catch {
     return
   }
-  try {
-    await submitSettlement(row.id)
-    ElMessage.success(t('common.message.submitSuccess'))
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
+  // 防重入：双击会产生两条重复的审批实例
+  await busy.run(row.id, async () => {
+    try {
+      await submitSettlement(row.id)
+      ElMessage.success(t('common.message.submitSuccess'))
+      list.refresh()
+    } catch {
+      /* http notifies */
+    }
+  })
 }
 
 /* ---------- register invoice dialog ---------- */
@@ -326,7 +330,7 @@ function openPaymentRegister(row: Settlement) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -337,7 +341,7 @@ function openPaymentRegister(row: Settlement) {
         @sort-change="list.onSortChange"
       >
         <template #settlementNo="{ row }">
-          <el-button link type="primary" @click="openDetail(row as unknown as Settlement)">
+          <el-button link type="primary" @click="openDetail(row)">
             {{ row.settlementNo }}
           </el-button>
         </template>
@@ -357,7 +361,7 @@ function openPaymentRegister(row: Settlement) {
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions(row as unknown as Settlement)" @select="(k) => onRowAction(k, row as unknown as Settlement)" />
+              <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>
@@ -397,7 +401,8 @@ function openPaymentRegister(row: Settlement) {
     </el-form>
     <template #footer>
       <el-button @click="createVisible = false">{{ t('common.action.cancel') }}</el-button>
-      <el-button type="primary" :loading="createSaving" @click="saveCreate">
+      <!-- 结算单后端没有草稿态，只能「提交审批」；流程总开关关闭时后端会 70006 拒绝，直接隐藏 -->
+      <el-button v-if="flowEnabled('settlement')" type="primary" :loading="createSaving" @click="saveCreate">
         {{ t('common.action.submitApproval') }}
       </el-button>
     </template>

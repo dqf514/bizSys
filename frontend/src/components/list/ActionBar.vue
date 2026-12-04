@@ -17,6 +17,11 @@ export interface ActionItem {
   /** 危险动作（danger 色，默认 delete 系自动危险） */
   danger?: boolean
   disabled?: boolean
+  /**
+   * 行内异步动作进行中：为 true 时按钮转圈且不可再点。
+   * **行内提交/审批类动作必须接上**，否则双击会产生两条重复的审批实例。
+   */
+  loading?: boolean
   /** 权限码，无权限则隐藏 */
   perm?: string
   /** 二次确认文案 i18n key；确认后才派发 select */
@@ -87,7 +92,7 @@ function isDanger(a: ActionItem) {
 }
 
 async function onClick(a: ActionItem) {
-  if (a.disabled) return
+  if (a.disabled || a.loading) return
   if (a.confirm) {
     try {
       await ElMessageBox.confirm(t(a.confirm), {
@@ -110,6 +115,7 @@ async function onClick(a: ActionItem) {
         link
         :type="isDanger(a) ? 'danger' : 'primary'"
         :disabled="a.disabled"
+        :loading="a.loading ?? false"
         class="action-btn"
         :aria-label="t(a.tip)"
         @click="onClick(a)"
@@ -127,7 +133,12 @@ v-if="overflow.length" trigger="click" @command="(k: string) => {
       </el-button>
       <template #dropdown>
         <el-dropdown-menu>
-          <el-dropdown-item v-for="a in overflow" :key="a.key" :command="a.key" :disabled="a.disabled">
+          <el-dropdown-item
+            v-for="a in overflow"
+            :key="a.key"
+            :command="a.key"
+            :disabled="a.disabled || (a.loading ?? false)"
+          >
             <span :class="{ 'is-danger': isDanger(a) }">{{ t(a.tip) }}</span>
           </el-dropdown-item>
         </el-dropdown-menu>

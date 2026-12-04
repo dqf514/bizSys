@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
+import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import {
   listNumberRules,
@@ -185,6 +186,14 @@ async function save() {
 const livePreview = ref('')
 let previewTimer: ReturnType<typeof setTimeout> | null = null
 
+// 组件卸载时清掉挂起的预览请求，否则弹窗关闭后仍会打一次 previewNumberRule
+onBeforeUnmount(() => {
+  if (previewTimer) {
+    clearTimeout(previewTimer)
+    previewTimer = null
+  }
+})
+
 watch(
   () => ({ ...form }),
   () => {
@@ -240,6 +249,19 @@ const hasCategory = computed(() => Boolean(BIZ_CATEGORY_DICT[form.bizType]))
 
 const EDIT_PERM = 'admin:numbering:edit'
 
+/** 编号规则列定义（桌面表格 / 窄屏卡片共用；`sortable: 'local'` = 前端本地排序） */
+const ruleColumns: ListColumn[] = [
+  { prop: 'bizType', labelKey: 'admin.numbering.bizType', minWidth: 100, sortable: 'local' },
+  { prop: 'categoryKey', labelKey: 'admin.numbering.categoryKey', minWidth: 120, sortable: 'local' },
+  { prop: 'prefix', labelKey: 'admin.numbering.prefix', width: 90, sortable: 'local' },
+  { prop: 'datePart', labelKey: 'admin.numbering.datePart', minWidth: 110 },
+  { prop: 'seqLen', labelKey: 'admin.numbering.seqLen', width: 120, sortable: 'local' },
+  { prop: 'separator', labelKey: 'admin.numbering.separator', width: 80 },
+  { prop: 'resetCycle', labelKey: 'admin.numbering.resetCycle', width: 100, sortable: 'local' },
+  { prop: 'enabled', labelKey: 'admin.numbering.enabled', width: 80, sortable: 'local' },
+  { prop: 'preview', labelKey: 'admin.numbering.preview', minWidth: 160 },
+]
+
 const ruleActions: ActionItem[] = [
   { key: 'edit', tip: 'common.action.edit', perm: EDIT_PERM },
   { key: 'resetSeq', tip: 'admin.numbering.resetSeq', icon: 'RefreshLeft', perm: EDIT_PERM },
@@ -268,46 +290,42 @@ function onAction(key: string, row: NumberRule) {
     </template>
 
     <template #table>
-      <el-table :data="filteredItems" row-key="id" border stripe height="100%">
-        <el-table-column :label="t('admin.numbering.bizType')" prop="bizType" min-width="100" sortable>
-          <template #default="{ row }">{{ bizLabel(row.bizType) }}</template>
-        </el-table-column>
-        <el-table-column :label="t('admin.numbering.categoryKey')" prop="categoryKey" min-width="120" sortable>
-          <template #default="{ row }">{{ categoryLabel(row) }}</template>
-        </el-table-column>
-        <el-table-column :label="t('admin.numbering.prefix')" prop="prefix" width="90" sortable />
-        <el-table-column :label="t('admin.numbering.datePart')" min-width="110">
-          <template #default="{ row }">{{ datePartLabel(row) }}</template>
-        </el-table-column>
-        <el-table-column :label="t('admin.numbering.seqLen')" prop="seqLen" width="120" sortable>
-          <template #default="{ row }">
-            {{ row.seqLen }} / {{ t('admin.numbering.seqStartShort') }}{{ row.seqStart ?? 1 }}
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('admin.numbering.separator')" width="80">
-          <template #default="{ row }">{{ row.separator || '-' }}</template>
-        </el-table-column>
-        <el-table-column :label="t('admin.numbering.resetCycle')" prop="resetCycle" width="100" sortable>
-          <template #default="{ row }">{{ cycleLabel(row.resetCycle) }}</template>
-        </el-table-column>
-        <el-table-column :label="t('admin.numbering.enabled')" prop="enabled" width="80" sortable>
-          <template #default="{ row }">
-            <el-tag :type="Number(row.enabled) ? 'success' : 'info'" size="small">
-              {{ Number(row.enabled) ? t('common.form.enabled') : t('common.form.disabled') }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('admin.numbering.preview')" min-width="160">
-          <template #default="{ row }">
-            <code class="preview-code">{{ row.preview || row.example || '-' }}</code>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
-          <template #default="{ row }">
-            <ActionBar :actions="ruleActions" @select="(key: string) => onAction(key, row as NumberRule)" />
-          </template>
-        </el-table-column>
-      </el-table>
+      <!-- 走 ListTable（内部是 ResponsiveTable）：窄屏自动降级为卡片流。
+           纯前端全量列表，没有服务端分页 → 显式关掉分页条。 -->
+      <ListTable
+        :columns="ruleColumns"
+        :data="filteredItems"
+        row-key="id"
+        height="100%"
+        :show-pagination="false"
+      >
+        <template #bizType="{ row }">{{ bizLabel(row.bizType) }}</template>
+        <template #categoryKey="{ row }">{{ categoryLabel(row) }}</template>
+        <template #datePart="{ row }">{{ datePartLabel(row) }}</template>
+        <template #seqLen="{ row }">
+          {{ row.seqLen }} / {{ t('admin.numbering.seqStartShort') }}{{ row.seqStart ?? 1 }}
+        </template>
+        <template #separator="{ row }">{{ row.separator || '-' }}</template>
+        <template #resetCycle="{ row }">{{ cycleLabel(row.resetCycle) }}</template>
+        <template #enabled="{ row }">
+          <el-tag :type="Number(row.enabled) ? 'success' : 'info'" size="small">
+            {{ Number(row.enabled) ? t('common.form.enabled') : t('common.form.disabled') }}
+          </el-tag>
+        </template>
+        <template #preview="{ row }">
+          <code class="preview-code">{{ row.preview || row.example || '-' }}</code>
+        </template>
+        <template #extraColumns>
+          <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
+            <template #default="{ row }">
+              <ActionBar :actions="ruleActions" @select="(key: string) => onAction(key, row as NumberRule)" />
+            </template>
+          </el-table-column>
+        </template>
+        <template #cardFooter="{ row }">
+          <ActionBar :actions="ruleActions" @select="(key: string) => onAction(key, row as NumberRule)" />
+        </template>
+      </ListTable>
     </template>
   </ListPage>
 

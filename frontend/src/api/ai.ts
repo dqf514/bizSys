@@ -78,7 +78,12 @@ export function aiParseContract(file: File) {
 }
 
 export function listTaskProgress(taskId: number) {
-  return request<TaskProgressLogItem[]>({ url: `/task/tasks/${taskId}/progress`, method: 'get' })
+  // 后端已统一成 `{items,total,page,size}`（旧实现直接返回裸 list，是全站唯一一处
+  // 不符合分页契约的列表端点）。这里按 PageResult 取 `.items`。
+  return request<PageResult<TaskProgressLogItem>>({
+    url: `/task/tasks/${taskId}/progress`,
+    method: 'get',
+  })
 }
 
 export function aiAnalyzeTaskPhoto(taskId: number, file: File) {

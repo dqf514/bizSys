@@ -355,8 +355,8 @@ const contractColumns: ListColumn[] = [
   },
 ]
 
-const customerRows = computed(() => (board.value?.byCustomer ?? []) as unknown as Record<string, unknown>[])
-const contractRows = computed(() => (board.value?.byContract ?? []) as unknown as Record<string, unknown>[])
+const customerRows = computed(() => (board.value?.byCustomer ?? []))
+const contractRows = computed(() => (board.value?.byContract ?? []))
 
 /** 表格 slot 辅助：避免在模板里做类型断言 */
 function bizBlocksOf(row: Record<string, unknown>): string[] {

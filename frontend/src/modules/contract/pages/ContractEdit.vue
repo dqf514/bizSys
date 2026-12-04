@@ -10,6 +10,7 @@ import UploadFiles from '@/components/form/UploadFiles.vue'
 import { useDictOptions } from '@/composables/useDict'
 import { recordSmartHistory } from '@/composables/smartInputHistory'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import { aiParseContract, aiContractRiskReview } from '@/api/ai'
 import {
   getContract,
@@ -28,6 +29,8 @@ defineOptions({ name: 'ContractEdit' })
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+/** F5：合同审批流程总开关（关闭时页脚只显示「保存草稿」） */
+const { flowEnabled } = useFlowCapability()
 
 const formRef = ref<FormInstance>()
 const savingDraft = ref(false)
@@ -54,6 +57,8 @@ const form = reactive({
   contactPerson: '',
   contactPhone: '',
   remark: '',
+  /** 乐观锁版本号：编辑态必须回传，后端据此拦截并发覆盖 */
+  version: undefined as number | undefined,
 })
 
 const attachments = ref<Attachment[]>([])
@@ -132,6 +137,7 @@ async function load() {
       contactPerson: data.contactPerson ?? '',
       contactPhone: data.contactPhone ?? '',
       remark: data.remark ?? '',
+      version: data.version,
     })
     attachments.value = data.attachments ?? []
     if (data.status !== 'draft' && data.status !== 'rejected') {
@@ -157,10 +163,13 @@ async function persist(): Promise<number | null> {
       attachments: attachments.value.filter((a) => !pendingFiles.value.some((p) => p.localId === a.id)),
     }
     if (isEdit.value && contractId.value) {
-      await updateContract(contractId.value, payload)
+      const updated = await updateContract(contractId.value, payload)
+      // 后端每次写入都会自增 version，回写以便同一次会话里连续保存不会被乐观锁误拒
+      if (typeof updated?.version === 'number') form.version = updated.version
     } else {
       const created = await createContract(payload)
       contractId.value = created?.id ?? null
+      if (typeof created?.version === 'number') form.version = created.version
       isEdit.value = true
     }
     if (contractId.value && pendingFiles.value.length) {
@@ -414,7 +423,7 @@ function reviewText(): string {
   for (const x of r.risks) {
     lines.push(`[${riskLevelLabel(x.level)}] ${x.clause}: ${x.issue} → ${x.suggestion}`)
   }
-  if (r.missingClauses.length) lines.push(`${t('ai.contractRisk.missing')}: ${r.missingClauses.join('、')}`)
+  if (r.missingClauses.length) lines.push(`${t('ai.contractRisk.missing')}: ${r.missingClauses.join(t('common.format.listSep'))}`)
   return lines.filter(Boolean).join('\n')
 }
 
@@ -448,7 +457,15 @@ function appendReviewToRemark() {
         </el-button>
         <el-button @click="cancel">{{ t('common.action.cancel') }}</el-button>
         <el-button :loading="savingDraft" @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
-        <el-button type="primary" :loading="savingSubmit" @click="saveAndSubmit">{{ t('common.action.submitApproval') }}</el-button>
+        <!-- 流程总开关关闭时只留「保存草稿」：点「提交审批」会被后端 70006 拦下 -->
+        <el-button
+          v-if="flowEnabled('contract')"
+          type="primary"
+          :loading="savingSubmit"
+          @click="saveAndSubmit"
+        >
+          {{ t('common.action.submitApproval') }}
+        </el-button>
       </div>
     </div>
 

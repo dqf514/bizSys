@@ -61,19 +61,9 @@ const lowStockCount = computed(() => Number(counts.value.lowStock ?? 0))
 const stagnantAmountTotal = computed(() => Number(counts.value.stagnantAmount ?? 0))
 
 async function loadCounts() {
-  try {
-    const data = (await itemCounts()) ?? {}
-    counts.value = data
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') {
-        tab.count = data.all ?? 0
-        continue
-      }
-      tab.count = data[tab.value] ?? 0
-    }
-  } catch {
-    /* counts optional */
-  }
+  // 统一走 useListPage::loadCounts（「全部」以后端 `all` 为准）；额外键（lowStock /
+  // stagnant / stagnantAmount）由返回值带出，供上面的 computed 用。
+  counts.value = await list.loadCounts(itemCounts, statusTabs.value)
 }
 
 onMounted(() => void loadCounts())
@@ -217,7 +207,7 @@ async function openBomRefs(id: number) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -247,7 +237,7 @@ async function openBomRefs(id: number) {
             <template #default="{ row }">
               <ActionBar
                 :actions="rowActions()"
-                @select="(k) => onRowAction(k, row as unknown as AssetItem)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>

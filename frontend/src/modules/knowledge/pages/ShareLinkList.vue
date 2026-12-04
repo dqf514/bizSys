@@ -25,6 +25,10 @@ const links = ref<KnowledgeShareLink[]>([])
 const spaces = ref<KnowledgeSpace[]>([])
 const loading = ref(false)
 const query = reactive({ keyword: '', status: '' })
+/** 服务端分页：外链数量很容易超过 200，拉全量会让第 201 条起凭空消失 */
+const page = ref(1)
+const size = ref(20)
+const total = ref(0)
 
 const statusOptions = computed(() => [
   { label: t('knowledge.link.statusActive'), value: 'active' },
@@ -40,16 +44,34 @@ const searchFields = computed<SearchField[]>(() => [
 async function load() {
   loading.value = true
   try {
-    const params: Record<string, unknown> = { page: 1, size: 200 }
+    const params: Record<string, unknown> = { page: page.value, size: size.value }
     if (query.keyword) params.q = query.keyword
     if (query.status) params.status = query.status
     const data = await listKnowledgeLinks(params as never)
     links.value = data.items ?? []
+    total.value = data.total ?? links.value.length
   } catch {
     links.value = []
+    total.value = 0
   } finally {
     loading.value = false
   }
+}
+
+function search() {
+  page.value = 1
+  void load()
+}
+
+function setPage(next: number) {
+  page.value = next
+  void load()
+}
+
+function setSize(next: number) {
+  size.value = next
+  page.value = 1
+  void load()
 }
 
 async function loadSpaces() {
@@ -69,7 +91,7 @@ onMounted(async () => {
 function resetQuery() {
   query.keyword = ''
   query.status = ''
-  void load()
+  search()
 }
 
 const columns = computed<ListColumn[]>(() => [
@@ -89,6 +111,11 @@ const rowActions = computed<ActionItem[]>(() => [
   { key: 'close', tip: 'knowledge.link.close', perm: 'knowledge:link:delete' },
 ])
 
+/** 后端只对创建者本人回显 token；其余行 token 为空串 → 不给「复制链接」入口 */
+function rowActionsFor(row: KnowledgeShareLink): ActionItem[] {
+  return row.token ? rowActions.value : rowActions.value.filter((a) => a.key !== 'copy')
+}
+
 function linkUrl(row: KnowledgeShareLink) {
   return `${window.location.origin}/knowledge/share/${row.token}`
 }
@@ -99,6 +126,10 @@ function onAction(key: string, row: KnowledgeShareLink) {
 }
 
 async function doCopy(row: KnowledgeShareLink) {
+  if (!row.token) {
+    ElMessage.warning(t('knowledge.link.tokenHidden'))
+    return
+  }
   const url = linkUrl(row)
   try {
     await navigator.clipboard.writeText(url)
@@ -138,7 +169,7 @@ const spaceDocs = ref<KnowledgeDocument[]>([])
 
 const spaceOptions = computed(() => spaces.value.map((s) => ({ label: s.name, value: s.id })))
 const docOptions = computed(() =>
-  spaceDocs.value.map((d) => ({ label: `${d.title}（v${d.currentVersion}）`, value: d.id })),
+  spaceDocs.value.map((d) => ({ label: `${d.title}${t('common.format.parenOpen')}v${d.currentVersion}${t('common.format.parenClose')}`, value: d.id })),
 )
 
 async function onSpaceChange() {
@@ -211,13 +242,17 @@ async function submit() {
     </PageHeader>
 
     <div class="bs-page-card">
-      <SearchBar v-model="query" :fields="searchFields" @search="load()" @reset="resetQuery" />
+      <SearchBar v-model="query" :fields="searchFields" @search="search()" @reset="resetQuery" />
       <ListTable
         :columns="columns"
-        :data="links as unknown as Record<string, unknown>[]"
+        :data="links"
         :loading="loading"
-        :show-pagination="false"
+        :total="total"
+        :page="page"
+        :size="size"
         row-key="id"
+        @update:page="setPage"
+        @update:size="setSize"
       >
         <template #resourceType="{ row }">
           <el-tag size="small" type="info">
@@ -248,8 +283,8 @@ async function submit() {
         </template>
         <template #actions="{ row }">
           <ActionBar
-            :actions="rowActions"
-            @select="(key: string) => onAction(key, row as unknown as KnowledgeShareLink)"
+            :actions="rowActionsFor(row)"
+            @select="(key: string) => onAction(key, row)"
           />
         </template>
       </ListTable>

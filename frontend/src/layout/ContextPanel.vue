@@ -112,7 +112,8 @@ watch(
   overflow: hidden;
   border-left: 1px solid transparent;
   background: var(--bs-color-bg-surface);
-  transition: width 0.2s ease;
+  /* 动效时长/缓动只引用令牌 —— 裸 ms/cubic-bezier 不受 motion.css 的 reduced-motion kill switch 覆盖 */
+  transition: width var(--bs-motion-base) var(--bs-motion-curve);
 }
 
 .context-panel.open {

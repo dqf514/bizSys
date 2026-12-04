@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { roundHalfEven } from '@/utils/money'
 
 interface MoneyValue {
   currency: string
   amount: number | null
-  exchange_rate: number
+  /** `null` = 汇率未填。后端 `float(None)` 会抛 TypeError → 不写 `rmb_amount`，前端必须同样留空 */
+  exchange_rate: number | null
   rmb_amount: number | null
 }
 
@@ -23,7 +25,14 @@ const value = computed<MoneyValue>(() => {
     return {
       currency: String(item.currency ?? 'CNY'),
       amount: item.amount == null || item.amount === '' ? null : Number(item.amount),
-      exchange_rate: Number(item.exchange_rate ?? 1),
+      // 键**缺失** → 1（后端 `value.get("exchange_rate", 1)`）；键存在但为 null → null，
+      // 不能用 `?? 1` 兜成 1 —— 那样前端会显示一个后端根本不会写的 rmb_amount。
+      exchange_rate:
+        item.exchange_rate === undefined
+          ? 1
+          : item.exchange_rate === null || item.exchange_rate === ''
+            ? null
+            : Number(item.exchange_rate),
       rmb_amount: item.rmb_amount == null ? null : Number(item.rmb_amount),
     }
   }
@@ -34,17 +43,24 @@ const value = computed<MoneyValue>(() => {
     rmb_amount: typeof raw === 'number' ? raw : null,
   }
 })
-const rmb = computed(() => {
-  if (value.value.amount == null || !Number.isFinite(value.value.exchange_rate)) return null
-  return Math.round(value.value.amount * value.value.exchange_rate * 100) / 100
-})
+
+/**
+ * 折合人民币 —— 对齐后端 `oa/service.py::_normalize_money_values`：
+ * `round(amount * rate, 2)`（Python `round(float)` = 精确二进制 half-even），
+ * 且 `rate <= 0` 或非有限时**不写** `rmb_amount`。
+ */
+function computeRmb(amount: number | null, rate: number | null): number | null {
+  if (amount == null || rate == null || !Number.isFinite(amount) || !Number.isFinite(rate) || rate <= 0) {
+    return null
+  }
+  return roundHalfEven(amount * rate, 2)
+}
+
+const rmb = computed(() => computeRmb(value.value.amount, value.value.exchange_rate))
 
 function patch(part: Partial<MoneyValue>) {
   const next = { ...value.value, ...part }
-  next.rmb_amount =
-    next.amount == null || !Number.isFinite(next.exchange_rate)
-      ? null
-      : Math.round(next.amount * next.exchange_rate * 100) / 100
+  next.rmb_amount = computeRmb(next.amount, next.exchange_rate)
   emit('update:modelValue', next)
 }
 </script>
@@ -71,14 +87,14 @@ function patch(part: Partial<MoneyValue>) {
       @update:model-value="patch({ amount: $event ?? null })"
     />
     <el-input-number
-      :model-value="value.exchange_rate"
+      :model-value="value.exchange_rate ?? undefined"
       :disabled="disabled || value.currency === 'CNY'"
       :precision="6"
       :min="0.000001"
       controls-position="right"
       class="money-rate"
       :placeholder="t('oa.form.exchangeRate')"
-      @update:model-value="patch({ exchange_rate: Number($event ?? 1) })"
+      @update:model-value="patch({ exchange_rate: $event == null ? null : Number($event) })"
     />
     <span class="money-rmb">{{ t('oa.form.rmbAmount', { amount: rmb ?? '-' }) }}</span>
   </div>

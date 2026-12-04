@@ -141,7 +141,7 @@ const aiSource = computed(() => {
         </el-tabs>
 
         <div v-if="detail.feedbackNote" class="qd-feedback">
-          {{ t('sales.quotation.feedbackNote') }}：{{ detail.feedbackNote }}
+          {{ t('sales.quotation.feedbackNote') }}{{ t('common.format.colon') }}{{ detail.feedbackNote }}
         </div>
 
         <div class="qd-actions">

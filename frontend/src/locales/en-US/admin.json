@@ -196,7 +196,13 @@
     "viewLogin": "Login Log",
     "loginResult": "Result",
     "loginSuccess": "Success",
-    "loginFailed": "Failed"
+    "loginFailed": "Failed",
+    "viewFailures": "Write failures",
+    "failureId": "ID",
+    "userId": "User ID",
+    "attemptedSeq": "Attempted seq",
+    "failureError": "Failure reason",
+    "failureTip": "These are failed audit writes — evidence gaps. Any row means an action left no audit trail and needs manual review. This ledger is append-only."
   },
   "dept": {
     "title": "Departments",
@@ -470,7 +476,16 @@
     "retimeNewRequired": "Please pick a new time",
     "retimeReason": "Reason",
     "retimeReasonRequired": "Reason is required (audit trail)",
-    "retimePickFirst": "Look up a record first"
+    "retimePickFirst": "Look up a record first",
+    "verify": "Verify",
+    "verifyTitle": "Backup verification",
+    "verifyOk": "Verified: sha256 matches the baseline",
+    "verifyFailed": "Verification failed: the backup may have been altered, or the baseline is missing",
+    "verifyTarget": "Target",
+    "verifyExpected": "Expected sha256",
+    "verifyActual": "Actual sha256",
+    "verifyResult": "Match",
+    "verifyTotalRows": "Baseline total rows"
   },
   "automation": {
     "title": "Flow & Event Switches",

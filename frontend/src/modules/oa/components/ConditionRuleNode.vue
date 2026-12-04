@@ -73,7 +73,7 @@ const multiText = computed(() => {
 
 function setMultiText(raw: string) {
   const list = raw
-    .split(/[,，]/)
+    .split(/[,，]/) // scan-literal-ignore：正则里的全角字符是输入分隔符/运算符，不是界面文案
     .map((s) => s.trim())
     .filter((s) => s !== '')
   patch({ value: list })

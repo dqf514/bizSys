@@ -12,6 +12,7 @@ import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useDictOptions } from '@/composables/useDict'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import {
   approveVisitorVisit,
   cancelVisitorVisit,
@@ -22,6 +23,7 @@ import {
   getVisitorVisit,
   listVisitorVisits,
   listVisitorZones,
+  submitVisitorVisit,
   visitorVisitCounts,
 } from '@/api/visitor'
 import type { VisitorVisit, VisitorZone } from '@/api/types'
@@ -29,6 +31,7 @@ import type { VisitorVisit, VisitorZone } from '@/api/types'
 defineOptions({ name: 'VisitList' })
 
 const { t } = useI18n()
+const { load: loadFlowCaps, flowEnabled } = useFlowCapability()
 const typeOpts = useDictOptions('visitor_type')
 const sourceOpts = useDictOptions('visitor_source')
 
@@ -78,7 +81,10 @@ async function loadCounts() {
   }
 }
 
-onMounted(() => void loadCounts())
+onMounted(() => {
+  void loadCounts()
+  void loadFlowCaps()
+})
 
 function buildFilters(params: Record<string, unknown>) {
   return {
@@ -126,8 +132,14 @@ function rowActions(row: VisitorVisit): ActionItem[] {
   const s = String(row.status)
   const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
   if (s === 'pending') {
-    acts.push({ key: 'approve', tip: 'visitor.visit.approve', perm: 'visitor:visit:review' })
-    acts.push({ key: 'reject', tip: 'visitor.visit.reject', perm: 'visitor:visit:review' })
+    if (flowEnabled('visitor_visit')) {
+      // 流程总开关启用时，后端**禁止**域内遗留审批链（approve/reject 一律 70005），
+      // 内网单据必须先走 POST /visits/{id}/submit 进通用引擎。
+      acts.push({ key: 'submit', tip: 'common.action.submitApproval', perm: 'visitor:visit:submit' })
+    } else {
+      acts.push({ key: 'approve', tip: 'visitor.visit.approve', perm: 'visitor:visit:review' })
+      acts.push({ key: 'reject', tip: 'visitor.visit.reject', perm: 'visitor:visit:review' })
+    }
     acts.push({ key: 'cancel', tip: 'visitor.visit.cancel', danger: true, perm: 'visitor:visit:review' })
   }
   if (s === 'approved') {
@@ -137,6 +149,17 @@ function rowActions(row: VisitorVisit): ActionItem[] {
     acts.push({ key: 'checkout', tip: 'visitor.visit.checkout', perm: 'visitor:visit:checkin' })
   }
   return acts
+}
+
+/** 行内「提交审批」：单据已是 pending（建单时只落库 / 流程开关曾关闭） */
+async function submitRow(row: VisitorVisit) {
+  try {
+    await submitVisitorVisit(row.id)
+    ElMessage.success(t('common.message.submitSuccess'))
+    list.refresh()
+  } catch {
+    /* http notifies */
+  }
 }
 
 /* ---------------- 详情 ---------------- */
@@ -190,6 +213,8 @@ async function submitReview() {
 /* ---------------- 登记来访 ---------------- */
 const zones = ref<VisitorZone[]>([])
 const createVisible = ref(false)
+/** 建单防重入（按钮 loading + 函数内守卫双保险） */
+const creating = ref(false)
 const createForm = ref<Record<string, any>>({
   visitor_name: '',
   visitor_company: '',
@@ -239,14 +264,17 @@ function openCreate() {
   void loadZones()
 }
 
-async function submitCreate() {
+async function submitCreate(submit = true) {
+  // 防重入：按钮没有 loading 时双击会建出两张重复的访客单
+  if (creating.value) return
   const f = createForm.value
   if (!f.visitor_name) {
     ElMessage.warning(t('common.form.required'))
     return
   }
+  creating.value = true
   try {
-    await createVisitorVisit({
+    const created = await createVisitorVisit({
       visitor_name: f.visitor_name,
       visitor_company: f.visitor_company,
       visitor_type: f.visitor_type,
@@ -263,11 +291,27 @@ async function submitCreate() {
       plan_end: f.plan_end ? `${f.plan_end} 23:59:59` : null,
       remark: f.remark,
     })
-    ElMessage.success(t('common.message.createSuccess'))
+    if (submit && flowEnabled('visitor_visit')) {
+      // 建单只落库（status=pending）；提交审批是**独立端点**（无请求体，流程变量由后端从单据行推导）
+      try {
+        await submitVisitorVisit(created.id)
+        ElMessage.success(t('common.message.submitSuccess'))
+      } catch {
+        // 单据已建但提交失败 —— 说清楚，否则用户以为整条都没存，会重复建单
+        ElMessage.warning(t('visitor.visit.createdButSubmitFailed'))
+        createVisible.value = false
+        list.refresh()
+        return
+      }
+    } else {
+      ElMessage.success(t('common.message.createSuccess'))
+    }
     createVisible.value = false
     list.refresh()
   } catch {
     /* http notifies */
+  } finally {
+    creating.value = false
   }
 }
 
@@ -320,6 +364,7 @@ async function doCancel(row: VisitorVisit) {
 
 function onRowAction(key: string, row: VisitorVisit) {
   if (key === 'detail') void openDetail(row)
+  else if (key === 'submit') void submitRow(row)
   else if (key === 'approve') openReview(row, 'approve')
   else if (key === 'reject') openReview(row, 'reject')
   else if (key === 'cancel') void doCancel(row)
@@ -361,7 +406,7 @@ function levelText(level: string) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -372,7 +417,7 @@ function levelText(level: string) {
         @sort-change="list.onSortChange"
       >
         <template #visitNo="{ row }">
-          <el-button link type="primary" @click="openDetail(row as unknown as VisitorVisit)">
+          <el-button link type="primary" @click="openDetail(row)">
             {{ row.visitNo }}
           </el-button>
         </template>
@@ -392,8 +437,8 @@ function levelText(level: string) {
           >
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as VisitorVisit)"
-                @select="(k) => onRowAction(k, row as unknown as VisitorVisit)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>
@@ -603,7 +648,22 @@ function levelText(level: string) {
     </el-form>
     <template #footer>
       <el-button @click="createVisible = false">{{ t('common.action.cancel') }}</el-button>
-      <el-button type="primary" @click="submitCreate">{{ t('common.action.submitApproval') }}</el-button>
+      <!-- 流程总开关关闭时后端会抛 70006 → 只留「保存草稿」，不显示提交入口 -->
+      <el-button v-if="flowEnabled('visitor_visit')" :loading="creating" @click="submitCreate(false)">
+        {{ t('common.action.saveDraft') }}
+      </el-button>
+      <el-button
+        v-if="flowEnabled('visitor_visit')"
+        v-permission="'visitor:visit:submit'"
+        type="primary"
+        :loading="creating"
+        @click="submitCreate(true)"
+      >
+        {{ t('common.action.submitApproval') }}
+      </el-button>
+      <el-button v-else type="primary" :loading="creating" @click="submitCreate(false)">
+        {{ t('common.action.save') }}
+      </el-button>
     </template>
   </el-dialog>
 </template>

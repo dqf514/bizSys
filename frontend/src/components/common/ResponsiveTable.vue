@@ -1,10 +1,13 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends object">
 /**
  * 响应式列表：桌面用 el-table，窄屏（<768px）自动降级为卡片流。
  *
  * - 卡片模式：第一列作为卡片标题，其余列渲染为「标签：值」行；
  * - 单元格内容统一走 `cell` 具名作用域插槽（参数 { row, col }），
  *   未提供时回落到 prop 原值 —— 这样桌面表格与移动卡片永远同源。
+ *
+ * **泛型化（P1-73）**：`data: T[]` + 插槽 `row: T`。此前 `row` 退化成 `any`，
+ * 是全仓 227 处 `as unknown as` 的根因 —— 后端字段改名 / 删除时 `vue-tsc` 完全抓不到。
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -14,7 +17,7 @@ import type { ListColumn, SortChange } from '@/components/list/types'
 const props = withDefaults(
   defineProps<{
     columns: ListColumn[]
-    data: Record<string, unknown>[]
+    data: T[]
     loading?: boolean
     total?: number
     page?: number
@@ -35,17 +38,16 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'update:page', v: number): void
   (e: 'update:size', v: number): void
-  (e: 'selection-change', rows: Record<string, unknown>[]): void
-  (e: 'row-click', row: Record<string, unknown>): void
+  (e: 'selection-change', rows: T[]): void
+  (e: 'row-click', row: T): void
   (e: 'sort-change', payload: SortChange): void
 }>()
 
 defineSlots<{
-  /** 单元格内容；row 保持 any 以兼容各页面既有插槽的类型期望 */
-  cell(props: { row: any; col: ListColumn }): any
-  extraColumns(props: Record<string, never>): any
-  cardExtra(props: { row: any }): any
-  cardFooter(props: { row: any }): any
+  cell(props: { row: T; col: ListColumn }): unknown
+  extraColumns(props: Record<string, never>): unknown
+  cardExtra(props: { row: T }): unknown
+  cardFooter(props: { row: T }): unknown
 }>()
 
 const { t } = useI18n()
@@ -60,8 +62,13 @@ function labelOf(col: ListColumn) {
   return col.labelKey ? t(col.labelKey) : (col.label ?? col.prop)
 }
 
-function rowKeyOf(row: Record<string, unknown>) {
-  return String(row[props.rowKey || 'id'] ?? '')
+/** 行对象按 prop 取值（T 是业务接口，没有索引签名，这里统一收口成一次断言） */
+function cellOf(row: T, prop: string): unknown {
+  return (row as Record<string, unknown>)[prop]
+}
+
+function rowKeyOf(row: T) {
+  return String(cellOf(row, props.rowKey || 'id') ?? '')
 }
 
 function onSortChange(payload: { prop: string; order: 'ascending' | 'descending' | null }) {
@@ -92,8 +99,8 @@ function gotoPage(page: number) {
       border
       size="small"
       class="table"
-      @selection-change="(rows: Record<string, unknown>[]) => emit('selection-change', rows)"
-      @row-click="(row: Record<string, unknown>) => emit('row-click', row)"
+      @selection-change="(rows: T[]) => emit('selection-change', rows)"
+      @row-click="(row: T) => emit('row-click', row)"
       @sort-change="onSortChange"
     >
       <el-table-column v-if="props.selectable" type="selection" width="40" fixed="left" />
@@ -110,7 +117,7 @@ function gotoPage(page: number) {
         :show-overflow-tooltip="col.showOverflowTooltip ?? true"
       >
         <template #default="{ row }">
-          <slot name="cell" :row="row" :col="col">{{ row[col.prop] ?? '-' }}</slot>
+          <slot name="cell" :row="row as T" :col="col">{{ cellOf(row as T, col.prop) ?? '-' }}</slot>
         </template>
       </el-table-column>
       <slot name="extraColumns" />
@@ -131,7 +138,7 @@ function gotoPage(page: number) {
       >
         <div v-if="titleCol" class="card-item-head">
           <span class="card-item-title">
-            <slot name="cell" :row="row" :col="titleCol">{{ row[titleCol.prop] ?? '-' }}</slot>
+            <slot name="cell" :row="row" :col="titleCol">{{ cellOf(row, titleCol.prop) ?? '-' }}</slot>
           </span>
           <slot name="cardExtra" :row="row" />
         </div>
@@ -139,7 +146,7 @@ function gotoPage(page: number) {
           <div v-for="col in detailCols" :key="col.prop" class="card-item-row">
             <span class="card-item-label">{{ labelOf(col) }}</span>
             <span class="card-item-value">
-              <slot name="cell" :row="row" :col="col">{{ row[col.prop] ?? '-' }}</slot>
+              <slot name="cell" :row="row" :col="col">{{ cellOf(row, col.prop) ?? '-' }}</slot>
             </span>
           </div>
         </div>

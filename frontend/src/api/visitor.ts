@@ -74,6 +74,19 @@ export function createVisitorVisit(data: VisitorVisitInput) {
   return request<VisitorVisit>({ url: '/visitor/visits', method: 'post', data })
 }
 
+/**
+ * 内网访客单提交审批（走通用审批引擎 `biz_type=visitor_visit`）。
+ *
+ * **无请求体** —— `hostUserId` / `hostDeptId` / `securityLevel` / `zoneIds` 等流程变量
+ * 全部由后端从单据行推导（`FORM_USER` / `FORM_ROLE` / `FORM_DEPT_LEADER` 节点按这些变量
+ * 解析审批人），前端不需要也不应该重复传。
+ *
+ * 流程总开关关闭时后端抛 70006；未配置启用的流程定义时按 `passThrough` 直通为 `approved`。
+ */
+export function submitVisitorVisit(id: number) {
+  return request<VisitorVisit>({ url: `/visitor/visits/${id}/submit`, method: 'post' })
+}
+
 export function approveVisitorVisit(
   id: number,
   data: { level?: string; action: 'approve' | 'reject'; comment?: string },

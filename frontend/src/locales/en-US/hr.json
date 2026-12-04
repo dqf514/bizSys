@@ -44,7 +44,8 @@
     "w4": "Thu",
     "w5": "Fri",
     "w6": "Sat",
-    "w7": "Sun"
+    "w7": "Sun",
+    "savedButSubmitFailed": "Saved as a draft, but submitting for approval failed. Please retry later."
   },
   "my": {
     "searchQ": "Keyword",
@@ -294,6 +295,7 @@
     "email": "Email",
     "employType": "Employment Type",
     "employStatus": "Employment Status",
+    "employStatusReadonlyTip": "Employment status is changed through Personnel Affairs documents (onboard / transfer / resign / rehire); it cannot be edited here",
     "deptName": "Department",
     "positionName": "Position",
     "hireDate": "Hire Date",
@@ -360,7 +362,8 @@
     "controlFrom": "Effective From",
     "controlTo": "Effective To",
     "membershipPrimary": "Primary",
-    "membershipLeader": "Leader"
+    "membershipLeader": "Leader",
+    "idNoSodBlocked": "Segregation of duties: you cannot view the plain ID number of a record you last modified. Ask another authorized user to do it."
   },
   "employment": {
     "title": "Personnel Actions",

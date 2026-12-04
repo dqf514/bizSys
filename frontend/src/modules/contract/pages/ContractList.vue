@@ -11,6 +11,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useDictOptions } from '@/composables/useDict'
 import {
   listContracts,
@@ -25,6 +26,8 @@ import type { Contract } from '@/api/types'
 defineOptions({ name: 'ContractList' })
 
 const { t } = useI18n()
+/** F5：合同审批流程总开关（关闭时隐藏行内「提交审批」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 const router = useRouter()
 const typeOpts = useDictOptions('contract_type')
 
@@ -45,19 +48,8 @@ const statusTabs = ref<StatusTabItem[]>([
 const counts = ref<Record<string, number>>({})
 
 async function loadCounts() {
-  try {
-    counts.value = (await contractCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts.value[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  counts.value = await list.loadCounts(contractCounts, statusTabs.value)
 }
 
 onMounted(() => void loadCounts())
@@ -92,7 +84,9 @@ function rowActions(row: Contract): ActionItem[] {
   const s = String(row.status)
   const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
   if (['draft', 'rejected'].includes(s)) acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'contract:edit' })
-  if (['draft', 'rejected'].includes(s)) acts.push({ key: 'submit', tip: 'contract.contract.submit', perm: 'contract:submit' })
+  if (['draft', 'rejected'].includes(s) && flowEnabled('contract')) {
+    acts.push({ key: 'submit', tip: 'contract.contract.submit', perm: 'contract:submit' })
+  }
   if (['draft', 'rejected', 'approved'].includes(s)) {
     acts.push({ key: 'void', tip: 'contract.contract.void', icon: 'FolderDelete', danger: true, perm: 'contract:edit' })
   }
@@ -165,7 +159,7 @@ async function doVoid(row: Contract) {
   }
 }
 
-function fmtAmount(row: Record<string, unknown>) {
+function fmtAmount(row: Contract) {
   const n = Number(row.amount ?? 0)
   return Number.isFinite(n) ? n.toLocaleString() : String(row.amount ?? '-')
 }
@@ -200,7 +194,7 @@ function fmtAmount(row: Record<string, unknown>) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -220,12 +214,12 @@ function fmtAmount(row: Record<string, unknown>) {
           <StatusTag :status="String(row.status)" i18n-prefix="contract.contract.status" />
         </template>
         <template #contractNo="{ row }">
-          <el-button link type="primary" @click="openDetail(row as unknown as Contract)">{{ row.contractNo }}</el-button>
+          <el-button link type="primary" @click="openDetail(row)">{{ row.contractNo }}</el-button>
         </template>
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions(row as unknown as Contract)" @select="(k) => onRowAction(k, row as unknown as Contract)" />
+              <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>

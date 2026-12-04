@@ -14,6 +14,362 @@ export interface PageResult<T> {
   size: number
 }
 
+/**
+ * 错误码注册表 —— **必须与 `backend/app/core/response.py` 逐条镜像，后端是权威**。
+ *
+ * 约定（此前只有 CLAUDE.md 的口头要求、零强制，现已由
+ * `backend/scripts/check_error_code_mirror.py` 机械校验）：
+ *
+ * 1. **后端新增 / 改名 / 删除任何错误码，必须在同一提交里同步本对象** —— 常量名与数值
+ *    都要一致；该脚本按「名字 + 数值」双向比对，漏一个、错一个都会让 CI 失败。
+ * 2. 值的分段：0 成功；1xxxx 通用；2xxxx 认证；3xxxx 系统管理；4xxxx CRM；5xxxx 合同；
+ *    6xxxx 任务/报告；7xxxx 审批；62xxx OA；63xxx HR；64xxx 销售；65xxx AI；8xxxx 财务；
+ *    9xxxx 集成；94xxx 知识库；95xxx 采购；96xxx 招投标/门户；97xxx 资产与库存；
+ *    98xxx 访客与安全；99xxx 生产排程/项目。
+ * 3. 每条上方的 `//` 注释是后端 `DEFAULT_MESSAGES` 的默认文案，**仅供阅读**，不要在前端
+ *    当界面文案用（界面文案一律走 i18n）。
+ * 4. `OK`（0）不登记在这里 —— 它不是错误码。
+ *
+ * 用法：`import { ERR } from '@/api/types'`，然后 `code === ERR.AUTH_UNAUTHORIZED`。
+ */
+export const ERR = {
+
+  /* ---------- 1xxx 通用 ---------- */
+  // 参数校验失败
+  GENERIC_PARAM: 10001,
+  // 资源不存在
+  GENERIC_NOT_FOUND: 10002,
+  // 数据已被他人修改，请刷新后重试
+  GENERIC_OPTIMISTIC_LOCK: 10003,
+  // 系统错误
+  GENERIC_SYSTEM: 10005,
+
+  /* ---------- 2xxx 认证授权 ---------- */
+  // 未登录或登录已过期
+  AUTH_UNAUTHORIZED: 20001,
+  // 无权限
+  AUTH_FORBIDDEN: 20002,
+  // 账号已锁定，请稍后再试
+  AUTH_LOCKED: 20003,
+  // 原密码错误
+  AUTH_OLD_PASSWORD_WRONG: 20004,
+  // 企微账号未绑定本地用户
+  AUTH_WECOM_NOT_BOUND: 20005,
+  // 扫码登录 state 无效或已过期
+  AUTH_WECOM_STATE_INVALID: 20006,
+  // 需要二次身份验证
+  AUTH_STEP_UP_REQUIRED: 20007,
+  // 邮箱已被其他账号使用
+  AUTH_EMAIL_EXISTS: 20008,
+  // 验证码错误或已过期
+  AUTH_CAPTCHA_INVALID: 20009,
+  // 登录验证状态已失效，请重新登录
+  AUTH_MFA_TOKEN_INVALID: 20010,
+  // 验证码错误或已失效
+  AUTH_MFA_CODE_INVALID: 20011,
+  // 该验证通道不可用
+  AUTH_MFA_CHANNEL_UNAVAILABLE: 20012,
+  // 发送过于频繁，请稍后再试
+  AUTH_MFA_SEND_TOO_OFTEN: 20013,
+  // 请先绑定手机号或邮箱后再开启二步验证
+  AUTH_MFA_NO_CHANNEL_BOUND: 20014,
+  // 请求过于频繁，请稍后再试
+  AUTH_RATE_LIMITED: 20015,
+
+  /* ---------- 3xxx 系统管理（审计 / 回收站） ---------- */
+  // 用户名已存在
+  ADMIN_USERNAME_EXISTS: 30001,
+  // 编号规则冲突
+  ADMIN_NUMBER_CONFLICT: 30002,
+  // 审计链校验不通过：日志可能被篡改或删除
+  ADMIN_AUDIT_CHAIN_BROKEN: 30003,
+  // 审计链写入锁冲突，请稍后重试
+  ADMIN_AUDIT_CHAIN_LOCK_TIMEOUT: 30004,
+  // 审计写入失败，操作已回滚
+  ADMIN_AUDIT_WRITE_FAILED: 30005,
+  // 该记录处于保留期内，暂不能彻底删除
+  RECYCLE_RETENTION_ACTIVE: 30006,
+  // 回收站记录不存在
+  RECYCLE_ENTRY_NOT_FOUND: 30007,
+  // 恢复失败，记录已被物理删除或数据表已变更
+  RECYCLE_RESTORE_FAILED: 30008,
+  // 该记录不在回收站中
+  RECYCLE_NOT_RECYLED: 30009,
+  // 该记录仍被合规留痕/审计表引用，禁止彻底删除
+  RECYCLE_PURGE_BLOCKED: 30010,
+
+  /* ---------- 4xxx CRM ---------- */
+  // 纳税识别码已存在
+  CRM_TAX_NO_DUPLICATE: 40001,
+  // 当前人员备案状态不允许该操作
+  CRM_STAFF_INVALID_STATE: 40002,
+  // 客户人员档案不存在
+  CRM_STAFF_NOT_FOUND: 40003,
+  // 客户自助账号不存在
+  CRM_ACCOUNT_NOT_FOUND: 40004,
+  // 当前账号状态不允许该操作
+  CRM_ACCOUNT_INVALID_STATE: 40005,
+  // 账号未绑定往来单位，无法提交委托
+  CRM_ACCOUNT_NOT_BOUND: 40006,
+
+  /* ---------- 5xxx 合同 ---------- */
+  // 当前合同状态不允许该操作
+  CONTRACT_INVALID_STATE: 50001,
+  // 审批中合同禁止编辑
+  CONTRACT_EDITING_LOCKED: 50002,
+
+  /* ---------- 6xxx 任务 / 报告 / 工序 ---------- */
+  // 当前任务状态不允许该操作
+  TASK_INVALID_STATE: 60001,
+  // 合同未审批通过，不能创建任务
+  TASK_CONTRACT_NOT_APPROVED: 60002,
+  // 存在未完成签章的报告，任务不能结束
+  TASK_REPORT_UNFINISHED: 60003,
+  // 当前委托单状态不允许该操作
+  TASK_ENTRUST_INVALID_STATE: 60010,
+  // 委托单不存在
+  TASK_ENTRUST_NOT_FOUND: 60011,
+  // 关联合同未审批通过或不属于该客户，不能生成任务
+  TASK_ENTRUST_CONTRACT_INVALID: 60012,
+  // 该条目已存在报告
+  REPORT_EXISTS: 61001,
+  // 当前报告状态不允许该操作
+  REPORT_INVALID_STATE: 61002,
+  // 报告已签章锁定，不能原地修改；请作废后重做
+  REPORT_SEALED_LOCKED: 61003,
+  // 报告签章签名或内容哈希校验失败
+  REPORT_SIGNATURE_INVALID: 61004,
+
+  /* ---------- 7xxx 审批 ---------- */
+  // 无待办
+  APPROVAL_NO_TODO: 70001,
+  // 非当前审批人
+  APPROVAL_NOT_ASSIGNEE: 70002,
+  // 审批意见必填
+  APPROVAL_COMMENT_REQUIRED: 70003,
+  // 已存在进行中的审批实例
+  APPROVAL_INSTANCE_RUNNING: 70004,
+  // 当前审批状态不允许该操作
+  APPROVAL_INVALID_STATE: 70005,
+  // 该审批流程已停用
+  APPROVAL_FLOW_DISABLED: 70006,
+
+  /* ---------- 62xxx OA ---------- */
+  // 表单未发布或已停用
+  OA_FORM_NOT_PUBLISHED: 62001,
+  // 表单定义非法
+  OA_SCHEMA_INVALID: 62002,
+  // 表单数据校验失败
+  OA_DATA_INVALID: 62003,
+  // 表单标识+版本已存在
+  OA_FORM_CONFLICT: 62004,
+  // 当前 OA 单据状态不允许该操作
+  OA_INVALID_STATE: 62005,
+  // 当前作业申请状态不允许该操作
+  OA_WORK_APPLY_INVALID_STATE: 62006,
+  // 作业申请单不存在
+  OA_WORK_APPLY_NOT_FOUND: 62007,
+
+  /* ---------- 63xxx HR ---------- */
+  // 同一日期同一任务已填报，可直接编辑原记录
+  HR_TIMESHEET_EXISTS: 63001,
+  // 当前工时状态不允许该操作
+  HR_TIMESHEET_INVALID_STATE: 63002,
+  // 任务不可填报（需为进行中且已关联合同）
+  HR_TASK_NOT_FILLABLE: 63003,
+  // 不允许填报未来日期
+  HR_FUTURE_DATE: 63004,
+  // 当前授权状态不允许该操作
+  HR_AUTH_INVALID_STATE: 63005,
+  // 授权记录不存在
+  HR_AUTH_NOT_FOUND: 63006,
+  // 您没有完成该操作所需的授权
+  HR_AUTH_DENIED: 63007,
+  // 职责分离冲突：编制、复核、批准不得由同一人承担
+  HR_AUTH_SOD_VIOLATION: 63008,
+  // 授权已过期
+  HR_AUTH_EXPIRED: 63009,
+  // 当前组织/岗位状态不允许该操作
+  HR_ORG_INVALID_STATE: 63010,
+  // 员工档案不存在
+  HR_EMP_NOT_FOUND: 63011,
+  // 当前员工档案状态不允许该操作
+  HR_EMP_INVALID_STATE: 63012,
+  // 工号或证件号已存在
+  HR_EMP_DUPLICATE: 63013,
+  // 当前人事事务状态不允许该操作
+  HR_EMPLOYMENT_INVALID_STATE: 63014,
+  // 人事事务单据不存在
+  HR_EMPLOYMENT_NOT_FOUND: 63015,
+  // 存在雇佣冲突（兼职冲突 / 黑名单限制）
+  HR_EMP_CONFLICT: 63016,
+  // 岗位不存在
+  HR_POSITION_NOT_FOUND: 63017,
+  // 当前代理配置状态不允许该操作
+  HR_DELEGATE_INVALID_STATE: 63018,
+
+  /* ---------- 64xxx 销售 ---------- */
+  // 当前报价单状态不允许该操作
+  SALES_QUOTE_INVALID_STATE: 64001,
+  // 报价模板未发布或已停用
+  SALES_TEMPLATE_NOT_PUBLISHED: 64002,
+  // 模板标识+版本已存在
+  SALES_TEMPLATE_CONFLICT: 64003,
+  // 该报价单已转合同
+  SALES_QUOTE_ALREADY_CONVERTED: 64004,
+  // 当前营收统计口径不允许该操作
+  SALES_REVENUE_INVALID_STATE: 64005,
+
+  /* ---------- 65xxx AI 中心 ---------- */
+  // AI 未启用或未配置，请联系管理员
+  AI_NOT_CONFIGURED: 65001,
+  // 该 AI 功能已被管理员停用
+  AI_FEATURE_DISABLED: 65002,
+  // AI 调用配额已用完，请明日再试或联系管理员
+  AI_QUOTA_EXCEEDED: 65003,
+  // AI 无法解析该文件内容
+  AI_PARSE_FAILED: 65004,
+
+  /* ---------- 8xxx 财务 ---------- */
+  // 当前财务单据状态不允许该操作
+  FINANCE_INVALID_STATE: 80001,
+  // 该任务已存在结算单
+  FINANCE_SETTLEMENT_EXISTS: 80002,
+  // 仅任务创建人可发起结算
+  FINANCE_NOT_TASK_CREATOR: 80003,
+
+  /* ---------- 9xxx 集成 ---------- */
+  // 适配器未配置/未启用
+  ADAPTER_NOT_CONFIGURED: 90001,
+
+  /* ---------- 95xxx 采购 ---------- */
+  // 当前采购单据状态不允许该操作
+  PROCUREMENT_INVALID_STATE: 95001,
+  // 供应商不存在或非供应商往来单位
+  PROCUREMENT_SUPPLIER_INVALID: 95002,
+  // 采购申请未审批通过，不能生成采购合同
+  PROCUREMENT_REQUEST_NOT_APPROVED: 95003,
+
+  /* ---------- 96xxx 招投标 / 门户 ---------- */
+  // 当前招标项目状态不允许该操作
+  TENDER_INVALID_STATE: 96001,
+  // 已超过截止时间
+  TENDER_DEADLINE_PASSED: 96002,
+  // 报名未通过审核，不能投标
+  TENDER_REGISTRATION_NOT_APPROVED: 96003,
+  // 账号待审核或已停用，请联系采购方
+  PORTAL_ACCOUNT_PENDING: 96004,
+  // 账号已存在
+  PORTAL_ACCOUNT_EXISTS: 96005,
+  // 项目尚未定标
+  TENDER_NOT_AWARDED: 96006,
+  // 该账号已有报名/投标记录，不能删除，可改为停用
+  PORTAL_ACCOUNT_HAS_RECORDS: 96007,
+  // 当前账号没有该操作权限范围
+  PORTAL_SCOPE_DENIED: 96008,
+
+  /* ---------- 97xxx 资产与库存 ---------- */
+  // 当前资产/库存单据状态不允许该操作
+  ASSET_INVALID_STATE: 97001,
+  // 存货/资产不存在
+  ASSET_ITEM_NOT_FOUND: 97002,
+  // 出库数量超过可用库存
+  ASSET_STOCK_NOT_ENOUGH: 97003,
+  // 编码已存在
+  ASSET_CODE_DUPLICATE: 97004,
+  // 仓库不存在或已停用
+  ASSET_WAREHOUSE_INVALID: 97005,
+  // 供应公司不存在或非供应商往来单位
+  ASSET_SUPPLIER_INVALID: 97006,
+  // 该实物尚未归还，不能再次借出
+  ASSET_LOAN_NOT_RETURNED: 97007,
+  // 库位不存在
+  ASSET_LOCATION_INVALID: 97008,
+  // BOM 不存在
+  ASSET_BOM_NOT_FOUND: 97009,
+  // 设备台账不存在
+  ASSET_EQUIPMENT_NOT_FOUND: 97010,
+  // 当前设备预警状态不允许该操作
+  ASSET_EQUIPMENT_ALERT_INVALID_STATE: 97011,
+
+  /* ---------- 98xxx 访客与安全 ---------- */
+  // 当前访客单据状态不允许该操作
+  VISITOR_INVALID_STATE: 98001,
+  // 访客记录不存在
+  VISITOR_NOT_FOUND: 98002,
+  // 区域不存在或已停用
+  VISITOR_ZONE_NOT_FOUND: 98003,
+  // 该访客在黑名单中，禁止入内
+  VISITOR_BLACKLISTED: 98004,
+  // 不在允许的来访时间窗内
+  VISITOR_OUT_OF_WINDOW: 98005,
+  // 通行凭证无效
+  VISITOR_CREDENTIAL_INVALID: 98006,
+  // 该区域要求先签署保密协议
+  VISITOR_NDA_REQUIRED: 98007,
+  // 记录已存在
+  VISITOR_DUPLICATE: 98008,
+  // 无权访问该访客记录
+  VISITOR_FORBIDDEN: 98011,
+  // 通行凭证已过期或无效
+  VISITOR_CREDENTIAL_EXPIRED: 98012,
+  // 下载码无效或已使用
+  PORTAL_DOWNLOAD_CODE_INVALID: 98013,
+  // 保密协议签名校验失败
+  VISITOR_NDA_SIGNATURE_INVALID: 98014,
+  // 安全巡检单据不存在
+  SAFETY_NOT_FOUND: 98020,
+  // 当前安全巡检单据状态不允许该操作
+  SAFETY_INVALID_STATE: 98021,
+  // 当前工序状态不允许该操作
+  TASK_PROCESS_INVALID_STATE: 60020,
+  // 无权访问该角色分组的任务
+  TASK_ROLE_GROUP_DENIED: 60021,
+
+  /* ---------- 99xxx 生产排程 / 项目 ---------- */
+  // 当前排程单据状态不允许该操作
+  PRODUCTION_INVALID_STATE: 99001,
+  // 排程计划不存在
+  PRODUCTION_PLAN_NOT_FOUND: 99002,
+  // 排程明细不存在
+  PRODUCTION_SCHEDULE_NOT_FOUND: 99003,
+  // 排程存在资源冲突，无法发布
+  PRODUCTION_SCHEDULE_CONFLICT: 99004,
+  // 没有可排程的任务
+  PRODUCTION_NO_TASK_TO_SCHEDULE: 99005,
+  // 设备产能数据不存在
+  PRODUCTION_CAPACITY_NOT_FOUND: 99006,
+  // 当前项目状态不允许该操作
+  PROJECT_INVALID_STATE: 99101,
+  // 项目不存在
+  PROJECT_NOT_FOUND: 99102,
+  // 项目任务不存在
+  PROJECT_TASK_NOT_FOUND: 99103,
+
+  /* ---------- 94xxx 知识库与文档中心 ---------- */
+  // 文档/目录不存在
+  KNOWLEDGE_NOT_FOUND: 94001,
+  // 没有该文档的操作权限
+  KNOWLEDGE_PERMISSION_DENIED: 94002,
+  // 不支持该文件格式
+  KNOWLEDGE_FILE_TYPE_UNSUPPORTED: 94003,
+  // 文件超过允许的大小上限
+  KNOWLEDGE_FILE_TOO_LARGE: 94004,
+  // 当前文档状态不允许该操作
+  KNOWLEDGE_INVALID_STATE: 94005,
+  // 分享链接已过期或已被关闭
+  KNOWLEDGE_LINK_EXPIRED: 94006,
+  // 请先完成手机号验证
+  KNOWLEDGE_LINK_VERIFY_REQUIRED: 94007,
+  // 文档分类非法（存在子分类或被引用）
+  KNOWLEDGE_CATEGORY_INVALID: 94008,
+  // 验证码错误或已失效
+  KNOWLEDGE_LINK_CODE_INVALID: 94009,
+} as const
+
+/** 后端错误码的联合类型（供 `code === ERR.X` 收窄 / 传给错误处理函数） */
+export type ErrCode = (typeof ERR)[keyof typeof ERR]
+
 export interface MenuNode {
   id: number
   parentId: number | null
@@ -239,6 +595,27 @@ export interface AuditLog {
   ip: string
   /** IP 属地（离线 ip2region 库解析，如「安徽省 宣城市」；内网 / 本机另有文案） */
   ipRegion?: string
+  createTime: string
+}
+
+/**
+ * 审计写入失败台账（`sys_audit_failure`）—— **证据缺口可见化**。
+ *
+ * 该表此前只有写入、没有任何查询端点：缺口写进去了但没人看得见，等于没有可发现性
+ * （合规上「审计开了不等于合格」）。继承 `AppendOnlyModel`，只追加、不可改删。
+ */
+export interface AuditFailureRow {
+  id: number
+  userId: number | null
+  module: string
+  action: string
+  bizType: string
+  bizId: number | null
+  /** 失败原因（后端异常摘要） */
+  error: string
+  /** 尝试写入的链上序号（0 = 未知） */
+  attemptedSeq: number
+  detail: string
   createTime: string
 }
 
@@ -562,7 +939,7 @@ export interface Contract {
   customerName: string
   contractType: string
   subjectType: string
-  amount: number | string
+  amount: number | null
   startDate: string
   endDate: string
   payCycle: string
@@ -578,6 +955,8 @@ export interface Contract {
   status: ContractStatus
   flowInstanceId: number | null
   attachments: Attachment[]
+  /** 乐观锁版本号（后端 BaseModel.version）：编辑页必须回传，否则并发保存会静默覆盖 */
+  version: number
   createTime: string
   updateTime: string
 }
@@ -638,6 +1017,8 @@ export interface Task {
   computeResource?: string
   computeCores?: number
   computeNodes?: number
+  /** 乐观锁版本号（后端 BaseModel.version）：编辑页必须回传，否则并发保存会静默覆盖 */
+  version: number
   createTime: string
   updateTime: string
   items?: TaskItem[]
@@ -888,7 +1269,7 @@ export interface Settlement {
   customerName: string
   contractId?: number | null
   contractNo: string
-  amount: number | string
+  amount: number | null
   invoiceableAmount: number | string
   status: SettlementStatus
   statusText?: string
@@ -916,7 +1297,7 @@ export interface Invoice {
   id: number
   settlementId?: number
   invoiceNo: string
-  amount: number | string
+  amount: number | null
   invoiceDate: string
   status: string
 }
@@ -932,7 +1313,7 @@ export interface InvoiceListItem {
   contractId?: number | null
   customerId?: number | null
   customerName: string
-  amount: number | string
+  amount: number | null
   taxRate?: number | null
   buyerName?: string
   sellerName?: string
@@ -953,7 +1334,7 @@ export interface Payment {
   payType: string
   payerName: string
   payerAccount: string
-  amount: number | string
+  amount: number | null
   bank: string
   paidAt: string
   /** draft 待复核 / approving 复核中 / confirmed 已确认 / rejected 已驳回 */
@@ -2893,16 +3274,6 @@ export interface PortalStaff {
 
 /* ---------------- F6 对外门户扩展 ---------------- */
 
-/** 门户错误码（镜像 backend/app/core/response.py） */
-export const PORTAL_ERR = {
-  AUTH_EXPIRED: 20001,
-  ACCOUNT_DISABLED: 96004,
-  SCOPE_DENIED: 96008,
-  VISITOR_FORBIDDEN: 98011,
-  VISITOR_CREDENTIAL_EXPIRED: 98012,
-  DOWNLOAD_CODE_INVALID: 98013,
-} as const
-
 /** 门户站点信息（GET /portal/branding，公开） */
 export interface PortalBranding {
   siteName: string
@@ -3466,50 +3837,6 @@ export interface ProjectGantt {
 
 /* ---------------- B9 合规基线：人员授权台账 + 审计证据链 ---------------- */
 
-/** B9 新增错误码（镜像 backend/app/core/response.py） */
-export const B9_ERR = {
-  /** 审计链校验不通过（断链 / 篡改） */
-  AUDIT_CHAIN_BROKEN: 30003,
-  /** 审计链写入锁冲突，请重试 */
-  AUDIT_CHAIN_LOCK_TIMEOUT: 30004,
-  /** 审计写入失败，操作已回滚 */
-  AUDIT_WRITE_FAILED: 30005,
-  /** 报告已签章锁定，需作废重做 */
-  REPORT_SEALED_LOCKED: 61003,
-  /** 签章签名或内容哈希校验失败 */
-  REPORT_SIGNATURE_INVALID: 61004,
-  /** 授权状态不允许该操作 */
-  HR_AUTH_INVALID_STATE: 63005,
-  /** 授权记录不存在 */
-  HR_AUTH_NOT_FOUND: 63006,
-  /** 无相应授权（越权拦截） */
-  HR_AUTH_DENIED: 63007,
-  /** 职责分离冲突（编制 / 复核 / 批准不得同人） */
-  HR_AUTH_SOD_VIOLATION: 63008,
-  /** 授权已过期 */
-  HR_AUTH_EXPIRED: 63009,
-  /** 组织 / 岗位状态不允许该操作 */
-  HR_ORG_INVALID_STATE: 63010,
-  /** 员工档案不存在 */
-  HR_EMP_NOT_FOUND: 63011,
-  /** 员工档案状态不允许该操作 */
-  HR_EMP_INVALID_STATE: 63012,
-  /** 工号或证件号已存在 */
-  HR_EMP_DUPLICATE: 63013,
-  /** 人事事务状态不允许该操作 */
-  HR_EMPLOYMENT_INVALID_STATE: 63014,
-  /** 人事事务单据不存在 */
-  HR_EMPLOYMENT_NOT_FOUND: 63015,
-  /** 存在雇佣冲突（兼职冲突 / 黑名单限制） */
-  HR_EMP_CONFLICT: 63016,
-  /** 岗位不存在 */
-  HR_POSITION_NOT_FOUND: 63017,
-  /** 代理配置状态不允许该操作 */
-  HR_DELEGATE_INVALID_STATE: 63018,
-  /** NDA 签名校验失败 */
-  VISITOR_NDA_SIGNATURE_INVALID: 98014,
-} as const
-
 /** 授权类型 */
 export type HrAuthType = 'test_item' | 'device' | 'report_role' | 'signer'
 
@@ -3559,6 +3886,36 @@ export interface HrAuthorization {
   remark: string
   createTime: string
 }
+
+/**
+ * 员工档案详情里的**授权摘要** —— 后端 `hr/employee_router.py` 只下发 8 个字段
+ * （不是完整的 `HrAuthorization`）。
+ *
+ * 此前这里声明成 `HrAuthorization[]`，于是 `authTypeText` / `statusText` 等字段在
+ * 运行时**恒为 undefined**，模板里渲染成空白却没有任何类型错误。
+ */
+export type HrAuthorizationBrief = Pick<
+  HrAuthorization,
+  'id' | 'authNo' | 'authType' | 'roleCode' | 'scopeMethod' | 'status' | 'validFrom' | 'validTo'
+>
+
+/**
+ * 员工档案详情里的**代理摘要** —— 后端只下发 10 个字段（不是完整的 `HrDelegate`）。
+ * 注意：没有 `scopeText` / `effectiveFrom` / `effectiveTo` / `authId` / `remark` / `createTime`。
+ */
+export type HrDelegateBrief = Pick<
+  HrDelegate,
+  | 'id'
+  | 'principalId'
+  | 'principalName'
+  | 'agentId'
+  | 'agentName'
+  | 'scope'
+  | 'positionId'
+  | 'status'
+  | 'autoTakeover'
+  | 'reason'
+>
 
 /** 授权变更轨迹（只追加，倒序） */
 export interface HrAuthorizationEvent {
@@ -3818,8 +4175,8 @@ export interface HrEmployeeDetail extends HrEmployee {
   controls: HrEmployeeControl[]
   memberships: HrEmployeeMembership[]
   timeline: HrEmployeeTimelineItem[]
-  authorizations: HrAuthorization[]
-  delegates: HrDelegate[]
+  authorizations: HrAuthorizationBrief[]
+  delegates: HrDelegateBrief[]
   employments: HrEmploymentBrief[]
 }
 
@@ -4001,36 +4358,6 @@ export interface ChangelogPayload {
 }
 
 /* ---------------- B11 知识与文档中心 + 全站回收站 ---------------- */
-
-/** B11 新增错误码（镜像 backend/app/core/response.py） */
-export const KNOWLEDGE_ERR = {
-  /** 文档 / 分类 / 空间等不存在 */
-  KNOWLEDGE_NOT_FOUND: 94001,
-  /** 无权访问该文档 */
-  KNOWLEDGE_PERMISSION_DENIED: 94002,
-  /** 不允许上传的文件格式 */
-  KNOWLEDGE_FILE_TYPE_UNSUPPORTED: 94003,
-  /** 文件超出大小上限 */
-  KNOWLEDGE_FILE_TOO_LARGE: 94004,
-  /** 状态不允许该操作 */
-  KNOWLEDGE_INVALID_STATE: 94005,
-  /** 分享链接已失效 */
-  KNOWLEDGE_LINK_EXPIRED: 94006,
-  /** 需要先验证手机号 */
-  KNOWLEDGE_LINK_VERIFY_REQUIRED: 94007,
-  /** 分类层级非法 */
-  KNOWLEDGE_CATEGORY_INVALID: 94008,
-  /** 验证码错误或已过期 */
-  KNOWLEDGE_LINK_CODE_INVALID: 94009,
-  /** 记录处于保留期内，暂不能彻底删除 */
-  RECYCLE_RETENTION_ACTIVE: 30006,
-  /** 回收站记录不存在 */
-  RECYCLE_ENTRY_NOT_FOUND: 30007,
-  /** 恢复失败 */
-  RECYCLE_RESTORE_FAILED: 30008,
-  /** 记录不在回收站中 */
-  RECYCLE_NOT_RECYLED: 30009,
-} as const
 
 /** 文档分类节点（多级树，管理员可自定义层级） */
 export interface KnowledgeCategory {
@@ -4277,39 +4604,3 @@ export interface PublicShareDocument {
 }
 
 /* ---------------- B6/B7/B8 新增错误码（镜像 backend/app/core/response.py） */
-
-/** 设备台账 / 预警（B6 CSV 67-69） */
-export const ASSET_EQUIPMENT_ERR = {
-  /** 设备台账不存在 */
-  ASSET_EQUIPMENT_NOT_FOUND: 97010,
-  /** 设备预警状态不允许该操作 */
-  ASSET_EQUIPMENT_ALERT_INVALID_STATE: 97011,
-} as const
-
-/** 安全巡检（B8 CSV 24） */
-export const SAFETY_ERR = {
-  /** 安全巡检单据不存在 */
-  SAFETY_NOT_FOUND: 98020,
-  /** 状态不允许该操作 */
-  SAFETY_INVALID_STATE: 98021,
-} as const
-
-/** 产能利用率看板（B7 CSV 4） */
-export const PRODUCTION_CAPACITY_ERR = {
-  /** 设备产能数据不存在 */
-  PRODUCTION_CAPACITY_NOT_FOUND: 99006,
-} as const
-
-/** 营收分析看板（B7 CSV 3） */
-export const SALES_REVENUE_ERR = {
-  /** 营收统计口径不允许该操作 */
-  SALES_REVENUE_INVALID_STATE: 64005,
-} as const
-
-/** 作业申请流程（B8 CSV 32） */
-export const OA_WORK_APPLY_ERR = {
-  /** 作业申请状态不允许该操作 */
-  OA_WORK_APPLY_INVALID_STATE: 62006,
-  /** 作业申请单不存在 */
-  OA_WORK_APPLY_NOT_FOUND: 62007,
-} as const

@@ -11,6 +11,8 @@ import ActionBar from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useRowBusy } from '@/composables/useRowBusy'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import {
@@ -39,6 +41,10 @@ import type {
 defineOptions({ name: 'TimesheetFill' })
 
 const { t } = useI18n()
+/** 行内异步动作防重入（双击会产生两条重复的审批实例） */
+const busy = useRowBusy()
+/** F5：工时审批流程总开关（关闭时隐藏「提交审批」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 const { isMobile } = useIsMobile()
 const ctrlSize = computed(() => (isMobile.value ? 'large' : 'default'))
 
@@ -176,12 +182,12 @@ function onContractChange(row: RowState) {
 
 function contractLabel(c: HrContractOption) {
   const base = `${c.contractNo} ${c.name}`.trim()
-  return c.customerName ? `${base}（${c.customerName}）` : base
+  return c.customerName ? `${base}${t('common.format.parenOpen')}${c.customerName}${t('common.format.parenClose')}` : base
 }
 
 function taskLabelOf(x: HrTaskOption) {
   const base = `${x.taskNo} ${x.taskName}`.trim()
-  return x.customerName ? `${base}（${x.customerName}）` : base
+  return x.customerName ? `${base}${t('common.format.parenOpen')}${x.customerName}${t('common.format.parenClose')}` : base
 }
 
 const saving = ref('')
@@ -193,7 +199,8 @@ async function saveRow(row: RowState, submit: boolean) {
     hours: row.hours,
     content: row.content,
     remark: row.remark,
-    submit,
+    // **绝不**把 submit:true 塞进 create/update body：那两个端点只要求 hr:timesheet:create，
+    // 带 submit 就能让只有 create 权限的人把工时推进审批。提交一律走 /hr/timesheets/{id}/submit。
   }
   if (!payload.taskId) {
     ElMessage.warning(t('hr.fill.needTask'))
@@ -205,8 +212,23 @@ async function saveRow(row: RowState, submit: boolean) {
   }
   saving.value = row.key
   try {
-    if (row.id) await updateTimesheet(row.id, payload)
-    else await createTimesheet(payload)
+    const saved = row.id ? await updateTimesheet(row.id, payload) : await createTimesheet(payload)
+    const savedId = row.id ?? saved?.id
+    // 回填 id：否则提交失败后用户再点一次「提交审批」会再走 create → 建出重复工时
+    if (savedId) row.id = savedId
+    if (submit) {
+      if (!savedId) return
+      try {
+        await submitTimesheet(savedId)
+      } catch {
+        // 草稿**已经落库**了，只是提交审批失败。必须说清楚，否则用户以为整条都没存，
+        // 再点一次就重复填报。
+        ElMessage.warning(t('hr.fill.savedButSubmitFailed'))
+        await Promise.all([loadDay(), loadWeek()])
+        if (view.value === 'my') list.refresh()
+        return
+      }
+    }
     ElMessage.success(t(submit ? 'hr.fill.submittedOk' : 'hr.fill.saved'))
     await Promise.all([loadDay(), loadWeek()])
     if (view.value === 'my') list.refresh()
@@ -224,15 +246,18 @@ function onMyAction(key: string, e: HrTimesheetItem) {
 }
 
 async function submitEntry(e: HrTimesheetItem) {
-  try {
-    await submitTimesheet(e.id)
-    ElMessage.success(t('common.message.submitSuccess'))
-    await Promise.all([loadDay(), loadWeek()])
-    void loadCounts()
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
+  // 防重入：双击会产生两条重复的审批实例
+  await busy.run(e.id, async () => {
+    try {
+      await submitTimesheet(e.id)
+      ElMessage.success(t('common.message.submitSuccess'))
+      await Promise.all([loadDay(), loadWeek()])
+      void loadCounts()
+      list.refresh()
+    } catch {
+      /* http notifies */
+    }
+  })
 }
 
 async function withdrawEntry(e: HrTimesheetItem) {
@@ -503,7 +528,8 @@ watch(view, (v) => {
               {{ t('common.action.saveDraft') }}
             </el-button>
             <el-button
-              v-permission="['hr:timesheet:submit', 'hr:timesheet:create']"
+              v-if="flowEnabled('timesheet')"
+              v-permission="'hr:timesheet:submit'"
               type="primary"
               :size="ctrlSize"
               :loading="saving === row.key"
@@ -527,7 +553,7 @@ watch(view, (v) => {
       <div v-for="e in submittedItems" :key="`s${e.id}`" class="ts-row readonly">
         <div class="row-grid">
           <div class="ro cell-contract">{{ e.contractNo }}</div>
-          <div class="ro cell-task">{{ e.taskNo }} {{ e.taskName }}（{{ e.customerName }}）</div>
+          <div class="ro cell-task">{{ e.taskNo }} {{ e.taskName }}{{ t('common.format.parenOpen') }}{{ e.customerName }}{{ t('common.format.parenClose') }}</div>
           <div class="ro cell-hours">{{ e.hours }}h</div>
           <div class="ro cell-content">{{ e.content }}</div>
           <div class="ro cell-remark">{{ e.remark || '-' }}</div>
@@ -561,7 +587,7 @@ watch(view, (v) => {
       <StatusTabs :tabs="statusTabs" :model-value="activeStatus" @update:model-value="switchStatus" />
       <ListTable
         :columns="myColumns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -593,10 +619,15 @@ watch(view, (v) => {
           >
             <template #default="{ row }">
               <ActionBar
-                v-if="row.status === 'draft' || row.status === 'rejected'"
+                v-if="(row.status === 'draft' || row.status === 'rejected') && flowEnabled('timesheet')"
                 :actions="[
                   { key: 'edit', tip: 'hr.my.editInFill' },
-                  { key: 'submit', tip: 'common.action.submitApproval', perm: 'hr:timesheet:submit' },
+                  {
+                    key: 'submit',
+                    tip: 'common.action.submitApproval',
+                    perm: 'hr:timesheet:submit',
+                    loading: busy.isBusy((row as HrTimesheetItem).id),
+                  },
                 ]"
                 @select="onMyAction($event, row as HrTimesheetItem)"
               />

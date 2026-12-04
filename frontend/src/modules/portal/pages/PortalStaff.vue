@@ -205,7 +205,7 @@ function typeLabel(v: string) {
     <ResponsiveTable
       v-loading="loading"
       :columns="staffColumns"
-      :data="staffs as unknown as Record<string, unknown>[]"
+      :data="staffs"
       :show-pagination="false"
     >
       <template #cell="{ row, col }">
@@ -218,7 +218,7 @@ function typeLabel(v: string) {
           :status="String(row.status)"
           i18n-prefix="portal.portal.staff.status"
         />
-        <span v-else>{{ row[col.prop] ?? '-' }}</span>
+        <span v-else>{{ (row as Record<string, unknown>)[col.prop] ?? '-' }}</span>
       </template>
     </ResponsiveTable>
   </div>

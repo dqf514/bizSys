@@ -11,6 +11,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useRowBusy } from '@/composables/useRowBusy'
 import { useFlowCapability } from '@/composables/useFlowCapability'
 import {
   acceptReceipt,
@@ -35,6 +36,8 @@ import {
 defineOptions({ name: 'ReceiptList' })
 
 const { t } = useI18n()
+/** 行内异步动作防重入（双击会产生两条重复的审批实例） */
+const busy = useRowBusy()
 const { load: loadFlowCaps, flowEnabled } = useFlowCapability()
 const route = useRoute()
 const router = useRouter()
@@ -135,14 +138,24 @@ function rowActions(row: AssetReceipt): ActionItem[] {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'asset:receipt:edit' })
     // F5：验收流程启用时走审批，流程停用才恢复人工直通
     if (flowEnabled('asset_receipt')) {
-      acts.push({ key: 'submit', tip: 'asset.receipt.submit', perm: 'asset:receipt:submit' })
+      acts.push({
+        key: 'submit',
+        tip: 'asset.receipt.submit',
+        perm: 'asset:receipt:submit',
+        loading: busy.isBusy(row.id),
+      })
     } else {
       acts.push({ key: 'accept', tip: 'asset.receipt.accept', icon: 'CircleCheck', perm: 'asset:receipt:accept' })
     }
     acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:receipt:delete' })
   }
   if (s === 'rejected') {
-    acts.push({ key: 'submit', tip: 'asset.receipt.submit', perm: 'asset:receipt:submit' })
+    acts.push({
+      key: 'submit',
+      tip: 'asset.receipt.submit',
+      perm: 'asset:receipt:submit',
+      loading: busy.isBusy(row.id),
+    })
   }
   return acts
 }
@@ -162,13 +175,16 @@ async function doSubmit(row: AssetReceipt) {
   } catch {
     return
   }
-  try {
-    await submitReceipt(row.id)
-    ElMessage.success(t('common.message.submitSuccess'))
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
+  // 防重入：双击会产生两条重复的审批实例
+  await busy.run(row.id, async () => {
+    try {
+      await submitReceipt(row.id)
+      ElMessage.success(t('common.message.submitSuccess'))
+      list.refresh()
+    } catch {
+      /* http notifies */
+    }
+  })
 }
 
 /* ---------- form ---------- */
@@ -386,7 +402,7 @@ watch(
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -406,8 +422,8 @@ watch(
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as AssetReceipt)"
-                @select="(k) => onRowAction(k, row as unknown as AssetReceipt)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>

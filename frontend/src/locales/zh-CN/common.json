@@ -71,6 +71,7 @@
   },
   "table": {
     "total": "共 {total} 条",
+    "truncated": "仅显示前 {shown} 条，共 {total} 条。请使用检索条件缩小范围。",
     "selected": "已选 {count} 项",
     "empty": "暂无数据",
     "loading": "数据加载中",
@@ -247,5 +248,12 @@
   "signature": {
     "hint": "请在此处手写签名",
     "clear": "清除重签"
+  },
+  "format": {
+    "colon": "：",
+    "listSep": "、",
+    "semiSep": "；",
+    "parenOpen": "（",
+    "parenClose": "）"
   }
 }

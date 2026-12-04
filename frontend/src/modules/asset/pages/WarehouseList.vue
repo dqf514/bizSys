@@ -27,6 +27,8 @@ const deptTree = useDeptTree()
 
 const stats = ref<AssetWarehouseStats | null>(null)
 const warehouses = ref<AssetWarehouse[]>([])
+/** 服务端总条数：超过 200 时提示「仅显示前 N 条」，避免超出的部分静默消失 */
+const warehousesTotal = ref(0)
 const keyword = ref('')
 const loading = ref(false)
 const currentId = ref<number | null>(null)
@@ -58,6 +60,7 @@ async function loadWarehouses() {
   try {
     const data = await listWarehouses({ page: 1, size: 200, q: keyword.value || undefined })
     warehouses.value = data.items ?? []
+    warehousesTotal.value = data.total ?? warehouses.value.length
     if (!warehouses.value.length) {
       currentId.value = null
       locations.value = []
@@ -68,6 +71,7 @@ async function loadWarehouses() {
     if (!stillThere && first) await selectWarehouse(first.id)
   } catch {
     warehouses.value = []
+    warehousesTotal.value = 0
   } finally {
     loading.value = false
   }
@@ -348,6 +352,13 @@ async function removeLocation(row: AssetLocation) {
             </div>
           </div>
           <el-empty v-if="!loading && !warehouses.length" :description="t('common.table.empty')" />
+          <el-alert
+            v-if="warehousesTotal > warehouses.length"
+            type="warning"
+            :closable="false"
+            show-icon
+            :title="t('common.table.truncated', { shown: warehouses.length, total: warehousesTotal })"
+          />
         </div>
       </section>
 

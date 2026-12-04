@@ -230,7 +230,10 @@ async function saveAssign() {
     qty: assignForm.qty,
     unit: assignForm.unit,
     status: assignForm.status,
-    plannedAt: assignForm.plannedAt ? new Date(assignForm.plannedAt).toISOString().slice(0, 19) : undefined,
+    // 直接传 picker 的原串（`value-format` 已是 naive 本地串）。
+    // 旧写法 `new Date(x).toISOString().slice(0,19)` 会把本地时间当 UTC 再截掉 Z ——
+    // 东八区整体早 8 小时落库。后端全仓无 utcnow/tzinfo，收发都是 naive 本地串。
+    plannedAt: assignForm.plannedAt || undefined,
     remark: assignForm.remark,
   }
   try {
@@ -282,7 +285,7 @@ async function saveTrace() {
       nodeCode: traceForm.nodeCode,
       nodeName: traceForm.nodeName,
       refNo: traceForm.refNo,
-      happenAt: traceForm.happenAt ? new Date(traceForm.happenAt).toISOString().slice(0, 19) : undefined,
+      happenAt: traceForm.happenAt || undefined,
       remark: traceForm.remark,
     })
     ElMessage.success(t('common.message.saveSuccess'))

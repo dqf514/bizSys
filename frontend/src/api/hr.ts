@@ -358,7 +358,8 @@ export interface EmployeePayload {
   mobile?: string
   email?: string
   employType: string
-  employStatus: string
+  /** 在职状态**只能由「人事事务」单据（入职/调岗/离职/返聘）变更**，档案编辑不再提交该字段 */
+  employStatus?: string
   deptId?: number | null
   positionId?: number | null
   hireDate?: string | null
@@ -402,9 +403,18 @@ export function getEmployee(id: number) {
   return request<HrEmployeeDetail>({ url: `/hr/employees/${id}`, method: 'get' })
 }
 
-/** 证件号明文 —— **唯一出口**，后端每次访问写审计日志 */
+/**
+ * 证件号明文 —— **唯一出口**，后端每次访问写审计日志。
+ *
+ * `silent`：后端有**运行时 SoD**（调用者若是该档案的最近修改人则 403 拒绝），
+ * 通用「无权限」toast 会让人误以为权限没配好 —— 交给页面给明确提示。
+ */
 export function getEmployeeIdNo(id: number) {
-  return request<{ idNo: string; masked: string }>({ url: `/hr/employees/${id}/id-no`, method: 'get' })
+  return request<{ idNo: string; masked: string }>({
+    url: `/hr/employees/${id}/id-no`,
+    method: 'get',
+    silent: true,
+  })
 }
 
 export function employeeTimeline(id: number) {

@@ -112,7 +112,11 @@ function goto(reply: AssistantReply) {
         <el-button link class="panel-kb" @click="open = false; router.push('/ai/knowledge')">
           {{ t('ai.assistant.gotoKnowledge') }}
         </el-button>
-        <el-icon class="panel-close" @click="open = false"><Close /></el-icon>
+        <!-- 关闭按钮必须是真 <button>：原来的裸 <el-icon @click> 键盘不可聚焦、
+             屏幕阅读器只念「图标」，无 accessible name -->
+        <button type="button" class="panel-close" :aria-label="t('common.action.close')" @click="open = false">
+          <el-icon><Close /></el-icon>
+        </button>
       </div>
 
       <div ref="listRef" class="panel-body">
@@ -154,7 +158,7 @@ function goto(reply: AssistantReply) {
                 </div>
               </template>
               <div v-if="m.reply?.sources?.length" class="msg-sources">
-                {{ t('ai.assistant.sources') }}：{{ m.reply.sources.map((s) => s.title).join('、') }}
+                {{ t('ai.assistant.sources') }}{{ t('common.format.colon') }}{{ m.reply.sources.map((s) => s.title).join(t('common.format.listSep')) }}
               </div>
             </template>
           </div>
@@ -253,6 +257,12 @@ function goto(reply: AssistantReply) {
 }
 
 .panel-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
   cursor: pointer;
   color: var(--bs-color-fg-muted);
 }

@@ -35,19 +35,8 @@ const statusTabs = ref<StatusTabItem[]>([
 const counts = ref<Record<string, number>>({})
 
 async function loadCounts() {
-  try {
-    counts.value = (await paymentCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts.value[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  counts.value = await list.loadCounts(paymentCounts, statusTabs.value)
 }
 
 onMounted(() => void loadCounts())
@@ -71,7 +60,7 @@ const list = useListPage<Payment>({
   },
 })
 
-function fmtAmount(row: Record<string, unknown>) {
+function fmtAmount(row: Payment) {
   const n = Number(row.amount ?? 0)
   return Number.isFinite(n) ? n.toLocaleString() : String(row.amount ?? '-')
 }
@@ -152,7 +141,7 @@ const createVisible = ref(false)
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -173,7 +162,7 @@ const createVisible = ref(false)
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="120" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions(row as unknown as Payment)" @select="(k) => onRowAction(k, row as unknown as Payment)" />
+              <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>

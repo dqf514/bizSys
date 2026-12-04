@@ -122,13 +122,14 @@ const summary = computed(() => {
   border: none;
   border-radius: var(--bs-radius-sm);
   background: transparent;
-  color: rgba(255, 255, 255, 0.85);
+  /* 不用裸 rgba（scan-colors 只匹配 hex 看不见）—— 用 color-mix 基于反色前景派生 */
+  color: color-mix(in srgb, var(--bs-color-fg-inverse) 85%, transparent);
   cursor: pointer;
   font-size: 12px;
 }
 
 .card-del:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: color-mix(in srgb, var(--bs-color-fg-inverse) 20%, transparent);
   color: var(--bs-color-fg-inverse);
 }
 

@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import CustomerSelect from '@/components/form/CustomerSelect.vue'
 import BackButton from '@/components/common/BackButton.vue'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import { listPartnerContacts } from '@/api/crm'
 import {
   aiGenerateQuotation,
@@ -16,10 +17,13 @@ import {
 } from '@/api/sales'
 import type { PartnerContact, QuotationItem, QuoteTemplate } from '@/api/types'
 import QuotationPreview from '../components/QuotationPreview.vue'
+import { mulMoney, sumMoney } from '@/utils/money'
 
 defineOptions({ name: 'QuotationEdit' })
 
 const { t } = useI18n()
+/** F5：报价审批流程总开关（关闭时页脚只显示「保存草稿」） */
+const { flowEnabled } = useFlowCapability()
 const route = useRoute()
 const router = useRouter()
 
@@ -56,11 +60,13 @@ const contacts = ref<PartnerContact[]>([])
 const previewLayout = ref<QuoteTemplate['layout'] | null>(null)
 
 const totalAmount = computed(() =>
-  form.items.reduce((s, it) => s + Number(it.qty || 0) * Number(it.unitPrice || 0), 0),
+  // 逐行先按后端口径量化（Decimal 精确乘积 + half-even），再精确求和 ——
+  // 与 `sales/service.py::_apply_items` 的 `amount` / `total_amount` 逐分对齐。
+  sumMoney(form.items.map((it) => mulMoney(Number(it.qty || 0), Number(it.unitPrice || 0)))),
 )
 
 function rowAmount(it: QuotationItem) {
-  return Number(it.qty || 0) * Number(it.unitPrice || 0)
+  return mulMoney(Number(it.qty || 0), Number(it.unitPrice || 0))
 }
 
 function addItem() {
@@ -88,7 +94,10 @@ function onTemplateChange(tid: number | undefined) {
   if (!form.termsHtml) form.termsHtml = tpl.layout?.termsHtml ?? ''
   if (!form.validUntil && tpl.layout?.validDays) {
     const d = new Date(Date.now() + Number(tpl.layout.validDays) * 86400000)
-    form.validUntil = d.toISOString().slice(0, 10)
+    // 必须取**本地**日期：`toISOString().slice(0,10)` 取的是 UTC 日期，
+    // 东八区 00:00–08:00 之间会退到前一天，报价有效期整体少一天。
+    const pad = (n: number) => String(n).padStart(2, '0')
+    form.validUntil = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   }
 }
 
@@ -381,7 +390,7 @@ onMounted(async () => {
           <div class="qe-items-footer">
             <el-button size="small" icon="Plus" @click="addItem">{{ t('sales.quotation.addItem') }}</el-button>
             <div class="qe-total">
-              {{ t('sales.quotation.totalAmount') }}：
+              {{ t('sales.quotation.totalAmount') }}{{ t('common.format.colon') }}
               <b>{{ totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 }) }}</b>
             </div>
           </div>
@@ -401,7 +410,14 @@ onMounted(async () => {
 
       <div class="qe-actions" v-if="!readonly">
         <el-button :loading="saving" @click="save(false)">{{ t('common.action.saveDraft') }}</el-button>
-        <el-button v-permission="'sales:quote:submit'" type="primary" :loading="saving" @click="save(true)">
+        <!-- 流程总开关关闭时只留「保存草稿」：点「提交审批」会被后端 70006 拦下 -->
+        <el-button
+          v-if="flowEnabled('sales_quotation')"
+          v-permission="'sales:quote:submit'"
+          type="primary"
+          :loading="saving"
+          @click="save(true)"
+        >
           {{ t('common.action.submitApproval') }}
         </el-button>
       </div>

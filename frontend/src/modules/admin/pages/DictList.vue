@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
+import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
@@ -182,6 +183,16 @@ async function removeItem(row: DictItem) {
   }
 }
 
+/** 字典项列定义（桌面表格 / 窄屏卡片共用；`sortable: 'local'` = 前端本地排序） */
+const itemColumns: ListColumn[] = [
+  { prop: 'label', labelKey: 'admin.dict.itemLabel', minWidth: 120, sortable: 'local' },
+  { prop: 'labelEn', labelKey: 'admin.dict.itemLabelEn', minWidth: 120, sortable: 'local' },
+  { prop: 'value', labelKey: 'admin.dict.itemValue', minWidth: 120, sortable: 'local' },
+  { prop: 'sort', labelKey: 'admin.dict.itemSort', width: 80, sortable: 'local' },
+  { prop: 'status', labelKey: 'admin.dict.itemStatus', width: 90, sortable: 'local' },
+  { prop: 'extra', labelKey: 'admin.dict.itemExtra', minWidth: 100 },
+]
+
 const itemActions: ActionItem[] = [
   { key: 'edit', tip: 'common.action.edit', perm: 'admin:dict:edit' },
   { key: 'delete', tip: 'common.action.delete', perm: 'admin:dict:edit' },
@@ -234,23 +245,29 @@ function onItemAction(key: string, row: DictItem) {
             {{ activeType ? `${activeType.code} · ${t('admin.dict.items')}` : t('admin.dict.selectType') }}
           </span>
         </div>
-        <el-table :data="filteredItems" row-key="id" border stripe height="100%">
-          <el-table-column :label="t('admin.dict.itemLabel')" prop="label" min-width="120" sortable />
-          <el-table-column :label="t('admin.dict.itemLabelEn')" prop="labelEn" min-width="120" sortable />
-          <el-table-column :label="t('admin.dict.itemValue')" prop="value" min-width="120" sortable />
-          <el-table-column :label="t('admin.dict.itemSort')" prop="sort" width="80" sortable />
-          <el-table-column :label="t('admin.dict.itemStatus')" prop="status" width="90" sortable>
-            <template #default="{ row }">
-              <StatusTag :status="String(row.status)" i18n-prefix="common.status" />
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('admin.dict.itemExtra')" prop="extra" min-width="100" />
-          <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
-            <template #default="{ row }">
-              <ActionBar :actions="itemActions" @select="(key: string) => onItemAction(key, row as DictItem)" />
-            </template>
-          </el-table-column>
-        </el-table>
+        <!-- 走 ListTable（内部是 ResponsiveTable）：窄屏自动降级为卡片流。
+             纯前端全量列表，没有服务端分页 → 显式关掉分页条，别留一个点不动的翻页控件。 -->
+        <ListTable
+          :columns="itemColumns"
+          :data="filteredItems"
+          row-key="id"
+          height="100%"
+          :show-pagination="false"
+        >
+          <template #status="{ row }">
+            <StatusTag :status="String(row.status)" i18n-prefix="common.status" />
+          </template>
+          <template #extraColumns>
+            <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
+              <template #default="{ row }">
+                <ActionBar :actions="itemActions" @select="(key: string) => onItemAction(key, row as DictItem)" />
+              </template>
+            </el-table-column>
+          </template>
+          <template #cardFooter="{ row }">
+            <ActionBar :actions="itemActions" @select="(key: string) => onItemAction(key, row as DictItem)" />
+          </template>
+        </ListTable>
       </div>
     </div>
   </ListPage>

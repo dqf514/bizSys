@@ -331,7 +331,7 @@ watch(
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -351,8 +351,8 @@ watch(
           <el-table-column :label="t('common.action.operate')" width="150" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as AssetPrototypeLoan)"
-                @select="(k) => onRowAction(k, row as unknown as AssetPrototypeLoan)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>

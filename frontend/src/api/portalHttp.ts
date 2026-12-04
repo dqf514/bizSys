@@ -10,11 +10,14 @@
 import axios, { AxiosError, type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import { ElMessage } from 'element-plus'
 import i18n from '@/i18n'
+import { ERR } from './types'
+import { parseContentDisposition } from './http'
 
 const PORTAL_TOKEN_KEY = 'bs.portal_token'
 const PORTAL_REFRESH_KEY = 'bs.portal_refresh'
-const CODE_AUTH_EXPIRED = 20001
-const CODE_ACCOUNT_DISABLED = 96004
+// 错误码一律走 `types.ts::ERR`（与 backend/app/core/response.py 镜像），不要在这里硬编码数字
+const CODE_AUTH_EXPIRED = ERR.AUTH_UNAUTHORIZED
+const CODE_ACCOUNT_DISABLED = ERR.PORTAL_ACCOUNT_PENDING
 
 export function getPortalToken() {
   return localStorage.getItem(PORTAL_TOKEN_KEY) || ''
@@ -172,9 +175,7 @@ export async function portalDownload(path: string, params?: Record<string, strin
     return
   }
   const disposition = (resp.headers?.['content-disposition'] as string) || ''
-  let fileName = 'attachment'
-  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)
-  if (match?.[1]) fileName = decodeURIComponent(match[1])
+  const fileName = parseContentDisposition(disposition) || 'attachment'
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

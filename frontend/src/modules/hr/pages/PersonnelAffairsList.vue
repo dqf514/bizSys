@@ -9,6 +9,8 @@ import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useRowBusy } from '@/composables/useRowBusy'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import {
   createDelegate,
   createEmployment,
@@ -34,6 +36,10 @@ import type { HrDelegate, HrEmployeeOption, HrEmployment, HrEmploymentDetail } f
 defineOptions({ name: 'PersonnelAffairsList' })
 
 const { t } = useI18n()
+/** 行内异步动作防重入（双击会产生两条重复的审批实例） */
+const busy = useRowBusy()
+/** F5：人事事务流程总开关（关闭时隐藏「提交审批」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 const auth = useAuthStore()
 
 /* ---------------- 枚举 ---------------- */
@@ -171,7 +177,14 @@ function rowActions(row: HrEmployment): ActionItem[] {
   const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
   if (s === 'draft' || s === 'rejected') {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'hr:employment:edit' })
-    acts.push({ key: 'submit', tip: 'common.action.submitApproval', perm: 'hr:employment:submit' })
+    if (flowEnabled('hr_employment')) {
+      acts.push({
+        key: 'submit',
+        tip: 'common.action.submitApproval',
+        perm: 'hr:employment:submit',
+        loading: busy.isBusy(row.id),
+      })
+    }
   } else if (s === 'approving') {
     acts.push({ key: 'withdraw', tip: 'common.action.withdraw', perm: 'hr:employment:submit' })
   } else if (s === 'approved') {
@@ -194,13 +207,16 @@ async function doSubmit(row: HrEmployment) {
   } catch {
     return
   }
-  try {
-    await submitEmployment(row.id)
-    ElMessage.success(t('common.message.submitSuccess'))
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
+  // 防重入：双击会产生两条重复的审批实例
+  await busy.run(row.id, async () => {
+    try {
+      await submitEmployment(row.id)
+      ElMessage.success(t('common.message.submitSuccess'))
+      list.refresh()
+    } catch {
+      /* http notifies */
+    }
+  })
 }
 
 async function doWithdraw(row: HrEmployment) {
@@ -545,7 +561,7 @@ const delegateColumns: ListColumn[] = [
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -572,8 +588,8 @@ const delegateColumns: ListColumn[] = [
           >
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as HrEmployment)"
-                @select="(k) => onRowAction(k, row as unknown as HrEmployment)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>
@@ -672,6 +688,7 @@ const delegateColumns: ListColumn[] = [
       <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
       <el-button :loading="saving" @click="save(false)">{{ t('common.action.saveDraft') }}</el-button>
       <el-button
+        v-if="flowEnabled('hr_employment')"
         v-permission="'hr:employment:submit'"
         type="primary"
         :loading="saving"
@@ -784,7 +801,7 @@ const delegateColumns: ListColumn[] = [
       </div>
       <ListTable
         :columns="delegateColumns"
-        :data="delegateItems as unknown as Record<string, unknown>[]"
+        :data="delegateItems"
         :loading="delegateLoading"
         :total="delegateItems.length"
         :page="1"

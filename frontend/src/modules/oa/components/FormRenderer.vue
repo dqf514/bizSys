@@ -7,7 +7,7 @@ import { Bottom, CopyDocument, Delete, Rank, Top } from '@element-plus/icons-vue
 import { useI18n } from 'vue-i18n'
 import type { OaField, OaFormSection, OaResourceItem } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
-import { evalConditionGroup, evalFormula, isEmptyValue, isFieldReadonly, isFieldRequired, isFieldVisible } from '../formLogic'
+import { evalConditionGroup, evalFormula, isEmptyValue, isFieldReadonly, isFieldRequired, isFieldVisible, isFormulaBroken } from '../formLogic'
 import OaControl from './OaControl.vue'
 import DetailField from './DetailField.vue'
 import LeaveCalendarField from './LeaveCalendarField.vue'
@@ -243,6 +243,31 @@ function onDrop(event: DragEvent, index: number) {
 async function validate(): Promise<boolean> {
   const valid = formRef.value ? await formRef.value.validate().catch(() => false) : true
   if (!valid) return false
+  // 公式「配了表达式但求不出值」→ 后端 _compute_formulas 会抛 62003 拒绝提交，
+  // 前端同口径提前拦下并指明是哪一列，避免用户提交后才吃一个看不懂的错误码。
+  for (const field of props.fields) {
+    if (!visibleOf(field)) continue
+    if (field.type === 'formula' && field.key) {
+      const expr = field.formula || String(field.props?.expression ?? '')
+      if (isFormulaBroken(expr, props.modelValue)) {
+        ElMessage.error(t('oa.form.formulaError', { label: field.label || field.key }))
+        return false
+      }
+    }
+    if (field.type === 'table' && Array.isArray(props.modelValue[field.key])) {
+      const rows = props.modelValue[field.key] as Record<string, unknown>[]
+      for (const column of field.columns ?? []) {
+        if (column.type !== 'formula' || !column.key) continue
+        const expr = String(column.props?.expression ?? column.props?.formula ?? '')
+        if (rows.some((row) => row && typeof row === 'object' && isFormulaBroken(expr, row))) {
+          ElMessage.error(
+            t('oa.form.formulaErrorDetail', { label: field.label || field.key, column: column.label || column.key }),
+          )
+          return false
+        }
+      }
+    }
+  }
   for (const field of props.fields) {
     if (!visibleOf(field) || readonlyOf(field)) continue
     if (props.fieldMustModify?.[field.key]) {

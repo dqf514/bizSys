@@ -58,7 +58,7 @@ async function ask() {
       />
       <div v-if="result.answer" class="kb-answer">{{ result.answer }}</div>
       <div v-if="result.sources.length" class="kb-sources">
-        {{ t('ai.knowledge.sources') }}：
+        {{ t('ai.knowledge.sources') }}{{ t('common.format.colon') }}
         <el-tag v-for="s in result.sources" :key="s.id" size="small" effect="plain" class="kb-source-tag">
           {{ s.title }}
         </el-tag>

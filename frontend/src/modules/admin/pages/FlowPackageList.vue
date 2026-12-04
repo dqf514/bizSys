@@ -200,7 +200,7 @@ function nodeCount(row: Record<string, unknown>) {
     </template>
 
     <template #table>
-      <ListTable :columns="columns" :data="filteredItems as unknown as Record<string, unknown>[]" :loading="loading" row-key="id" height="100%">
+      <ListTable :columns="columns" :data="filteredItems" :loading="loading" row-key="id" height="100%">
         <template #nodeCount="{ row }">{{ nodeCount(row) }}</template>
         <template #enabled="{ row }">
           <el-tag :type="Number(row.enabled) ? 'success' : 'info'" size="small">
@@ -208,7 +208,7 @@ function nodeCount(row: Record<string, unknown>) {
           </el-tag>
         </template>
         <template #actions="{ row }">
-          <ActionBar :actions="rowActions" @select="(key: string) => onAction(key, row as unknown as FlowDef)" />
+          <ActionBar :actions="rowActions" @select="(key: string) => onAction(key, row)" />
         </template>
       </ListTable>
     </template>

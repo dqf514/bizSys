@@ -74,7 +74,7 @@ function fmtAmount(v: unknown) {
     <h2 class="bs-page-title">{{ t('portal.portal.myRegistrations') }}</h2>
     <ResponsiveTable
       :columns="regColumns"
-      :data="registrations as unknown as Record<string, unknown>[]"
+      :data="registrations"
       :show-pagination="false"
     >
       <template #cell="{ row, col }">
@@ -106,14 +106,14 @@ function fmtAmount(v: unknown) {
         >
           {{ row.qualificationName ? t('portal.portal.download') : '-' }}
         </el-button>
-        <span v-else>{{ row[col.prop] ?? '-' }}</span>
+        <span v-else>{{ (row as Record<string, unknown>)[col.prop] ?? '-' }}</span>
       </template>
     </ResponsiveTable>
 
     <h2 class="bs-page-title">{{ t('portal.portal.myBids') }}</h2>
     <ResponsiveTable
       :columns="bidColumns"
-      :data="bids as unknown as Record<string, unknown>[]"
+      :data="bids"
       :show-pagination="false"
     >
       <template #cell="{ row, col }">
@@ -148,14 +148,14 @@ function fmtAmount(v: unknown) {
         <el-tag v-else-if="col.prop === 'isWinner'" type="success" effect="dark" round>
           {{ t('portal.portal.isWinner') }}
         </el-tag>
-        <span v-else>{{ row[col.prop] ?? '-' }}</span>
+        <span v-else>{{ (row as Record<string, unknown>)[col.prop] ?? '-' }}</span>
       </template>
     </ResponsiveTable>
 
     <h2 class="bs-page-title">{{ t('portal.portal.myResults') }}</h2>
     <ResponsiveTable
       :columns="resultColumns"
-      :data="results as unknown as Record<string, unknown>[]"
+      :data="results"
       :show-pagination="false"
     >
       <template #cell="{ row, col }">
@@ -172,7 +172,7 @@ function fmtAmount(v: unknown) {
           <el-tag v-if="row.isWinner" type="success" effect="dark" round>{{ t('portal.portal.isWinner') }}</el-tag>
           <el-tag v-else type="info" round>{{ t('portal.portal.notWinner') }}</el-tag>
         </template>
-        <span v-else>{{ row[col.prop] ?? '-' }}</span>
+        <span v-else>{{ (row as Record<string, unknown>)[col.prop] ?? '-' }}</span>
       </template>
     </ResponsiveTable>
   </div>

@@ -222,7 +222,7 @@ function onRowAction(key: string, row: VisitorBlacklist) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -245,8 +245,8 @@ function onRowAction(key: string, row: VisitorBlacklist) {
           >
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as VisitorBlacklist)"
-                @select="(k) => onRowAction(k, row as unknown as VisitorBlacklist)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>

@@ -156,7 +156,7 @@ function onTreeCheck(_data: unknown, info: { checkedKeys: number[]; checkedNodes
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -168,7 +168,7 @@ function onTreeCheck(_data: unknown, info: { checkedKeys: number[]; checkedNodes
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions" @select="(k) => onRowAction(k, row as unknown as Role)" />
+              <ActionBar :actions="rowActions" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>

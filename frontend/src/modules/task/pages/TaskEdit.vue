@@ -9,6 +9,7 @@ import { getTask, createTask, updateTask, taskAction } from '@/api/task'
 import { aiSampleOcr } from '@/api/ai'
 import { listDepts } from '@/api/admin'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import type { Dept, TaskItem, TaskSample } from '@/api/types'
 
 defineOptions({ name: 'TaskEdit' })
@@ -17,6 +18,8 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const aiCaps = useAiCapabilities()
+/** F5：任务立项审批流程总开关（关闭时页脚只显示「保存草稿」） */
+const { flowEnabled } = useFlowCapability()
 
 const savingDraft = ref(false)
 const savingSubmit = ref(false)
@@ -37,6 +40,8 @@ const form = reactive({
   deptId: null as number | null,
   planFinishDate: '',
   partySystem: '',
+  /** 乐观锁版本号：编辑态必须回传，后端据此拦截并发覆盖 */
+  version: undefined as number | undefined,
 })
 
 // display only — the server binds the customer from the chosen contract
@@ -158,6 +163,7 @@ async function load() {
       deptId: data.deptId ?? null,
       planFinishDate: data.planFinishDate ?? '',
       partySystem: data.partySystem ?? '',
+      version: data.version,
     })
     items.value = (data.items ?? []).map((x) => ({ ...x }))
     samples.value = (data.samples ?? []).map((x) => ({ ...x }))
@@ -199,10 +205,13 @@ async function persist(): Promise<number | null> {
         .map((x) => ({ ...x, sampleDate: x.sampleDate || null })),
     }
     if (isEdit.value && taskId.value) {
-      await updateTask(taskId.value, payload as never)
+      const updated = await updateTask(taskId.value, payload as never)
+      // 后端每次写入都会自增 version，回写以便同一次会话里连续保存不会被乐观锁误拒
+      if (typeof updated?.version === 'number') form.version = updated.version
     } else {
       const created = await createTask(payload as never)
       taskId.value = created?.id ?? null
+      if (typeof created?.version === 'number') form.version = created.version
       isEdit.value = true
     }
     return taskId.value
@@ -257,7 +266,13 @@ async function saveAndSubmit() {
       <div class="bs-page-actions">
         <el-button @click="router.push('/task/tasks')">{{ t('common.action.cancel') }}</el-button>
         <el-button :loading="savingDraft" @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
-        <el-button type="primary" :loading="savingSubmit" @click="saveAndSubmit">
+        <!-- 流程总开关关闭时只留「保存草稿」：点「提交审批」会被后端 70006 拦下 -->
+        <el-button
+          v-if="flowEnabled('task')"
+          type="primary"
+          :loading="savingSubmit"
+          @click="saveAndSubmit"
+        >
           {{ t('common.action.submitApproval') }}
         </el-button>
       </div>

@@ -105,20 +105,10 @@ const statusTabs = ref<StatusTabItem[]>([
 const counts = ref<Record<string, number>>({})
 
 async function loadCounts() {
-  try {
-    counts.value = (await customerCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts.value[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-    unitAll.value = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  const data = await list.loadCounts(customerCounts, statusTabs.value)
+  counts.value = data
+  unitAll.value = Number(data.all ?? 0)
 }
 
 onMounted(() => void loadCounts())
@@ -403,7 +393,7 @@ async function doImport() {
       <template #table>
         <ListTable
           :columns="columns"
-          :data="list.items.value as unknown as Record<string, unknown>[]"
+          :data="list.items.value"
           :loading="list.loading.value"
           :total="list.total.value"
           :page="Number(list.query.page)"
@@ -417,7 +407,7 @@ async function doImport() {
             <StatusTag :status="String(row.status)" i18n-prefix="common.status" />
           </template>
           <template #name="{ row }">
-            <el-button link type="primary" @click="openDetail(row as unknown as Customer)">{{ row.name }}</el-button>
+            <el-button link type="primary" @click="openDetail(row)">{{ row.name }}</el-button>
           </template>
           <template #customerType="{ row }">
             {{ typeOpts.opts.value.find((x) => x.value === row.customerType)?.label || row.customerType || '-' }}
@@ -431,7 +421,7 @@ async function doImport() {
           <template #extraColumns>
             <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
               <template #default="{ row }">
-                <ActionBar :actions="rowActions" @select="(k) => onRowAction(k, row as unknown as Customer)" />
+                <ActionBar :actions="rowActions" @select="(k) => onRowAction(k, row)" />
               </template>
             </el-table-column>
           </template>

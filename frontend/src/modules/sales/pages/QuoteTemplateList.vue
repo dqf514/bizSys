@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
+import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import {
@@ -42,6 +43,16 @@ async function load() {
 }
 
 onMounted(() => void load())
+
+/** 报价模板列定义（桌面表格 / 窄屏卡片共用） */
+const templateColumns: ListColumn[] = [
+  { prop: 'name', labelKey: 'sales.template.name', minWidth: 180 },
+  { prop: 'key', labelKey: 'sales.template.key', width: 140 },
+  { prop: 'tplVersion', labelKey: 'sales.template.tplVersion', width: 80, align: 'center' },
+  { prop: 'status', labelKey: 'sales.quotation.status', width: 100, align: 'center' },
+  { prop: 'sort', labelKey: 'sales.template.sort', width: 80, align: 'center' },
+  { prop: 'publishedAt', labelKey: 'sales.template.publishedAt', width: 160 },
+]
 
 function rowActions(row: QuoteTemplate): ActionItem[] {
   const acts: ActionItem[] = [{ key: 'design', tip: 'sales.template.design', perm: 'sales:template:edit' }]
@@ -143,26 +154,30 @@ async function remove(row: QuoteTemplate) {
     </template>
 
     <template #table>
-      <el-table :data="filtered" v-loading="loading" row-key="id" border>
-        <el-table-column prop="name" :label="t('sales.template.name')" min-width="180" />
-        <el-table-column prop="key" :label="t('sales.template.key')" width="140" />
-        <el-table-column :label="t('sales.template.tplVersion')" width="80" align="center">
-          <template #default="{ row }">V{{ row.tplVersion }}</template>
-        </el-table-column>
-        <el-table-column :label="t('sales.quotation.status')" width="100" align="center">
-          <template #default="{ row }">
-            <StatusTag :status="row.status" i18n-prefix="sales.template.status" />
-          </template>
-        </el-table-column>
-        <el-table-column prop="sort" :label="t('sales.template.sort')" width="80" align="center" />
-        <el-table-column prop="publishedAt" :label="t('sales.template.publishedAt')" width="160" />
-        <el-table-column :label="t('common.action.operate')" width="170" fixed="right" align="center" header-align="center">
-          <template #default="{ row }">
-            <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
-          </template>
-        </el-table-column>
-        <template #empty>{{ t('sales.template.empty') }}</template>
-      </el-table>
+      <!-- 走 ListTable（内部是 ResponsiveTable）：窄屏自动降级为卡片流。
+           纯前端全量过滤、无服务端分页 → 显式关掉分页条。 -->
+      <ListTable
+        :columns="templateColumns"
+        :data="filtered"
+        :loading="loading"
+        row-key="id"
+        :show-pagination="false"
+      >
+        <template #tplVersion="{ row }">V{{ row.tplVersion }}</template>
+        <template #status="{ row }">
+          <StatusTag :status="String(row.status)" i18n-prefix="sales.template.status" />
+        </template>
+        <template #extraColumns>
+          <el-table-column :label="t('common.action.operate')" width="170" fixed="right" align="center" header-align="center">
+            <template #default="{ row }">
+              <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
+            </template>
+          </el-table-column>
+        </template>
+        <template #cardFooter="{ row }">
+          <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
+        </template>
+      </ListTable>
     </template>
   </ListPage>
 </template>

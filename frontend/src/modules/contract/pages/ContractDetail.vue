@@ -29,6 +29,7 @@ import type {
   Task,
   TimelineRecord,
 } from '@/api/types'
+import { subMoney } from '@/utils/money'
 
 defineOptions({ name: 'ContractDetail' })
 
@@ -153,7 +154,7 @@ function toNum(v: number | string | undefined | null) {
 const outstandingValue = computed(() => {
   const fs = financeSummary.value
   if (!fs) return 0
-  return toNum(fs.contractAmount) - toNum(fs.paidTotal)
+  return subMoney(toNum(fs.contractAmount), toNum(fs.paidTotal))
 })
 
 // 财务页签徽标：结算+发票+回款笔数之和，复用已预加载的 finance-summary
@@ -165,7 +166,7 @@ const financeCount = computed(() => {
 
 function outstanding() {
   if (!financeSummary.value) return '-'
-  return fmtMoney(Number(financeSummary.value.contractAmount ?? 0) - Number(financeSummary.value.paidTotal ?? 0))
+  return fmtMoney(subMoney(toNum(financeSummary.value.contractAmount), toNum(financeSummary.value.paidTotal)))
 }
 
 /* ---------- 关联面板 ---------- */
@@ -423,7 +424,7 @@ async function doVoid() {
           <el-table v-loading="tasksLoading" :data="tasks" border stripe size="small">
             <el-table-column :label="t('task.task.taskNo')" prop="taskNo" width="150" sortable>
               <template #default="{ row }">
-                <el-button link type="primary" @click="openTask(row as unknown as Task)">{{ row.taskNo }}</el-button>
+                <el-button link type="primary" @click="openTask(row)">{{ row.taskNo }}</el-button>
               </template>
             </el-table-column>
             <el-table-column :label="t('task.task.taskName')" prop="taskName" min-width="160" sortable />
@@ -459,7 +460,7 @@ async function doVoid() {
           <el-table :data="settlements" border stripe size="small">
             <el-table-column :label="t('finance.settlement.settlementNo')" prop="settlementNo" min-width="150" sortable>
               <template #default="{ row }">
-                <el-button link type="primary" @click="openSettlement(row as unknown as Settlement)">
+                <el-button link type="primary" @click="openSettlement(row)">
                   {{ row.settlementNo }}
                 </el-button>
               </template>

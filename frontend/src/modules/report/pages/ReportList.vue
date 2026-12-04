@@ -12,6 +12,7 @@ import StatusTag from '@/components/common/StatusTag.vue'
 import ReportUploadDialog from '../components/ReportUploadDialog.vue'
 import ReportDetailDrawer from '../components/ReportDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useRowBusy } from '@/composables/useRowBusy'
 import {
   listReports,
   reportCounts,
@@ -28,6 +29,8 @@ import type { Report, SealVerifyResult } from '@/api/types'
 defineOptions({ name: 'ReportList' })
 
 const { t } = useI18n()
+/** 行内异步动作防重入（双击会产生两条重复的审批实例） */
+const busy = useRowBusy()
 const { load: loadFlowCaps, flowEnabled } = useFlowCapability()
 
 const searchModel = ref<Record<string, any>>({ q: '' })
@@ -49,19 +52,8 @@ const statusTabs = ref<StatusTabItem[]>([
 const counts = ref<Record<string, number>>({})
 
 async function loadCounts() {
-  try {
-    counts.value = (await reportCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts.value[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  counts.value = await list.loadCounts(reportCounts, statusTabs.value)
 }
 
 onMounted(() => {
@@ -103,13 +95,23 @@ const columns: ListColumn[] = [
 /** 行内动作随状态变化；超出 3 个收进「更多」 */
 function rowActions(row: Report): ActionItem[] {
   const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
-  if (row.status === 'uploaded' || row.status === 'rejected') {
-    acts.push({ key: 'submit', tip: 'report.report.submit', perm: 'report:submit' })
+  if ((row.status === 'uploaded' || row.status === 'rejected') && flowEnabled('report')) {
+    acts.push({
+      key: 'submit',
+      tip: 'report.report.submit',
+      perm: 'report:submit',
+      loading: busy.isBusy(row.id),
+    })
   }
   // F5：用章流程启用时，先「用章申请」再「签章」；流程停用则由有权人直接签章
   if (row.status === 'approved') {
     if (flowEnabled('report_seal')) {
-      acts.push({ key: 'sealApply', tip: 'report.report.sealApply', perm: 'report:seal:apply' })
+      acts.push({
+        key: 'sealApply',
+        tip: 'report.report.sealApply',
+        perm: 'report:seal:apply',
+        loading: busy.isBusy(`sealApply-${row.id}`),
+      })
     } else {
       acts.push({ key: 'seal', tip: 'report.report.seal', perm: 'report:seal' })
     }
@@ -146,13 +148,16 @@ async function doSubmit(row: Report) {
   } catch {
     return
   }
-  try {
-    await submitReport(row.id)
-    ElMessage.success(t('common.message.submitSuccess'))
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
+  // 防重入：双击会产生两条重复的审批实例
+  await busy.run(row.id, async () => {
+    try {
+      await submitReport(row.id)
+      ElMessage.success(t('common.message.submitSuccess'))
+      list.refresh()
+    } catch {
+      /* http notifies */
+    }
+  })
 }
 
 async function doSeal(row: Report) {
@@ -178,13 +183,16 @@ async function doSealApply(row: Report) {
   } catch {
     return
   }
-  try {
-    await sealApplyReport(row.id)
-    ElMessage.success(t('common.message.submitSuccess'))
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
+  // 防重入：双击会重复发起用章申请
+  await busy.run(`sealApply-${row.id}`, async () => {
+    try {
+      await sealApplyReport(row.id)
+      ElMessage.success(t('common.message.submitSuccess'))
+      list.refresh()
+    } catch {
+      /* http notifies */
+    }
+  })
 }
 
 function doDownload(row: Report, pdf: boolean) {
@@ -249,7 +257,7 @@ async function doVerifySeal(row: Report) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -260,7 +268,7 @@ async function doVerifySeal(row: Report) {
         @sort-change="list.onSortChange"
       >
         <template #reportNo="{ row }">
-          <el-button link type="primary" @click="openDetail(row as unknown as Report)">
+          <el-button link type="primary" @click="openDetail(row)">
             {{ row.reportNo }}
           </el-button>
         </template>
@@ -270,7 +278,7 @@ async function doVerifySeal(row: Report) {
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions(row as unknown as Report)" @select="(k) => onRowAction(k, row as unknown as Report)" />
+              <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>

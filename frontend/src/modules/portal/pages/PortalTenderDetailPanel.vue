@@ -161,7 +161,7 @@ function fmtAmount(v: unknown) {
               class="deadline"
               :class="{ urgent: isUrgent(detail.regDeadline) }"
             >
-              （{{ deadlineText(detail.regDeadline) }}）
+              {{ t('common.format.parenOpen') }}{{ deadlineText(detail.regDeadline) }}{{ t('common.format.parenClose') }}
             </span>
           </span>
         </div>
@@ -174,7 +174,7 @@ function fmtAmount(v: unknown) {
               class="deadline"
               :class="{ urgent: isUrgent(detail.bidDeadline) }"
             >
-              （{{ deadlineText(detail.bidDeadline) }}）
+              {{ t('common.format.parenOpen') }}{{ deadlineText(detail.bidDeadline) }}{{ t('common.format.parenClose') }}
             </span>
           </span>
         </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, ref, resolveComponent } from 'vue'
+import { computed, h, onBeforeUnmount, ref, resolveComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElIcon } from 'element-plus'
@@ -28,6 +28,14 @@ function go(path: string) {
 const LONG_PRESS_MS = 500
 let pressTimer: ReturnType<typeof setTimeout> | null = null
 const pressing = ref(false)
+
+// 组件卸载时清掉挂起的长按定时器，否则 Dock 卸载后仍会弹出定制弹窗
+onBeforeUnmount(() => {
+  if (pressTimer) {
+    clearTimeout(pressTimer)
+    pressTimer = null
+  }
+})
 
 function onPressStart() {
   pressing.value = true

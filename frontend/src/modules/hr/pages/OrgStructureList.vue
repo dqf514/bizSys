@@ -337,7 +337,7 @@ onMounted(() => {
           </div>
           <ListTable
             :columns="positionColumns"
-            :data="positions as unknown as Record<string, unknown>[]"
+            :data="positions"
             :loading="positionLoading"
             :total="positionTotal"
             :page="positionPage"

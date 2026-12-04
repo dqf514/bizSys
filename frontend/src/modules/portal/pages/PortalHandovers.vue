@@ -39,15 +39,15 @@ onMounted(load)
           <span class="portal-handover-status">{{ h.statusText }}</span>
         </div>
         <div class="portal-handover-meta">
-          <span>{{ t('portal.portal.handovers.field.no') }}：{{ h.handoverNo }}</span>
-          <span>{{ t('portal.portal.handovers.field.sampleNo') }}：{{ h.sampleNo }}</span>
+          <span>{{ t('portal.portal.handovers.field.no') }}{{ t('common.format.colon') }}{{ h.handoverNo }}</span>
+          <span>{{ t('portal.portal.handovers.field.sampleNo') }}{{ t('common.format.colon') }}{{ h.sampleNo }}</span>
         </div>
         <div class="portal-handover-meta">
-          <span>{{ t('portal.portal.handovers.field.qty') }}：{{ h.qty }}</span>
-          <span>{{ t('portal.portal.handovers.field.time') }}：{{ h.handoverAt }}</span>
+          <span>{{ t('portal.portal.handovers.field.qty') }}{{ t('common.format.colon') }}{{ h.qty }}</span>
+          <span>{{ t('portal.portal.handovers.field.time') }}{{ t('common.format.colon') }}{{ h.handoverAt }}</span>
         </div>
         <div class="portal-handover-meta">
-          <span>{{ t('portal.portal.handovers.field.users') }}：{{ h.handoverUserName }} → {{ h.receiveUserName }}</span>
+          <span>{{ t('portal.portal.handovers.field.users') }}{{ t('common.format.colon') }}{{ h.handoverUserName }} → {{ h.receiveUserName }}</span>
         </div>
       </article>
     </div>

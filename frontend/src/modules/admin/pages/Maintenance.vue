@@ -15,19 +15,42 @@ import {
   retimeRecord,
   runBackup,
   updateMaintenanceSettings,
+  verifyBackup,
   type BackupFile,
+  type BackupVerifyResult,
   type RetimeLookupResult,
 } from '@/api/maintenance'
 import { useAuthStore } from '@/stores/auth'
 import { useBrandingStore } from '@/stores/branding'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
+import StepUpDialog from '@/modules/auth/components/StepUpDialog.vue'
 
-defineOptions({ name: 'AdminMaintenance' })
+/**
+ * 组件名必须与路由 `componentName` 一致。
+ *
+ * 路由从 `componentKey="admin/Maintenance"` 推出 `componentName='Maintenance'`，
+ * `TabWorkspace` 的 `:include` 按组件自身 name 匹配 —— 此前写成 `AdminMaintenance`
+ * 让本页 KeepAlive 永久失效，切回标签丢表单与滚动位置（全仓唯一一处不匹配）。
+ */
+defineOptions({ name: 'Maintenance' })
 
 const { t } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
 const branding = useBrandingStore()
+
+/* ---------- step-up 二次验证（备份下载属敏感操作，后端强制要求） ---------- */
+const stepUpRef = ref<InstanceType<typeof StepUpDialog>>()
+const stepUpToken = ref('')
+const stepUpExpireAt = ref(0)
+
+async function ensureStepUp(): Promise<string> {
+  if (stepUpToken.value && Date.now() < stepUpExpireAt.value) return stepUpToken.value
+  const r = await stepUpRef.value!.open()
+  stepUpToken.value = r.stepUpToken
+  stepUpExpireAt.value = Date.now() + (r.expiresIn - 10) * 1000
+  return stepUpToken.value
+}
 
 const loading = ref(false)
 const savingBackup = ref(false)
@@ -53,8 +76,14 @@ const retimeReason = ref('')
 const retimeSearching = ref(false)
 const retimeSaving = ref(false)
 
+/**
+ * 可修正时间的业务类型。
+ *
+ * `approval_record`（审批时间线）整类已从后端 `_RETIME_TARGETS` 移除 —— 审批记录属 C1 审计
+ * 证据，管理员可任意改写就等于证据失去价值；`report` 的 `seal_time` 同样被剔除（它是 C2
+ * 电子签名的绑定内容），这里由服务端 `retimeLookup` 下发字段，前端不再枚举。
+ */
 const retimeBizOptions = computed(() => [
-  { value: 'approval_record', label: t('admin.maintenance.retimeBizApproval') },
   { value: 'report', label: t('admin.maintenance.retimeBizReport') },
   { value: 'settlement', label: t('admin.maintenance.retimeBizSettlement') },
   { value: 'invoice', label: t('admin.maintenance.retimeBizInvoice') },
@@ -228,16 +257,59 @@ function formatSize(size: number): string {
 }
 
 function backupActions(row: BackupFile): ActionItem[] {
-  const actions: ActionItem[] = [{ key: 'download', tip: 'common.action.download' }]
-  if (row.filesName) actions.push({ key: 'downloadFiles', tip: 'admin.maintenance.downloadFiles' })
+  // 下载需要 admin:backup:manage（后端已收紧），且必须过 step-up 二次验证
+  const actions: ActionItem[] = [{ key: 'download', tip: 'common.action.download', perm: 'admin:backup:manage' }]
+  if (row.filesName) {
+    actions.push({ key: 'downloadFiles', tip: 'admin.maintenance.downloadFiles', perm: 'admin:backup:manage' })
+  }
+  // 校验不需要 step-up（只读重算哈希），但仍是 admin:backup:manage
+  actions.push({ key: 'verify', tip: 'admin.maintenance.verify', perm: 'admin:backup:manage' })
   actions.push({ key: 'delete', tip: 'common.action.delete', perm: 'admin:backup:manage' })
   return actions
 }
 
-function onBackupAction(key: string, row: BackupFile) {
-  if (key === 'download') void downloadBackup(row.name)
-  else if (key === 'downloadFiles') void downloadBackupFiles(row.name)
-  else if (key === 'delete') void doDeleteBackup(row)
+/* ---------- 备份校验（sha256 + 行数基线） ---------- */
+const verifyVisible = ref(false)
+const verifying = ref(false)
+const verifyName = ref('')
+const verifyResult = ref<BackupVerifyResult | null>(null)
+
+async function doVerifyBackup(row: BackupFile) {
+  verifyName.value = row.name
+  verifyResult.value = null
+  verifyVisible.value = true
+  verifying.value = true
+  try {
+    verifyResult.value = await verifyBackup(row.name)
+  } catch {
+    verifyVisible.value = false
+  } finally {
+    verifying.value = false
+  }
+}
+
+async function onBackupAction(key: string, row: BackupFile) {
+  if (key === 'delete') {
+    await doDeleteBackup(row)
+    return
+  }
+  if (key === 'verify') {
+    await doVerifyBackup(row)
+    return
+  }
+  if (key !== 'download' && key !== 'downloadFiles') return
+  let token: string
+  try {
+    token = await ensureStepUp()
+  } catch {
+    return // 用户取消二次验证
+  }
+  try {
+    if (key === 'download') await downloadBackup(row.name, token)
+    else await downloadBackupFiles(row.name, token)
+  } catch {
+    /* http 层已提示 */
+  }
 }
 
 function openPurge() {
@@ -347,9 +419,9 @@ async function doPurge() {
               {{ row.kind === 'auto' ? t('admin.maintenance.kindAuto') : t('admin.maintenance.kindManual') }}
             </template>
           </el-table-column>
-          <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
+          <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="backupActions(row as BackupFile)" @select="(key: string) => onBackupAction(key, row as BackupFile)" />
+              <ActionBar :actions="backupActions(row as BackupFile)" @select="(key: string) => void onBackupAction(key, row as BackupFile)" />
             </template>
           </el-table-column>
           <template #empty>{{ t('admin.maintenance.empty') }}</template>
@@ -404,7 +476,7 @@ async function doPurge() {
             <el-form-item :label="t('admin.maintenance.retimeField')">
               <el-radio-group v-model="retimeField">
                 <el-radio v-for="f in retimeResult.fields" :key="f.field" :value="f.field">
-                  {{ f.fieldLabel }}（{{ f.value || '-' }}）
+                  {{ f.fieldLabel }}{{ t('common.format.parenOpen') }}{{ f.value || '-' }}{{ t('common.format.parenClose') }}
                 </el-radio>
               </el-radio-group>
             </el-form-item>
@@ -464,6 +536,51 @@ async function doPurge() {
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 备份校验结果（sha256 重算 vs .meta.json 基线） -->
+    <el-dialog
+      v-model="verifyVisible"
+      :title="t('admin.maintenance.verifyTitle')"
+      width="var(--bs-layout-dialog-lg)"
+    >
+      <div v-loading="verifying">
+        <p class="verify-name">{{ verifyName }}</p>
+        <template v-if="verifyResult">
+          <el-alert
+            :type="verifyResult.ok ? 'success' : 'error'"
+            :closable="false"
+            show-icon
+            :title="verifyResult.ok ? t('admin.maintenance.verifyOk') : t('admin.maintenance.verifyFailed')"
+          />
+          <p v-if="verifyResult.error" class="verify-error">{{ verifyResult.error }}</p>
+          <el-table v-if="verifyResult.checks?.length" :data="verifyResult.checks" size="small" class="verify-table">
+            <el-table-column prop="target" :label="t('admin.maintenance.verifyTarget')" min-width="200" />
+            <el-table-column :label="t('admin.maintenance.verifyExpected')" min-width="220" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.expected || '-' }}</template>
+            </el-table-column>
+            <el-table-column :label="t('admin.maintenance.verifyActual')" min-width="220" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.actual || '-' }}</template>
+            </el-table-column>
+            <el-table-column :label="t('admin.maintenance.verifyResult')" width="90" align="center">
+              <template #default="{ row }">
+                <el-tag :type="row.ok ? 'success' : 'danger'" size="small" effect="light" round>
+                  {{ row.ok ? t('common.action.yes') : t('common.action.no') }}
+                </el-tag>
+              </template>
+            </el-table-column>
+          </el-table>
+          <p v-if="verifyResult.totalRows != null" class="verify-rows">
+            {{ t('admin.maintenance.verifyTotalRows') }}: {{ verifyResult.totalRows }}
+          </p>
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="verifyVisible = false">{{ t('common.action.close') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 备份下载的 step-up 二次验证（后端强制要求 X-Step-Up-Token） -->
+    <StepUpDialog ref="stepUpRef" />
   </div>
 </template>
 
@@ -560,5 +677,26 @@ async function doPurge() {
 
 .retime-search-btn {
   margin-left: var(--bs-space-2);
+}
+
+.verify-name {
+  margin: 0 0 var(--bs-space-2);
+  font-family: var(--bs-typography-font-family-mono, monospace);
+  word-break: break-all;
+}
+
+.verify-error {
+  margin: var(--bs-space-2) 0 0;
+  color: var(--bs-color-semantic-danger);
+}
+
+.verify-table {
+  margin-top: var(--bs-space-3);
+}
+
+.verify-rows {
+  margin: var(--bs-space-2) 0 0;
+  color: var(--bs-color-fg-secondary);
+  font-size: var(--bs-typography-font-size-sm);
 }
 </style>

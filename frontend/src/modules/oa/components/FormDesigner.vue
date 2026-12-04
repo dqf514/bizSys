@@ -94,6 +94,34 @@ function ensureField(field: OaField): OaField {
   return field
 }
 
+interface SerialProps {
+  prefix?: string
+  suffix?: string
+  datePart?: string
+  seqDigits?: number
+  resetCycle?: string
+  pattern?: string
+}
+
+/**
+ * 确保 `field.props.serial` 存在并返回它。
+ *
+ * `serial` 是**可选**的：存量表单（企微导入 / 早期版本建的）根本没有这个键，
+ * 旧写法 `(selectedField!.props!.serial as any).prefix = $event` 在 `serial` 为
+ * undefined 时直接抛 TypeError —— 打开一张老表单、改一下流水号前缀就白屏。
+ */
+function ensureSerial(field: OaField): SerialProps {
+  const f = ensureField(field)
+  const p = f.props as Record<string, unknown>
+  if (!p.serial || typeof p.serial !== 'object') p.serial = {}
+  return p.serial as SerialProps
+}
+
+/** 读 `props.serial`（不存在返回 undefined，供模板 `?.` + `??` 兜底） */
+function serialOf(field: OaField | null | undefined): SerialProps | undefined {
+  return (field?.props as Record<string, unknown> | undefined)?.serial as SerialProps | undefined
+}
+
 function defaultField(type: OaFieldType): OaField {
   const key = nextFieldKey(props.fields, type)
   const field: OaField = {
@@ -250,11 +278,27 @@ function moveOption(field: OaField, index: number, direction: -1 | 1) {
   options.splice(target, 0, option!)
 }
 
+/** 联动规则数组（带守卫）。props.linkage / linkage.rules 可能是脏数据（导入的表单、后端字段改名），
+ *  直接 `.splice()` 会在非数组上抛 TypeError。 */
+type LinkageRule = Record<string, unknown>
+
+function linkageRules(field: OaField | null | undefined): LinkageRule[] {
+  const linkage = field?.props?.linkage as { rules?: unknown } | undefined
+  return Array.isArray(linkage?.rules) ? (linkage.rules as LinkageRule[]) : []
+}
+
+function removeLinkageRule(field: OaField, index: number) {
+  const rules = linkageRules(field)
+  if (index < 0 || index >= rules.length) return
+  rules.splice(index, 1)
+}
+
 function addLinkageRule(field: OaField) {
   ensureField(field)
-  const linkage = (field.props!.linkage ?? { rules: [] }) as { rules: Record<string, unknown>[] }
-  linkage.rules.push({ optionValue: field.options?.[0] ?? (field.type === 'switch' ? '1' : ''), showFieldIds: [], showSectionIds: [] })
-  field.props!.linkage = linkage
+  const linkage = (field.props!.linkage ?? {}) as { rules?: unknown }
+  const rules = Array.isArray(linkage.rules) ? (linkage.rules as LinkageRule[]) : []
+  rules.push({ optionValue: field.options?.[0] ?? (field.type === 'switch' ? '1' : ''), showFieldIds: [], showSectionIds: [] })
+  field.props!.linkage = { ...linkage, rules }
 }
 
 function addReceiptMapping() {
@@ -264,7 +308,7 @@ function addReceiptMapping() {
 async function createRecordSet() {
   recordSetSaving.value = true
   try {
-    const columns = recordSetForm.value.columns.split(/[,，]/).map((item) => item.trim()).filter(Boolean).map((item) => ({ key: item, label: item, span: 12 }))
+    const columns = recordSetForm.value.columns.split(/[,，]/).map((item) => item.trim()).filter(Boolean).map((item) => ({ key: item, label: item, span: 12 })) // scan-literal-ignore：正则里的全角字符是输入分隔符/运算符，不是界面文案
     const created = await createOaRecordSet({ ...recordSetForm.value, columns, status: 'enabled' })
     recordSets.value = await listOaRecordSets()
     if (selectedField.value?.props) selectedField.value.props.recordSetCode = created.key
@@ -467,7 +511,7 @@ async function createRecordSet() {
           <template v-if="['select', 'multi_select', 'radio', 'checkbox', 'switch'].includes(selectedField.type)">
             <el-form-item :label="t('oa.design.linkage')">
               <div class="linkage-editor">
-                <div v-for="(rule, index) in ((selectedField.props?.linkage as any)?.rules ?? [])" :key="index" class="linkage-rule">
+                <div v-for="(rule, index) in linkageRules(selectedField)" :key="index" class="linkage-rule">
                   <el-select v-model="rule.optionValue" :placeholder="t('oa.design.linkageOption')">
                     <el-option v-if="selectedField.type === 'switch'" :label="t('oa.form.switchOn')" value="1" />
                     <el-option v-if="selectedField.type === 'switch'" :label="t('oa.form.switchOff')" value="0" />
@@ -479,7 +523,7 @@ async function createRecordSet() {
                   <el-select v-model="rule.showSectionIds" multiple collapse-tags :placeholder="t('oa.design.linkageSections')">
                     <el-option v-for="section in sectionList" :key="section.id" :value="section.id" :label="section.title" />
                   </el-select>
-                  <el-button type="danger" link :icon="Delete" :aria-label="t('common.action.delete')" @click="(selectedField!.props!.linkage as any).rules.splice(index, 1)" />
+                  <el-button type="danger" link :icon="Delete" :aria-label="t('common.action.delete')" @click="removeLinkageRule(selectedField!, index)" />
                 </div>
                 <el-button :icon="Plus" @click="addLinkageRule(selectedField)">{{ t('oa.design.linkageAdd') }}</el-button>
               </div>
@@ -526,20 +570,20 @@ async function createRecordSet() {
           </el-form-item>
 
           <template v-if="selectedField.type === 'serial_no'">
-            <el-form-item :label="t('oa.design.serialPrefix')"><el-input :model-value="String((selectedField.props?.serial as any)?.prefix ?? '')" @update:model-value="(selectedField!.props!.serial as any).prefix = $event" /></el-form-item>
-            <el-form-item :label="t('oa.design.serialSuffix')"><el-input :model-value="String((selectedField.props?.serial as any)?.suffix ?? '')" @update:model-value="(selectedField!.props!.serial as any).suffix = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.serialPrefix')"><el-input :model-value="String(serialOf(selectedField)?.prefix ?? '')" @update:model-value="ensureSerial(selectedField!).prefix = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.serialSuffix')"><el-input :model-value="String(serialOf(selectedField)?.suffix ?? '')" @update:model-value="ensureSerial(selectedField!).suffix = $event" /></el-form-item>
             <el-form-item :label="t('oa.design.serialDatePart')">
-              <el-select :model-value="String((selectedField.props?.serial as any)?.datePart ?? 'YYYYMMDD')" @update:model-value="(selectedField!.props!.serial as any).datePart = $event">
+              <el-select :model-value="String(serialOf(selectedField)?.datePart ?? 'YYYYMMDD')" @update:model-value="ensureSerial(selectedField!).datePart = $event">
                 <el-option v-for="part in ['none', 'YYYY', 'YYYYMM', 'YYYYMMDD']" :key="part" :value="part" :label="t(`oa.design.serialDate.${part}`)" />
               </el-select>
             </el-form-item>
-            <el-form-item :label="t('oa.design.serialDigits')"><el-input-number :model-value="Number((selectedField.props?.serial as any)?.seqDigits ?? 4)" :min="1" :max="10" @update:model-value="(selectedField!.props!.serial as any).seqDigits = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.serialDigits')"><el-input-number :model-value="Number(serialOf(selectedField)?.seqDigits ?? 4)" :min="1" :max="10" @update:model-value="ensureSerial(selectedField!).seqDigits = $event" /></el-form-item>
             <el-form-item :label="t('oa.design.serialReset')">
-              <el-select :model-value="String((selectedField.props?.serial as any)?.resetCycle ?? 'day')" @update:model-value="(selectedField!.props!.serial as any).resetCycle = $event">
+              <el-select :model-value="String(serialOf(selectedField)?.resetCycle ?? 'day')" @update:model-value="ensureSerial(selectedField!).resetCycle = $event">
                 <el-option v-for="cycle in ['day', 'month', 'year', 'never']" :key="cycle" :value="cycle" :label="t(`oa.design.serialResetCycle.${cycle}`)" />
               </el-select>
             </el-form-item>
-            <el-form-item :label="t('oa.design.serialPattern')"><el-input :model-value="String((selectedField.props?.serial as any)?.pattern ?? '')" placeholder="R-{YYYY}{SEQ:4}" @update:model-value="(selectedField!.props!.serial as any).pattern = $event" /></el-form-item>
+            <el-form-item :label="t('oa.design.serialPattern')"><el-input :model-value="String(serialOf(selectedField)?.pattern ?? '')" placeholder="R-{YYYY}{SEQ:4}" @update:model-value="ensureSerial(selectedField!).pattern = $event" /></el-form-item>
           </template>
 
           <template v-if="selectedField.type === 'record_set'">

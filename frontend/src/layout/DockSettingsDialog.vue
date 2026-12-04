@@ -88,7 +88,7 @@ async function save() {
   >
     <p class="dock-hint">{{ t('common.dock.hint') }}</p>
 
-    <div class="dock-section-title">{{ t('common.dock.selected') }}（{{ selected.length }}/{{ DOCK_MAX }}）</div>
+    <div class="dock-section-title">{{ t('common.dock.selected') }}{{ t('common.format.parenOpen') }}{{ selected.length }}/{{ DOCK_MAX }}{{ t('common.format.parenClose') }}</div>
     <div v-if="selectedNodes.length" class="dock-list">
       <div v-for="(node, i) in selectedNodes" :key="node.path" class="dock-row">
         <ElIcon v-if="node.icon"><component :is="renderIcon(node.icon)" /></ElIcon>

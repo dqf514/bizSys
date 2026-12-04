@@ -11,6 +11,7 @@ import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import { aiInvoiceOcr } from '@/api/ai'
 import {
@@ -26,6 +27,8 @@ import type { InvoiceListItem } from '@/api/types'
 defineOptions({ name: 'InvoiceList' })
 
 const { t } = useI18n()
+/** F5：开票申请流程总开关（关闭时隐藏「提交审批」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 
 const searchModel = ref<Record<string, any>>({ q: '' })
 const searchFields: SearchField[] = [
@@ -41,19 +44,8 @@ const statusTabs = ref<StatusTabItem[]>([
 const counts = ref<Record<string, number>>({})
 
 async function loadCounts() {
-  try {
-    counts.value = (await invoiceCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts.value[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  counts.value = await list.loadCounts(invoiceCounts, statusTabs.value)
 }
 
 onMounted(() => {
@@ -80,9 +72,10 @@ const list = useListPage<InvoiceListItem>({
   },
 })
 
-function fmtAmount(row: Record<string, unknown>, prop: string) {
-  const n = Number(row[prop] ?? 0)
-  return Number.isFinite(n) ? n.toLocaleString() : String(row[prop] ?? '-')
+function fmtAmount(row: InvoiceListItem, prop: string) {
+  const raw = (row as unknown as Record<string, unknown>)[prop]
+  const n = Number(raw ?? 0)
+  return Number.isFinite(n) ? n.toLocaleString() : String(raw ?? '-')
 }
 
 const columns: ListColumn[] = [
@@ -268,7 +261,7 @@ async function doApply() {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -288,8 +281,8 @@ async function doApply() {
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as InvoiceListItem)"
-                @select="openInvoiceRegister(row as unknown as InvoiceListItem)"
+                :actions="rowActions(row)"
+                @select="openInvoiceRegister(row)"
               />
             </template>
           </el-table-column>
@@ -361,7 +354,13 @@ async function doApply() {
     </el-form>
     <template #footer>
       <el-button @click="applyVisible = false">{{ t('common.action.cancel') }}</el-button>
-      <el-button type="primary" :disabled="!applySettlementId" :loading="applySaving" @click="doApply">
+      <el-button
+        v-if="flowEnabled('invoice')"
+        type="primary"
+        :disabled="!applySettlementId"
+        :loading="applySaving"
+        @click="doApply"
+      >
         {{ t('common.action.submitApproval') }}
       </el-button>
     </template>

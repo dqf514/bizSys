@@ -107,7 +107,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="portal-detail-row">
         <span class="portal-detail-label">{{ t('portal.portal.visits.field.zones') }}</span>
-        <span class="portal-detail-value">{{ visit.zoneNames?.join('、') || '-' }}</span>
+        <span class="portal-detail-value">{{ visit.zoneNames?.join(t('common.format.listSep')) || '-' }}</span>
       </div>
       <div class="portal-detail-row">
         <span class="portal-detail-label">{{ t('portal.portal.visits.field.purpose') }}</span>
@@ -129,8 +129,8 @@ onBeforeUnmount(() => {
       <div class="portal-qr-title">{{ t('portal.portal.visits.qr.title') }}</div>
       <img :src="qrUrl" class="portal-qr-image" :alt="t('portal.portal.visits.qr.title')" />
       <div class="portal-qr-meta">
-        <span>{{ t('portal.portal.visits.field.credentialNo') }}：{{ credential?.credentialNo }}</span>
-        <span>{{ t('portal.portal.visits.field.expireAt') }}：{{ credential?.expireAt }}</span>
+        <span>{{ t('portal.portal.visits.field.credentialNo') }}{{ t('common.format.colon') }}{{ credential?.credentialNo }}</span>
+        <span>{{ t('portal.portal.visits.field.expireAt') }}{{ t('common.format.colon') }}{{ credential?.expireAt }}</span>
       </div>
     </div>
 

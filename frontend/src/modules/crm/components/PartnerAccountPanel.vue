@@ -253,7 +253,7 @@ async function doDisable(row: PartnerAccount) {
     <div class="panel-table">
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -272,7 +272,7 @@ async function doDisable(row: PartnerAccount) {
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="140" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions(row as unknown as PartnerAccount)" @select="(k) => onRowAction(k, row as unknown as PartnerAccount)" />
+              <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>

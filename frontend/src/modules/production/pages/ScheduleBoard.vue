@@ -70,19 +70,8 @@ const list = useListPage<ProdPlan>({
 })
 
 async function loadCounts() {
-  try {
-    const counts = (await planCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  await list.loadCounts(planCounts, statusTabs.value)
 }
 
 onMounted(() => void loadCounts())
@@ -282,8 +271,11 @@ async function saveAdjust() {
       resourceCode: adjustForm.resourceCode,
       quantity: adjustForm.quantity,
       unit: adjustForm.unit,
-      planStart: adjustForm.planStart ? new Date(adjustForm.planStart).toISOString().slice(0, 19) : undefined,
-      planEnd: adjustForm.planEnd ? new Date(adjustForm.planEnd).toISOString().slice(0, 19) : undefined,
+      // 直接传 picker 的原串（`value-format` 已是 naive 本地串）。
+      // 旧写法 `new Date(x).toISOString().slice(0,19)` 会把本地时间当 UTC 再截掉 Z ——
+      // 东八区整体早 8 小时落库。后端全仓无 utcnow/tzinfo，收发都是 naive 本地串。
+      planStart: adjustForm.planStart || undefined,
+      planEnd: adjustForm.planEnd || undefined,
       status: adjustForm.status,
       remark: adjustForm.remark,
       version: row.version,
@@ -401,7 +393,7 @@ watch(
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="list.pagination.value.page"

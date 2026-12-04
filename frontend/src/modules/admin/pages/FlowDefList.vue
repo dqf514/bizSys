@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
+import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import FlowChainDesigner from '@/components/flow/FlowChainDesigner.vue'
@@ -324,7 +325,7 @@ async function save() {
   }
   const errors = mode.value === 'chain' ? (designerRef.value?.validate() ?? []) : validateFlowNodes(form.nodes)
   if (errors.length) {
-    ElMessage.warning(errors.map((k) => t(k)).join('；'))
+    ElMessage.warning(errors.map((k) => t(k)).join(t('common.format.semiSep')))
     return
   }
   saving.value = true
@@ -461,6 +462,17 @@ async function remove(row: FlowDef) {
   }
 }
 
+/** 流程定义列定义（桌面表格 / 窄屏卡片共用；`sortable: 'local'` = 前端本地排序） */
+const defColumns: ListColumn[] = [
+  { prop: 'code', labelKey: 'admin.flow.code', width: 130, sortable: 'local' },
+  { prop: 'version', labelKey: 'admin.flow.version', width: 120, sortable: 'local' },
+  { prop: 'name', labelKey: 'admin.flow.name', minWidth: 150, sortable: 'local' },
+  { prop: 'bizType', labelKey: 'admin.flow.bizType', width: 110, sortable: 'local' },
+  { prop: 'boundTo', labelKey: 'oa.design.boundTo', minWidth: 150 },
+  { prop: 'enabled', labelKey: 'admin.flow.enabled', width: 90, sortable: 'local' },
+  { prop: 'nodes', labelKey: 'admin.flow.nodes', minWidth: 260 },
+]
+
 const defActions: ActionItem[] = [
   { key: 'edit', tip: 'common.action.edit', perm: 'admin:flow:edit' },
   { key: 'delete', tip: 'common.action.delete', perm: 'admin:flow:edit' },
@@ -495,68 +507,70 @@ function onDefAction(key: string, row: FlowDef) {
     </template>
 
     <template #table>
-      <el-table v-if="activeTab === 'defs'" :data="filteredItems" row-key="id" border stripe height="100%">
-        <el-table-column :label="t('admin.flow.code')" prop="code" width="130" sortable />
-        <el-table-column :label="t('admin.flow.version')" prop="version" width="120" sortable>
-          <template #default="{ row }">
-            <span :class="{ muted: isHistory(row as FlowDef) }">v{{ (row as FlowDef).version ?? 1 }}</span>
-            <el-tag v-if="isHistory(row as FlowDef)" type="info" size="small" effect="plain" class="node-tag">
-              {{ t('admin.flow.historyVersion') }}
+      <!-- 走 ListTable（内部是 ResponsiveTable）：窄屏自动降级为卡片流。
+           纯前端全量列表，没有服务端分页 → 显式关掉分页条。 -->
+      <ListTable
+        v-if="activeTab === 'defs'"
+        :columns="defColumns"
+        :data="filteredItems"
+        row-key="id"
+        height="100%"
+        :show-pagination="false"
+      >
+        <template #version="{ row }">
+          <span :class="{ muted: isHistory(row as FlowDef) }">v{{ (row as FlowDef).version ?? 1 }}</span>
+          <el-tag v-if="isHistory(row as FlowDef)" type="info" size="small" effect="plain" class="node-tag">
+            {{ t('admin.flow.historyVersion') }}
+          </el-tag>
+        </template>
+        <template #bizType="{ row }">{{ bizLabel(row.bizType) }}</template>
+        <template #boundTo="{ row }">
+          <template v-if="boundForms.get(row.id)?.length">
+            <el-tag v-for="n in boundForms.get(row.id)" :key="n" size="small" class="node-tag" type="success">
+              {{ t('oa.design.boundForm', { name: n }) }}
             </el-tag>
           </template>
-        </el-table-column>
-        <el-table-column :label="t('admin.flow.name')" prop="name" min-width="150" sortable />
-        <el-table-column :label="t('admin.flow.bizType')" prop="bizType" width="110" sortable>
-          <template #default="{ row }">{{ bizLabel(row.bizType) }}</template>
-        </el-table-column>
-        <el-table-column :label="t('oa.design.boundTo')" min-width="150">
-          <template #default="{ row }">
-            <template v-if="boundForms.get(row.id)?.length">
-              <el-tag v-for="n in boundForms.get(row.id)" :key="n" size="small" class="node-tag" type="success">
-                {{ t('oa.design.boundForm', { name: n }) }}
-              </el-tag>
+          <span v-else class="muted">-</span>
+        </template>
+        <template #enabled="{ row }">
+          <el-tag :type="row.enabled ? 'success' : 'info'" size="small">
+            {{ row.enabled ? t('common.form.enabled') : t('common.form.disabled') }}
+          </el-tag>
+        </template>
+        <template #nodes="{ row }">
+          <el-tag
+            v-for="n in (row.nodes || [])"
+            :key="n.seq"
+            size="small"
+            class="node-tag"
+            :type="
+              n.nodeType === 'condition'
+                ? 'warning'
+                : n.nodeType === 'cc'
+                  ? 'info'
+                  : n.nodeType === 'executor'
+                    ? 'success'
+                    : 'primary'
+            "
+          >
+            {{ n.seq }}. {{ n.nodeName }}
+            <template v-if="(n.nodeType ?? 'approval') === 'approval'">
+              ({{ approverTypeLabel(n.approverType) }}<template v-if="n.approverName || n.approverValue">: {{ n.approverName || n.approverValue }}</template>)
             </template>
-            <span v-else class="muted">-</span>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('admin.flow.enabled')" prop="enabled" width="90" sortable>
-          <template #default="{ row }">
-            <el-tag :type="row.enabled ? 'success' : 'info'" size="small">
-              {{ row.enabled ? t('common.form.enabled') : t('common.form.disabled') }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('admin.flow.nodes')" min-width="260">
-          <template #default="{ row }">
-            <el-tag
-              v-for="n in (row.nodes || [])"
-              :key="n.seq"
-              size="small"
-              class="node-tag"
-              :type="
-                n.nodeType === 'condition'
-                  ? 'warning'
-                  : n.nodeType === 'cc'
-                    ? 'info'
-                    : n.nodeType === 'executor'
-                      ? 'success'
-                      : 'primary'
-              "
-            >
-              {{ n.seq }}. {{ n.nodeName }}
-              <template v-if="(n.nodeType ?? 'approval') === 'approval'">
-                ({{ approverTypeLabel(n.approverType) }}<template v-if="n.approverName || n.approverValue">: {{ n.approverName || n.approverValue }}</template>)
-              </template>
-              <template v-else>({{ nodeTypeLabel(n.nodeType) }})</template>
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
-          <template #default="{ row }">
-            <ActionBar :actions="defActions" @select="(key: string) => onDefAction(key, row as FlowDef)" />
-          </template>
-        </el-table-column>
-      </el-table>
+            <template v-else>({{ nodeTypeLabel(n.nodeType) }})</template>
+          </el-tag>
+        </template>
+        <template #extraColumns>
+          <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
+            <template #default="{ row }">
+              <ActionBar :actions="defActions" @select="(key: string) => onDefAction(key, row as FlowDef)" />
+            </template>
+          </el-table-column>
+        </template>
+        <template #cardFooter="{ row }">
+          <ActionBar :actions="defActions" @select="(key: string) => onDefAction(key, row as FlowDef)" />
+        </template>
+      </ListTable>
 
       <OaFormPanel v-else @goto-def="gotoDef" />
     </template>

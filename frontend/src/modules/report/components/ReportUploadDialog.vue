@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import { reportItemOptions, uploadReport, submitReport } from '@/api/report'
 
 defineOptions({ name: 'ReportUploadDialog' })
@@ -20,6 +21,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+/** F5：报告审批流程总开关（关闭时只留「保存草稿」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 
 const visible = computed({
   get: () => props.modelValue,
@@ -105,6 +108,7 @@ async function save(submit = false) {
       <el-button @click="visible = false">{{ t('common.action.cancel') }}</el-button>
       <el-button :loading="saving" @click="save(false)">{{ t('common.action.saveDraft') }}</el-button>
       <el-button
+        v-if="flowEnabled('report')"
         v-permission="'report:submit'"
         type="primary"
         :loading="saving"

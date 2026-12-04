@@ -331,7 +331,7 @@ watch(
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -351,8 +351,8 @@ watch(
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as AssetStockCount)"
-                @select="(k) => onRowAction(k, row as unknown as AssetStockCount)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>
@@ -409,7 +409,14 @@ watch(
             </el-table-column>
             <el-table-column :label="t('asset.count.bookQty')" width="110">
               <template #default="{ row }">
-                <el-input-number v-model="row.bookQty" :min="0" :precision="2" :controls="false" style="width: 100%" />
+                <!-- 账面数由服务端实时取（忽略入参），这里只读展示，避免用户以为改了会生效 -->
+                <el-input-number
+                  :model-value="row.bookQty"
+                  disabled
+                  :precision="2"
+                  :controls="false"
+                  style="width: 100%"
+                />
               </template>
             </el-table-column>
             <el-table-column :label="t('asset.count.actualQty')" width="110">

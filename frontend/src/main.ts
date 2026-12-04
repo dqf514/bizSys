@@ -2,7 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import 'element-plus/theme-chalk/dark/css-vars.css'
 import App from './App.vue'
-import i18n from './i18n'
+import i18n, { setupI18n } from './i18n'
 import router from './router'
 import { setupGuards } from './router/guards'
 import { permission } from './directives/permission'
@@ -52,4 +52,11 @@ window.addEventListener('unhandledrejection', (e) => {
   }
 })
 
-app.mount('#app')
+// 语言包按 locale 懒加载：等当前语言就绪再挂载，否则首屏会渲染出一屏裸 key
+setupI18n()
+  .catch((e: unknown) => {
+    console.error('[i18n] failed to load locale messages; the UI will render raw i18n keys', e)
+  })
+  .finally(() => {
+    app.mount('#app')
+  })

@@ -93,6 +93,8 @@
     "serialPending": "正式提交后自动生成",
     "mustModify": "当前审批节点要求修改「{label}」后再提交",
     "detailRequired": "请完整填写明细列「{label}」",
+    "formulaError": "「{label}」的公式无法求值，请检查表达式与所引用的字段",
+    "formulaErrorDetail": "明细「{label}」的列「{column}」公式无法求值，请检查表达式与所引用的字段",
     "columnTotal": "{label} 合计：{value}",
     "recordSaved": "已保存到个人配置",
     "recordPick": "搜索并选择常用记录，或直接在下方填写",

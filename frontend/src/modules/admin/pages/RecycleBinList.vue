@@ -26,6 +26,10 @@ const modules = ref<{ module: string; count: number }[]>([])
 const retentionDays = ref(180)
 const loading = ref(false)
 const query = reactive({ keyword: '', module: '' })
+/** 服务端分页：回收站保留期 180 天，条目很容易超过 200 —— 拉全量会让第 201 条起凭空消失 */
+const page = ref(1)
+const size = ref(20)
+const total = ref(0)
 
 const moduleOptions = computed(() =>
   modules.value.map((m) => ({ label: `${m.module} (${m.count})`, value: m.module })),
@@ -39,16 +43,35 @@ const searchFields = computed<SearchField[]>(() => [
 async function load() {
   loading.value = true
   try {
-    const params: Record<string, unknown> = { page: 1, size: 200 }
+    const params: Record<string, unknown> = { page: page.value, size: size.value }
     if (query.keyword) params.q = query.keyword
-    if (query.module) params.module = query.module
+    // 后端白名单只认 filters[module]，裸 module= 会被静默忽略
+    if (query.module) params['filters[module]'] = query.module
     const data = await listRecycleBin(params as never)
     items.value = data.items ?? []
+    total.value = data.total ?? items.value.length
   } catch {
     items.value = []
+    total.value = 0
   } finally {
     loading.value = false
   }
+}
+
+function search() {
+  page.value = 1
+  void load()
+}
+
+function setPage(next: number) {
+  page.value = next
+  void load()
+}
+
+function setSize(next: number) {
+  size.value = next
+  page.value = 1
+  void load()
 }
 
 async function loadSettings() {
@@ -77,7 +100,7 @@ onMounted(async () => {
 function resetQuery() {
   query.keyword = ''
   query.module = ''
-  void load()
+  search()
 }
 
 const columns = computed<ListColumn[]>(() => [
@@ -158,19 +181,23 @@ async function saveRetention() {
         </el-button>
       </div>
 
-      <SearchBar v-model="query" :fields="searchFields" @search="load()" @reset="resetQuery" />
+      <SearchBar v-model="query" :fields="searchFields" @search="search()" @reset="resetQuery" />
 
       <ListTable
         :columns="columns"
-        :data="items as unknown as Record<string, unknown>[]"
+        :data="items"
         :loading="loading"
-        :show-pagination="false"
+        :total="total"
+        :page="page"
+        :size="size"
         row-key="id"
+        @update:page="setPage"
+        @update:size="setSize"
       >
         <template #actions="{ row }">
           <ActionBar
             :actions="rowActions"
-            @select="(key: string) => onAction(key, row as unknown as RecycleEntry)"
+            @select="(key: string) => onAction(key, row)"
           />
         </template>
       </ListTable>

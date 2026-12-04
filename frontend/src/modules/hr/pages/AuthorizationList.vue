@@ -10,6 +10,8 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useRowBusy } from '@/composables/useRowBusy'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import {
   activateAuthorization,
   authorizationCounts,
@@ -36,6 +38,10 @@ import type {
 defineOptions({ name: 'AuthorizationList' })
 
 const { t } = useI18n()
+/** 行内异步动作防重入（双击会产生两条重复的审批实例） */
+const busy = useRowBusy()
+/** F5：人员授权流程总开关（关闭时隐藏「提交审批」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 
 /* ---------------- 常量 ---------------- */
 
@@ -158,7 +164,14 @@ function rowActions(row: HrAuthorization): ActionItem[] {
   const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
   if (s === 'draft' || s === 'rejected') {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'hr:authorization:edit' })
-    acts.push({ key: 'submit', tip: 'common.action.submitApproval', perm: 'hr:authorization:submit' })
+    if (flowEnabled('hr_authorization')) {
+      acts.push({
+        key: 'submit',
+        tip: 'common.action.submitApproval',
+        perm: 'hr:authorization:submit',
+        loading: busy.isBusy(row.id),
+      })
+    }
   } else if (s === 'confirmed') {
     acts.push({ key: 'activate', tip: 'hr.authorization.activate', icon: 'CircleCheck', perm: 'hr:authorization:activate' })
     acts.push({ key: 'revoke', tip: 'hr.authorization.revoke', icon: 'CircleClose', danger: true, perm: 'hr:authorization:revoke' })
@@ -233,13 +246,16 @@ async function doSubmit(row: HrAuthorization) {
   } catch {
     return
   }
-  try {
-    await submitAuthorization(row.id)
-    ElMessage.success(t('common.message.submitSuccess'))
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
+  // 防重入：双击会产生两条重复的审批实例
+  await busy.run(row.id, async () => {
+    try {
+      await submitAuthorization(row.id)
+      ElMessage.success(t('common.message.submitSuccess'))
+      list.refresh()
+    } catch {
+      /* http notifies */
+    }
+  })
 }
 
 /* ---------------- 表单 ---------------- */
@@ -446,7 +462,7 @@ function eventTagType(e: HrAuthorizationEvent): 'success' | 'warning' | 'danger'
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -468,8 +484,8 @@ function eventTagType(e: HrAuthorizationEvent): 'success' | 'warning' | 'danger'
           <el-table-column :label="t('common.action.operate')" width="150" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as HrAuthorization)"
-                @select="(k) => onRowAction(k, row as unknown as HrAuthorization)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>
@@ -575,6 +591,7 @@ function eventTagType(e: HrAuthorizationEvent): 'success' | 'warning' | 'danger'
       <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
       <el-button :loading="saving" @click="save(false)">{{ t('common.action.saveDraft') }}</el-button>
       <el-button
+        v-if="flowEnabled('hr_authorization')"
         v-permission="'hr:authorization:submit'"
         type="primary"
         :loading="saving"

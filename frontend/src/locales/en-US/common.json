@@ -71,6 +71,7 @@
   },
   "table": {
     "total": "Total {total}",
+    "truncated": "Only the first {shown} of {total} records are shown. Narrow the search to see the rest.",
     "selected": "{count} selected",
     "empty": "No data",
     "loading": "Loading",
@@ -79,7 +80,7 @@
     "page": "Page {page}",
     "sizePerPage": "{size} / page",
     "jumpTo": "Go to",
-    "pageUnit": "",
+    "pageUnit": "pages",
     "prev": "Previous",
     "next": "Next",
     "pageOf": "{page} / {total}"
@@ -218,9 +219,9 @@
     "home": "Home"
   },
   "unit": {
-    "item": "",
-    "record": "",
-    "count": ""
+    "item": "items",
+    "record": "records",
+    "count": "count"
   },
   "error": {
     "notFoundTitle": "Page Not Found",
@@ -247,5 +248,12 @@
   "signature": {
     "hint": "Please sign here with your finger or mouse",
     "clear": "Clear"
+  },
+  "format": {
+    "colon": ": ",
+    "listSep": ", ",
+    "semiSep": "; ",
+    "parenOpen": "(",
+    "parenClose": ")"
   }
 }

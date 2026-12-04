@@ -286,7 +286,7 @@ const columns: ListColumn[] = [
   { prop: 'conflictCount', labelKey: 'production.capacity.conflictCountCol', width: 90, align: 'right' },
 ]
 
-const equipmentRows = computed(() => (board.value?.equipment ?? []) as unknown as Record<string, unknown>[])
+const equipmentRows = computed(() => (board.value?.equipment ?? []))
 
 function utilWidth(row: Record<string, unknown>) {
   const u = Number(row.utilization) || 0
@@ -307,6 +307,7 @@ const detail = reactive({
 })
 
 async function openDetail(row: Record<string, unknown>) {
+  // 内嵌 el-table 的行是 Record<string, unknown>，这里显式收窄（调用方传进来的是设备行）
   const eq = row as unknown as CapacityEquipment
   if (eq.equipmentId == null) return
   detail.visible = true

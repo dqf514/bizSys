@@ -4,6 +4,7 @@ import type {
   AuditAnchorEntry,
   AuditChainVerifyResult,
   AuditEvidenceDetail,
+  AuditFailureRow,
   AuditLog,
   ChangelogPayload,
   Dept,
@@ -207,6 +208,27 @@ export function exportAuditLogs(params: ListQuery) {
 export function listLoginLogs(params: ListQuery) {
   return request<PageResult<LoginLog>>({
     url: '/admin/login-logs',
+    method: 'get',
+    params: toQuery(params as Record<string, unknown>),
+  })
+}
+
+/**
+ * 审计写入失败台账（`sys_audit_failure`）—— 证据缺口可见化。
+ *
+ * 注意：该端点**不走** `apply_list_filters`，`module` / `action` 是**普通查询参数**
+ * （不是 `filters[]`），`start` / `end` 是 ISO 日期时间（不是 `range[]`）。
+ */
+export function listAuditFailures(params: {
+  page?: number
+  size?: number
+  module?: string
+  action?: string
+  start?: string
+  end?: string
+}) {
+  return request<PageResult<AuditFailureRow>>({
+    url: '/admin/audit-failures',
     method: 'get',
     params: toQuery(params as Record<string, unknown>),
   })

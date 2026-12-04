@@ -25,6 +25,8 @@ import {
   type EmployeePayload,
 } from '@/api/hr'
 import type { HrEmployee, HrEmployeeDetail } from '@/api/types'
+import { ApiError } from '@/api/http'
+import { ERR } from '@/api/types'
 
 defineOptions({ name: 'StaffList' })
 
@@ -313,7 +315,8 @@ async function save() {
       mobile: form.mobile,
       email: form.email,
       employType: form.employType,
-      employStatus: form.employStatus,
+      // 在职状态由「人事事务」单据驱动（离职当日清权等副作用都在 effect 里），
+      // 档案编辑**不提交**该字段，否则会绕过清权链路。
       deptId: form.deptId,
       positionId: form.positionId,
       hireDate: form.hireDate || null,
@@ -392,6 +395,20 @@ async function saveControl() {
 
 /* ---------------- 证件号明文 ---------------- */
 
+/** 授权类型文案（与 AuthorizationList 同一套 i18n 键；未知值原样显示，避免取不到 key） */
+const AUTH_TYPE_VALUES = ['test_item', 'device', 'report_role', 'signer']
+function authTypeLabel(v: unknown) {
+  const key = String(v ?? '')
+  return AUTH_TYPE_VALUES.includes(key) ? t(`hr.authorization.type.${key}`) : key || '-'
+}
+
+/** 代理范围文案（与 PersonnelAffairsList 同一套 i18n 键） */
+const DELEGATE_SCOPE_VALUES = ['position', 'auth', 'task']
+function delegateScopeLabel(v: unknown) {
+  const key = String(v ?? '')
+  return DELEGATE_SCOPE_VALUES.includes(key) ? t(`hr.delegate.scopeType.${key}`) : key || '-'
+}
+
 const idNoVisible = ref(false)
 const idNoPlain = ref('')
 const idNoMasked = ref('')
@@ -402,8 +419,14 @@ async function showIdNo(row: HrEmployee) {
     idNoPlain.value = data?.idNo || ''
     idNoMasked.value = data?.masked || ''
     idNoVisible.value = true
-  } catch {
-    /* http notifies */
+  } catch (e) {
+    // 运行时 SoD：调用者若是该档案的最近修改人，后端 403 拒绝（`silent` 关掉了通用 toast）。
+    // 必须给明确提示 —— 「无权限」读起来像权限没配好，实际是职责分离规则。
+    if (e instanceof ApiError && (e.status === 403 || e.code === ERR.AUTH_FORBIDDEN)) {
+      ElMessage.warning(t('hr.staff.idNoSodBlocked'))
+      return
+    }
+    ElMessage.error(e instanceof Error ? e.message : t('common.message.operationFailed'))
   }
 }
 
@@ -469,7 +492,7 @@ function timelineLabel(item: { kind: string; eventType: string }) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -496,7 +519,7 @@ function timelineLabel(item: { kind: string; eventType: string }) {
             <template #default="{ row }">
               <ActionBar
                 :actions="rowActions()"
-                @select="(k) => onRowAction(k, row as unknown as HrEmployee)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>
@@ -583,9 +606,11 @@ function timelineLabel(item: { kind: string; eventType: string }) {
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('hr.staff.employStatus')">
-            <el-select v-model="form.employStatus" style="width: 100%">
+            <!-- 在职状态不可在档案里改：必须走「人事事务」单据（离职要同时禁号/撤 MFA/撤授权/代理失效） -->
+            <el-select :model-value="form.employStatus" disabled style="width: 100%">
               <el-option v-for="o in employStatusOptions" :key="o.value" :label="o.label" :value="o.value" />
             </el-select>
+            <div class="field-tip">{{ t('hr.staff.employStatusReadonlyTip') }}</div>
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -797,10 +822,17 @@ function timelineLabel(item: { kind: string; eventType: string }) {
         <!-- 授权 / 代理 / 人事事务 -->
         <section class="drawer-section">
           <h4 class="section-title">{{ t('hr.staff.authorizations') }}</h4>
+          <!-- 后端只下发 authType / status 原值（无 *Text 字段），文案在前端按字典映射 -->
           <el-table v-if="detail.authorizations?.length" :data="detail.authorizations" size="small" border>
-            <el-table-column :label="t('hr.staff.employeeNo')" prop="authNo" width="140" />
-            <el-table-column :label="t('hr.staff.positionName')" prop="authTypeText" width="120" />
-            <el-table-column :label="t('common.form.status')" prop="statusText" width="100" />
+            <el-table-column :label="t('hr.staff.employeeNo')" prop="authNo" min-width="140" />
+            <el-table-column :label="t('hr.authorization.authType')" min-width="120">
+              <template #default="{ row }">{{ authTypeLabel(row.authType) }}</template>
+            </el-table-column>
+            <el-table-column :label="t('common.form.status')" min-width="110">
+              <template #default="{ row }">
+                <StatusTag :status="String(row.status)" i18n-prefix="hr.authorization.status" />
+              </template>
+            </el-table-column>
           </el-table>
           <el-empty v-else :description="t('hr.staff.timelineEmpty')" :image-size="60" />
         </section>
@@ -808,10 +840,12 @@ function timelineLabel(item: { kind: string; eventType: string }) {
         <section class="drawer-section">
           <h4 class="section-title">{{ t('hr.staff.delegates') }}</h4>
           <el-table v-if="detail.delegates?.length" :data="detail.delegates" size="small" border>
-            <el-table-column :label="t('hr.delegate.principal')" prop="principalName" width="120" />
-            <el-table-column :label="t('hr.delegate.agent')" prop="agentName" width="120" />
-            <el-table-column :label="t('hr.delegate.scope')" prop="scope" width="100" />
-            <el-table-column :label="t('common.form.status')" prop="status" width="100" />
+            <el-table-column :label="t('hr.delegate.principal')" prop="principalName" min-width="120" />
+            <el-table-column :label="t('hr.delegate.agent')" prop="agentName" min-width="120" />
+            <el-table-column :label="t('hr.delegate.scope')" min-width="100">
+              <template #default="{ row }">{{ delegateScopeLabel(row.scope) }}</template>
+            </el-table-column>
+            <el-table-column :label="t('common.form.status')" prop="status" min-width="100" />
           </el-table>
           <el-empty v-else :description="t('hr.staff.timelineEmpty')" :image-size="60" />
         </section>
@@ -819,10 +853,10 @@ function timelineLabel(item: { kind: string; eventType: string }) {
         <section class="drawer-section">
           <h4 class="section-title">{{ t('hr.staff.employments') }}</h4>
           <el-table v-if="detail.employments?.length" :data="detail.employments" size="small" border>
-            <el-table-column :label="t('hr.employment.empNo')" prop="empNo" width="140" />
-            <el-table-column :label="t('hr.employment.eventType')" prop="eventType" width="100" />
-            <el-table-column :label="t('hr.employment.effectiveDate')" prop="effectiveDate" width="110" />
-            <el-table-column :label="t('common.form.status')" prop="status" width="100" />
+            <el-table-column :label="t('hr.employment.empNo')" prop="empNo" min-width="140" />
+            <el-table-column :label="t('hr.employment.eventType')" prop="eventType" min-width="100" />
+            <el-table-column :label="t('hr.employment.effectiveDate')" prop="effectiveDate" min-width="110" />
+            <el-table-column :label="t('common.form.status')" prop="status" min-width="100" />
           </el-table>
           <el-empty v-else :description="t('hr.staff.timelineEmpty')" :image-size="60" />
         </section>
@@ -854,6 +888,13 @@ function timelineLabel(item: { kind: string; eventType: string }) {
 <style scoped>
 .staff-form {
   margin-top: var(--bs-space-2);
+}
+
+.field-tip {
+  margin-top: 2px;
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.4;
 }
 
 .idno-plain {

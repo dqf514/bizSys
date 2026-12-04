@@ -277,7 +277,7 @@ async function remove(row: AssetItem) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -288,7 +288,7 @@ async function remove(row: AssetItem) {
         @sort-change="list.onSortChange"
       >
         <template #code="{ row }">
-          <el-button link type="primary" @click="openEdit(row as unknown as AssetItem)">{{ row.code }}</el-button>
+          <el-button link type="primary" @click="openEdit(row)">{{ row.code }}</el-button>
         </template>
         <template #category="{ row }">{{ categoryLabel(row.category) }}</template>
         <template #lowStock="{ row }">
@@ -304,8 +304,8 @@ async function remove(row: AssetItem) {
           <el-table-column :label="t('common.action.operate')" width="110" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as AssetItem)"
-                @select="(k) => onRowAction(k, row as unknown as AssetItem)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>

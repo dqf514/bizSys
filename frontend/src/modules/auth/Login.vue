@@ -402,7 +402,7 @@ function switchLang() {
             <p class="mfa-tip">{{ t('auth.mfa.tip') }}</p>
             <el-radio-group v-model="mfa.channel" class="mfa-channels">
               <el-radio v-for="c in mfa.channels" :key="c.channel" :value="c.channel">
-                {{ c.channel === 'sms' ? t('auth.mfa.channelSms') : t('auth.mfa.channelEmail') }}（{{ c.target }}）
+                {{ c.channel === 'sms' ? t('auth.mfa.channelSms') : t('auth.mfa.channelEmail') }}{{ t('common.format.parenOpen') }}{{ c.target }}{{ t('common.format.parenClose') }}
               </el-radio>
             </el-radio-group>
             <div class="mfa-code-row">

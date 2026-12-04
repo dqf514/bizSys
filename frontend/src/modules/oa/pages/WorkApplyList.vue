@@ -17,6 +17,7 @@ import StatusTag from '@/components/common/StatusTag.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
 import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useAuthStore } from '@/stores/auth'
 import {
   cancelWorkApply,
@@ -34,6 +35,8 @@ import type { ApprovalAction, TimelineRecord } from '@/api/types'
 defineOptions({ name: 'WorkApplyList' })
 
 const { t } = useI18n()
+/** F5：OA（作业申请）审批流程总开关（关闭时只留「保存草稿」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 const auth = useAuthStore()
 
 /* ---------- 模板目录（4 类作业许可） ---------- */
@@ -131,7 +134,7 @@ function switchStatus(v: string) {
   list.refresh()
 }
 
-function summaryOf(row: Record<string, unknown>): WorkApply['data'] {
+function summaryOf(row: WorkApply): WorkApply['data'] {
   const d = row.data
   return (d && typeof d === 'object' ? d : {}) as WorkApply['data']
 }
@@ -320,7 +323,7 @@ onMounted(() => {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -331,7 +334,7 @@ onMounted(() => {
         @sort-change="list.onSortChange"
       >
         <template #displayNo="{ row }">
-          <el-button link type="primary" @click="openDetail(row as unknown as WorkApply)">
+          <el-button link type="primary" @click="openDetail(row)">
             {{ row.displayNo }}
           </el-button>
         </template>
@@ -353,8 +356,8 @@ onMounted(() => {
           >
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as WorkApply)"
-                @select="(key: string) => onRowAction(key, row as unknown as WorkApply)"
+                :actions="rowActions(row)"
+                @select="(key: string) => onRowAction(key, row)"
               />
             </template>
           </el-table-column>
@@ -362,8 +365,8 @@ onMounted(() => {
         <template #cardFooter="{ row }">
           <div class="card-actions">
             <ActionBar
-              :actions="rowActions(row as unknown as WorkApply)"
-              @select="(key: string) => onRowAction(key, row as unknown as WorkApply)"
+              :actions="rowActions(row)"
+              @select="(key: string) => onRowAction(key, row)"
             />
           </div>
         </template>
@@ -417,7 +420,12 @@ onMounted(() => {
         </div>
         <div>
           <el-button @click="createVisible = false">{{ t('common.action.cancel') }}</el-button>
-          <el-button v-if="createStep === 2" type="primary" :loading="submitting" @click="submitApply">
+          <el-button
+            v-if="createStep === 2 && flowEnabled('oa')"
+            type="primary"
+            :loading="submitting"
+            @click="submitApply"
+          >
             {{ t('common.action.submitApproval') }}
           </el-button>
         </div>
@@ -494,7 +502,10 @@ onMounted(() => {
   border-radius: var(--bs-radius-md);
   background: var(--bs-color-bg-surface);
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  /* 动效时长/缓动只引用令牌 —— 裸 ms/cubic-bezier 不受 motion.css 的 reduced-motion kill switch 覆盖 */
+  transition:
+    border-color var(--bs-motion-fast) var(--bs-motion-curve),
+    box-shadow var(--bs-motion-fast) var(--bs-motion-curve);
 }
 
 .type-card:hover {

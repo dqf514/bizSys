@@ -307,7 +307,7 @@ async function remove(row: AssetLedger) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -326,8 +326,8 @@ async function remove(row: AssetLedger) {
           <el-table-column :label="t('common.action.operate')" width="110" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions(row as unknown as AssetLedger)"
-                @select="(k) => onRowAction(k, row as unknown as AssetLedger)"
+                :actions="rowActions(row)"
+                @select="(k) => onRowAction(k, row)"
               />
             </template>
           </el-table-column>

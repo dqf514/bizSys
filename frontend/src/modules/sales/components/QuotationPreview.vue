@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { QuotationItem, QuoteTemplateLayout } from '@/api/types'
+import { mulMoney, roundHalfEven, sumMoney } from '@/utils/money'
 
 defineOptions({ name: 'QuotationPreview' })
 
@@ -37,10 +38,12 @@ function colLabel(key: string, labelKey: string): string {
 const safeItems = computed(() => props.items ?? [])
 
 const subtotal = computed(() =>
-  safeItems.value.reduce((s, it) => s + Number(it.qty || 0) * Number(it.unitPrice || 0), 0),
+  // 逐行量化后精确求和 —— 与后端 `sales/service.py::_apply_items` 一致，
+  // 否则预览合计与保存后的 `totalAmount` 会差 1 分。
+  sumMoney(safeItems.value.map((it) => mulMoney(Number(it.qty || 0), Number(it.unitPrice || 0)))),
 )
 
-const totalWithTax = computed(() => subtotal.value * (1 + Number(props.taxRate ?? 0) / 100))
+const totalWithTax = computed(() => roundHalfEven(subtotal.value * (1 + Number(props.taxRate ?? 0) / 100), 2))
 
 function fmt(n: number): string {
   return Number.isFinite(n) ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'
@@ -101,7 +104,7 @@ function fmt(n: number): string {
         </tr>
         <tr>
           <td class="qp-num qp-total-label" :colspan="4">
-            {{ t('sales.print.totalWithTax') }}（{{ t('sales.print.taxRate') }} {{ taxRate ?? 0 }}%）
+            {{ t('sales.print.totalWithTax') }}{{ t('common.format.parenOpen') }}{{ t('sales.print.taxRate') }} {{ taxRate ?? 0 }}%{{ t('common.format.parenClose') }}
           </td>
           <td class="qp-num qp-grand" :colspan="4">{{ currency || 'CNY' }} {{ fmt(totalWithTax) }}</td>
         </tr>

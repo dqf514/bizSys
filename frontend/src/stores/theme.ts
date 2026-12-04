@@ -75,10 +75,25 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   function setAppLocale(next: Locale) {
+    const prev = locale.value
     locale.value = next
-    setLocale(next)
+    // 语言包按需加载：首次切换会拉一次 chunk，失败时回退到原语言
+    void setLocale(next).catch(() => {
+      locale.value = prev
+    })
     persistLocal()
     persistServer()
+  }
+
+  /**
+   * 上次从**服务端**读到的三元组快照。
+   *
+   * `applyFromPrefs` 是「读服务端偏好」，不该因为读而回写（每次 `fetchMe()` 都多一次
+   * `PUT /auth/prefs`）。watch 里用它区分「用户刚改的」与「服务端刚下发的」。
+   */
+  let serverSnapshot = ''
+  function snapshot() {
+    return `${theme.value}|${density.value}|${accent.value}`
   }
 
   function applyFromPrefs(prefs: Record<string, unknown> | undefined | null) {
@@ -99,16 +114,41 @@ export const useThemeStore = defineStore('theme', () => {
         : accent.value
     }
     if (typeof prefs.locale === 'string') {
-      locale.value = prefs.locale === 'en-US' ? 'en-US' : 'zh-CN'
-      setLocale(locale.value)
+      const next: Locale = prefs.locale === 'en-US' ? 'en-US' : 'zh-CN'
+      if (next !== locale.value) {
+        locale.value = next
+        // 只切语言，不回写 prefs（applyFromPrefs 是「读服务端偏好」，不该产生写操作）
+        void setLocale(next)
+      }
     }
-    applyToDocument()
-    persistLocal()
+    // **只改状态**：applyToDocument / persistLocal 统一由下面的 watch 负责。
+    // 旧实现在这里自己调一遍、watch 再调一遍 —— 每次 fetchMe() 都重复写 DOM 与 localStorage。
+    serverSnapshot = snapshot()
+  }
+
+  /**
+   * 从 localStorage 重新读一遍（**跨标签同步**用）。
+   *
+   * 另一个标签改了主题 / 语言，本标签只收到 `storage` 事件；这里把状态对齐过来，
+   * 副作用同样交给 watch（`serverSnapshot` 置空 → 会回写服务端，保持两个标签一致）。
+   */
+  function syncFromStorage() {
+    theme.value = readKey('bs.theme', theme.value, ['light', 'dark', 'brand-smvic'] as const)
+    density.value = readKey('bs.density', density.value, ['comfortable', 'compact'] as const)
+    accent.value = readKey('bs.accent', accent.value, ACCENTS as unknown as readonly Accent[])
+    const nextLocale = readKey('bs.locale', locale.value, ['zh-CN', 'en-US'] as const)
+    if (nextLocale !== locale.value) {
+      locale.value = nextLocale
+      void setLocale(nextLocale)
+    }
+    serverSnapshot = ''
   }
 
   watch([theme, density, accent], () => {
     applyToDocument()
     persistLocal()
+    // 与服务端刚下发的偏好一致 → 这次变化是「读」带出来的，不回写服务端
+    if (snapshot() === serverSnapshot) return
     persistServer()
   })
 
@@ -125,5 +165,6 @@ export const useThemeStore = defineStore('theme', () => {
     setAccent,
     setAppLocale,
     applyFromPrefs,
+    syncFromStorage,
   }
 })

@@ -28,9 +28,11 @@ defineOptions({ name: 'AdminInstances' })
 
 const { t } = useI18n()
 
-const searchModel = ref<Record<string, any>>({ keyword: '', stuckDays: undefined })
+const searchModel = ref<Record<string, any>>({ q: '', stuckDays: undefined })
 const searchFields: SearchField[] = [
-  { key: 'keyword', labelKey: 'oa.handle.keyword', width: 220 },
+  // 关键词字段必须是 `q`（后端 `admin_instances` 已改用 `apply_list_filters`，参数名统一为 q；
+  // 旧名 `keyword` 仅由 router 兼容转发，前端跟上口径）
+  { key: 'q', labelKey: 'oa.handle.keyword', width: 220 },
   { key: 'stuckDays', labelKey: 'oa.handle.stuckDays', width: 140 },
 ]
 
@@ -58,7 +60,7 @@ const list = useListPage<OaInstanceItem>({
     const data = await listOaAdminInstances({
       ...params,
       status: activeStatus.value === 'all' ? '' : activeStatus.value,
-      keyword: searchModel.value.keyword || undefined,
+      q: searchModel.value.q || undefined,
       stuckDays: Number(searchModel.value.stuckDays) > 0 ? Number(searchModel.value.stuckDays) : undefined,
     })
     return { items: data.items, total: data.total ?? 0 }
@@ -265,7 +267,7 @@ onMounted(() => {
         v-model="searchModel"
         :fields="searchFields"
         @search="list.search()"
-        @reset="searchModel = { keyword: '', stuckDays: undefined }; list.reset()"
+        @reset="searchModel = { q: '', stuckDays: undefined }; list.reset()"
       />
     </template>
 
@@ -276,7 +278,7 @@ onMounted(() => {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -309,10 +311,10 @@ onMounted(() => {
   <el-dialog v-model="anomalyVisible" :title="t('oa.handle.aiAnomalyTitle')" width="var(--bs-layout-dialog-md)" v-loading="anomalyLoading">
     <template v-if="anomalyResult">
       <div class="anomaly-section">
-        <div class="anomaly-label">{{ t('oa.handle.stuckNode') }}：{{ anomalyResult.stuck.nodeName || '-' }}</div>
+        <div class="anomaly-label">{{ t('oa.handle.stuckNode') }}{{ t('common.format.colon') }}{{ anomalyResult.stuck.nodeName || '-' }}</div>
         <div class="anomaly-pending">
           <el-tag v-for="p in anomalyResult.stuck.pending" :key="p.assigneeId" size="small" class="node-tag">
-            {{ p.assigneeName }}（{{ t('oa.handle.stuckHours', { hours: p.hours }) }}）
+            {{ p.assigneeName }}{{ t('common.format.parenOpen') }}{{ t('oa.handle.stuckHours', { hours: p.hours }) }}{{ t('common.format.parenClose') }}
           </el-tag>
         </div>
       </div>

@@ -44,7 +44,8 @@
     "w4": "四",
     "w5": "五",
     "w6": "六",
-    "w7": "日"
+    "w7": "日",
+    "savedButSubmitFailed": "工时已保存为草稿，但提交审批失败，请稍后重试提交。"
   },
   "my": {
     "searchQ": "关键词",
@@ -294,6 +295,7 @@
     "email": "邮箱",
     "employType": "雇佣类型",
     "employStatus": "在职状态",
+    "employStatusReadonlyTip": "在职状态由「人事事务」单据变更（入职 / 调岗 / 离职 / 返聘），档案里不可直接修改",
     "deptName": "部门",
     "positionName": "岗位",
     "hireDate": "入职日期",
@@ -360,7 +362,8 @@
     "controlFrom": "生效日期",
     "controlTo": "失效日期",
     "membershipPrimary": "主部门",
-    "membershipLeader": "负责人"
+    "membershipLeader": "负责人",
+    "idNoSodBlocked": "职责分离：不能查看由您本人最近修改的员工档案证件号明文，请由其他具备该权限的人员操作。"
   },
   "employment": {
     "title": "人事事务",

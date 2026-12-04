@@ -12,6 +12,8 @@ import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useRowBusy } from '@/composables/useRowBusy'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useDictOptions } from '@/composables/useDict'
 import {
   aiBidScreen,
@@ -43,6 +45,10 @@ import type { PurchaseRequest, TenderBid, TenderProject, TenderProjectDetail, Te
 defineOptions({ name: 'TenderList' })
 
 const { t } = useI18n()
+/** 行内异步动作防重入（双击会重复定标 / 重复提交） */
+const busy = useRowBusy()
+/** F5：定标审批流程总开关（关闭时隐藏「定标」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 const route = useRoute()
 const router = useRouter()
 const methodOpts = useDictOptions('tender_method')
@@ -397,14 +403,17 @@ async function doAward(bid: TenderBid) {
   } catch {
     return
   }
-  try {
-    await awardTender(detail.value.id, bid.id)
-    ElMessage.success(t('common.message.submitSuccess'))
-    void openDetail(detail.value.id)
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
+  // 防重入：双击会重复定标
+  await busy.run(`award-${bid.id}`, async () => {
+    try {
+      await awardTender(detail.value!.id, bid.id)
+      ElMessage.success(t('common.message.submitSuccess'))
+      void openDetail(detail.value!.id)
+      list.refresh()
+    } catch {
+      /* http notifies */
+    }
+  })
 }
 
 const genSaving = ref(false)
@@ -513,7 +522,7 @@ function fmtAmount(v: unknown) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -536,7 +545,7 @@ function fmtAmount(v: unknown) {
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="150" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions(row as unknown as TenderProject)" @select="(k) => onRowAction(k, row as unknown as TenderProject)" />
+              <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>
@@ -694,10 +703,11 @@ function fmtAmount(v: unknown) {
                 {{ t('procurement.tender.proposal') }}
               </el-button>
               <el-button
-                v-if="detail.status === 'evaluating'"
+                v-if="detail.status === 'evaluating' && flowEnabled('tender_award')"
                 v-permission="'procurement:tender:award'"
                 type="primary"
                 size="small"
+                :loading="busy.isBusy(`award-${bid.id}`)"
                 @click="doAward(bid)"
               >
                 {{ t('procurement.tender.award') }}

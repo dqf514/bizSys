@@ -63,19 +63,8 @@ const list = useListPage<Task>({
 })
 
 async function loadCounts() {
-  try {
-    counts.value = (await taskCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts.value[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  counts.value = await list.loadCounts(taskCounts, statusTabs.value)
 }
 
 onMounted(() => void loadCounts())
@@ -219,7 +208,7 @@ function onDetailChanged() {
       <ListTable
         v-if="viewMode === 'list'"
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -239,20 +228,30 @@ function onDetailChanged() {
           />
         </template>
         <template #taskNo="{ row }">
-          <el-button link type="primary" @click="openDetail(row as unknown as Task)">{{ row.taskNo || '-' }}</el-button>
+          <el-button link type="primary" @click="openDetail(row)">{{ row.taskNo || '-' }}</el-button>
         </template>
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
                 :actions="[{ key: 'detail', tip: 'common.action.detail' }]"
-                @select="openDetail(row as unknown as Task)"
+                @select="openDetail(row)"
               />
             </template>
           </el-table-column>
         </template>
       </ListTable>
-      <TaskGantt v-else :tasks="ganttTasks" :total="ganttTotal" :loading="ganttLoading" @open="openDetail" />
+      <template v-else>
+        <!-- 甘特图一次只拉 200 行：超出部分必须显式告知，否则用户以为「没有更多任务」 -->
+        <el-alert
+          v-if="ganttTotal > ganttTasks.length"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="t('common.table.truncated', { shown: ganttTasks.length, total: ganttTotal })"
+        />
+        <TaskGantt :tasks="ganttTasks" :total="ganttTotal" :loading="ganttLoading" @open="openDetail" />
+      </template>
     </template>
 
     <el-drawer v-model="drawerVisible" size="70%" destroy-on-close>

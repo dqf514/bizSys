@@ -11,6 +11,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import {
   listQuotations,
   quotationCounts,
@@ -27,6 +28,8 @@ import QuotationDetailDrawer from '../components/QuotationDetailDrawer.vue'
 defineOptions({ name: 'QuotationList' })
 
 const { t } = useI18n()
+/** F5：报价审批流程总开关（关闭时隐藏行内「提交审批」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 const router = useRouter()
 
 const searchModel = ref<Record<string, any>>({ q: '' })
@@ -81,7 +84,9 @@ function rowActions(row: Quotation): ActionItem[] {
   const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
   if (['draft', 'rejected'].includes(s)) {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'sales:quote:edit' })
-    acts.push({ key: 'submit', tip: 'sales.quotation.submit', perm: 'sales:quote:submit' })
+    if (flowEnabled('sales_quotation')) {
+      acts.push({ key: 'submit', tip: 'sales.quotation.submit', perm: 'sales:quote:submit' })
+    }
   }
   if (['approved', 'sent'].includes(s)) {
     acts.push({ key: 'send', tip: 'sales.quotation.send', perm: 'sales:quote:send' })
@@ -223,7 +228,7 @@ async function doToContract(row: Quotation) {
   }
 }
 
-function fmtAmount(row: Record<string, unknown>) {
+function fmtAmount(row: Quotation) {
   const n = Number(row.totalAmount ?? 0)
   return Number.isFinite(n) ? n.toLocaleString() : String(row.totalAmount ?? '-')
 }
@@ -258,7 +263,7 @@ function fmtAmount(row: Record<string, unknown>) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -273,7 +278,7 @@ function fmtAmount(row: Record<string, unknown>) {
           <StatusTag :status="String(row.status)" i18n-prefix="sales.quotation.status" />
         </template>
         <template #quoteNo="{ row }">
-          <el-button v-if="row.quoteNo" link type="primary" @click="openDetail(row as unknown as Quotation)">
+          <el-button v-if="row.quoteNo" link type="primary" @click="openDetail(row)">
             {{ row.quoteNo }}
           </el-button>
           <span v-else>-</span>
@@ -284,7 +289,7 @@ function fmtAmount(row: Record<string, unknown>) {
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="150" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions(row as unknown as Quotation)" @select="(k) => onRowAction(k, row as unknown as Quotation)" />
+              <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>

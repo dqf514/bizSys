@@ -1,10 +1,36 @@
 <script setup lang="ts">
+import { computed, inject } from 'vue'
+import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/common/PageHeader.vue'
+import { LIST_PAGE_STATE } from '@/composables/useListPage'
 
-defineProps<{
+const props = defineProps<{
   title?: string
   loading?: boolean
+  /**
+   * 显式错误态（优先于 inject）。
+   * 一个页面里调了多次 `useListPage` 时，inject 只能拿到最后一次 provide 的那个，
+   * 这类页面必须显式传 `:error` / `@retry`，否则错误条会指向错误的列表。
+   */
+  error?: string | null
 }>()
+
+const emit = defineEmits<{
+  (e: 'retry'): void
+}>()
+
+const { t } = useI18n()
+/**
+ * 错误态默认由 `useListPage` 通过 provide 注入，页面无需逐个接 `:error` / `@retry`。
+ * 没有用 useListPage 的页面 inject 不到 → 不渲染错误条（行为不变）。
+ */
+const listState = inject(LIST_PAGE_STATE, null)
+const error = computed(() => (props.error !== undefined ? props.error : (listState?.error.value ?? null)))
+
+function retry() {
+  if (props.error !== undefined) emit('retry')
+  else listState?.retry()
+}
 </script>
 
 <template>
@@ -25,6 +51,23 @@ defineProps<{
 
     <div v-if="$slots.toolbar" class="list-page-toolbar">
       <slot name="toolbar" />
+    </div>
+
+    <!-- 加载失败：toast 消失后用户仍能分清「没数据」和「加载失败」，并有重试入口 -->
+    <div v-if="error" class="list-page-error" role="alert">
+      <slot name="error" :error="error" :retry="retry">
+        <el-alert
+          type="error"
+          :title="t('common.message.loadFailed')"
+          :description="error"
+          show-icon
+          :closable="false"
+          class="list-page-error-alert"
+        />
+        <el-button type="primary" plain @click="retry">
+          {{ t('common.action.retry') }}
+        </el-button>
+      </slot>
     </div>
 
     <div v-if="$slots.table" class="list-page-table">
@@ -77,6 +120,18 @@ defineProps<{
   align-items: center;
   gap: var(--bs-space-2);
   flex-shrink: 0;
+}
+
+.list-page-error {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-3);
+  flex-shrink: 0;
+}
+
+.list-page-error-alert {
+  flex: 1;
+  min-width: 0;
 }
 
 .list-page-table {

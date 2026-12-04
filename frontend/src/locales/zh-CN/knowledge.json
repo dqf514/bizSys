@@ -132,6 +132,7 @@
     "create": "生成分享链接",
     "copy": "复制链接",
     "copied": "链接已复制",
+    "tokenHidden": "该链接不是您创建的，系统不提供访问地址",
     "close": "关闭链接",
     "closeConfirm": "确认关闭该分享链接？关闭后访问者将无法再打开。",
     "resourceType": "分享对象",

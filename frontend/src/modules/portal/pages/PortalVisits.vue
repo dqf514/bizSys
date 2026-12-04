@@ -163,14 +163,14 @@ onMounted(async () => {
           <StatusTag status="v.status" i18n-prefix="portal.portal.visits.status" />
         </header>
         <div class="portal-visit-meta">
-          <span>{{ t('portal.portal.visits.field.host') }}：{{ v.hostName || '-' }}</span>
+          <span>{{ t('portal.portal.visits.field.host') }}{{ t('common.format.colon') }}{{ v.hostName || '-' }}</span>
           <span>{{ v.visitNo }}</span>
         </div>
         <div class="portal-visit-meta">
-          <span>{{ t('portal.portal.visits.field.plan') }}：{{ v.planStart }} ~ {{ v.planEnd }}</span>
+          <span>{{ t('portal.portal.visits.field.plan') }}{{ t('common.format.colon') }}{{ v.planStart }} ~ {{ v.planEnd }}</span>
         </div>
         <div v-if="v.zoneNames?.length" class="portal-visit-meta">
-          <span>{{ t('portal.portal.visits.field.zones') }}：{{ v.zoneNames.join('、') }}</span>
+          <span>{{ t('portal.portal.visits.field.zones') }}{{ t('common.format.colon') }}{{ v.zoneNames.join(t('common.format.listSep')) }}</span>
         </div>
         <footer class="portal-visit-actions">
           <el-button link type="primary" @click.stop="router.push(`/portal/visits/${v.id}`)">
@@ -216,7 +216,7 @@ onMounted(async () => {
             <el-option
               v-for="h in hosts"
               :key="h.id"
-              :label="h.deptName ? `${h.name}（${h.deptName}）` : h.name"
+              :label="h.deptName ? `${h.name}${t('common.format.parenOpen')}${h.deptName}${t('common.format.parenClose')}` : h.name"
               :value="h.id"
             />
           </el-select>

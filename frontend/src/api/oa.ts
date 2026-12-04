@@ -1,4 +1,4 @@
-import { download, request, toQuery } from './http'
+import { download, http, request, toQuery } from './http'
 import type {
   ListQuery,
   OaAttachmentFile,
@@ -43,8 +43,21 @@ export function downloadOaAttachment(file: OaAttachmentFile) {
   return download({ url: `/oa/attachments/${file.id}`, method: 'get' }, file.name)
 }
 
-export function getOaAttachmentBlob(id: number) {
-  return request<Blob>({ url: `/oa/attachments/${id}`, method: 'get', responseType: 'blob' })
+/**
+ * 取 OA 附件的二进制内容（图片 / PDF 预览用）。
+ *
+ * 注意**不能**走 `request<T>`：`http.ts` 的响应拦截器对 `responseType: 'blob'`
+ * 是**原样返回** axios response（不拆信封），而 `request<T>` 返回 `resp.data.data`
+ * —— Blob 上没有 `.data`，结果恒为 `undefined`，调用方
+ * `URL.createObjectURL(undefined)` 直接抛 TypeError，OA 附件预览 100% 打不开。
+ */
+export async function getOaAttachmentBlob(id: number): Promise<Blob> {
+  const resp = await http.request<Blob>({
+    url: `/oa/attachments/${id}`,
+    method: 'get',
+    responseType: 'blob',
+  })
+  return resp.data as Blob
 }
 
 export function listOaCatalog() {
@@ -194,7 +207,9 @@ export function getOaAdminStats() {
   return request<OaStats>({ url: '/oa/admin/stats', method: 'get' })
 }
 
-export function listOaAdminInstances(params: ListQuery & { keyword?: string; stuckDays?: number }) {
+export function listOaAdminInstances(params: ListQuery & { stuckDays?: number }) {
+  // 关键词走 `q`（后端 `admin_instances` 已改用 `apply_list_filters`，统一 `q` + `filters[]`
+  // + `range[]`；旧名 `keyword` 仅由 router 兼容转发，前端不再传）
   return request<PageResult<OaInstanceItem>>({
     url: '/oa/admin/instances',
     method: 'get',

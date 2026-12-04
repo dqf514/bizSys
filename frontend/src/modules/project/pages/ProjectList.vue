@@ -18,6 +18,7 @@ import BackButton from '@/components/common/BackButton.vue'
 import CustomerSelect from '@/components/form/CustomerSelect.vue'
 import ContractSelect from '@/components/form/ContractSelect.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useRowBusy } from '@/composables/useRowBusy'
 import { useFlowCapability } from '@/composables/useFlowCapability'
 import {
   createProject,
@@ -43,6 +44,8 @@ const ProjectGantt = defineAsyncComponent(() => import('../components/ProjectGan
 defineOptions({ name: 'ProjectList' })
 
 const { t } = useI18n()
+/** 行内异步动作防重入（双击会产生两条重复的审批实例） */
+const busy = useRowBusy()
 /** F5：立项审批流程开关（关闭时只存草稿，由列表页人工处理） */
 const { flowEnabled } = useFlowCapability()
 
@@ -76,19 +79,8 @@ const list = useListPage<Project>({
 })
 
 async function loadCounts() {
-  try {
-    const counts = (await projectCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  await list.loadCounts(projectCounts, statusTabs.value)
 }
 
 onMounted(() => void loadCounts())
@@ -260,7 +252,12 @@ function projectActions(row: Project): ActionItem[] {
   const actions: ActionItem[] = [{ key: 'detail', tip: 'project.detail' }]
   // F5：立项须经审批，提交后进入审批中，审批通过才进入策划阶段
   if (row.status === 'draft' || row.status === 'rejected') {
-    actions.push({ key: 'submit', tip: 'project.submitApproval', perm: 'project:submit' })
+    actions.push({
+      key: 'submit',
+      tip: 'project.submitApproval',
+      perm: 'project:submit',
+      loading: busy.isBusy(row.id),
+    })
   }
   actions.push({ key: 'edit', tip: 'common.action.edit', perm: 'project:edit' })
   if (row.status === 'draft' || row.status === 'cancelled') {
@@ -276,9 +273,12 @@ async function onProjectAction(key: string, row: Project) {
       return
     }
     if (key === 'submit') {
-      await submitProject(row.id)
-      ElMessage.success(t('common.message.submitSuccess'))
-      list.refresh()
+      // 防重入：双击会产生两条重复的审批实例
+      await busy.run(row.id, async () => {
+        await submitProject(row.id)
+        ElMessage.success(t('common.message.submitSuccess'))
+        list.refresh()
+      })
       return
     }
     if (key === 'edit') {
@@ -455,7 +455,7 @@ const GROUP_OPTIONS = [
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -471,7 +471,7 @@ const GROUP_OPTIONS = [
           </el-tag>
         </template>
         <template #projectNo="{ row }">
-          <el-button link type="primary" @click="openDetail(row as unknown as Project)">
+          <el-button link type="primary" @click="openDetail(row)">
             {{ row.projectNo || '-' }}
           </el-button>
         </template>
@@ -484,7 +484,7 @@ const GROUP_OPTIONS = [
             header-align="center"
           >
             <template #default="{ row }">
-              <ActionBar :actions="projectActions(row)" @select="(k) => onProjectAction(k, row as unknown as Project)" />
+              <ActionBar :actions="projectActions(row)" @select="(k) => onProjectAction(k, row)" />
             </template>
           </el-table-column>
         </template>
@@ -587,8 +587,8 @@ const GROUP_OPTIONS = [
                   ]"
                   @select="
                     (k) => {
-                      if (k === 'edit') openRow(row as unknown as ProjectTask)
-                      else void removeRow(row as unknown as ProjectTask)
+                      if (k === 'edit') openRow(row)
+                      else void removeRow(row)
                     }
                   "
                 />

@@ -136,6 +136,18 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       /* ignore */
     }
+    clearLocalSession()
+  }
+
+  /**
+   * **只清本地**，不发任何请求。
+   *
+   * 用于跨标签同步：另一个标签登出后，本标签收到 `storage` 事件（`bs.access_token` 被删）。
+   * 此时本标签的 refresh token 已被服务端吊销，再调 `logout()` 只会 401；
+   * 但若什么都不做，B 标签仍显示已登录 UI，直到下一次请求 401 才被 `handleAuthFailure`
+   * 整页 `location.href='/login'` —— **正在填的表单直接丢失**。
+   */
+  function clearLocalSession() {
     clearTokens()
     token.value = ''
     refreshToken.value = ''
@@ -182,6 +194,7 @@ export const useAuthStore = defineStore('auth', () => {
     tryRestore,
     refreshMenus,
     doLogout,
+    clearLocalSession,
     syncPrefs,
     applySession,
   }

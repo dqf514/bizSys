@@ -53,7 +53,8 @@
     "statsPending": "待审批",
     "statsTodayCheckins": "今日签入",
     "statsOpenAlerts": "未处置预警",
-    "statusApproving": "审批中"
+    "statusApproving": "审批中",
+    "createdButSubmitFailed": "访客单已保存，但提交审批失败；可在列表中重新提交。"
   },
   "zone": {
     "title": "区域与权限分级",

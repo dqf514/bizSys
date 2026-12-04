@@ -175,7 +175,7 @@ watch(
           <span class="portal-footer-name">{{ site?.companyName || siteName }}</span>
           <span v-if="site?.address" class="portal-footer-line">{{ site.address }}</span>
           <span v-if="site?.phone" class="portal-footer-line">
-            {{ t('portal.portal.footer.phone') }}：{{ site.phone }}
+            {{ t('portal.portal.footer.phone') }}{{ t('common.format.colon') }}{{ site.phone }}
           </span>
           <span v-if="site?.email" class="portal-footer-line">{{ site.email }}</span>
         </div>

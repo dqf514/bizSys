@@ -12,6 +12,8 @@ import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useRowBusy } from '@/composables/useRowBusy'
+import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useDictOptions } from '@/composables/useDict'
 import {
   listPurchaseRequests,
@@ -40,6 +42,10 @@ import type {
 defineOptions({ name: 'PurchaseRequestList' })
 
 const { t } = useI18n()
+/** 行内异步动作防重入（双击会产生两条重复的审批实例） */
+const busy = useRowBusy()
+/** F5：采购申请审批流程总开关（关闭时隐藏「提交审批」，否则点下去撞 70006） */
+const { flowEnabled } = useFlowCapability()
 const route = useRoute()
 const router = useRouter()
 const methodOpts = useDictOptions('purchase_method')
@@ -61,19 +67,8 @@ const statusTabs = ref<StatusTabItem[]>([
 const counts = ref<Record<string, number>>({})
 
 async function loadCounts() {
-  try {
-    counts.value = (await purchaseRequestCounts()) ?? {}
-    let all = 0
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = counts.value[tab.value] ?? 0
-      all += tab.count
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) allTab.count = all
-  } catch {
-    /* counts optional */
-  }
+  // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
+  counts.value = await list.loadCounts(purchaseRequestCounts, statusTabs.value)
 }
 
 onMounted(() => void loadCounts())
@@ -105,8 +100,13 @@ function rowActions(row: PurchaseRequest): ActionItem[] {
   const s = String(row.status)
   const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
   if (['draft', 'rejected'].includes(s)) acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'procurement:request:edit' })
-  if (['draft', 'rejected'].includes(s)) {
-    acts.push({ key: 'submit', tip: 'procurement.request.submit', perm: 'procurement:request:submit' })
+  if (['draft', 'rejected'].includes(s) && flowEnabled('purchase_request')) {
+    acts.push({
+      key: 'submit',
+      tip: 'procurement.request.submit',
+      perm: 'procurement:request:submit',
+      loading: busy.isBusy(row.id),
+    })
   }
   if (s === 'approved') {
     acts.push({ key: 'generate', tip: 'procurement.request.generateContract', icon: 'DocumentAdd', perm: 'procurement:contract:create' })
@@ -268,13 +268,16 @@ async function doSubmit(row: PurchaseRequest) {
   } catch {
     return
   }
-  try {
-    await submitPurchaseRequest(row.id)
-    ElMessage.success(t('common.message.submitSuccess'))
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
+  // 防重入：双击会产生两条重复的审批实例
+  await busy.run(row.id, async () => {
+    try {
+      await submitPurchaseRequest(row.id)
+      ElMessage.success(t('common.message.submitSuccess'))
+      list.refresh()
+    } catch {
+      /* http notifies */
+    }
+  })
 }
 
 async function doVoid(row: PurchaseRequest) {
@@ -432,7 +435,7 @@ function fmtAmount(v: unknown) {
     <template #table>
       <ListTable
         :columns="columns"
-        :data="list.items.value as unknown as Record<string, unknown>[]"
+        :data="list.items.value"
         :loading="list.loading.value"
         :total="list.total.value"
         :page="Number(list.query.page)"
@@ -454,7 +457,7 @@ function fmtAmount(v: unknown) {
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions(row as unknown as PurchaseRequest)" @select="(k) => onRowAction(k, row as unknown as PurchaseRequest)" />
+              <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>
@@ -562,6 +565,7 @@ function fmtAmount(v: unknown) {
       <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
       <el-button :loading="saving" @click="save(false)">{{ t('common.action.saveDraft') }}</el-button>
       <el-button
+        v-if="flowEnabled('purchase_request')"
         v-permission="'procurement:request:submit'"
         type="primary"
         :loading="saving"
@@ -585,7 +589,7 @@ function fmtAmount(v: unknown) {
               ¥{{ priceRef.stats.min?.toLocaleString() }} ~ ¥{{ priceRef.stats.max?.toLocaleString() }}
             </el-descriptions-item>
             <el-descriptions-item :label="t('ai.priceRef.latest')">
-              ¥{{ priceRef.stats.latestPrice?.toLocaleString() }}（{{ priceRef.stats.latestAt }}）
+              ¥{{ priceRef.stats.latestPrice?.toLocaleString() }}{{ t('common.format.parenOpen') }}{{ priceRef.stats.latestAt }}{{ t('common.format.parenClose') }}
             </el-descriptions-item>
             <el-descriptions-item v-if="priceRef.deviationPercent !== null" :label="t('ai.priceRef.deviation')" :span="2">
               {{ priceRef.deviationPercent }}%
