@@ -10,7 +10,17 @@ F1 工作流引擎合并（对齐 TPCworkflow 语义）：
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Computed,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.common.models import BaseModel
@@ -105,6 +115,16 @@ class ApprovalInstance(BaseModel):
     """审批实例：每 (biz_type, biz_id) 同时最多 1 个 running。"""
 
     __tablename__ = "approval_instance"
+    __table_args__ = (
+        # 引擎按 (biz_type, biz_id) 查 running 实例是热路径；`deleted` 放末位以便
+        # `app/common/filters.py` 的 `deleted != 0` 走索引条件下推。
+        Index("ix_approval_instance_biz", "biz_type", "biz_id", "deleted"),
+        Index("ix_approval_instance_initiator", "initiator_id", "status", "create_time"),
+        # 并发兜底：MySQL 没有部分唯一索引，用**生成列 + 唯一索引**表达
+        # 「同一单据同时只能有一个 running 实例」。引擎侧已有实例行锁
+        # （engine.py::_lock_instance），这是 DB 层的最后一道闸门。
+        Index("uq_approval_instance_running", "running_key", unique=True),
+    )
 
     biz_type: Mapped[str] = mapped_column(String(32), index=True)
     biz_id: Mapped[int] = mapped_column(BigInteger, index=True)
@@ -121,6 +141,13 @@ class ApprovalInstance(BaseModel):
     initiator_name: Mapped[str] = mapped_column(String(64), default="")
     form_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True, comment="业务表单 JSON 快照")
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 生成列（迁移 nk2b3c4d5e6）：running 且未删时为 `biz_type:biz_id`，否则 NULL。
+    # 唯一索引只对非 NULL 生效 —— 这就是 MySQL 版的「部分唯一索引」。
+    running_key: Mapped[str | None] = mapped_column(
+        String(64),
+        Computed("IF(status='running' AND deleted=0, CONCAT(biz_type, ':', biz_id), NULL)", persisted=True),
+        nullable=True,
+    )
 
     records = relationship(
         "ApprovalRecord",
@@ -135,6 +162,13 @@ class ApprovalTask(BaseModel):
     """待办：节点上每个审批人一条；依次签只有队列首人持有 pending。"""
 
     __tablename__ = "approval_task"
+    __table_args__ = (
+        # 待办列表 `WHERE assignee_id=? AND status='pending' AND deleted=0` 原来只能走
+        # assignee_id 或 status 两个单列索引之一。
+        Index("ix_approval_task_assignee_status", "assignee_id", "status", "deleted"),
+        # 并发兜底：同实例同节点同审批人只能一个 pending（并发加签会重复建待办）。
+        Index("uq_approval_task_pending", "pending_key", unique=True),
+    )
 
     instance_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("approval_instance.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=1)
@@ -152,6 +186,16 @@ class ApprovalTask(BaseModel):
     comment: Mapped[str] = mapped_column(String(500), default="")
     acted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     acted_by_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="实际处理人（转办场景）")
+    # 生成列（迁移 nk2b3c4d5e6）：pending 且未删时为 `instance_id:seq:assignee_id`，
+    # 否则 NULL —— 配合唯一索引防并发加签产生重复待办。
+    pending_key: Mapped[str | None] = mapped_column(
+        String(96),
+        Computed(
+            "IF(status='pending' AND deleted=0, CONCAT(instance_id, ':', seq, ':', assignee_id), NULL)",
+            persisted=True,
+        ),
+        nullable=True,
+    )
 
 
 class ApprovalRecord(BaseModel):

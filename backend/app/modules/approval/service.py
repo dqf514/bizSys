@@ -3,7 +3,7 @@
 import json
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.common import recycle
@@ -224,10 +224,14 @@ def list_tasks(
             )
         )
         seen_map = _view_states(db, user.id, [i.id for i in rows])
+        # P2：批量预取（原来是每行 2 条 SQL：pending_names + unread_count，
+        # 「我发起的」20 行 = 40 条）。`_view_states` 本来就是批量的，这里把另两条也批量化。
+        pend_map = pending_names_map(db, [i.id for i in rows if i.status == "running"])
+        unread_map = unread_counts(db, user, rows, seen_map)
         items = []
         for inst in rows:
-            pending = pending_names(db, inst.id) if inst.status == "running" else ""
-            items.append(_initiated_item(inst, pending, unread_count(db, inst, user, seen_map.get(inst.id))))
+            pending = pend_map.get(inst.id, "") if inst.status == "running" else ""
+            items.append(_initiated_item(inst, pending, unread_map.get(inst.id, 0)))
         return page_result(items, total, params.page, params.size)
 
     raise BizException(R.GENERIC_PARAM, f"未知页签：{tab}")
@@ -260,6 +264,30 @@ def unread_count(
     return db.scalar(stmt) or 0
 
 
+def unread_counts(
+    db: Session, user: User, insts: list[ApprovalInstance], seen_map: dict[int, ApprovalViewState]
+) -> dict[int, int]:
+    """`unread_count` 的批量版：一条 `GROUP BY` 搞定（已看过的实例用 OR 条件带水位）。
+
+    口径与 `unread_count` 完全一致：未看过 = 全部非本人条目；看过 = 水位之后的非本人条目。
+    """
+    ids = [i.id for i in insts]
+    if not ids:
+        return {}
+    watermarked = {i.id: seen_map[i.id].last_seen_at for i in insts if i.id in seen_map}
+    conds = [
+        and_(ApprovalRecord.instance_id == iid, ApprovalRecord.at > at)
+        for iid, at in watermarked.items()
+    ]
+    base = [ApprovalRecord.instance_id.in_(ids), ApprovalRecord.deleted == 0, ApprovalRecord.operator_id != user.id]
+    stmt = select(ApprovalRecord.instance_id, func.count()).where(*base)
+    if conds:
+        stmt = stmt.where(or_(*conds))
+    stmt = stmt.group_by(ApprovalRecord.instance_id)
+    counts = {int(iid): int(n) for iid, n in db.execute(stmt).all()}
+    return {i.id: counts.get(i.id, 0) for i in insts}
+
+
 def mark_instance_seen(db: Session, instance_id: int, user: User) -> None:
     """发起人查看实例详情时推进未读水位（upsert）。"""
     inst = db.get(ApprovalInstance, instance_id)
@@ -289,6 +317,29 @@ def pending_names(db: Session, instance_id: int) -> str:
         )
     )
     return "/".join(dict.fromkeys(rows))
+
+
+def pending_names_map(db: Session, instance_ids: list[int]) -> dict[int, str]:
+    """`pending_names` 的批量版：一条 `IN` + `GROUP BY` 取回全部实例的待办人。
+
+    口径与单条版一致（去重后按 `/` 拼接，顺序取首次出现）。
+    """
+    ids = [int(i) for i in instance_ids if i]
+    if not ids:
+        return {}
+    rows = db.execute(
+        select(ApprovalTask.instance_id, ApprovalTask.assignee_name).where(
+            ApprovalTask.instance_id.in_(ids),
+            ApprovalTask.status == "pending",
+            ApprovalTask.deleted == 0,
+        )
+    ).all()
+    out: dict[int, list[str]] = {}
+    for iid, name in rows:
+        bucket = out.setdefault(int(iid), [])
+        if name not in bucket:
+            bucket.append(name)
+    return {iid: "/".join(names) for iid, names in out.items()}
 
 
 def _initiated_item(inst: ApprovalInstance, pending: str, unread: int = 0) -> dict:
@@ -376,8 +427,21 @@ def instance_timeline(db: Session, instance_id: int) -> dict:
     }
 
 
+# 跨实例查看权限：只给需要「看全部审批单」的角色（审计 / 流程管理员 / 财务复核）。
+# 注意不能复用 `approval:view` —— 那是「审批中心」菜单的权限点，由默认角色 biz_user
+# 持有；用它放行详情等于让任意员工遍历 id 读到付款单银行账号、投标报价、人事事务。
+PERM_VIEW_ALL = "approval:view:all"
+
+
 def can_access_instance(db: Session, inst: ApprovalInstance, user: User) -> bool:
-    if SUPER_ROLE in user.role_codes or "approval:view" in user.perm_codes or inst.initiator_id == user.id:
+    """实例详情可见性：超管 / 发起人 / 待办人 / 抄送人 / 持 approval:view:all 者。
+
+    列表侧（list_tasks / list_my_instances）本来就按 assignee / initiator 过滤，
+    详情侧必须用同一口径，否则「列表看不到、详情能遍历」就是越权。
+    """
+    if SUPER_ROLE in user.role_codes or inst.initiator_id == user.id:
+        return True
+    if PERM_VIEW_ALL in user.perm_codes:
         return True
     involved = db.scalar(
         select(ApprovalTask.id).where(

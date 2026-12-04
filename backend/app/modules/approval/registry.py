@@ -107,7 +107,7 @@ BINDINGS: list[FlowBinding] = [
         model_path="app.modules.report.models:Report",
         definition_code="report_sign",
         managed=False,
-        submit_perm="report:report:submit",
+        submit_perm="report:submit",
         doc_no_field="report_no",
     ),
     FlowBinding(
@@ -116,8 +116,10 @@ BINDINGS: list[FlowBinding] = [
         model_path="app.modules.sales.models:SalesQuotation",
         definition_code="quote_approve",
         managed=False,
-        submit_perm="sales:quotation:submit",
-        doc_no_field="quotation_no",
+        submit_perm="sales:quote:submit",
+        # 旧值 "quotation_no" 在 SalesQuotation 模型上**不存在**（真实列名是 `quote_no`，
+        # 见 sales/models.py）→ `_doc_title` 取不到单号、事件载荷里的 doc_label 退化成标签名。
+        doc_no_field="quote_no",
     ),
     FlowBinding(
         biz_type="settlement",
@@ -125,17 +127,26 @@ BINDINGS: list[FlowBinding] = [
         model_path="app.modules.finance.models:Settlement",
         definition_code="",  # 按 biz_type 解析
         managed=False,
+        # 结算单真实状态集是 pending / approving / invoicing / invoiced / paid，
+        # **从不出现 draft**。沿用默认 `("draft","rejected")` 时 `capabilities_out` 会把这套
+        # 错误口径下发给前端（前端据此判断能不能提交审批），等于永远判定「不可提交」。
+        # 重新提交走 `POST /finance/settlements/{sid}/submit`（要求 status == "rejected"）。
+        submit_from=("pending", "rejected"),
         submit_perm="finance:settlement:submit",
         doc_no_field="settlement_no",
     ),
     FlowBinding(
         biz_type="invoice",
         label="发票",
-        model_path="app.modules.finance.models:Invoice",
+        # **必须是 Settlement**：`finance/router.py::apply_invoice` 用 `biz_type="invoice"` +
+        # `biz_id=s.id`（s 是 Settlement）发起审批。旧值 `Invoice` 一旦该绑定改为托管
+        # （managed=True），`apply_result` 会 `db.get(Invoice, settlement_id)` 取错行。
+        model_path="app.modules.finance.models:Settlement",
         definition_code="invoice_apply",
         managed=False,
+        submit_from=("pending",),
         submit_perm="finance:invoice:submit",
-        doc_no_field="invoice_no",
+        doc_no_field="settlement_no",
     ),
     FlowBinding(
         biz_type="purchase_request",
@@ -201,9 +212,9 @@ BINDINGS: list[FlowBinding] = [
         rejected_status="rejected",
         withdrawn_status="draft",
         pass_through=True,
-        pass_through_status="submitted",
+        pass_through_status="approved",
         submit_perm="hr:timesheet:submit",
-        note="工时须经部门负责人审批后方可计入项目成本",
+        note="工时须经部门负责人审批后方可计入项目成本（直通口径与 approved_status 一致）",
     ),
     FlowBinding(
         biz_type="asset_disposal",
@@ -269,10 +280,10 @@ BINDINGS: list[FlowBinding] = [
         rejected_status="approved",
         withdrawn_status="approved",
         instance_field="seal_flow_instance_id",
-        pass_through=True,
-        pass_through_status="seal_approved",
+        pass_through=False,
         submit_perm="report:seal:apply",
-        note="用章申请与实际用章分离：申请 → 审批 → 有权人执行签章",
+        note="用章申请与实际用章分离：申请 → 审批 → 有权人执行签章；"
+        "C2 电子签名绑定的闸门不允许人工直通（与 hr_authorization / hr_employment 同口径）",
     ),
     FlowBinding(
         biz_type="hr_authorization",
@@ -376,11 +387,25 @@ def require_manual(db: Session, biz_type: str) -> None:
     业务域里历史上存在的"直接审批 / 直接验收"端点（如资产处置的 approve、
     到货验收的 accept）本质是**绕过流程的后门**。流程启用后必须堵死，
     只能通过提交审批走流程；流程停用（开关关闭）时才恢复人工直通。
+
+    **文案区分两种情况**（P2）：旧实现一律提示「已启用审批流程，请提交审批后由流程处理」。
+    但「流程总开关开着、却压根没有配置启用的流程定义」时，这句提示是误导 ——
+    调用方照着做去提交审批，只会拿到 404「未配置启用的流程定义」。此时应明确告诉
+    管理员先去「流程设置」配流程。
     """
-    if flow_enabled(db, biz_type):
-        b = _bindings.get(biz_type)
-        label = b.label if b else biz_type
-        raise BizException(R.APPROVAL_INVALID_STATE, f"{label}已启用审批流程，请提交审批后由流程处理")
+    if not flow_enabled(db, biz_type):
+        return
+    b = _bindings.get(biz_type)
+    label = b.label if b else biz_type
+    if b is not None and resolve_definition(db, b) is not None:
+        raise BizException(
+            R.APPROVAL_INVALID_STATE,
+            f"{label}已启用审批流程，不允许人工直通",
+        )
+    raise BizException(
+        R.APPROVAL_INVALID_STATE,
+        f"{label}不允许人工直通，请先在「流程设置」中配置审批流程",
+    )
 
 
 def _doc_title(row: Any, binding: FlowBinding) -> str:
@@ -531,7 +556,11 @@ def apply_result(db: Session, biz_type: str, biz_id: int, result: str, event: An
     if binding is None or not binding.managed:
         return None
     model = model_of(binding)
-    row = db.get(model, biz_id)
+    # P1-19：读-判断-写必须持行锁。旧实现裸 db.get，两个审批人并发处理同一实例的
+    # 两个 task（如 or 签节点）时都会读到 approving → on_approved 钩子（回款核销、
+    # 入库流水等副作用）执行两次。同模块 submit_flow 本来就有 with_for_update，
+    # 这里补齐另一半路径。
+    row = db.scalar(select(model).where(model.id == biz_id).with_for_update())
     if row is None or getattr(row, "deleted", 0):
         return None
     current = getattr(row, binding.status_field, "") or ""

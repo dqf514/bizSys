@@ -305,13 +305,42 @@ def _record(
     )
 
 
+def _active_user(db: Session, user_id: int) -> User | None:
+    """取一个**可用**账号（存在 / 未软删 / status=enabled），否则 None。
+
+    给已停用账号建 pending 待办 = 流程永久卡死（`get_current_user` 会 401/403，
+    无人能处理，且引擎没有超时兜底），所以所有"新增待办"的入口都必须过这一关。
+    """
+    if not user_id:
+        return None
+    u = db.get(User, int(user_id))
+    if not u or u.deleted or u.status != "enabled":
+        return None
+    return u
+
+
+def _fallback_assignee(db: Session, instance: ApprovalInstance, node: ApprovalNode | None) -> User | None:
+    """目标账号不可用时的兜底：走节点「空审批人」选项（转办给指定人 / 交给超管）。"""
+    if node is None:
+        return None
+    users = _empty_node_assignees(db, instance, node)
+    return users[0] if users else None
+
+
 def _cancel_pending(
     db: Session, instance_id: int, seq: int | None = None, keep_add_sign: bool = False
 ) -> None:
-    stmt = select(ApprovalTask).where(
-        ApprovalTask.instance_id == instance_id,
-        ApprovalTask.status == "pending",
-        ApprovalTask.deleted == 0,
+    # 加行锁 + 按 id 固定加锁顺序：并发作废（或签两人交叉取消对方待办）时
+    # 避免 InnoDB 交叉等锁死锁（1213）。调用方必须已持有实例行锁。
+    stmt = (
+        select(ApprovalTask)
+        .where(
+            ApprovalTask.instance_id == instance_id,
+            ApprovalTask.status == "pending",
+            ApprovalTask.deleted == 0,
+        )
+        .order_by(ApprovalTask.id)
+        .with_for_update()
     )
     if seq is not None:
         stmt = stmt.where(ApprovalTask.seq == seq)
@@ -512,7 +541,19 @@ def start(
 
     `initiator` 允许是 `FlowInitiator`（外部发起人，如门户合作方），
     引擎只取 id / name / username 三个属性。
+
+    **流程总开关在此下沉**（P1-23）：10 类历史单据（contract / task / report /
+    sales_quotation / settlement / invoice / purchase_request / purchase_contract /
+    tender_award / oa）直接调 `engine.start` / `approval_svc.start`，从不查
+    `flow.<bizType>.enabled`，导致「流程与事件开关」面板对它们完全失效。
+    把断言放在引擎入口后，所有调用方自动受约束（`approval_svc.start` 与
+    `registry.submit_flow` 里的重复校验保留，无害）。
     """
+    from app.modules.approval import registry
+
+    if biz_type and not registry.flow_enabled(db, biz_type):
+        raise BizException(R.APPROVAL_FLOW_DISABLED, f"流程已停用：{biz_type}")
+
     # 行锁兜底：调用方应先锁定业务行（如合同提交已 with_for_update），此处锁已有 running 行防并发双实例
     running = db.scalar(
         select(ApprovalInstance)
@@ -568,8 +609,38 @@ def start(
     return instance
 
 
+def _task_instance_id(db: Session, task_id: int) -> int:
+    """只读取待办所属实例 id（**不加锁**）——用于在锁待办行之前先锁实例行。"""
+    iid = db.scalar(select(ApprovalTask.instance_id).where(ApprovalTask.id == task_id))
+    if not iid:
+        raise BizException(R.APPROVAL_NO_TODO)
+    return int(iid)
+
+
+def _lock_instance(db: Session, instance_id: int) -> ApprovalInstance | None:
+    """取实例并加行锁（`SELECT ... FOR UPDATE` + populate_existing 强制重读）。
+
+    并发要点（P1-18）：approve / reject / withdraw / add_sign / transfer **必须先锁
+    实例行、再锁待办行**（全引擎统一加锁顺序 instance → task）。
+
+    - 旧实现只锁 `ApprovalTask`：或签（默认 `sign_mode="or"`）两人同时同意时各锁自己的
+      task 行（不同行），双双通过 running 校验，再交叉 UPDATE 对方行 → InnoDB 死锁 1213，
+      一方 500；时序错开时后到者**不复查实例状态** → `_walk` 二次推进 /
+      `ApprovalCompleted` 重复发布（副作用重复）。
+    - `withdraw` 与 `approve` 竞态同理，会产出「实例 withdrawn 而单据 approved」的状态分叉。
+    - 统一 instance → task 顺序后，withdraw（实例锁 → 作废待办）与 approve
+      （实例锁 → 待办锁）不再互为死锁。
+    """
+    return db.scalar(
+        select(ApprovalInstance)
+        .where(ApprovalInstance.id == instance_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 def _get_open_task(db: Session, task_id: int, user: User) -> ApprovalTask:
-    # 行锁：或签节点两人同时同意时串行化，后到者看到 status 已变 → 70001
+    # 行锁：调用方必须**先**持有实例行锁（见 _lock_instance），此处再锁待办行。
     task = db.get(ApprovalTask, task_id, with_for_update=True)
     if not task or task.deleted or task.status != "pending":
         raise BizException(R.APPROVAL_NO_TODO)
@@ -578,8 +649,9 @@ def _get_open_task(db: Session, task_id: int, user: User) -> ApprovalTask:
     return task
 
 
-def _load_running(db: Session, task: ApprovalTask) -> tuple[ApprovalInstance, list[ApprovalNode]]:
-    instance = db.get(ApprovalInstance, task.instance_id)
+def _load_running(db: Session, instance_id: int) -> tuple[ApprovalInstance, list[ApprovalNode]]:
+    """锁实例行并**在锁内复查 status**（running），再解析定义节点。"""
+    instance = _lock_instance(db, instance_id)
     if not instance or instance.deleted or instance.status != "running":
         raise BizException(R.APPROVAL_INVALID_STATE)
     definition = db.get(ApprovalDefinition, instance.definition_id) if instance.definition_id else None
@@ -608,15 +680,21 @@ def _options_of(db: Session, instance: ApprovalInstance) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _spawn_next_sequential(db: Session, task: ApprovalTask) -> bool:
-    """依次签：当前人通过后为队列下一人建待办。返回是否还有后继。"""
+def _spawn_next_sequential(
+    db: Session, task: ApprovalTask, instance: ApprovalInstance, node: ApprovalNode | None = None
+) -> bool:
+    """依次签：当前人通过后为队列下一人建待办。返回是否还有后继。
+
+    P1-24：队列下一人若已停用/软删，直接给他建 pending 待办 = 无人能处理 →
+    流程永久卡死（引擎无超时兜底）。这里统一走 `_active_user` 校验，
+    不可用时降级到节点「空审批人」选项（转办指定人 / 交给超管）。
+    """
     meta = parse_json(task.action_meta, {})
     queue = meta.get("sequential_queue")
     idx = meta.get("sequential_index", 0)
     if not queue or idx + 1 >= len(queue):
         return False
-    next_uid = queue[idx + 1]
-    u = db.get(User, next_uid)
+    u = _active_user(db, queue[idx + 1]) or _fallback_assignee(db, instance, node)
     if not u:
         return False
     db.add(
@@ -631,16 +709,15 @@ def _spawn_next_sequential(db: Session, task: ApprovalTask) -> bool:
             action_meta=json.dumps({"sequential_queue": queue, "sequential_index": idx + 1}, ensure_ascii=False),
         )
     )
-    instance = db.get(ApprovalInstance, task.instance_id)
-    if instance:
-        _emit_todo(db, instance, u, task.node_name, task.acted_by_id or 0)
+    _emit_todo(db, instance, u, task.node_name, task.acted_by_id or 0)
     db.flush()
     return True
 
 
 def approve(db: Session, task_id: int, user: User, comment: str = "", signature: str = "") -> ApprovalInstance:
+    # 加锁顺序：实例行 → 待办行（见 _lock_instance），锁内复查 instance.status == running
+    instance, nodes = _load_running(db, _task_instance_id(db, task_id))
     task = _get_open_task(db, task_id, user)
-    instance, nodes = _load_running(db, task)
     options = _options_of(db, instance)
     node = _node_config(nodes, task.seq)
     # 流程通用选项：意见必填 / 意见需签名 / 办理意见必填（未配置开关时维持"意见可空"）
@@ -678,7 +755,7 @@ def approve(db: Session, task_id: int, user: User, comment: str = "", signature:
     if node and node.approver_type == "SUPERVISOR_CHAIN":
         sign_mode = "sequential"  # 逐级链条复用 sequential 语义（与 _walk 建待办一致）
     if sign_mode == "sequential" and task.task_kind == "sign":
-        _spawn_next_sequential(db, task)
+        _spawn_next_sequential(db, task, instance, node)
     elif sign_mode == "or":
         # 或签：一人通过后同节点其他普通或签待办作废；加签待办保留并阻塞节点推进
         _cancel_pending(db, instance.id, seq=task.seq, keep_add_sign=True)
@@ -700,8 +777,9 @@ def approve(db: Session, task_id: int, user: User, comment: str = "", signature:
 
 
 def reject(db: Session, task_id: int, user: User, comment: str, signature: str = "") -> ApprovalInstance:
+    # 加锁顺序：实例行 → 待办行，锁内复查 instance.status == running
+    instance, nodes = _load_running(db, _task_instance_id(db, task_id))
     task = _get_open_task(db, task_id, user)
-    instance, nodes = _load_running(db, task)
     options = _options_of(db, instance)
     if options.get("commentRejectRequired", True) and not (comment or "").strip():
         raise BizException(R.APPROVAL_COMMENT_REQUIRED)
@@ -742,7 +820,10 @@ def reject(db: Session, task_id: int, user: User, comment: str, signature: str =
 
 
 def withdraw(db: Session, instance_id: int, user: User, comment: str = "") -> ApprovalInstance:
-    instance = db.get(ApprovalInstance, instance_id)
+    # P1-18：撤回与 approve 竞态 —— 旧实现裸 db.get 读实例，approve 提交后
+    # 撤回仍会把实例改成 withdrawn，产出「实例 withdrawn / 单据 approved」的状态分叉。
+    # 这里与 approve/reject 走同一把实例行锁，并在锁内复查 status。
+    instance = _lock_instance(db, instance_id)
     if not instance or instance.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     if instance.initiator_id != user.id and "super" not in user.role_codes:
@@ -781,21 +862,40 @@ def withdraw(db: Session, instance_id: int, user: User, comment: str = "") -> Ap
     return instance
 
 
+def _require_active_target(
+    db: Session, instance: ApprovalInstance, node: ApprovalNode | None, target: User, action: str
+) -> User:
+    """P1-24：加签/转办目标必须是可用账号；不可用时降级到节点空审批人兜底。"""
+    u = _active_user(db, getattr(target, "id", 0))
+    if u is not None:
+        return u
+    fb = _fallback_assignee(db, instance, node)
+    if fb is not None:
+        return fb
+    raise BizException(R.GENERIC_PARAM, f"目标账号已停用或不存在，无法{action}")
+
+
 def add_sign(db: Session, task_id: int, user: User, approver: User, comment: str = "") -> ApprovalInstance:
+    instance, nodes = _load_running(db, _task_instance_id(db, task_id))
     task = _get_open_task(db, task_id, user)
-    instance, _ = _load_running(db, task)
+    node = _node_config(nodes, task.seq)
     if _options_of(db, instance).get("allowAddSign") is False:
         raise BizException(R.GENERIC_PARAM, "该流程未开启加签")
     if approver.id == user.id:
         raise BizException(R.GENERIC_PARAM, "不能给本人加签")
+    approver = _require_active_target(db, instance, node, approver, "加签")
+    # P1-25：查重必须加行锁（并发加签会产生重复待办）；实例行锁已串行化同实例的并发，
+    # 这里再锁本节点 pending 行作第二道防线。唯一索引见报告「需要的迁移」。
     exists = db.scalar(
-        select(ApprovalTask.id).where(
+        select(ApprovalTask.id)
+        .where(
             ApprovalTask.instance_id == instance.id,
             ApprovalTask.seq == task.seq,
             ApprovalTask.assignee_id == approver.id,
             ApprovalTask.status == "pending",
             ApprovalTask.deleted == 0,
         )
+        .with_for_update()
     )
     if exists:
         raise BizException(R.GENERIC_PARAM, "该审批人已在本节点待办中")
@@ -828,12 +928,14 @@ def add_sign(db: Session, task_id: int, user: User, approver: User, comment: str
 
 
 def transfer(db: Session, task_id: int, user: User, to_user: User, comment: str = "") -> ApprovalInstance:
+    instance, nodes = _load_running(db, _task_instance_id(db, task_id))
     task = _get_open_task(db, task_id, user)
-    instance, _ = _load_running(db, task)
+    node = _node_config(nodes, task.seq)
     if _options_of(db, instance).get("allowTransfer") is False:
         raise BizException(R.GENERIC_PARAM, "该流程未开启转办")
     if to_user.id == user.id:
         raise BizException(R.GENERIC_PARAM, "不能转办给自己")
+    to_user = _require_active_target(db, instance, node, to_user, "转办")
     task.status = "transferred"
     task.comment = comment or ""
     task.acted_at = datetime.now()
