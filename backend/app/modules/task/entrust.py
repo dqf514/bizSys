@@ -220,7 +220,11 @@ def dispatch_to_task(
     )
     db.add(task)
     db.flush()
+    # P1-43：必须派生 role_group —— 空分组在列表侧被 `role_group.in_(groups)` 过滤掉，
+    # 详情/编辑侧又被旧版 `if task.role_group and ...` 短路放行，等于一个可见性旁路。
+    from app.modules.task import extension as ext
 
+    task.role_group = ext.role_group_of(task.task_type) or task.role_group or ""
     order = 1
     for item in entrust.items:
         if item.deleted:

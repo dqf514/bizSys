@@ -42,7 +42,7 @@ class SalesQuotation(BaseModel):
     __tablename__ = "sales_quotation"
 
     quote_no: Mapped[str | None] = mapped_column(
-        String(32), unique=True, index=True, nullable=True, comment="报价编号 BJ…（提交审批时发放，draft 为空）"
+        String(32), unique=True, nullable=True, comment="报价编号 BJ…（提交审批时发放，draft 为空）"
     )
     title: Mapped[str] = mapped_column(String(255), index=True, comment="报价标题")
     customer_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="crm_customer.id")

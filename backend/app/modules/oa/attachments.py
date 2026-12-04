@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core import response as R
 from app.core.config import settings
 from app.core.exceptions import BizException
+from app.core.upload import read_upload_limited
 from app.modules.auth.models import User
 from app.modules.oa.models import OaAttachment, OaInstance
 from app.modules.oa.schemas import FormFieldIn
@@ -36,6 +37,45 @@ MAGIC = {
     "zip": (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"),
 }
 
+#: OOXML（docx / xlsx / pptx）本质是 ZIP 包，必须含 `[Content_Types].xml`。
+#: 旧实现对这三类 `magic=None` → **完全跳过内容校验**，把任意字节改个扩展名就能传上来。
+OOXML_EXTS = frozenset({"docx", "xlsx", "pptx"})
+OOXML_REQUIRED_ENTRY = "[Content_Types].xml"
+#: 旧版 Office（doc / xls / ppt）是 OLE2 复合文档，固定 8 字节文件头。
+OLE2_EXTS = frozenset({"doc", "xls", "ppt"})
+OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+def _verify_content(ext: str, data: bytes) -> None:
+    """按扩展名校验文件内容（不通过抛 `GENERIC_PARAM`）。
+
+    - 图片 / pdf / zip：文件头魔数；
+    - docx / xlsx / pptx：ZIP 魔数 **且** 能被 zipfile 打开 **且** 含 `[Content_Types].xml`
+      （只验 `PK\\x03\\x04` 不够 —— 任意 zip 都能过）；
+    - doc / xls / ppt：OLE2 复合文档文件头。
+    """
+    import io
+    import zipfile
+
+    if ext in OOXML_EXTS:
+        if not data.startswith(MAGIC["zip"]):
+            raise BizException(R.GENERIC_PARAM, "文件内容与扩展名不符")
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                names = set(zf.namelist())
+        except (zipfile.BadZipFile, OSError, ValueError) as exc:
+            raise BizException(R.GENERIC_PARAM, "文件内容与扩展名不符（不是合法的 Office 文档）") from exc
+        if OOXML_REQUIRED_ENTRY not in names:
+            raise BizException(R.GENERIC_PARAM, "文件内容与扩展名不符（缺少 OOXML 结构）")
+        return
+    if ext in OLE2_EXTS:
+        if not data.startswith(OLE2_MAGIC):
+            raise BizException(R.GENERIC_PARAM, "文件内容与扩展名不符")
+        return
+    magic = MAGIC.get(ext)
+    if magic and not any(data.startswith(signature) for signature in magic):
+        raise BizException(R.GENERIC_PARAM, "文件内容与扩展名不符")
+
 
 def attachment_policy() -> dict:
     return {
@@ -54,14 +94,10 @@ def save_attachment(db: Session, file: UploadFile, user: User, image_only: bool 
         raise BizException(R.GENERIC_PARAM, f"不支持的文件类型：{ext or '无扩展名'}")
     if image_only and ext not in {"jpg", "jpeg", "png", "gif", "webp", "bmp"}:
         raise BizException(R.GENERIC_PARAM, "图片控件仅支持 jpg/jpeg/png/gif/webp/bmp")
-    data = file.file.read(settings.upload_max_mb * 1024 * 1024 + 1)
+    data = read_upload_limited(file, settings.upload_max_mb * 1024 * 1024)
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
-    if len(data) > settings.upload_max_mb * 1024 * 1024:
-        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
-    magic = MAGIC.get(ext)
-    if magic and not any(data.startswith(signature) for signature in magic):
-        raise BizException(R.GENERIC_PARAM, "文件内容与扩展名不符")
+    _verify_content(ext, data)
 
     storage_name = f"{uuid.uuid4().hex}.{ext}"
     root = Path(settings.upload_dir).resolve() / "oa"
@@ -131,12 +167,21 @@ def bind_attachments(db: Session, fields: list[FormFieldIn], data: dict, user: U
 
 
 def remove_unbound_attachment(db: Session, attachment_id: int, user: User) -> None:
+    """删除尚未绑定单据的附件。
+
+    P2：软删走 `recycle.soft_delete`（B11「所有删除动作都有回收体系」）——
+    旧实现直接 `row.deleted = 1`，不进回收站、不可恢复。
+    注意：磁盘文件仍**立即 unlink**（与全站「软删即删盘」的历史口径一致，
+    回收站恢复后拿不回文件，已在 `recycle.py` 的已知边界里标注）。
+    """
+    from app.common import recycle
+
     row = db.get(OaAttachment, attachment_id)
     if not row or row.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     if row.uploader_id != user.id or row.instance_id is not None:
         raise BizException(R.AUTH_FORBIDDEN, "仅上传人可删除尚未提交的附件", http_status=403)
-    row.deleted = 1
+    recycle.soft_delete(db, OaAttachment, row, user=user, module="oa", resource="OaAttachment")
     target = Path(settings.upload_dir).resolve() / "oa" / row.storage_name
     if target.is_file():
         target.unlink()

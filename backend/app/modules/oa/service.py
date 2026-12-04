@@ -5,7 +5,7 @@ import json
 import re
 from datetime import date, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.orm import Session
 
 from app.common import recycle
@@ -15,6 +15,7 @@ from app.core import response as R
 from app.core.exceptions import BizException
 from app.modules.admin.models import Dept, UserDept
 from app.modules.approval import engine
+from app.modules.approval import registry
 from app.modules.approval import service as approval_svc
 from app.modules.approval.condition import eval_rule_value
 from app.modules.approval.graph import parse_json
@@ -249,7 +250,14 @@ def _eval_formula(expr: str, data: dict) -> float | None:
 
 
 def _compute_formulas(fields: list[FormFieldIn], data: dict) -> None:
-    """提交前用服务端计算结果覆盖公式字段（前端算的值不作数）。"""
+    """提交前用服务端计算结果覆盖公式字段（前端算的值不作数）。
+
+    P1-47：旧实现「求值失败就静默跳过」（``if value is not None``）—— 除零 / NameError /
+    聚合参数缺失时服务端不覆盖，客户端提交的金额原样入库并通过 ``validate_data``，
+    直接推翻「前端算的值不作数」。现在：表达式非空但不可求值 → 抛 OA_DATA_INVALID。
+    （前端 ``frontend/src/modules/oa/formLogic.ts`` 需同口径：求值失败要报错而不是留空。）
+    """
+    failures: list[str] = []
     for table in fields:
         if table.type != "table" or not table.key:
             continue
@@ -260,16 +268,25 @@ def _compute_formulas(fields: list[FormFieldIn], data: dict) -> None:
             if not isinstance(row, dict):
                 continue
             for column in formula_columns:
-                expression = str(column.props.get("expression") or column.props.get("formula") or "")
+                expression = str(column.props.get("expression") or column.props.get("formula") or "").strip()
+                if not expression:
+                    continue  # 未配置表达式 = 配置问题，不在提交时拦
                 value = _eval_formula(expression, row)
-                if value is not None:
-                    row[column.key] = value
+                if value is None:
+                    col_label = getattr(column, "label", "") or column.key
+                    failures.append(f"明细「{table.label or table.key}」列「{col_label}」公式无法求值")
+                    continue
+                row[column.key] = value
     for f in fields:
         if f.type != "formula" or not f.key or not f.formula.strip():
             continue
         value = _eval_formula(f.formula, data)
-        if value is not None:
-            data[f.key] = value
+        if value is None:
+            failures.append(f"字段「{f.label or f.key}」公式无法求值")
+            continue
+        data[f.key] = value
+    if failures:
+        raise BizException(R.OA_DATA_INVALID, "；".join(failures[:5]))
 
 
 def _normalize_money_values(fields: list[FormFieldIn], data: dict) -> None:
@@ -744,7 +761,10 @@ def apply(db: Session, form_id: int, user: User, data: dict) -> OaInstance:
     if form.flow_definition_id and (not definition or definition.deleted or not definition.enabled):
         raise BizException(R.OA_INVALID_STATE, "绑定的流程定义不存在或未启用")
     if not definition:
-        # 未绑定流程定义 → 直通（与 F3 任务/结算一致）
+        # 遗留 A：未绑定流程定义 → 人工直通。流程总开关启用时必须堵死这个后门，
+        # 只有管理员在「流程与事件开关」里停用 OA 流程后才恢复直通。
+        # （守卫放在直通分支上，而不是 engine.start 之前 —— 否则正常提交会被 70005 打死。）
+        registry.require_manual(db, "oa")
         inst.status = "approved"
         inst.finished_at = datetime.now()
         db.flush()
@@ -922,44 +942,67 @@ def _fmt(v: datetime | None) -> str:
 
 
 def instance_item(db: Session, inst: OaInstance) -> dict:
-    pending = ""
-    pending_tasks: list[dict] = []
-    if inst.status == "running" and inst.flow_instance_id:
-        pending = approval_svc.pending_names(db, inst.flow_instance_id)
-        task_rows = db.scalars(
+    """单条出参（列表页请用 `instance_items` 批量版，避免 N+1）。"""
+    return instance_items(db, [inst])[0]
+
+
+def instance_items(db: Session, insts: list[OaInstance]) -> list[dict]:
+    """OA 单据列表出参 —— **批量预取**待办人 / 待办任务。
+
+    P2：旧实现 `instance_item` 每行 2 条 SQL（`pending_names` + 待办任务 SELECT），
+    列表页 20 行 = 40 条；`admin_instances` 走全量时更糟。这里改成一条 `IN` 查询
+    预取全部 `flow_instance_id` 的待办任务，再在内存里按实例分组。
+    """
+    running_ids = [i.flow_instance_id for i in insts if i.status == "running" and i.flow_instance_id]
+    tasks_by_instance: dict[int, list[ApprovalTask]] = {}
+    if running_ids:
+        rows = db.scalars(
             select(ApprovalTask).where(
-                ApprovalTask.instance_id == inst.flow_instance_id,
+                ApprovalTask.instance_id.in_(running_ids),
                 ApprovalTask.status == "pending",
                 ApprovalTask.deleted == 0,
             )
         ).all()
-        pending_tasks = [
+        for t in rows:
+            tasks_by_instance.setdefault(int(t.instance_id), []).append(t)
+
+    out: list[dict] = []
+    for inst in insts:
+        pending = ""
+        pending_tasks: list[dict] = []
+        if inst.status == "running" and inst.flow_instance_id:
+            task_rows = tasks_by_instance.get(int(inst.flow_instance_id), [])
+            pending = "/".join(dict.fromkeys(t.assignee_name for t in task_rows if t.assignee_name))
+            pending_tasks = [
+                {
+                    "id": t.id,
+                    "seq": t.seq,
+                    "nodeName": t.node_name,
+                    "assigneeId": t.assignee_id,
+                    "assigneeName": t.assignee_name,
+                }
+                for t in task_rows
+            ]
+        out.append(
             {
-                "id": t.id,
-                "seq": t.seq,
-                "nodeName": t.node_name,
-                "assigneeId": t.assignee_id,
-                "assigneeName": t.assignee_name,
+                "id": inst.id,
+                "displayNo": inst.display_no,
+                "formId": inst.form_id,
+                "formKey": inst.form_key,
+                "formName": inst.form_name,
+                "formVersion": inst.form_version,
+                "category": inst.category,
+                "applicantId": inst.applicant_id,
+                "applicantName": inst.applicant_name,
+                "status": inst.status,
+                "pendingNames": pending,
+                "pendingTasks": pending_tasks,
+                "flowInstanceId": inst.flow_instance_id or 0,
+                "createTime": _fmt(inst.create_time),
+                "finishedAt": _fmt(inst.finished_at),
             }
-            for t in task_rows
-        ]
-    return {
-        "id": inst.id,
-        "displayNo": inst.display_no,
-        "formId": inst.form_id,
-        "formKey": inst.form_key,
-        "formName": inst.form_name,
-        "formVersion": inst.form_version,
-        "category": inst.category,
-        "applicantId": inst.applicant_id,
-        "applicantName": inst.applicant_name,
-        "status": inst.status,
-        "pendingNames": pending,
-        "pendingTasks": pending_tasks,
-        "flowInstanceId": inst.flow_instance_id or 0,
-        "createTime": _fmt(inst.create_time),
-        "finishedAt": _fmt(inst.finished_at),
-    }
+        )
+    return out
 
 
 # 实例列表排序白名单（'col:asc|desc'，非法回退 id desc）
@@ -984,18 +1027,53 @@ def _oa_sort_order(raw: str):
     return col.desc() if desc else col.asc()
 
 
-def my_instances(db: Session, user: User, params: PageParams, status: str = "", sort: str = "", q: str = "") -> dict:
-    stmt = select(OaInstance).where(OaInstance.applicant_id == user.id, OaInstance.deleted == 0)
-    if status:
-        stmt = stmt.where(OaInstance.status == status)
-    if q.strip():
-        like = f"%{q.strip()}%"
-        stmt = stmt.where((OaInstance.display_no.like(like)) | (OaInstance.form_name.like(like)))
-    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = db.scalars(
-        stmt.order_by(_oa_sort_order(sort)).offset((params.page - 1) * params.size).limit(params.size)
-    ).all()
-    return page_result([instance_item(db, r) for r in rows], total, params.page, params.size)
+class _QueryShim:
+    """把显式参数（status / q / sort / keyword）伪装成 `QueryParams`，喂给 `apply_list_filters`。
+
+    服务层函数历史上收的是显式关键字参数而不是 `request.query_params`；这里做一层垫片，
+    让老调用点（导出端点、测试）不改签名也能走统一检索协议。
+    """
+
+    def __init__(self, **kw):
+        self._d = {k: v for k, v in kw.items() if v not in (None, "")}
+
+    def get(self, key, default=None):
+        return self._d.get(key, default)
+
+
+def my_instances(
+    db: Session,
+    user: User,
+    params: PageParams,
+    status: str = "",
+    sort: str = "",
+    q: str = "",
+    query_params=None,
+) -> dict:
+    """我的申请列表。
+
+    P2：改用 `apply_list_filters`（统一检索协议：`q` / `status` / `filters[]` / `range[]` /
+    `sort`），不再手写过滤。`query_params` 传 `request.query_params` 时支持完整协议；
+    缺省用显式参数兜底（导出端点 / 老调用点）。
+    """
+    from app.common.filters import apply_list_filters
+
+    qp = query_params if query_params is not None else _QueryShim(q=q, status=status, sort=sort)
+    stmt, total = apply_list_filters(
+        select(OaInstance),
+        OaInstance,
+        qp,
+        db,
+        params,
+        search_cols=["display_no", "form_name", "applicant_name"],
+        filter_cols={"status", "category", "applicant_id", "form_key"},
+        range_cols={"create_time", "finished_at"},
+        sort_cols=set(_OA_SORT_COLS),
+        default_sort=("id", "desc"),
+        extra_where=[OaInstance.applicant_id == user.id],
+    )
+    rows = db.scalars(stmt).all()
+    return page_result(instance_items(db, rows), total, params.page, params.size)
 
 
 def instance_status_counts(db: Session, user: User | None = None) -> dict:
@@ -1141,19 +1219,51 @@ def instance_detail(db: Session, inst: OaInstance, user: User) -> dict:
 
 
 def stats(db: Session, with_backlog: bool = False) -> dict:
-    """申请量（按模板/状态）、平均审批时长（小时）、在办量、近 6 个月趋势。"""
-    base = select(OaInstance).where(OaInstance.deleted == 0)
-    rows = db.scalars(base).all()
+    """申请量（按模板/状态）、平均审批时长（小时）、在办量、近 6 个月趋势。
 
-    by_form: dict[str, dict] = {}
-    by_status: dict[str, int] = {}
-    durations: list[float] = []
-    for r in rows:
-        slot = by_form.setdefault(r.form_key, {"formKey": r.form_key, "formName": r.form_name, "count": 0})
-        slot["count"] += 1
-        by_status[r.status] = by_status.get(r.status, 0) + 1
-        if r.finished_at and r.create_time and r.status in ("approved", "rejected"):
-            durations.append((r.finished_at - r.create_time).total_seconds() / 3600)
+    **P2 性能**：旧实现 `db.scalars(select(OaInstance)...)` 把**整张 `oa_instance`**
+    （含 `form_data` TEXT，几十 KB 一行）全量载入进程，再在 Python 里遍历**两遍**
+    聚合。10 万单据 = 几 GB 内存 + 两次全量扫描。
+
+    现在全部下推到 SQL（`COUNT` / `SUM` / `GROUP BY`），与 `aicenter/service.py` 同一写法：
+    只取聚合结果，不碰 `form_data`。
+    """
+    alive = OaInstance.deleted == 0
+
+    total = db.scalar(select(func.count()).select_from(OaInstance).where(alive)) or 0
+
+    by_status = {
+        s: int(n)
+        for s, n in db.execute(
+            select(OaInstance.status, func.count()).where(alive).group_by(OaInstance.status)
+        ).all()
+    }
+
+    by_form = [
+        {"formKey": k or "", "formName": name or "", "count": int(n)}
+        for k, name, n in db.execute(
+            select(OaInstance.form_key, OaInstance.form_name, func.count())
+            .where(alive)
+            .group_by(OaInstance.form_key, OaInstance.form_name)
+            .order_by(func.count().desc())
+        ).all()
+    ]
+
+    # 平均审批时长（小时）：只在「已完结且有起止时间」的行上算
+    avg_hours = db.scalar(
+        select(
+            func.avg(
+                func.timestampdiff(
+                    text("SECOND"), OaInstance.create_time, OaInstance.finished_at
+                )
+            )
+        ).where(
+            alive,
+            OaInstance.status.in_(("approved", "rejected")),
+            OaInstance.finished_at.is_not(None),
+            OaInstance.create_time.is_not(None),
+        )
+    )
 
     today = date.today().replace(day=1)
     months: list[str] = []
@@ -1164,38 +1274,42 @@ def stats(db: Session, with_backlog: bool = False) -> dict:
         if m == 0:
             y, m = y - 1, 12
     counts = {k: 0 for k in months}
-    for r in rows:
-        if r.create_time:
-            key = r.create_time.strftime("%Y-%m")
-            if key in counts:
-                counts[key] += 1
+    for key, n in db.execute(
+        select(func.date_format(OaInstance.create_time, "%Y-%m"), func.count())
+        .where(alive, OaInstance.create_time.is_not(None))
+        .group_by(func.date_format(OaInstance.create_time, "%Y-%m"))
+    ).all():
+        if key in counts:
+            counts[key] = int(n)
     trend = [{"month": k, "count": counts[k]} for k in reversed(months)]
 
     result = {
-        "total": len(rows),
+        "total": int(total),
         "inFlight": by_status.get("running", 0),
         "byStatus": by_status,
-        "byForm": sorted(by_form.values(), key=lambda x: -x["count"]),
-        "avgDurationHours": round(sum(durations) / len(durations), 1) if durations else 0,
+        "byForm": by_form,
+        "avgDurationHours": round(float(avg_hours) / 3600, 1) if avg_hours else 0,
         "trend": trend,
     }
     if with_backlog:
-        # 各模板当前积压待办数（管理员视角）
+        # 各模板当前积压待办数（管理员视角）：只取 running 的单据，不再全量扫
         pend = db.execute(
             select(ApprovalTask.instance_id, func.count())
             .where(ApprovalTask.status == "pending", ApprovalTask.deleted == 0)
             .group_by(ApprovalTask.instance_id)
         ).all()
-        todo_by_flow = {iid: c for iid, c in pend}
+        todo_by_flow = {int(iid): int(c) for iid, c in pend}
         backlog: dict[str, dict] = {}
-        for r in rows:
-            if r.status != "running":
-                continue
+        for key, name, fid in db.execute(
+            select(OaInstance.form_key, OaInstance.form_name, OaInstance.flow_instance_id).where(
+                alive, OaInstance.status == "running"
+            )
+        ).all():
             slot = backlog.setdefault(
-                r.form_key, {"formKey": r.form_key, "formName": r.form_name, "instances": 0, "pendingTasks": 0}
+                key or "", {"formKey": key or "", "formName": name or "", "instances": 0, "pendingTasks": 0}
             )
             slot["instances"] += 1
-            slot["pendingTasks"] += todo_by_flow.get(r.flow_instance_id or 0, 0)
+            slot["pendingTasks"] += todo_by_flow.get(int(fid or 0), 0)
         result["backlog"] = sorted(backlog.values(), key=lambda x: -x["instances"])
     return result
 
@@ -1304,7 +1418,7 @@ def _search_customer(db: Session, q: str, page: int, size: int) -> dict:
         }
         for c in rows
     ]
-    return {"items": items, "total": total}
+    return page_result(items, total, page, size)
 
 
 def _search_contract(db: Session, q: str, page: int, size: int) -> dict:
@@ -1332,7 +1446,7 @@ def _search_contract(db: Session, q: str, page: int, size: int) -> dict:
         }
         for c in rows
     ]
-    return {"items": items, "total": total}
+    return page_result(items, total, page, size)
 
 
 def _search_task(db: Session, q: str, page: int, size: int) -> dict:
@@ -1356,7 +1470,7 @@ def _search_task(db: Session, q: str, page: int, size: int) -> dict:
         }
         for t in rows
     ]
-    return {"items": items, "total": total}
+    return page_result(items, total, page, size)
 
 
 def _search_report(db: Session, q: str, page: int, size: int) -> dict:
@@ -1374,7 +1488,7 @@ def _search_report(db: Session, q: str, page: int, size: int) -> dict:
         }
         for r in rows
     ]
-    return {"items": items, "total": total}
+    return page_result(items, total, page, size)
 
 
 def _search_dept(db: Session, q: str, page: int, size: int) -> dict:
@@ -1386,7 +1500,7 @@ def _search_dept(db: Session, q: str, page: int, size: int) -> dict:
     items = [
         {"id": d.id, "label": d.name, "sub": d.code, "fields": {"name": d.name, "code": d.code}} for d in rows
     ]
-    return {"items": items, "total": total}
+    return page_result(items, total, page, size)
 
 
 def _search_user(db: Session, q: str, page: int, size: int) -> dict:
@@ -1410,7 +1524,7 @@ def _search_user(db: Session, q: str, page: int, size: int) -> dict:
         }
         for u in rows
     ]
-    return {"items": items, "total": total}
+    return page_result(items, total, page, size)
 
 
 def _search_oa_instance(
@@ -1448,13 +1562,17 @@ def _search_oa_instance(
         }
         for i in rows
     ]
-    return {"items": items, "total": total}
+    return page_result(items, total, page, size)
 
 
 def search_resource(
     db: Session, rtype: str, user: User, q: str, page: int, size: int, form_keys: list[str] | None = None
 ) -> dict:
-    """资源控件通用检索；返回 {items: [{id, label, sub, fields}], total}。"""
+    """资源控件通用检索；返回 `{items: [{id, label, sub, fields}], total, page, size}`。
+
+    **P2**：各 `_search_*` 此前只回 `{items, total}`，而 router 确实接收了 `page` / `size`
+    —— 这是全站分页契约里唯一形状不一致的一处，前端拿不到 `page`/`size` 就没法回显分页条。
+    """
     q = q.strip()
     if rtype == "customer":
         return _search_customer(db, q, page, size)
@@ -1671,29 +1789,47 @@ def delete_form(db: Session, form_id: int, user: User | None = None) -> None:
 
 
 def admin_instances(
-    db: Session, params: PageParams, status: str = "", keyword: str = "", stuck_days: int = 0, sort: str = ""
+    db: Session,
+    params: PageParams,
+    status: str = "",
+    keyword: str = "",
+    stuck_days: int = 0,
+    sort: str = "",
+    query_params=None,
 ) -> dict:
-    stmt = select(OaInstance).where(OaInstance.deleted == 0)
-    if status:
-        stmt = stmt.where(OaInstance.status == status)
-    if keyword.strip():
-        like = f"%{keyword.strip()}%"
-        stmt = stmt.where(
-            (OaInstance.display_no.like(like))
-            | (OaInstance.form_name.like(like))
-            | (OaInstance.applicant_name.like(like))
-        )
+    """管理端单据列表。
+
+    P2：改用 `apply_list_filters`，**参数名统一为 `q`**（旧名 `keyword` 仍由 router 兼容
+    转发），并支持 `filters[]` / `range[]`。`stuckDays`（卡单天数）不是白名单协议的一部分，
+    仍走 `extra_where`。
+    """
+    from app.common.filters import apply_list_filters
+
+    extra = []
     if stuck_days > 0:
         threshold = datetime.now().timestamp() - stuck_days * 86400
-        stmt = stmt.where(
-            OaInstance.status == "running",
-            OaInstance.create_time < datetime.fromtimestamp(threshold),
+        extra.append(
+            and_(
+                OaInstance.status == "running",
+                OaInstance.create_time < datetime.fromtimestamp(threshold),
+            )
         )
-    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = db.scalars(
-        stmt.order_by(_oa_sort_order(sort)).offset((params.page - 1) * params.size).limit(params.size)
-    ).all()
-    return page_result([instance_item(db, r) for r in rows], total, params.page, params.size)
+    qp = query_params if query_params is not None else _QueryShim(q=keyword, status=status, sort=sort)
+    stmt, total = apply_list_filters(
+        select(OaInstance),
+        OaInstance,
+        qp,
+        db,
+        params,
+        search_cols=["display_no", "form_name", "applicant_name"],
+        filter_cols={"status", "category", "applicant_id", "form_key"},
+        range_cols={"create_time", "finished_at"},
+        sort_cols=set(_OA_SORT_COLS),
+        default_sort=("id", "desc"),
+        extra_where=extra,
+    )
+    rows = db.scalars(stmt).all()
+    return page_result(instance_items(db, rows), total, params.page, params.size)
 
 
 def _oa_by_id(db: Session, inst_id: int) -> OaInstance:
@@ -1824,10 +1960,44 @@ def urge(db: Session, inst_id: int, operator: User, comment: str = "") -> dict:
     return {"instanceId": flow.id, "urged": len(tasks)}
 
 
+def _visible_instance_ids(db: Session, user: User, flow_ids: list[int]) -> set[int]:
+    """当前用户**有份**的流程实例 id（待办 / 抄送 / 已办），一次 `IN` 查完。
+
+    `_can_view` 逐条调时每个实例最多发 3 条 scalar —— 日历 `limit(1000)` 下就是
+    **最多 3000 次查询**（普通用户走到底发 3 条），一个页面请求打爆 DB。
+    """
+    if not flow_ids:
+        return set()
+    ids: set[int] = set()
+    for stmt in (
+        select(ApprovalTask.instance_id).where(
+            ApprovalTask.instance_id.in_(flow_ids),
+            ApprovalTask.assignee_id == user.id,
+            ApprovalTask.deleted == 0,
+        ),
+        select(ApprovalCc.instance_id).where(
+            ApprovalCc.instance_id.in_(flow_ids),
+            ApprovalCc.user_id == user.id,
+            ApprovalCc.deleted == 0,
+        ),
+        select(ApprovalRecord.instance_id).where(
+            ApprovalRecord.instance_id.in_(flow_ids),
+            ApprovalRecord.operator_id == user.id,
+            ApprovalRecord.deleted == 0,
+        ),
+    ):
+        ids.update(int(i) for i in db.scalars(stmt).all())
+    return ids
+
+
 def calendar_events(
     db: Session, user: User, form_keys: list[str] | None = None, include_running: bool = False
 ) -> list[dict]:
-    """公共日历：仅返回当前用户有权查看的申请中、且设计器标记同步的日期字段。"""
+    """公共日历：仅返回当前用户有权查看的申请中、且设计器标记同步的日期字段。
+
+    **P2 性能**：可见性判定从「逐条 `_can_view`（最多 3 条 SQL × 1000 行 = 3000 次查询）」
+    改成「先一次性查 `assignee_id = user.id` / 抄送 / 已办的 instance_id 集合，再 `IN` 过滤」。
+    """
     statuses = ("running", "approved") if include_running else ("approved",)
     rows = db.scalars(
         select(OaInstance)
@@ -1836,11 +2006,22 @@ def calendar_events(
         .limit(1000)
     ).all()
     allowed_forms = {key for key in (form_keys or []) if key and key != "auto"}
+
+    is_admin = "oa:admin:handle" in user.perm_codes or "super" in user.role_codes
+    my_flow_ids = _visible_instance_ids(
+        db, user, [i.flow_instance_id for i in rows if i.flow_instance_id]
+    )
+
     events = []
     for inst in rows:
         if allowed_forms and inst.form_key not in allowed_forms:
             continue
-        if not _can_view(db, inst, user):
+        # 可见性：本人申请 / 管理端 / 有份（待办·抄送·已办）
+        if not (
+            inst.applicant_id == user.id
+            or is_admin
+            or (inst.flow_instance_id and int(inst.flow_instance_id) in my_flow_ids)
+        ):
             continue
         data = parse_json(inst.form_data, {}) or {}
         for field in fields_of(inst):

@@ -352,7 +352,9 @@ def create_inspection(
         result=body.result,
         abnormal_count=body.abnormal_count,
         items_json=body.items_json,
-        status=body.status,
+        # P1-45②：状态不再从入参取 —— 否则可直接建 submitted / closed 巡检记录
+        # （跳过 submit，异常项不会生成隐患），闭环闸门形同虚设。
+        status="draft",
         summary=body.summary,
         remark=body.remark,
     )
@@ -522,7 +524,8 @@ def create_hazard(
         source=body.source,
         description=body.description,
         level=body.level,
-        status=body.status,
+        # P1-45②：状态一律由状态机端点驱动（rectify / verify），不允许直接建 closed 隐患
+        status="open",
         responsible_id=body.responsible_id,
         responsible_name=body.responsible_name,
         deadline=body.deadline,
@@ -557,7 +560,7 @@ def update_hazard(
         h.hazard_no = hazard_no
     h.description = body.description
     h.level = body.level
-    h.status = body.status
+    # P1-45②：编辑接口不得改状态（旧实现可把 open 隐患直接改 closed，绕过整改与验证）
     h.responsible_id = body.responsible_id
     h.responsible_name = body.responsible_name
     h.deadline = body.deadline

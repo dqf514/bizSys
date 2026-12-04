@@ -850,7 +850,12 @@ def delete_partner(
         db, PartnerUser, p, user=current, module="procurement", resource="PartnerUser",
         restore_fields={"username": p.username},
     )
-    p.username = f"{p.username[:50]}#del{p.id}"
+    # **P2 溢出**：`partner_user.username` 是 `String(64)`，旧实现写死 `[:50]` + `#del{id}`。
+    # id ≥ 10 位时 `50 + 4 + 10 = 64` 刚好够，但 id 再长（或 username 已含多字节字符按字节计）
+    # 就超长 → MySQL `Data too long for column 'username'` → 500，且软删已生效留下半成品。
+    # 按「后缀优先、用户名可截断」重算安全长度。
+    suffix = f"#del{p.id}"
+    p.username = f"{p.username[: max(0, 64 - len(suffix))]}{suffix}"
     audit(db, user_id=current.id, module="procurement", action="partner_delete",
           biz_type="partner_user", biz_id=pid, detail={"username": p.username})
     db.commit()

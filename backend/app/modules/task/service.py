@@ -1,6 +1,7 @@
 """任务服务：字典标签、状态机、分配通知、立项流程事件订阅。"""
 
 import json
+import re
 from datetime import datetime
 
 from sqlalchemy import select
@@ -138,6 +139,12 @@ def _submit(db: Session, task: Task, user: User) -> Task:
 
     definition = approval_svc.resolve_definition(db, "task")
     if not definition:
+        # 未配流程定义 → 人工直通。**流程总开关启用时必须堵死这条后门**
+        # （`registry.require_manual` 抛 70005）；否则管理员在「流程与事件开关」
+        # 里关掉任务审批只是前端隐藏了按钮，后端仍照收不误。
+        from app.modules.approval import registry
+
+        registry.require_manual(db, "task")
         _enter_in_progress(db, task, user)
         return task
     inst = approval_svc.start(
@@ -353,6 +360,28 @@ def list_progress(db: Session, task_id: int) -> list[dict]:
     ]
 
 
+# 进度照片的合法相对路径：只有服务端 upload 端点生成的形式才被接受。
+# 写入侧（add_progress）与读取侧（router.progress_image）共用这一条规则，
+# 避免「落库时不管、读取时才校验」这类可被绕过的写法。
+PROGRESS_IMAGE_RE = re.compile(r"^task_progress[\\/][0-9a-f]{32}\.[A-Za-z0-9]{1,8}$")
+
+
+def normalize_progress_image_path(raw: str | None) -> str:
+    """校验并规范化进度照片相对路径；空串表示无照片。
+
+    历史上这里直接 `body.image_path.strip()` 落库，随后被
+    `Path(upload_dir) / image_path` 直出 FileResponse —— `../../etc/passwd`
+    这类值可以读任意文件。现在写入与读取两侧都强制白名单。
+    """
+    value = (raw or "").strip()
+    if not value:
+        return ""
+    if not PROGRESS_IMAGE_RE.match(value):
+        raise BizException(R.GENERIC_PARAM, "进度照片路径非法")
+    # 统一成 posix 风格，避免 Windows 反斜杠落库后在其他平台解析不一致
+    return value.replace("\\", "/")
+
+
 def add_progress(db: Session, task: Task, body, user: User):
     """人工确认后落库（AI 草稿必须经此确认才会写业务表）。"""
     from app.modules.task.models import TaskProgressLog
@@ -363,7 +392,7 @@ def add_progress(db: Session, task: Task, body, user: User):
         task_id=task.id,
         percent=body.percent,
         note=body.note.strip(),
-        image_path=body.image_path.strip(),
+        image_path=normalize_progress_image_path(body.image_path),
         source=body.source,
         operator_id=user.id,
         operator_name=user.name or user.username,

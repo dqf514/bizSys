@@ -22,6 +22,7 @@ from app.core.exceptions import BizException
 from app.modules.approval.engine import FlowInitiator
 from app.modules.approval.models import ApprovalInstance, ApprovalTask
 from app.modules.auth.models import User
+from app.modules.hr.employee import mask_id_no
 from app.modules.portal.models import PartnerUser
 from app.modules.portal.selfservice import SCOPE_VISIT, require_scope
 from app.modules.visitor import service as vsvc
@@ -210,7 +211,7 @@ def visit_out(db: Session, visit: VisitorVisit) -> dict:
         "visitorName": visit.visitor_name,
         "visitorCompany": visit.visitor_company,
         "visitorType": visit.visitor_type,
-        "idNo": visit.id_no,
+        "idNo": mask_id_no(visit.id_no),  # 遗留 B：EncryptedIdNo 读出即明文，门户出参必须掩码
         "phone": visit.phone,
         "plateNo": visit.plate_no,
         "hostUserId": visit.host_user_id,
@@ -232,13 +233,13 @@ def visit_out(db: Session, visit: VisitorVisit) -> dict:
         "credentialValidTo": _t(cred.valid_to) if cred else "",
         "ndaSigned": bool(visit.nda_id),
         "remark": visit.remark or "",
-        "flowInstanceId": visit.flow_instance_id,
+        # P1-46②：flowInstanceId 属内部审批实例 id，回传门户等于把内部流程结构暴露出去
         "createTime": _t(visit.create_time),
     }
 
 
 def timeline(db: Session, visit: VisitorVisit) -> list[dict]:
-    """审批时间线（只暴露节点名与结论，不暴露内部审批人姓名以外的信息）。"""
+    """审批时间线（只暴露节点名与结论，不暴露内部审批意见）。"""
     if not visit.flow_instance_id:
         return []
     inst = db.get(ApprovalInstance, visit.flow_instance_id)
@@ -258,7 +259,8 @@ def timeline(db: Session, visit: VisitorVisit) -> list[dict]:
             {
                 "action": r.action,
                 "nodeName": r.node_name,
-                "comment": r.comment or "",
+                # P1-46②：ApprovalRecord.comment 是**内部审批意见**（可能含对合作方的
+                # 负面评价、内部制度引用），与本模块自述的「绝不把内部审批人/意见透出」矛盾。
                 "at": _t(r.at),
             }
         )
@@ -266,7 +268,6 @@ def timeline(db: Session, visit: VisitorVisit) -> list[dict]:
         {
             "action": "current",
             "nodeName": "、".join(pending_nodes),
-            "comment": "",
             "at": "",
         }
     )

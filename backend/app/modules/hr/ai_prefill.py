@@ -14,7 +14,7 @@ from app.core import response as R
 from app.core.exceptions import BizException
 from app.modules.auth.models import User
 from app.modules.hr.models import HrTimesheet
-from app.modules.hr.service import _check_date, _fillable_task
+from app.modules.hr.service import check_date, fillable_task
 from app.modules.task.models import TaskProgressLog
 from app.services import prompts
 
@@ -45,7 +45,7 @@ def parse_prefill_output(raw: str) -> dict:
 
 def build_prefill_context(db: Session, user: User, task_id: int, work_date: date) -> dict:
     """组装 prompt 上下文：任务信息 + 最近进度日志 + 本人该任务近期工时 + 当日已报合计。"""
-    task = _fillable_task(db, task_id)
+    task = fillable_task(db, task_id)
     progress = list(
         db.scalars(
             select(TaskProgressLog)
@@ -97,7 +97,7 @@ def ai_prefill(db: Session, user: User, task_id: int, work_date: date) -> dict:
     """工时预填入口：任务须可填报（进行中且挂合同）；只回草稿不落库。"""
     from app.services import ai as ai_svc
 
-    _check_date(work_date)
+    check_date(work_date)
     if not ai_svc.ai_ready(db):
         raise BizException(R.AI_NOT_CONFIGURED, "AI 未配置或工时预填功能已停用")
 

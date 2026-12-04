@@ -150,8 +150,12 @@ def assert_task_visible(db: Session, task: Task, user: User) -> None:
     groups = visible_role_groups(db, user)
     if groups is None:
         return
-    if task.role_group and task.role_group not in groups:
-        label = GROUP_CN.get(task.role_group, task.role_group)
+    # P1-43：空 role_group 不得成为可见性旁路 —— 旧写法 `if task.role_group and ...`
+    # 会短路，导致在线委托生成的任务（role_group=""）在列表里看不见，
+    # 但 get/update/delete/工序接口全部放行。列表侧用的是 `role_group.in_(groups)`，
+    # 空分组本来就不在集合里，这里必须同口径拒绝。
+    if task.role_group not in groups:
+        label = GROUP_CN.get(task.role_group, task.role_group or "未分组")
         raise BizException(R.TASK_ROLE_GROUP_DENIED, f"无权访问「{label}」组任务")
 
 
@@ -207,13 +211,19 @@ def start_process(db: Session, task: Task, row: TaskProcess, user: User) -> Task
     """开始工序：同一任务同时只允许一道工序进行中。"""
     if row.status not in ("pending",):
         raise BizException(R.TASK_PROCESS_INVALID_STATE, f"工序状态「{row.status}」不允许开始")
+    # P1-44：原实现是裸 SELECT-then-UPDATE，两个并发 start 都会通过检查 → 两道 running，
+    # 违反 60020 口径。锁住任务行把「检查 → 置 running」串行化。
+    # （根治仍需部分唯一索引，见报告「需要的迁移」：uq_task_process_running。）
+    db.execute(select(Task.id).where(Task.id == task.id).with_for_update()).all()
     running = db.scalar(
-        select(TaskProcess).where(
+        select(TaskProcess)
+        .where(
             TaskProcess.task_id == task.id,
             TaskProcess.deleted == 0,
             TaskProcess.status == "running",
             TaskProcess.id != row.id,
         )
+        .with_for_update()
     )
     if running:
         raise BizException(R.TASK_PROCESS_INVALID_STATE, f"工序「{running.process_name}」仍在进行中")

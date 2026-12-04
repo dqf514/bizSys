@@ -20,6 +20,7 @@ from app.core.exceptions import BizException
 from app.core.redis import get_redis
 from app.modules.finance.models import Invoice, Payment, Settlement
 from app.modules.portal.models import PartnerUser
+from app.modules.portal.selfservice import SCOPE_ENTRUST, SCOPE_VISIT, require_scope
 from app.modules.report.models import Report, ReportFile
 from app.modules.task.entrust import STATUS_CN as ENTRUST_STATUS_CN
 from app.modules.task.models import Task, TaskEntrust
@@ -78,6 +79,9 @@ def _customer_id(partner: PartnerUser) -> int:
 
 def progress(db: Session, partner: PartnerUser) -> dict:
     """我的项目进度看板：委托 → 任务 → 报告 → 结算 → 开票 → 回款。"""
+    # P1-46①：原先只校验 customer_id —— 纯供应商账号（scope=tender）只要绑了 customer_id
+    # 就能读到该客户的委托 / 任务 / 结算 / 开票 / 回款全链路。
+    require_scope(partner, SCOPE_ENTRUST)
     cid = _customer_id(partner)
 
     entrusts = db.scalars(
@@ -229,6 +233,7 @@ def _report_out(r: Report) -> dict:
 
 def my_reports(db: Session, partner: PartnerUser) -> list[dict]:
     """本客户任务下、已签章的正式报告（不含内部审批信息）。"""
+    require_scope(partner, SCOPE_ENTRUST)  # P1-46①
     cid = _customer_id(partner)
     task_ids = [
         int(t)
@@ -249,6 +254,7 @@ def my_reports(db: Session, partner: PartnerUser) -> list[dict]:
 
 
 def _load_own_report(db: Session, partner: PartnerUser, report_id: int) -> Report:
+    require_scope(partner, SCOPE_ENTRUST)  # P1-46①：下载码签发 / 消费同样要过 scope
     cid = _customer_id(partner)
     r = db.get(Report, report_id)
     if not r or r.deleted or r.status not in REPORT_PUBLIC_STATUS:
@@ -305,6 +311,7 @@ def report_file(db: Session, r: Report) -> tuple[ReportFile, object]:
 
 def billing(db: Session, partner: PartnerUser) -> dict:
     """对账单：结算单 + 开票 + 回款（按本客户过滤）。"""
+    require_scope(partner, SCOPE_ENTRUST)  # P1-46①
     cid = _customer_id(partner)
     settlements = db.scalars(
         select(Settlement)
@@ -393,6 +400,7 @@ def billing(db: Session, partner: PartnerUser) -> dict:
 
 def handovers(db: Session, partner: PartnerUser) -> list[dict]:
     """样品 / 样车交接单（通过访客单关联本单位）。"""
+    require_scope(partner, SCOPE_VISIT)  # P1-46①
     cid = _customer_id(partner)
     visit_ids = [
         int(v)

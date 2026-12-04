@@ -65,7 +65,7 @@ class OaAttachment(BaseModel):
 
     __tablename__ = "oa_attachment"
 
-    storage_name: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    storage_name: Mapped[str] = mapped_column(String(64), unique=True)
     file_name: Mapped[str] = mapped_column(String(255))
     content_type: Mapped[str] = mapped_column(String(128), default="application/octet-stream")
     size: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -105,5 +105,5 @@ class OaSerialCounter(BaseModel):
 
     __tablename__ = "oa_serial_counter"
 
-    counter_key: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    counter_key: Mapped[str] = mapped_column(String(255), unique=True)
     last_value: Mapped[int] = mapped_column(BigInteger, default=0)

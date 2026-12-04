@@ -38,8 +38,10 @@
    `customer_id`）；回款单沿其结算单。客户筛选条件同时作用在三条流上。
 
 6. **派生指标**：
-   - `unsettledAmount` = contractAmount − settledAmount（已签未结算）
-   - `unreceivedAmount` = settledAmount − receivedAmount（已结算未回款）
+   - `unsettledAmount`（已签未结算）= 按**同一合同**累计：期间内合同额 − 该合同期间内
+     结算额，逐合同在 0 处截断（**不跨期相减** —— 三口径归期不同）
+   - `unreceivedAmount`（已结算未回款）= 按**同一合同**累计：期间内该合同结算额 −
+     该合同期间内回款额，逐合同在 0 处截断（**不跨期相减**）
    - `collectionRate`（结算率 %）= settledAmount / contractAmount × 100
    - `receivableRate`（回款率 %）= receivedAmount / settledAmount × 100
    - 除数为 0 时返回 0。
@@ -92,6 +94,14 @@ CALIBER = {
     "contractAmount": "已签合同金额合计（已审批通过合同，按合同签订日期归期）",
     "settledAmount": "客户已确认结算单金额合计（已确认且未驳回的结算单，按结算单建立日期归期）",
     "receivedAmount": "已确认回款金额合计（已确认到账回款单，按到账日期归期）",
+    "unsettledAmount": (
+        "已签未结算：按**同一合同**口径累计（期间内合同额 − 该合同期间内结算额，逐合同在 0 处截断，"
+        "不跨期相减 —— 三口径归期不同，直接相减会出现负数）"
+    ),
+    "unreceivedAmount": (
+        "已结算未回款：按**同一合同**口径累计（期间内该合同结算额 − 该合同期间内回款额，"
+        "逐合同在 0 处截断，不跨期相减）"
+    ),
 }
 
 #: 口径说明的英文版（前端按 locale 切换；中文版是权威口径）
@@ -102,6 +112,16 @@ CALIBER_EN = {
         "(confirmed and not rejected settlements, bucketed by settlement creation date)"
     ),
     "receivedAmount": "Sum of confirmed receipts (payments confirmed as received, bucketed by receipt date)",
+    "unsettledAmount": (
+        "Signed but unsettled: accumulated **per contract** (in-period contract amount minus the "
+        "in-period settled amount of the same contract, clamped at 0 per contract, no cross-period "
+        "subtraction — the three measures are bucketed by different dates)"
+    ),
+    "unreceivedAmount": (
+        "Settled but unreceived: accumulated **per contract** (in-period settled amount of the "
+        "contract minus its in-period received amount, clamped at 0 per contract, no cross-period "
+        "subtraction)"
+    ),
 }
 
 EXPORT_COLS = [
@@ -313,17 +333,28 @@ def _load_settlements_by_id(db: Session, ids: set[int]) -> dict[int, dict]:
     return {r[0]: {"contractId": r[1], "customerId": r[2], "taskId": r[3]} for r in rows}
 
 
-def _load_task_blocks(db: Session) -> dict[int, set[str]]:
-    """contract_id → 该合同下任务的 biz_block 去重集合。"""
-    pairs = db.execute(
-        select(Task.contract_id, Task.biz_block).where(
-            Task.deleted == 0,
-            Task.contract_id.is_not(None),
-            Task.biz_block != "",
-        )
-    ).all()
+def _load_task_blocks(db: Session, contract_ids: set[int] | None = None) -> dict[int, set[str]]:
+    """contract_id → 该合同下任务的 biz_block 去重集合。
+
+    **P2 性能**：旧实现是**不受 `from`/`to` 约束的全表扫描**（`task_task` 全部行）。
+    期间约束**不能**直接加在这里 —— 合同的任务可能早在期间之前创建，加了期间过滤会让
+    同一笔业务在三个口径里落到不同桶（合同额归 `unknown`、回款额归 `windtunnel_dept`），
+    正是 CLAUDE.md 禁止的口径漂移。
+
+    正确的收紧方式是**按「本次实际要归类的合同 id 集合」过滤**：既不扫全表，
+    也不改变任何一条业务的归类结果。
+    """
+    stmt = select(Task.contract_id, Task.biz_block).where(
+        Task.deleted == 0,
+        Task.contract_id.is_not(None),
+        Task.biz_block != "",
+    )
+    if contract_ids is not None:
+        if not contract_ids:
+            return {}
+        stmt = stmt.where(Task.contract_id.in_(contract_ids))
     out: dict[int, set[str]] = {}
-    for cid, block in pairs:
+    for cid, block in db.execute(stmt).all():
         out.setdefault(cid, set()).add(block)
     return out
 
@@ -336,15 +367,24 @@ def _load_task_block_by_id(db: Session, ids: set[int]) -> dict[int, str]:
     return {r[0]: r[1] or "" for r in rows}
 
 
-def _load_contract_blocks_from_settlements(db: Session) -> dict[int, set[str]]:
-    """合同下没有任务时，用其结算单所挂任务的 biz_block 回落。"""
-    pairs = db.execute(
-        select(Settlement.contract_id, Settlement.task_id).where(
-            Settlement.deleted == 0,
-            Settlement.contract_id.is_not(None),
-            Settlement.task_id.is_not(None),
-        )
-    ).all()
+def _load_contract_blocks_from_settlements(
+    db: Session, contract_ids: set[int] | None = None
+) -> dict[int, set[str]]:
+    """合同下没有任务时，用其结算单所挂任务的 biz_block 回落。
+
+    同 `_load_task_blocks`：旧实现是**不受期间约束的 `fin_settlement` 全表扫描**；
+    这里按「本次实际要归类的合同 id 集合」收紧，口径不变。
+    """
+    stmt = select(Settlement.contract_id, Settlement.task_id).where(
+        Settlement.deleted == 0,
+        Settlement.contract_id.is_not(None),
+        Settlement.task_id.is_not(None),
+    )
+    if contract_ids is not None:
+        if not contract_ids:
+            return {}
+        stmt = stmt.where(Settlement.contract_id.in_(contract_ids))
+    pairs = db.execute(stmt).all()
     task_ids = {t for _, t in pairs}
     tmap = _load_task_block_by_id(db, task_ids)
     out: dict[int, set[str]] = {}
@@ -393,8 +433,15 @@ def _build_board(
     settlements = _load_settlements(db, from_date, to_date, customer_id)
     payments = _load_payments(db, from_date, to_date, customer_id)
 
-    task_map = _load_task_blocks(db)
-    settle_map = _load_contract_blocks_from_settlements(db)
+    # 本次实际需要归类的合同 id 集合（期间内合同 + 结算单引用的合同 + 回款单经结算单引用的合同）。
+    # 用它收紧 `task_task` / `fin_settlement` 的归类查询，替代两条全表扫描（口径不变）。
+    pay_settlements = _load_settlements_by_id(db, {p["settlementId"] for p in payments if p.get("settlementId")})
+    needed_cids: set[int] = {c["id"] for c in contracts if c.get("id")}
+    needed_cids |= {s["contractId"] for s in settlements if s.get("contractId")}
+    needed_cids |= {ref["contractId"] for ref in pay_settlements.values() if ref.get("contractId")}
+
+    task_map = _load_task_blocks(db, needed_cids)
+    settle_map = _load_contract_blocks_from_settlements(db, needed_cids)
     task_blocks = _load_task_block_by_id(db, {s["taskId"] for s in settlements if s.get("taskId")})
 
     # 合同 → 业务线（缓存；覆盖期间内合同与结算单引用的合同）
@@ -419,8 +466,7 @@ def _build_board(
         else:
             s["block"] = task_blocks.get(s.get("taskId"), "") or BIZ_UNKNOWN
 
-    # 回款单 → 结算单 → 业务线 / 客户
-    pay_settlements = _load_settlements_by_id(db, {p["settlementId"] for p in payments if p.get("settlementId")})
+    # 回款单 → 结算单 → 业务线 / 客户（`pay_settlements` 已在上面预取）
     settlement_index = {s["id"]: s for s in settlements}
     for p in payments:
         sid = p.get("settlementId")
@@ -451,12 +497,44 @@ def _build_board(
     customer_ids |= {s["customerId"] for s in settlements if s.get("customerId") is not None}
     customer_ids |= {p["customerId"] for p in payments if p.get("customerId") is not None}
 
+    # P1-49：三口径归期不同（合同按 start_date、结算按 create_time、回款按 paid_at），
+    # 旧实现直接 `total_contract - total_settled` 是**跨期相减** —— 上月签合同本月结算时
+    # 「已签未结算」为负数（文档明写「三口径不可相加」，此处却在相减）。
+    # 改成同合同维度、只用期间内的行累计，并逐合同在 0 处截断。
+    settled_by_contract: dict[int, float] = {}
+    for s in settlements:
+        cid = s.get("contractId")
+        if cid is not None:
+            settled_by_contract[cid] = settled_by_contract.get(cid, 0.0) + float(s["amount"] or 0)
+    received_by_contract: dict[int, float] = {}
+    for p in payments:
+        cid = p.get("contractId")
+        if cid is not None:
+            received_by_contract[cid] = received_by_contract.get(cid, 0.0) + float(p["amount"] or 0)
+    unsettled_total = 0.0
+    unreceived_total = 0.0
+    unsettled_by_customer: dict[int, float] = {}
+    unreceived_by_customer: dict[int, float] = {}
+    for c in contracts:
+        cid = c["id"]
+        amount = float(c["amount"] or 0)
+        settled_c = settled_by_contract.get(cid, 0.0)
+        received_c = received_by_contract.get(cid, 0.0)
+        gap_settled = max(0.0, amount - settled_c)
+        gap_received = max(0.0, settled_c - received_c)
+        unsettled_total += gap_settled
+        unreceived_total += gap_received
+        cust = c.get("customerId")
+        if cust is not None:
+            unsettled_by_customer[cust] = unsettled_by_customer.get(cust, 0.0) + gap_settled
+            unreceived_by_customer[cust] = unreceived_by_customer.get(cust, 0.0) + gap_received
+
     summary = {
         "contractAmount": _r(total_contract),
         "settledAmount": _r(total_settled),
         "receivedAmount": _r(total_received),
-        "unsettledAmount": _r(total_contract - total_settled),
-        "unreceivedAmount": _r(total_settled - total_received),
+        "unsettledAmount": _r(unsettled_total),
+        "unreceivedAmount": _r(unreceived_total),
         "contractCount": len(contracts),
         "customerCount": len(customer_ids),
         "avgContractAmount": _r(total_contract / len(contracts)) if contracts else 0.0,
@@ -556,8 +634,8 @@ def _build_board(
                 "contractAmount": _r(acc["contractAmount"]),
                 "settledAmount": _r(acc["settledAmount"]),
                 "receivedAmount": _r(acc["receivedAmount"]),
-                "unsettledAmount": _r(acc["contractAmount"] - acc["settledAmount"]),
-                "unreceivedAmount": _r(acc["settledAmount"] - acc["receivedAmount"]),
+                "unsettledAmount": _r(unsettled_by_customer.get(cid, 0.0)),
+                "unreceivedAmount": _r(unreceived_by_customer.get(cid, 0.0)),
                 "contractCount": acc["contractCount"],
                 "bizBlocks": [_block_text(b, labels) for b in sorted(acc["blocks"])],
                 "bizBlockCodes": sorted(acc["blocks"]),

@@ -100,10 +100,18 @@ def update_record_set(db: Session, set_id: int, body: RecordSetIn, user: User) -
 
 
 def delete_record_set(db: Session, set_id: int, user: User) -> None:
+    """删除配置表 —— 走 `recycle.soft_delete`（B11「所有删除动作都有回收体系」）。
+
+    `oa_record_set` 的唯一键是 `(key, deleted)`，写 1 会让同一 key 的第二条软删行撞键，
+    所以 `recycle.py::DELETED_AS_ID_TABLES` 已登记该表：软删写 `deleted = obj.id`。
+    旧实现裸写 `row.deleted = row.id` 且**不登记回收站** → 不可恢复、审计上也没有删除人。
+    """
+    from app.common import recycle
+
     row = db.get(OaRecordSet, set_id)
     if not row or row.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
-    row.deleted = row.id
+    recycle.soft_delete(db, OaRecordSet, row, user=user, module="oa", resource="OaRecordSet")
     row.update_by = user.id
 
 
@@ -184,12 +192,15 @@ def save_record(db: Session, key: str, body: RecordValueIn, user: User, company:
 
 
 def delete_record(db: Session, record_id: int, user: User, admin: bool = False) -> None:
+    """删除配置记录 —— 走 `recycle.soft_delete`（旧实现裸写 `deleted = 1`，不进回收站）。"""
+    from app.common import recycle
+
     record = db.get(OaRecord, record_id)
     if not record or record.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     if not admin and record.owner_user_id != user.id:
         raise BizException(R.AUTH_FORBIDDEN, "只能删除本人的配置记录", http_status=403)
-    record.deleted = 1
+    recycle.soft_delete(db, OaRecord, record, user=user, module="oa", resource="OaRecord")
     record.update_by = user.id
 
 

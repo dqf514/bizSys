@@ -26,6 +26,7 @@ from app.modules.procurement.models import (
     PurchaseRequestItem,
     StockOrder,
     StockOrderItem,
+    TenderProject,
 )
 from app.services.excel import export_xlsx_styled, now_filename
 from app.services.numbering import next_no
@@ -367,6 +368,18 @@ def void_request(
         raise BizException(R.PROCUREMENT_INVALID_STATE, "审批中申请不能作废，请先撤回")
     if r.status == "voided":
         raise BizException(R.PROCUREMENT_INVALID_STATE, "申请已作废")
+    # P1-48①：旧实现只拦 approving / voided —— 已批准的申请可被直接作废，
+    # 下游已生成的采购合同 / 招标项目随之悬空。作废前必须校验下游单据。
+    if db.scalar(
+        select(PurchaseContract.id)
+        .where(PurchaseContract.request_id == rid, PurchaseContract.deleted == 0)
+        .limit(1)
+    ):
+        raise BizException(R.PROCUREMENT_INVALID_STATE, "该申请已生成采购合同，不能作废（请先作废合同）")
+    if db.scalar(
+        select(TenderProject.id).where(TenderProject.request_id == rid, TenderProject.deleted == 0).limit(1)
+    ):
+        raise BizException(R.PROCUREMENT_INVALID_STATE, "该申请已关联招标项目，不能作废")
     r.status = "voided"
     r.version += 1
     r.update_time = datetime.now()
@@ -709,6 +722,13 @@ def void_contract(
         raise BizException(R.PROCUREMENT_INVALID_STATE, "审批中合同不能作废，请先撤回")
     if c.status == "voided":
         raise BizException(R.PROCUREMENT_INVALID_STATE, "合同已作废")
+    # P1-48①：已批准的合同若已挂出入库单 / 已由定标生成，不允许直接作废
+    if db.scalar(select(StockOrder.id).where(StockOrder.contract_id == cid, StockOrder.deleted == 0).limit(1)):
+        raise BizException(R.PROCUREMENT_INVALID_STATE, "该合同已挂出入库单，不能作废")
+    if db.scalar(
+        select(TenderProject.id).where(TenderProject.contract_id == cid, TenderProject.deleted == 0).limit(1)
+    ):
+        raise BizException(R.PROCUREMENT_INVALID_STATE, "该合同由定标生成，不能作废")
     c.status = "voided"
     c.version += 1
     c.update_time = datetime.now()
@@ -815,6 +835,72 @@ def _stock_out(o: StockOrder, source: dict | None = None) -> dict:
     }
 
 
+def _assert_stock_in_within_contract(db: Session, o: StockOrder, body: S.StockOrderIn) -> None:
+    """P1-48②：入库量不得超过采购量（按「品名 + 规格」软匹配累计）。
+
+    `StockOrderItem` 与 `PurchaseRequestItem` 之间**没有外键**（只有品名 / 规格 / 单位文本），
+    旧实现完全不校验入库数量，同一合同可无限次入库。这里按 (item_name, spec) 软匹配，
+    累计同一合同下**全部入库单**的数量后与采购申请行比对。
+
+    根治方案是给 `pur_stock_item` 加 `request_item_id` 外键 + 累计量校验（见报告「需要的迁移」）。
+    已知边界：合同未挂采购申请（`request_id` 为空）时没有可比对的采购量，此处不拦。
+    """
+    if o.order_type != "in" or not body.contract_id:
+        return
+    c = db.get(PurchaseContract, body.contract_id)
+    if c is None or c.deleted or not c.request_id:
+        return
+    req = db.get(PurchaseRequest, c.request_id)
+    if req is None or req.deleted:
+        return
+    limits: dict[tuple[str, str], float] = {}
+    for it in req.items or []:
+        if it.deleted:
+            continue
+        key = ((it.item_name or "").strip(), (it.spec or "").strip())
+        limits[key] = limits.get(key, 0.0) + float(it.quantity or 0)
+    if not limits:
+        return
+    rows = db.execute(
+        select(
+            StockOrderItem.item_name,
+            StockOrderItem.spec,
+            func.coalesce(func.sum(StockOrderItem.quantity), 0),
+        )
+        .join(StockOrder, StockOrder.id == StockOrderItem.order_id)
+        .where(
+            StockOrder.contract_id == c.id,
+            StockOrder.order_type == "in",
+            StockOrder.deleted == 0,
+            StockOrderItem.deleted == 0,
+        )
+        .group_by(StockOrderItem.item_name, StockOrderItem.spec)
+    ).all()
+    done: dict[tuple[str, str], float] = {
+        ((n or "").strip(), (s or "").strip()): float(q or 0) for n, s, q in rows
+    }
+    if o.id:
+        # 编辑场景：本单旧明细此刻还在库里，先减掉再叠加新值
+        for it in o.items or []:
+            if it.deleted:
+                continue
+            key = ((it.item_name or "").strip(), (it.spec or "").strip())
+            done[key] = done.get(key, 0.0) - float(it.quantity or 0)
+    for it in body.items:
+        key = ((it.item_name or "").strip(), (it.spec or "").strip())
+        if key not in limits:
+            continue
+        done[key] = done.get(key, 0.0) + float(it.quantity or 0)
+    for key, limit in limits.items():
+        total = round(done.get(key, 0.0), 2)
+        if total > round(limit, 2) + 0.0001:
+            label = key[0] + (f" / {key[1]}" if key[1] else "")
+            raise BizException(
+                R.PROCUREMENT_INVALID_STATE,
+                f"累计入库量超过采购量（{label}：累计 {total} > 采购 {round(limit, 2)}）",
+            )
+
+
 def _stock_apply(o: StockOrder, body: S.StockOrderIn, db: Session) -> None:
     if body.contract_id:
         c = db.get(PurchaseContract, body.contract_id)
@@ -834,6 +920,8 @@ def _stock_apply(o: StockOrder, body: S.StockOrderIn, db: Session) -> None:
     o.handler_name = body.handler_name
     o.order_date = body.order_date
     o.remark = body.remark
+    # P1-48②：必须在替换明细**之前**校验（编辑时旧明细还要用来抵扣累计量）
+    _assert_stock_in_within_contract(db, o, body)
     o.items = [
         StockOrderItem(
             item_name=i.item_name,

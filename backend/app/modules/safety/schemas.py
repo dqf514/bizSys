@@ -50,7 +50,12 @@ class PlanIn(CamelModel):
 
 
 class InspectionIn(CamelModel):
-    """巡检记录登记（逐项结果）。"""
+    """巡检记录登记（逐项结果）。
+
+    **`status` 已从入参移除**（P1-45②）：router/service 侧早已写死 `draft` ——
+    否则可直接建 `submitted` / `closed` 的巡检记录，跳过 `submit`（异常项不会生成隐患），
+    闭环闸门形同虚设。字段留着只会让调用方以为「传了就会生效」。
+    """
 
     record_no: str = Field("", max_length=32, description="记录编号，留空由后端生成")
     plan_id: int | None = None
@@ -62,7 +67,6 @@ class InspectionIn(CamelModel):
     result: str = Field("normal", pattern=INSPECTION_RESULTS)
     abnormal_count: int = Field(0, ge=0, le=999)
     items_json: Any = Field("", description="逐项结果（数组或 JSON 数组文本）")
-    status: str = Field("draft", pattern=INSPECTION_STATUSES)
     summary: str = Field("", max_length=500)
     remark: str = Field("", max_length=500)
 
@@ -73,7 +77,11 @@ class InspectionIn(CamelModel):
 
 
 class HazardIn(CamelModel):
-    """隐患登记 / 修改。"""
+    """隐患登记 / 修改。
+
+    **`status` 已从入参移除**（P1-45②）：状态只能由 `rectify` / `verify` 动作推进，
+    初始值固定 `open`；让调用方直接传 `closed` 会绕过整改与验证两道闸门。
+    """
 
     hazard_no: str = Field("", max_length=32, description="隐患编号，留空由后端取号")
     inspection_id: int | None = None
@@ -81,7 +89,6 @@ class HazardIn(CamelModel):
     source: str = Field("manual", pattern=HAZARD_SOURCES)
     description: str = Field(..., min_length=1, max_length=500)
     level: str = Field("medium", pattern=HAZARD_LEVELS)
-    status: str = Field("open", pattern=HAZARD_STATUSES)
     responsible_id: int | None = None
     responsible_name: str = Field("", max_length=64)
     deadline: OptionalDate = None

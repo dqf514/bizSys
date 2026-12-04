@@ -19,14 +19,20 @@ from app.modules.hr.constants import (
 
 
 class TimesheetIn(CamelModel):
-    """工时填报/编辑入参：submit=true 表示保存并直接提交。"""
+    """工时填报/编辑入参。
+
+    **已废弃**：`submit` 保留为兼容字段（前端旧版本仍会传），但**服务端一律忽略** ——
+    保存（create/update）只落库，提交必须显式调 `POST /hr/timesheets/{tid}/submit`
+    （该端点要求 `hr:timesheet:submit`）。原因见 `hr/service.py::create`：
+    「保存即提交」让只有填报权限的人也能把工时推进审批。
+    """
 
     task_id: int
     work_date: date
     hours: Decimal = Field(gt=0, le=24)
     content: str = Field(min_length=1, max_length=500)
     remark: str = Field(default="", max_length=500)
-    submit: bool = False
+    submit: bool = Field(default=False, deprecated="已废弃：提交请走 POST /hr/timesheets/{id}/submit")
 
     @field_validator("hours")
     @classmethod

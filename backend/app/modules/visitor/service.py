@@ -263,7 +263,13 @@ def revoke_credential(db: Session, visit: VisitorVisit) -> None:
 
 
 def match_blacklist(db: Session, name: str, id_no: str, phone: str) -> VisitorBlacklist | None:
-    """命中黑名单（证件号优先，其次姓名 + 电话）。"""
+    """命中黑名单（证件号优先，其次姓名 + 电话）。
+
+    **注意**：`vis_blacklist.id_no` / `vis_visit.id_no` 已是 AES-GCM 密文列
+    （`visitor/models.py::EncryptedIdNo`），但 ORM 读出来是**明文**，所以这里的
+    Python 侧 `row.id_no == id_no` 比对不受影响 —— 不要改成 SQL 等值查询
+    （随机 nonce 密文不可 SQL 比对）。
+    """
     now = _now()
     rows = db.scalars(
         select(VisitorBlacklist).where(
@@ -559,7 +565,12 @@ def sign_nda(db: Session, body, creator_name: str, signed_by_id: int | None = No
     signed_at = _now().replace(microsecond=0)
     nda_no = next_no(db, "visitor_nda")
     signed_ip = reqctx.current().ip or ""
-    title = body.title or "保密协议"
+    # 标题只有一个来源：签名载荷与落库必须用**同一个值**。
+    # 历史上签名用 `body.title or "保密协议"`、落库用 `body.title or "访客保密协议"`，
+    # 而前端表单 title 非必填、默认空串 —— 凡用户没填标题的 NDA，验签时按库里的
+    # "访客保密协议" 重算，与签名时的 "保密协议" 不符，恒判 invalid 并写「签名被伪造」
+    # 审计，既是合规误报也在持续污染证据链。
+    title = (body.title or "").strip() or "访客保密协议"
     payload = {
         "biz_type": "visitor_nda",
         "nda_no": nda_no,
@@ -576,7 +587,7 @@ def sign_nda(db: Session, body, creator_name: str, signed_by_id: int | None = No
     evidence = signature.sign(payload, signature.NDA_FIELDS)
     nda = VisitorNda(
         nda_no=nda_no,
-        title=body.title or "访客保密协议",
+        title=title,
         template=body.template,
         visitor_name=body.visitor_name,
         visitor_company=body.visitor_company,
@@ -608,7 +619,14 @@ def sign_nda(db: Session, body, creator_name: str, signed_by_id: int | None = No
 
 
 def nda_sign_payload(nda: VisitorNda) -> dict:
-    """按签署时同样的口径重建签名载荷（验签用）。"""
+    """按签署时同样的口径重建签名载荷（验签用）。
+
+    **签名口径不变（P1-3）**：`core/signature.py::NDA_FIELDS` 含 `id_no`，签名与
+    验签都必须用**明文**。`vis_nda.id_no` 落库是 AES-GCM 密文，但
+    `visitor/models.py::NdaIdNo`（`EncryptedIdNo` 子类）保证 ORM 读出来是明文 ——
+    所以这里直接用 `nda.id_no` 就是「解密后再算」，**存量 NDA 签名全部继续有效**。
+    切勿改成对密文签名：那会让所有已签 NDA 验签失败。
+    """
     return {
         "biz_type": "visitor_nda",
         "nda_no": nda.nda_no,

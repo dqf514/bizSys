@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.common.audit import record
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core.db import get_db
-from app.core.deps import require_any_perm, require_perm
+from app.core.deps import require_perm
 from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
 from app.modules.hr import schemas as S
@@ -165,10 +165,15 @@ def delete(tid: int, current: User = Depends(require_perm("hr:timesheet:create")
 @router.post("/timesheets/{tid}/submit")
 def submit(
     tid: int,
-    current: User = Depends(require_any_perm("hr:timesheet:submit", "hr:timesheet:create")),
+    current: User = Depends(require_perm("hr:timesheet:submit")),
     db: Session = Depends(get_db),
 ):
-    """提交工时审批（F5：提交后进入审批中，审批通过才计入项目成本）。"""
+    """提交工时审批（F5：提交后进入审批中，审批通过才计入项目成本）。
+
+    **权限收紧**：旧实现是 `require_any_perm("hr:timesheet:submit", "hr:timesheet:create")`
+    —— 只有「填报」权限的人也能把工时推进审批（越权路径经 API 仍可达）。提交是独立动作，
+    必须持 `hr:timesheet:submit`。
+    """
     t = svc.submit(db, current, tid)
     record(db, user_id=current.id, module="hr", action="hr_timesheet_submit", biz_type="hr_timesheet", biz_id=tid)
     db.commit()

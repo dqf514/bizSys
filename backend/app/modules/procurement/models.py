@@ -14,7 +14,7 @@ class PurchaseRequest(BaseModel):
     __tablename__ = "pur_request"
 
     request_no: Mapped[str | None] = mapped_column(
-        String(32), unique=True, index=True, nullable=True, comment="申请编号 PR...（提交审批时发放，draft 为空）"
+        String(32), unique=True, nullable=True, comment="申请编号 PR...（提交审批时发放，draft 为空）"
     )
     title: Mapped[str] = mapped_column(String(255), index=True, comment="申请标题")
     task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联任务 tk_task.id")
@@ -54,7 +54,7 @@ class PurchaseContract(BaseModel):
     __tablename__ = "pur_contract"
 
     contract_no: Mapped[str | None] = mapped_column(
-        String(32), unique=True, index=True, nullable=True, comment="合同编号 CG...（提交审批时发放）"
+        String(32), unique=True, nullable=True, comment="合同编号 CG...（提交审批时发放）"
     )
     name: Mapped[str] = mapped_column(String(255), index=True, comment="合同名称")
     request_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="来源采购申请")
@@ -79,7 +79,7 @@ class StockOrder(BaseModel):
 
     __tablename__ = "pur_stock_order"
 
-    order_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="单号 RK.../CK...（登记即发放）")
+    order_no: Mapped[str] = mapped_column(String(32), unique=True, comment="单号 RK.../CK...（登记即发放）")
     order_type: Mapped[str] = mapped_column(String(8), index=True, comment="in 入库 / out 出库")
     contract_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联采购合同")
     contract_no: Mapped[str] = mapped_column(String(32), default="", comment="采购合同号冗余")
@@ -126,7 +126,7 @@ class TenderProject(BaseModel):
     __tablename__ = "pur_tender"
 
     tender_no: Mapped[str | None] = mapped_column(
-        String(32), unique=True, index=True, nullable=True, comment="招标编号 ZB...（发布时发放，draft 为空）"
+        String(32), unique=True, nullable=True, comment="招标编号 ZB...（发布时发放，draft 为空）"
     )
     name: Mapped[str] = mapped_column(String(255), index=True, comment="项目名称")
     request_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联采购申请")

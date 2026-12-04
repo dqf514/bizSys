@@ -20,6 +20,7 @@ from app.core.db import get_db
 from app.core.deps import require_any_perm, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.core.upload import max_upload_bytes, read_upload_limited
 from app.modules.approval import service as approval_svc
 from app.modules.auth.models import User
 from app.modules.contract import schemas as S
@@ -448,11 +449,9 @@ def upload_attachment(
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext not in settings.upload_ext_set:
         raise BizException(R.GENERIC_PARAM, f"不支持的文件类型：{ext or '无扩展名'}")
-    data = file.file.read()
+    data = read_upload_limited(file, max_upload_bytes())
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
-    if len(data) > settings.upload_max_mb * 1024 * 1024:
-        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
     rel = Path("contract") / f"{uuid.uuid4().hex}"
     dest = Path(settings.upload_dir) / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -560,11 +559,9 @@ def ai_parse_contract(
 ):
     """上传合同文件 → AI 抽取字段草稿（不落库，前端人工确认后走正常创建/更新）。"""
     filename = file.filename or ""
-    data = file.file.read()
+    data = read_upload_limited(file, max_upload_bytes())
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
-    if len(data) > settings.upload_max_mb * 1024 * 1024:
-        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
     result = svc.ai_parse_contract(db, current, filename, data)
     audit(db, user_id=current.id, module="contract", action="contract_ai_parse",
           detail={"file": filename})
@@ -596,7 +593,7 @@ def ai_risk_review(
     filename, data = "", b""
     if file is not None and file.filename:
         filename = file.filename
-        data = file.file.read()
+        data = read_upload_limited(file, max_upload_bytes())
     elif attachment_id:
         a = db.get(ContractAttachment, attachment_id)
         if not a or a.deleted:

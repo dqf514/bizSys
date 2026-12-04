@@ -16,10 +16,12 @@ from app.core.db import get_db
 from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.core.upload import max_upload_bytes, read_upload_limited
 from app.modules.admin.models import Notify
 from app.modules.approval import registry
 from app.modules.approval import service as approval_svc
 from app.modules.auth.models import User
+from app.modules.finance import flow_handlers
 from app.modules.finance import schemas as S
 from app.modules.finance import service as svc
 from app.modules.finance.models import Invoice, Payment, Settlement, SettlementConfirmRecord
@@ -29,6 +31,36 @@ from app.services.excel import export_xlsx_styled, now_filename
 from app.services.numbering import next_no
 
 router = APIRouter(prefix="/finance", tags=["finance"], route_class=EnvelopeRoute)
+
+
+def _assert_payment_within_settlement(
+    db: Session, s: Settlement, amount, exclude_payment_id: int | None = None
+) -> None:
+    """P1-39：回款累计上限守卫。
+
+    旧实现只有 ``s.status != "invoiced"`` 一道校验，``body.amount`` 直接落库 ——
+    可对同一结算单登记任意多笔回款、累计远超结算金额仍被确认；结算单已 ``paid`` 后，
+    先前遗留的 draft 回款仍可 submit→confirmed 继续累加。
+
+    口径：**已确认 + 在途（draft/approving）+ 本次 ≤ 结算金额**。
+    在途也计入，是为了堵住「先登记一堆草稿、再逐个提交」的分批绕过。
+    """
+    confirmed = flow_handlers.confirmed_paid_total(db, s.id)
+    stmt = select(func.coalesce(func.sum(Payment.amount), 0)).where(
+        Payment.settlement_id == s.id,
+        Payment.deleted == 0,
+        Payment.status.in_(("draft", "approving")),
+    )
+    if exclude_payment_id:
+        stmt = stmt.where(Payment.id != exclude_payment_id)
+    pending = Decimal(str(db.scalar(stmt) or 0))
+    total = Decimal(str(confirmed)) + pending + Decimal(str(amount or 0))
+    limit = Decimal(str(s.amount or 0))
+    if total > limit + Decimal("0.005"):
+        raise BizException(
+            R.FINANCE_INVALID_STATE,
+            f"累计回款超过结算金额（已确认 {confirmed} + 在途 {pending} + 本次 {amount} = {total} > 结算 {limit}）",
+        )
 
 STATUS_CN = {
     "approving": "结算审批中",
@@ -317,6 +349,9 @@ def _submit_settlement_flow(db: Session, s: Settlement, t: Task, current: User) 
     """结算单创建即发起结算审批；未绑定 settlement 定义时直通（pending + 任务 settled）。"""
     definition = approval_svc.resolve_definition(db, "settlement")
     if not definition:
+        # 遗留 A：人工直通分支必须受流程总开关约束 —— 开关启用（默认）时不允许绕过审批。
+        # 注意：守卫放在**直通分支**上而不是函数开头，否则「提交审批」本身会被 70005 打死。
+        registry.require_manual(db, "settlement")
         s.status = "pending"
         s.version += 1
         s.update_time = datetime.now()
@@ -526,6 +561,26 @@ def apply_invoice(
         raise BizException(R.FINANCE_INVALID_STATE, f"状态「{s.status}」不允许申请开票")
     if s.confirm_status != "confirmed":
         raise BizException(R.FINANCE_INVALID_STATE, "结算单未经客户确认，不能申请开票")
+    # P1-40：原先无直通分支 —— 管理员停用/删除 invoice_apply 定义后 engine.start 抛 404，
+    # 结算单永久卡 pending（既不能开票也不能回款）。比照 _submit_settlement_flow 补直通。
+    definition = approval_svc.latest_enabled_definition(db, "invoice_apply")
+    if not definition:
+        # 遗留 A：直通分支受流程总开关约束（开关启用时不允许绕过审批）
+        registry.require_manual(db, "invoice")
+        s.status = "invoiced"
+        s.version += 1
+        s.update_time = datetime.now()
+        audit(
+            db,
+            user_id=current.id,
+            module="finance",
+            action="invoice_apply",
+            biz_type="settlement",
+            biz_id=sid,
+            detail={"instanceId": 0, "passThrough": True, "comment": body.comment if body else ""},
+        )
+        db.commit()
+        return _settlement_out(s, _user_names(db, {s.create_by, s.confirm_by}))
     inst = approval_svc.start(
         db,
         biz_type="invoice",
@@ -683,7 +738,13 @@ def ai_ocr_invoice(
     i = db.get(Invoice, iid)
     if not i or i.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
-    data = ai_invoice_ocr.ai_ocr_invoice(db, current, i, file.filename or "", file.file.read())
+    data = ai_invoice_ocr.ai_ocr_invoice(
+        db,
+        current,
+        i,
+        file.filename or "",
+        read_upload_limited(file, max_upload_bytes()),
+    )
     audit(db, user_id=current.id, module="finance", action="invoice_ai_ocr", biz_type="invoice", biz_id=iid)
     db.commit()
     return data
@@ -775,6 +836,8 @@ def create_payment(
     s = _load_settlement(db, body.settlement_id, lock=True)  # 锁结算单行：累计到账判断串行化
     if s.status != "invoiced":
         raise BizException(R.FINANCE_INVALID_STATE, f"结算单状态「{s.status}」不允许到账登记（需已开票）")
+    # P1-39：行锁已拿到，这里补上真正的累计上限校验
+    _assert_payment_within_settlement(db, s, body.amount)
     p = Payment(
         payment_no=next_no(db, "payment"),
         settlement_id=s.id,
@@ -807,7 +870,10 @@ def submit_payment(
     p = db.get(Payment, pid, with_for_update=True)
     if not p or p.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
-    s = db.get(Settlement, p.settlement_id)
+    s = db.get(Settlement, p.settlement_id, with_for_update=True)
+    # P1-39：提交时复检（持结算单行锁）—— 结算单已 paid 后，先前遗留的 draft 回款不允许再提交累加
+    if s is not None and not s.deleted:
+        _assert_payment_within_settlement(db, s, p.amount, exclude_payment_id=p.id)
     instance, _row = registry.submit_flow(
         db,
         "payment",

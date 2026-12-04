@@ -221,8 +221,14 @@ def position_name_of(db: Session, position_id: int | None) -> str:
     return p.name if p else ""
 
 
+# P1-41：入职单**一律不允许**授出的角色。持 `hr:employment:create` 的人原本可以在
+# 入职单里指定任意角色 id，审批生效后即产出超管账号（`require_perm` 对 super 全绕过）。
+# 需要开通管理类角色的，走「系统管理 → 用户授权」，由有权限的人显式操作。
+ONBOARD_FORBIDDEN_ROLE_CODES = frozenset({"super", "admin", "hr_manager", "security_officer"})
+
+
 def _role_ids(db: Session, raw: str) -> list[int]:
-    """解析入职单上的角色 id 串（逗号分隔）。"""
+    """解析入职单上的角色 id 串（逗号分隔）并做提权校验。"""
     out_ids: list[int] = []
     for part in (raw or "").split(","):
         part = part.strip()
@@ -230,6 +236,20 @@ def _role_ids(db: Session, raw: str) -> list[int]:
             rid = int(part)
             if rid not in out_ids:
                 out_ids.append(rid)
+    if not out_ids:
+        return []
+    rows = db.execute(select(Role.id, Role.code).where(Role.id.in_(out_ids), Role.deleted == 0)).all()
+    found = {int(i): (code or "") for i, code in rows}
+    missing = sorted(set(out_ids) - set(found))
+    if missing:
+        raise BizException(R.GENERIC_PARAM, f"入职单指定的角色不存在或已删除：{missing}")
+    blocked = sorted({found[i] for i in out_ids if found[i] in ONBOARD_FORBIDDEN_ROLE_CODES})
+    if blocked:
+        raise BizException(
+            R.AUTH_FORBIDDEN,
+            f"入职单不允许授予管理类角色：{blocked}（如需开通请走系统管理 → 用户授权）",
+            http_status=403,
+        )
     return out_ids
 
 
@@ -240,10 +260,42 @@ def _default_role_ids(db: Session, position_type: str) -> list[int]:
     return [role.id] if role else []
 
 
-def _generate_password() -> str:
-    """生成初始密码（HR 未填时兜底；只在生效响应里返回一次）。"""
-    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
-    return "B" + "".join(secrets.choice(alphabet) for _ in range(9)) + "@"
+def _generate_password(username: str = "") -> str:
+    """生成初始密码（HR 未填时兜底；只在生效响应里返回一次）。
+
+    **必须通过 `auth/service.py::validate_password_strength`**（≥10 位、四类字符各一、
+    不命中弱口令表、不得包含登录名）。旧实现是 `"B" + 9 位随机(大写+小写+数字混池) + "@"`：
+    长度够、有大写和符号，但**数字与小写是概率性的**（9 位随机可能一个数字都没有），
+    而入职生效会拿它直接建账号 —— 口令过不了新校验就会让整个「生效」动作抛错，
+    人事单据卡在 approved 态。
+
+    做法：四类各取一字符保证齐全 + 其余随机 → 洗牌 → 跑一遍真实校验，不通过就重抽
+    （最多 50 次，覆盖「随机串里恰好含有登录名」这种小概率情况）。
+    """
+    from app.modules.auth.service import validate_password_strength
+
+    upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    lower = "abcdefghijkmnopqrstuvwxyz"
+    digit = "23456789"
+    symbol = "!@#$%^&*-_=+?"
+    pool = upper + lower + digit + symbol
+    rng = secrets.SystemRandom()
+    for _ in range(50):
+        chars = [
+            secrets.choice(upper),
+            secrets.choice(lower),
+            secrets.choice(digit),
+            secrets.choice(symbol),
+        ]
+        chars += [secrets.choice(pool) for _ in range(8)]
+        rng.shuffle(chars)
+        pwd = "".join(chars)
+        try:
+            validate_password_strength(pwd, username)
+        except BizException:
+            continue
+        return pwd
+    raise BizException(R.GENERIC_PARAM, "无法生成符合强度要求的初始密码，请重试")
 
 
 # ---------------- 生效副作用 ----------------
@@ -339,8 +391,15 @@ def _effect_onboard(
         password = decrypt_account_password(row.account_password)
         generated = False
         if not password:
-            password = _generate_password()
+            password = _generate_password(username)
             generated = True
+        else:
+            # HR 在入职单里**手填**的密码也必须过强度校验 —— 否则 `create_user_account`
+            # 之后管理员改密会拦，但入职时这条路径完全绕过，可以设成 `123456`。
+            # 生成密码已在 `_generate_password` 里校验过，这里只查手填的。
+            from app.modules.auth.service import validate_password_strength
+
+            validate_password_strength(password, username)
         role_ids = _role_ids(db, row.account_roles)
         if not role_ids:
             pos = db.get(HrPosition, position_id) if position_id else None

@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -53,6 +53,15 @@ def _user_or_404(db: Session, user_id: int) -> User:
     u = db.scalar(select(User).where(User.id == user_id, User.deleted == 0))
     if not u or u.status != "enabled":
         raise BizException(R.GENERIC_NOT_FOUND, f"用户不存在或已停用：{user_id}")
+
+
+def _with_q(params, q: str):
+    """把旧参数名 `keyword` 归一成 `q`（返回新的 QueryParams，不改原对象）。"""
+    from starlette.datastructures import QueryParams
+
+    items = [(k, v) for k, v in params.multi_items() if k != "q"]
+    items.append(("q", q))
+    return QueryParams(items)
     return u
 
 
@@ -255,6 +264,7 @@ def apply(body: S.ApplyIn, current: User = Depends(require_perm("oa:apply")), db
 
 @router.get("/instances/my")
 def my_instances(
+    request: Request,
     status: str = Query(""),
     q: str = Query("", max_length=64),
     sort: str = Query("", max_length=50),
@@ -263,7 +273,10 @@ def my_instances(
     current: User = Depends(require_perm("oa:my")),
     db: Session = Depends(get_db),
 ):
-    return svc.my_instances(db, current, PageParams(page=page, size=size), status=status, sort=sort, q=q)
+    return svc.my_instances(
+        db, current, PageParams(page=page, size=size), status=status, sort=sort, q=q,
+        query_params=request.query_params,
+    )
 
 
 @router.get("/instances/my/counts")
@@ -524,8 +537,10 @@ def admin_stats(current: User = Depends(require_perm("oa:admin:stats")), db: Ses
 
 @router.get("/admin/instances")
 def admin_instances(
+    request: Request,
     status: str = Query(""),
-    keyword: str = Query(""),
+    q: str = Query("", max_length=64),
+    keyword: str = Query("", max_length=64, description="已废弃：等价于 q"),
     stuck_days: int = Query(0, ge=0, alias="stuckDays"),
     sort: str = Query("", max_length=50),
     page: int = Query(1, ge=1, le=PAGE_MAX),
@@ -533,8 +548,22 @@ def admin_instances(
     current: User = Depends(require_perm("oa:admin:handle")),
     db: Session = Depends(get_db),
 ):
+    """管理端单据列表。
+
+    参数名统一为 `q`（P2）；旧名 `keyword` 仍兼容 —— 若只传了 `keyword`，把它写回
+    query_params 再交给 `apply_list_filters`。
+    """
+    params = request.query_params
+    if keyword and not q:
+        params = _with_q(params, keyword)
     return svc.admin_instances(
-        db, PageParams(page=page, size=size), status=status, keyword=keyword, stuck_days=stuck_days, sort=sort
+        db,
+        PageParams(page=page, size=size),
+        status=status,
+        keyword=keyword,
+        stuck_days=stuck_days,
+        sort=sort,
+        query_params=params,
     )
 
 

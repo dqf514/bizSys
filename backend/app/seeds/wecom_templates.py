@@ -1068,16 +1068,20 @@ def import_templates(db: Session, write_packages: bool = False) -> dict:
         flow_code = f"wc_{slug}_approve"
         meta = tpl["meta"]
         try:
-            stats = _import_one(
-                db, ctx, tpl, slug, form_key, flow_code, key_by_template, report
-            )
+            # **SAVEPOINT**：单模板失败只能回滚它自己。
+            # 旧实现是裸 `db.rollback()` —— 会把本次已成功导入的第 1..N-1 个模板一起
+            # 回滚掉，随后 `main()` 提交剩余部分并照常打印 "seed ok"，
+            # 结果是**静默半成品**（39 个模板里少了几个，但没人知道）。
+            with db.begin_nested():
+                stats = _import_one(
+                    db, ctx, tpl, slug, form_key, flow_code, key_by_template, report
+                )
             report["forms"] += 1
             report["definitions"] += 1
             for k in ("nodes", "branches", "conditions"):
                 report[k] += stats[k]
         except Exception as exc:  # noqa: BLE001 - 单个模板失败不影响其余
             report["errors"].append(f"{meta.get('name', slug)}：{exc}")
-            db.rollback()
 
     db.flush()
 

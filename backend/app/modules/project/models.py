@@ -32,8 +32,8 @@ class Project(BaseModel):
     manager_name: Mapped[str] = mapped_column(String(64), default="")
     dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     dept_name: Mapped[str] = mapped_column(String(64), default="")
-    start_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="计划开始")
-    end_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="计划完成")
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True, comment="计划开始")
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True, comment="计划完成")
     status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
     flow_instance_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="立项审批实例 approval_instance.id"

@@ -16,6 +16,7 @@ from app.core.db import get_db
 from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.core.upload import max_upload_bytes, read_upload_limited
 from app.modules.auth.models import User
 from app.modules.contract.models import Contract
 from app.modules.hr import authorization as hr_auth
@@ -779,7 +780,11 @@ def ai_ocr_sample(
     """样品标签拍照识别：返回字段草稿（不落库，人工确认后随任务/样品保存）。"""
     from app.modules.task import ai_sample_ocr
 
-    return ai_sample_ocr.ai_ocr_sample(db, current, file.filename or "", file.file.read())
+    from app.core.upload import read_upload_limited
+
+    return ai_sample_ocr.ai_ocr_sample(
+        db, current, file.filename or "", read_upload_limited(file, max_upload_bytes())
+    )
 
 
 @router.put("/samples/{sid}")
@@ -938,8 +943,21 @@ def list_progress(
     _: User = Depends(require_perm("task:list")),
     db: Session = Depends(get_db),
 ):
+    """任务进度日志。
+
+    **P2 统一分页形状**：旧实现直接返回**裸 list** —— 全站唯一一处不符合
+    `{items, total, page, size}` 契约的列表端点（`ResponsiveTable` 的分页条 /
+    `page_result` 都按这个形状写）。这里包一层；仍然一次返回全部（进度日志条数有限，
+    不引入分页参数，避免再多一套前端状态）。
+
+    ⚠️ 前端 `api/ai.ts::listTaskProgress` 的返回类型是 `TaskProgressLogItem[]`，
+    需要改成取 `.items`（见报告「需要清单外文件改动」）。
+    """
+    from app.common.pagination import page_result
+
     _load(db, tid)
-    return svc.list_progress(db, tid)
+    items = svc.list_progress(db, tid)
+    return page_result(items, len(items), 1, len(items))
 
 
 @router.post("/tasks/{tid}/progress/ai-image")
@@ -962,11 +980,9 @@ def ai_progress_image(
 
     if ext not in ai_svc.IMAGE_EXTS:
         raise BizException(R.GENERIC_PARAM, f"进度照片仅支持图片格式（{'/'.join(sorted(ai_svc.IMAGE_EXTS))}）")
-    data = file.file.read()
+    data = read_upload_limited(file, max_upload_bytes())
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
-    if len(data) > settings.upload_max_mb * 1024 * 1024:
-        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
     rel = Path("task_progress") / f"{uuid.uuid4().hex}.{ext}"
     dest = Path(settings.upload_dir) / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1007,7 +1023,12 @@ def progress_image(
     _: User = Depends(require_perm("task:list")),
     db: Session = Depends(get_db),
 ):
-    """进度照片查看（按日志行鉴权，避免路径遍历）。"""
+    """进度照片查看（按日志行鉴权 + 路径白名单 + upload_dir 边界校验）。
+
+    三重防护：① 只认服务端生成形式的相对路径（svc.normalize_progress_image_path）；
+    ② resolve 后必须仍在 upload_dir 内（防符号链接 / 相对段逃逸）；
+    ③ 存量脏数据（历史 image_path 已被写入非法值）一律 404，不回落到直出。
+    """
     from pathlib import Path
 
     from fastapi.responses import FileResponse
@@ -1018,7 +1039,16 @@ def progress_image(
     row = db.get(TaskProgressLog, log_id)
     if not row or row.deleted or not row.image_path:
         raise BizException(R.GENERIC_NOT_FOUND)
-    dest = Path(settings.upload_dir) / row.image_path
-    if not dest.exists():
+    try:
+        rel = svc.normalize_progress_image_path(row.image_path)
+    except BizException:
+        raise BizException(R.GENERIC_NOT_FOUND) from None
+    if not rel:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    root = Path(settings.upload_dir).resolve()
+    dest = (root / rel).resolve()
+    if not dest.is_relative_to(root):
+        raise BizException(R.GENERIC_NOT_FOUND)
+    if not dest.is_file():
         raise BizException(R.GENERIC_NOT_FOUND, "文件已丢失")
     return FileResponse(dest)

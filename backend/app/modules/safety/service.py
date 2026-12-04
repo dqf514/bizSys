@@ -243,6 +243,14 @@ def verify_hazard(db: Session, hazard: SafetyHazard, verify_result: str, passed:
     """隐患验证：通过 → 已关闭；不通过 → 退回整改中。"""
     if hazard.status == "closed":
         raise BizException(R.SAFETY_INVALID_STATE, "隐患已关闭，不能重复验证")
+    # P1-45①：旧实现只拦 closed，允许 open / rectifying 直接验证通过 ——
+    # 隐患无需整改即可关闭，`close_inspection` 的「关联隐患全关闭」闸门随之被绕过。
+    # 状态机：open → rectify → rectifying → rectify → verified → verify(pass) → closed
+    if hazard.status != "verified":
+        raise BizException(
+            R.SAFETY_INVALID_STATE,
+            f"隐患状态「{hazard.status}」不允许验证（须先整改并进入「待验证」）",
+        )
     now = datetime.now()
     hazard.verify_result = (verify_result or "").strip()
     hazard.verify_by_name = (user.name or user.username) if user is not None else ""

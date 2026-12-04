@@ -130,7 +130,10 @@ class ProgressIn(CamelModel):
 
     percent: int = Field(..., ge=0, le=100)
     note: str = Field("", max_length=2000)
-    image_path: str = Field("", max_length=255)
+    # 进度照片只允许服务端生成的形式：task_progress/<uuid4hex>.<ext>。
+    # 留空表示无照片。不加这条白名单时，image_path 会被原样落库，
+    # 再由 GET /task/progress-images/{id} 拼到 upload_dir 后直出 → 任意文件读取。
+    image_path: str = Field("", max_length=255, pattern=r"^(task_progress[\\/][0-9a-f]{32}\.[A-Za-z0-9]{1,8})?$")
     source: str = Field("manual", pattern="^(ai|manual)$")
 
 

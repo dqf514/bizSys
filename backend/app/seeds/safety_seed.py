@@ -19,15 +19,25 @@ from app.modules.safety.models import SafetyHazard, SafetyInspection, SafetyInsp
 
 
 def _plan(db: Session, plan_no: str) -> SafetyInspectionPlan | None:
-    return db.scalar(select(SafetyInspectionPlan).where(SafetyInspectionPlan.plan_no == plan_no))
+    # **必须带 `deleted == 0`**：演示数据被软删后重跑种子，旧实现会命中已删行并「跳过重建」
+    # → 页面永远是空的，且看不出原因。
+    return db.scalar(
+        select(SafetyInspectionPlan).where(
+            SafetyInspectionPlan.plan_no == plan_no, SafetyInspectionPlan.deleted == 0
+        )
+    )
 
 
 def _inspection(db: Session, record_no: str) -> SafetyInspection | None:
-    return db.scalar(select(SafetyInspection).where(SafetyInspection.record_no == record_no))
+    return db.scalar(
+        select(SafetyInspection).where(SafetyInspection.record_no == record_no, SafetyInspection.deleted == 0)
+    )
 
 
 def _hazard(db: Session, hazard_no: str) -> SafetyHazard | None:
-    return db.scalar(select(SafetyHazard).where(SafetyHazard.hazard_no == hazard_no))
+    return db.scalar(
+        select(SafetyHazard).where(SafetyHazard.hazard_no == hazard_no, SafetyHazard.deleted == 0)
+    )
 
 
 def import_safety(db: Session) -> dict[str, int]:

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Form, Query, Request, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from app.core import ratelimit
 from app.core import response as R
 from app.core.client_ip import client_ip
 from app.core.db import get_db
@@ -47,20 +48,54 @@ router = APIRouter(prefix="/portal", tags=["portal"], route_class=EnvelopeRoute)
 
 
 @router.post("/auth/register", status_code=201)
-def register(body: PortalRegisterIn, request: Request, db: Session = Depends(get_db)):
+def register(
+    body: PortalRegisterIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(ratelimit.limit_by_ip("portal_register", limit=5, window_sec=600)),
+):
+    """合作方自助注册。
+
+    **限流（P1-7）**：历史实现无验证码、无流控 —— 脚本可以无限刷账号（每次一个
+    `partner_user` 行 + 审核待办）。按真实客户端 IP 限制 5 次 / 10 分钟。
+
+    **口令强度（P1-10）**：注册口令此前只有 pydantic 的 min_length=8，与内部账号
+    口径不一致；这里统一走 `validate_password_strength`。
+    """
+    from app.modules.auth.service import validate_password_strength
+
+    validate_password_strength(body.password, body.username)
     ip = client_ip(request)
     return svc.register(db, body, ip)
 
 
 @router.post("/auth/login")
-def login(body: PortalLoginIn, request: Request, db: Session = Depends(get_db)):
+def login(
+    body: PortalLoginIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(ratelimit.limit_by_ip("portal_login", limit=10, window_sec=60)),
+):
+    """门户登录。
+
+    **限流（P1-7）**：`portal/service.py::login` 只按 username 计失败次数，攻击者
+    换 IP（或换账号）即可绕过；且门户登录**没有图形验证码**。这里补 IP 维闸门
+    （10 次 / 分钟）。真正的修复是给门户登录也加图形验证码 —— 需要
+    `portal/schemas.py::PortalLoginIn` + `portal/service.py` + 前端登录页同步改动，
+    不在本批次文件清单内（见报告）。
+    """
     ip = client_ip(request)
     ua = request.headers.get("user-agent", "")
     return svc.login(db, body.username, body.password, ip, ua)
 
 
 @router.post("/auth/refresh")
-def refresh(body: PortalRefreshIn, request: Request, db: Session = Depends(get_db)):
+def refresh(
+    body: PortalRefreshIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(ratelimit.limit_by_ip("portal_refresh", limit=30, window_sec=60)),
+):
     """刷新门户 access token（refresh token 一次性轮换）。"""
     ip = client_ip(request)
     return svc.refresh(db, body.refresh_token, ip)
@@ -119,12 +154,18 @@ def change_password(
     partner: PartnerUser = Depends(get_current_partner),
     db: Session = Depends(get_db),
 ):
-    """修改本账号密码（需校验原密码）。"""
+    """修改本账号密码（需校验原密码 + 统一口令强度校验）。"""
     from app.common.audit import record as audit
     from app.core.security import hash_password, verify_password
+    from app.modules.auth.service import validate_password_strength
 
     if not verify_password(body.old_password or "", partner.password_hash):
         raise BizException(R.AUTH_OLD_PASSWORD_WRONG)
+    # **P1-10**：历史实现连长度都不校验（`PortalPasswordIn.new_password` 的
+    # min_length=8 只在 pydantic 层生效，且没有复杂度 / 弱口令 / 不得含登录名约束）。
+    validate_password_strength(body.new_password, partner.username)
+    if body.new_password == (body.old_password or ""):
+        raise BizException(R.GENERIC_PARAM, "新密码不能与旧密码相同")
     partner.password_hash = hash_password(body.new_password)
     partner.update_time = datetime.now()
     audit(db, user_id=None, module="portal", action="portal_password_change",

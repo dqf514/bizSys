@@ -62,16 +62,23 @@ def _check_owner(t: HrTimesheet, current: User) -> None:
         raise BizException(R.AUTH_FORBIDDEN, "仅本人可操作工时记录", http_status=403)
 
 
-def _fillable_task(db: Session, task_id: int) -> Task:
+def fillable_task(db: Session, task_id: int) -> Task:
+    """任务是否可填报（进行中 + 已关联合同）。**公开**：`hr/ai_prefill.py` 跨文件复用。"""
     t = db.get(Task, task_id)
     if not t or t.deleted or t.status != FILLABLE_STATUS or not t.contract_id:
         raise BizException(R.HR_TASK_NOT_FILLABLE)
     return t
 
 
-def _check_date(work_date: date) -> None:
+def check_date(work_date: date) -> None:
+    """不允许填报未来日期。**公开**：`hr/ai_prefill.py` 跨文件复用。"""
     if work_date > date.today():
         raise BizException(R.HR_FUTURE_DATE)
+
+
+# 历史私有别名（保留，避免清单外的调用点 / 测试断掉）
+_fillable_task = fillable_task
+_check_date = check_date
 
 
 def _check_dup(db: Session, user_id: int, work_date: date, task_id: int, exclude_id: int = 0) -> None:
@@ -104,6 +111,12 @@ def _apply(t: HrTimesheet, body: TimesheetIn, task: Task) -> None:
 
 
 def create(db: Session, current: User, body: TimesheetIn) -> HrTimesheet:
+    """新建工时 —— **只落库，不发起审批**。
+
+    历史上这里会执行 `body.submit`（保存即提交）。那是越权路径：`hr:timesheet:create`
+    单独就能把工时推进审批，绕过 `hr:timesheet:submit` 权限点。提交现在**只有**
+    `POST /hr/timesheets/{tid}/submit` 一个入口。
+    """
     _check_date(body.work_date)
     task = _fillable_task(db, body.task_id)
     _check_dup(db, current.id, body.work_date, body.task_id)
@@ -112,12 +125,11 @@ def create(db: Session, current: User, body: TimesheetIn) -> HrTimesheet:
     t.create_by = current.id
     db.add(t)
     db.flush()
-    if body.submit:
-        submit(db, current, t.id)  # 提交即走审批（F5）
     return t
 
 
 def update(db: Session, current: User, tid: int, body: TimesheetIn) -> HrTimesheet:
+    """编辑工时 —— **只落库，不发起审批**（提交走 `/submit` 端点，见 `create`）。"""
     t = _load(db, tid)
     _check_owner(t, current)
     if t.status not in ("draft", "rejected"):
@@ -128,8 +140,6 @@ def update(db: Session, current: User, tid: int, body: TimesheetIn) -> HrTimeshe
     _apply(t, body, task)
     t.update_by = current.id
     db.flush()
-    if body.submit:
-        submit(db, current, t.id)  # 提交即走审批（F5）
     return t
 
 

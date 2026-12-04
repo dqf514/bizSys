@@ -2,7 +2,18 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import (
+    BigInteger,
+    Computed,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.common.models import BaseModel
@@ -12,6 +23,11 @@ class Task(BaseModel):
     """状态机：draft → in_progress → finished → settled；流程态 approving/rejected；终态 stopped。"""
 
     __tablename__ = "task_task"
+    __table_args__ = (
+        # 任务列表的高频组合：按负责人 / 客户 + 状态过滤，`deleted` 放末位
+        Index("ix_task_task_owner_status", "owner_id", "status", "deleted"),
+        Index("ix_task_task_customer_status", "customer_id", "status", "create_time"),
+    )
 
     task_no: Mapped[str | None] = mapped_column(
         String(32), unique=True, index=True, nullable=True, comment="任务编号 RW...（提交审批时发放，草稿不占号）"
@@ -70,6 +86,11 @@ class TaskProcess(BaseModel):
     """
 
     __tablename__ = "task_process"
+    __table_args__ = (
+        # 并发兜底：同一任务同时只能一道工序 running（60020 口径）。
+        # 服务层 `extension.py::start_process` 已加 task_task 行锁，这是 DB 层最后一道闸门。
+        Index("uq_task_process_running", "running_key", unique=True),
+    )
 
     task_id: Mapped[int] = mapped_column(ForeignKey("task_task.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=1, comment="工序序号")
@@ -88,6 +109,12 @@ class TaskProcess(BaseModel):
     dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     dept_name: Mapped[str] = mapped_column(String(64), default="")
     remark: Mapped[str] = mapped_column(String(500), default="")
+    # 生成列（迁移 nk2b3c4d5e6）：running 且未删时为 task_id，否则 NULL
+    running_key: Mapped[int | None] = mapped_column(
+        BigInteger,
+        Computed("IF(status='running' AND deleted=0, task_id, NULL)", persisted=True),
+        nullable=True,
+    )
 
 
 class TaskAssignment(BaseModel):

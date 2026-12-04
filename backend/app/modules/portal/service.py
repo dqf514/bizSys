@@ -16,6 +16,7 @@ from app.core import response as R
 from app.core.config import settings
 from app.core.exceptions import BizException
 from app.core.redis import get_redis
+from app.core.upload import max_upload_bytes, read_upload_limited
 from app.core.security import (
     create_portal_refresh_token,
     create_portal_token,
@@ -399,7 +400,7 @@ def register_tender(
         raise BizException(R.GENERIC_PARAM, "已报名，请勿重复提交")
     path, name = ("", "")
     if file is not None:
-        path, name = save_upload(file.filename or "", file.file.read())
+        path, name = save_upload(file.filename or "", read_upload_limited(file, max_upload_bytes()))
     r = TenderRegistration(
         tender_id=t.id,
         partner_user_id=partner.id,
@@ -449,7 +450,7 @@ def submit_bid(
         raise BizException(R.GENERIC_PARAM, "报价必须大于 0")
     path, name = ("", "")
     if file is not None:
-        path, name = save_upload(file.filename or "", file.file.read())
+        path, name = save_upload(file.filename or "", read_upload_limited(file, max_upload_bytes()))
     bid = _my_bid(db, t.id, partner.id)
     if bid:
         bid.price = price
