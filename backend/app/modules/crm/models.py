@@ -4,8 +4,50 @@ from datetime import date, datetime
 
 from sqlalchemy import BigInteger, Date, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 from app.common.models import BaseModel
+from app.core.crypto import decrypt_text_domain, encrypt_text_domain
+
+
+class EncryptedIdNo(TypeDecorator):
+    """证件号列 —— **落库 AES-GCM 密文，读出来是明文**（P1-3）。
+
+    为什么用 `TypeDecorator` 而不是「在每个 router 里手动加解密」：
+
+    - `crm_partner_staff.id_no` / `vis_visit.id_no` / `vis_nda.id_no` / `vis_blacklist.id_no`
+      的**写入点分散在多个模块**（`crm/staff_service.py`、`portal/selfservice.py`、
+      `portal/visit_service.py`、`visitor/router.py` …），逐点改必然漏；
+    - 用了 TypeDecorator 后，Python 侧属性值**始终是明文**，所有既有逻辑
+      （黑名单命中比对 `row.id_no == id_no`、NDA 签名载荷 `nda_sign_payload`）
+      **一行都不用改**；只有 SQL 层看到的是密文；
+    - `decrypt_text_domain` 对非 `enc:` 前缀按明文兼容返回 → **存量明文行无需
+      数据迁移即可继续读**，新写入一律加密。
+
+    两个代价（都已写进报告的「需要的迁移」）：
+
+    1. 密文比明文长（`enc:` + base64(nonce12 + ct + tag16)），列宽必须从
+       `VARCHAR(64)` 扩到 `VARCHAR(255)`，否则 INSERT 直接报 Data too long；
+    2. 密文随机 nonce → **不可 SQL 比对 / 不可 LIKE 模糊搜索**，
+       `search_cols` 里的 `id_no` 必须去掉（已在本批次各 router 内处理）。
+    """
+
+    impl = String(255)
+    cache_ok = True
+
+    #: 域分隔标识（子类覆盖）。`crm-*` / `vis-*` 前缀归入 `PII_KEY` 根密钥。
+    domain: str = ""
+
+    def process_bind_param(self, value, dialect):
+        v = (value or "").strip()
+        return encrypt_text_domain(self.domain, v) if v else ""
+
+    def process_result_value(self, value, dialect):
+        return decrypt_text_domain(self.domain, value) if value else ""
+
+
+class PartnerStaffIdNo(EncryptedIdNo):
+    domain = "crm-partner-staff-idno"
 
 
 class Customer(BaseModel):
@@ -82,7 +124,9 @@ class PartnerStaff(BaseModel):
     customer_name: Mapped[str] = mapped_column(String(128), default="", index=True)
     name: Mapped[str] = mapped_column(String(64), index=True, comment="姓名")
     gender: Mapped[str] = mapped_column(String(8), default="", comment="male/female")
-    id_no: Mapped[str] = mapped_column(String(64), default="", comment="证件号（一人一号，通行凭证依据）")
+    id_no: Mapped[str] = mapped_column(
+        PartnerStaffIdNo(), default="", comment="证件号（AES-GCM 密文，域 crm-partner-staff-idno；出参掩码）"
+    )
     position: Mapped[str] = mapped_column(String(64), default="", comment="职务")
     phone: Mapped[str] = mapped_column(String(32), default="", index=True)
     email: Mapped[str] = mapped_column(String(128), default="")

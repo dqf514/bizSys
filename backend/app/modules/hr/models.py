@@ -216,6 +216,12 @@ class HrEmployee(BaseModel):
     user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联账号 sys_user.id")
     name: Mapped[str] = mapped_column(String(64), index=True, comment="姓名")
     id_no: Mapped[str] = mapped_column(String(255), default="", comment="证件号（AES-GCM 密文 enc: 前缀）")
+    # 证件号盲索引（HMAC-SHA256，域 hr-employee-idno-index）。
+    # `id_no` 是随机 nonce 密文，无法 SQL 比对，唯一性只能解密后逐条比对 ——
+    # 那意味着每次建档/改档都把全库身份证号解密进内存（O(n) + 明文常驻进程）。
+    # 本列让唯一性校验变成一条 SQL。**故意不建唯一索引**：软删行仍留在表里，
+    # 唯一索引会撞键；唯一性由 `hr/employee.py::check_employee_conflicts` 保证。
+    id_no_hash: Mapped[str] = mapped_column(String(64), default="", index=True, comment="证件号 HMAC 盲索引")
     id_type: Mapped[str] = mapped_column(
         String(16), default="id_card", comment="证件类型 id_card身份证/passport护照/other其他"
     )

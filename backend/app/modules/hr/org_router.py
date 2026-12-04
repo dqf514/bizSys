@@ -181,7 +181,8 @@ def list_positions(
         default_sort=("id", "desc"),
     )
     rows = db.scalars(stmt).all()
-    return page_result([_position_out(db, p) for p in rows], total, page, size)
+    # 批量版：每行 4 次查询 → 一次 IN 预取（`position_out` 单条版只留给详情/写路径）
+    return page_result(org_svc.position_out_batch(db, rows), total, page, size)
 
 
 @router.get("/org/positions/counts")
@@ -210,7 +211,7 @@ def export_positions(
     """岗位导出（与列表同一套过滤口径）。"""
     stmt, _ = _all_query(request, db)
     rows = list(db.scalars(stmt).all())
-    items = [_position_out(db, p) for p in rows]
+    items = org_svc.position_out_batch(db, rows)
     payload = export_xlsx_styled(items, POSITION_EXPORT_COLS, "hr_positions")
     record(
         db,

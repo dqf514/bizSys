@@ -36,6 +36,42 @@ def _adapter() -> WecomAdapter:
     return ADAPTERS["wecom"]  # type: ignore[return-value]
 
 
+def _assert_redirect_allowed(redirect: str) -> None:
+    """校验 `redirect_uri` 的 host 在白名单内（防开放重定向）。
+
+    本端点**免鉴权**，而 `redirect_uri` 由调用方任意指定并被原样透传进企微扫码 URL。
+    攻击者可以构造 `?redirect_uri=https://evil.example/steal` 让受害者扫码，
+    企微把 `code` 回跳到攻击者站点 → 换取 userid / 登录态（钓鱼 + 账号接管）。
+
+    白名单来源：`settings.wecom_redirect_allowed_hosts`（逗号分隔的 host 或完整 origin；
+    留空则回落 `settings.portal_base_url` 的 host）。**白名单为空 = 拒绝一切自定义
+    redirect_uri**，只能使用系统设置里的默认回调 URL。
+    """
+    from urllib.parse import urlparse
+
+    from app.core.config import settings
+
+    parsed = urlparse(redirect)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in ("http", "https") or not host:
+        raise BizException(R.GENERIC_PARAM, "redirect_uri 必须是 http(s) 绝对地址")
+
+    allowed: set[str] = set()
+    for item in settings.wecom_redirect_host_list:
+        item = item.strip().lower()
+        if not item:
+            continue
+        # 允许写 host（example.com）或完整 origin（https://example.com）
+        allowed.add(urlparse(item).hostname.lower() if "://" in item else item)
+    if not allowed:
+        raise BizException(
+            R.GENERIC_PARAM,
+            "未配置 redirect_uri 白名单（WECOM_REDIRECT_ALLOWED_HOSTS），仅允许使用系统默认回调地址",
+        )
+    if host not in allowed:
+        raise BizException(R.GENERIC_PARAM, f"redirect_uri 的域名不在白名单内：{host}")
+
+
 @router.get("/qr-url")
 def qr_url(
     redirect_uri: str = Query(default="", max_length=255),
@@ -48,6 +84,9 @@ def qr_url(
     redirect = redirect_uri or settings_svc.get_value(db, settings_svc.KEY_WECOM_CALLBACK)
     if not redirect:
         raise BizException(R.GENERIC_PARAM, "缺少 redirect_uri（且未配置默认回调 URL）")
+    # 只校验**调用方传入**的 redirect_uri；系统设置里的默认回调地址由管理员配置，视为可信。
+    if redirect_uri:
+        _assert_redirect_allowed(redirect)
     state = uuid.uuid4().hex
     get_redis().setex(STATE_KEY.format(state=state), STATE_TTL_SEC, "1")
     url = (

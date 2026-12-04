@@ -22,6 +22,7 @@ from app.modules.auth.models import User
 from app.modules.crm import schemas as S
 from app.modules.crm import staff_service
 from app.modules.crm.models import Customer, PartnerStaff
+from app.modules.hr.employee import mask_id_no
 from app.modules.portal.models import PartnerUser
 from app.modules.portal.selfservice import account_out, review_account, set_account_status
 from app.services.excel import export_xlsx_styled, now_filename
@@ -70,7 +71,8 @@ def _staff_out(s: PartnerStaff, staff_type_labels: dict | None = None) -> dict:
         "customerName": s.customer_name,
         "name": s.name,
         "gender": s.gender,
-        "idNo": s.id_no,
+        # 证件号出参**一律掩码**（P1-3）；明文唯一出口是 GET /partner-staffs/{sid}/id-no
+        "idNo": mask_id_no(s.id_no),
         "position": s.position,
         "phone": s.phone,
         "email": s.email,
@@ -115,7 +117,10 @@ def _filtered_staff(db: Session, request: Request, page: PageParams):
         request.query_params,
         db,
         page,
-        search_cols=["name", "customer_name", "phone", "position", "id_no"],
+        search_cols=["name", "customer_name", "phone", "position"],
+        # **不要**把 id_no 放进 search_cols（P1-3）：列已改为 AES-GCM 密文
+        # （随机 nonce，同一明文两次加密结果不同），SQL LIKE 既匹配不到、也会把
+        # 检索词当明文加密后去比对 —— 恒不命中。证件号查询走明文出口端点。
         filter_cols={"status", "staff_type", "source", "customer_id", "biz_owner_id"},
         range_cols={"plan_visit_date", "create_time"},
         sort_cols={"id", "name", "customer_name", "status", "plan_visit_date", "create_time", "staff_type"},
@@ -166,6 +171,37 @@ def get_partner_staff(
     db: Session = Depends(get_db),
 ):
     return _staff_out(_load_staff(db, sid), _staff_type_labels(db))
+
+
+@router.get("/partner-staffs/{sid}/id-no")
+def get_partner_staff_id_no(
+    sid: int,
+    current: User = Depends(require_perm("crm:staff:idno")),
+    db: Session = Depends(get_db),
+):
+    """证件号明文 —— **唯一出口**，每次访问写 `sys_audit_log`（ALCOA 可归因）。
+
+    口径与 `hr/employee_router.py::get_employee_id_no` 完全一致：独立权限码
+    （`crm:staff:idno`，需在 `seeds/init_data.py::MENU_TREE` 登记）+ `strict=True`
+    审计（审计写失败直接回滚，宁可拒绝服务也不允许「查了没留痕」）。
+    """
+    s = _load_staff(db, sid)
+    plain = s.id_no or ""
+    audit(
+        db,
+        user_id=current.id,
+        module="crm",
+        action="crm_partner_staff_idno_view",
+        biz_type="partner_staff",
+        biz_id=s.id,
+        field_name="id_no",
+        old_value="",
+        new_value=mask_id_no(plain),
+        detail={"name": s.name, "customerName": s.customer_name},
+        strict=True,
+    )
+    db.commit()
+    return {"idNo": plain, "masked": mask_id_no(plain)}
 
 
 @router.post("/partner-staffs", status_code=201)

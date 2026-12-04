@@ -19,8 +19,10 @@
 
 import base64
 import io
+import ipaddress
 import json
 import logging
+import socket
 import time
 from datetime import date
 from urllib.parse import urlparse
@@ -50,6 +52,7 @@ KEY_QUOTA_USER_CALLS = "ai.quota.user_daily_calls"
 KEY_QUOTA_USER_TOKENS = "ai.quota.user_daily_tokens"
 KEY_QUOTA_GLOBAL_TOKENS = "ai.quota.global_daily_tokens"
 KEY_MODEL_PRICES = "ai.model_prices"  # JSON {"<model>": {"input": x, "output": y}} 每千 token 单价
+KEY_AI_BASE_URL_ALLOWLIST = "ai.base_url_allowlist"  # 逗号分隔的域名白名单（空 = 只允许公网地址）
 
 DEFAULT_TIMEOUT = 30
 
@@ -191,27 +194,32 @@ def log_usage(
     masking: str = "",
     cost: float | None = None,
 ) -> None:
-    """落一行用量日志（同事务；不吞业务异常）。"""
-    db.add(
-        AiUsageLog(
-            user_id=user.id if user else None,
-            user_name=(user.name or user.username) if user else "",
-            feature=feature,
-            model=model,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            duration_ms=duration_ms,
-            status=status,
-            error=error[:500],
-            biz_type=biz_type,
-            biz_id=biz_id,
-            prompt_version=prompt_version,
-            masking=masking,
-            cost=cost,
-            create_by=user.id if user else None,
-        )
+    """落一行用量日志。
+
+    **P2 统一口径**：旧实现是「同事务 `db.add` + `db.flush`」—— 业务一旦回滚
+    （比如报价单保存失败），这条 AI 用量记录**跟着一起丢**，AI 中心的用量统计就少一条；
+    而网关 `gateway_chat` 走的是 `_write_log`（独立 session，不随业务回滚）。
+    两套口径并存 = **AI 用量审计不可信**（同一个功能，有的调用记得到、有的记不到）。
+
+    现在统一走 `_write_log`。`db` 参数保留仅为兼容既有调用点（不再使用）。
+    """
+    _write_log(
+        user_id=user.id if user else None,
+        user_name=(user.name or user.username) if user else "",
+        feature=feature,
+        model=model,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        duration_ms=duration_ms,
+        status=status,
+        error=error[:500],
+        biz_type=biz_type,
+        biz_id=biz_id,
+        prompt_version=prompt_version,
+        masking=masking,
+        cost=cost,
+        create_by=user.id if user else None,
     )
-    db.flush()
 
 
 def _row_kw(*, feature: str, user, biz_type: str, biz_id: int | None, prompt_version: str, masking: str) -> dict:
@@ -242,13 +250,91 @@ def _write_log(**kw) -> None:
         s.close()
 
 
+# ---------------- base_url 出网白名单（防管理员级 SSRF） ----------------
+
+
+def base_url_allowlist(db: Session) -> list[str]:
+    """`ai.base_url_allowlist`（逗号分隔域名）。空 = 未显式配置白名单。"""
+    raw = (get_value(db, KEY_AI_BASE_URL_ALLOWLIST) or "").strip()
+    return [h.strip().lower().strip(".") for h in raw.split(",") if h.strip()]
+
+
+def _host_in_allowlist(host: str, allowlist: list[str]) -> bool:
+    h = host.lower().rstrip(".")
+    return any(h == a or h.endswith("." + a) for a in allowlist if a)
+
+
+def _is_blocked_ip(ip: ipaddress._BaseAddress) -> bool:
+    """私网 / 回环 / 链路本地（含 169.254.169.254 云元数据）/ 多播 / 保留 / 未指定。"""
+    if ip.version == 6 and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return bool(
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def assert_base_url_allowed(base_url: str, allowlist: list[str] | None = None) -> None:
+    """校验 AI 网关 `base_url` 是否允许出网；不允许抛 `AiUnavailable`。
+
+    **威胁模型（P1-16）**：`ai.base_url` 由管理员在系统设置里配，配完直接 httpx 出网，
+    且**响应内容会回显给调用方** —— 一个被拿下的管理员账号（或一次 CSRF / 越权改配置）
+    就能把 `base_url` 指到 `http://169.254.169.254/latest/meta-data/`、
+    `http://127.0.0.1:6379/`、内网管控台等，把 AI 网关变成通用 SSRF 探测代理。
+
+    规则：
+    - 协议只允许 `http` / `https`（挡 `file://` / `gopher://` / `ftp://`）；
+    - 配了 `ai.base_url_allowlist` → 主机必须命中白名单（子域名后缀匹配）；
+      白名单是管理员的**显式意图**（内网自建推理网关是合法场景），命中即放行，
+      不再做私网判定；
+    - 未配白名单 → 解析 DNS，**所有**解析结果都必须是公网地址；任一落在
+      私网 / 回环 / 链路本地 / 多播 / 保留段即拒绝（DNS 指向多个地址时全查，
+      避免「一条公网一条内网」的绕过）。
+
+    注意：DNS 解析与实际连接之间仍有 TOCTOU 窗口（DNS rebinding）。彻底闭合需要
+    自定义 transport 锁定已解析 IP —— 超出本批次范围；当前做法已把「静态配置指向
+    内网/元数据」这一主路径完全堵死。
+    """
+    parsed = urlparse(base_url or "")
+    if parsed.scheme not in ("http", "https"):
+        raise AiUnavailable("AI base_url 协议不被允许（仅 http/https）")
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        raise AiUnavailable("AI base_url 缺少主机名")
+    allow = [a for a in (allowlist or []) if a]
+    if allow:
+        if not _host_in_allowlist(host, allow):
+            raise AiUnavailable("AI base_url 主机不在白名单内")
+        return
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except OSError as exc:
+        raise AiUnavailable("AI base_url 主机无法解析") from exc
+    if not infos:
+        raise AiUnavailable("AI base_url 主机无法解析")
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            raise AiUnavailable("AI base_url 解析结果非法") from None
+        if _is_blocked_ip(ip):
+            raise AiUnavailable("AI base_url 指向私网/回环/元数据地址，已拒绝")
+
+
 @retry(
     stop=stop_after_attempt(3),  # 首次 + 重试 2 次
     wait=wait_exponential(multiplier=1, min=1, max=4),
     retry=retry_if_exception_type((httpx.TransportError, httpx.TimeoutException, _AiServerError)),
     reraise=True,
 )
-def _post_chat(url: str, api_key: str, payload: dict, timeout: int) -> dict:
+def _post_chat(url: str, api_key: str, payload: dict, timeout: int, allowlist: list[str] | None = None) -> dict:
+    # 出网前最后一道闸门（紧贴 socket connect，尽量压缩 DNS rebinding 的 TOCTOU 窗口）
+    assert_base_url_allowed(url, allowlist)
     # 环回地址绕过系统代理（httpx trust_env 在 Windows 会读注册表代理，本地/内网网关会卡死）
     host = (urlparse(url).hostname or "").lower()
     trust_env = host not in ("127.0.0.1", "localhost", "::1")
@@ -312,6 +398,7 @@ def gateway_chat(
         raise
 
     url = f"{cfg['base_url'].rstrip('/')}/chat/completions"
+    allowlist = base_url_allowlist(db)
     if images:
         model = cfg["vision_model"] or cfg["model"]
         # 多模态：最后一条 user 消息改造为 text+image parts
@@ -330,7 +417,7 @@ def gateway_chat(
 
     t0 = time.monotonic()
     try:
-        data = _post_chat(url, cfg["api_key"], payload, cfg["timeout"])
+        data = _post_chat(url, cfg["api_key"], payload, cfg["timeout"], allowlist)
         content = data["choices"][0]["message"]["content"]
         if not isinstance(content, str) or not content.strip():
             raise AiUnavailable("AI 响应内容为空")

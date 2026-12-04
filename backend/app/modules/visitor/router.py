@@ -20,6 +20,7 @@ from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
+from app.modules.hr.employee import mask_id_no
 from app.modules.visitor import schemas as S
 from app.modules.visitor import service as svc
 from app.modules.visitor.models import (
@@ -83,7 +84,8 @@ def _out_visit(db: Session, v: VisitorVisit) -> dict:
         "visitorCompany": v.visitor_company,
         "visitorType": v.visitor_type,
         "visitorTypeText": svc.VISITOR_TYPE_CN.get(v.visitor_type, v.visitor_type),
-        "idNo": v.id_no,
+        # 证件号出参**一律掩码**（P1-3）；明文唯一出口是 GET /visitor/visits/{vid}/id-no
+        "idNo": mask_id_no(v.id_no),
         "phone": v.phone,
         "plateNo": v.plate_no,
         "hostUserId": v.host_user_id,
@@ -150,6 +152,89 @@ def _load_zone(db: Session, zid: int) -> VisitorZone:
     if not z or z.deleted:
         raise BizException(R.VISITOR_ZONE_NOT_FOUND)
     return z
+
+
+# ---------------- 证件号明文唯一出口（P1-3） ----------------
+
+
+def _reveal_id_no(
+    db: Session,
+    current: User,
+    *,
+    row,
+    action: str,
+    biz_type: str,
+    detail: dict,
+) -> dict:
+    """证件号明文出口的统一实现。
+
+    口径与 `hr/employee_router.py::get_employee_id_no` 完全一致：
+    - 独立权限码 `visitor:idno:view`（需在 `seeds/init_data.py::MENU_TREE` 登记）；
+    - **每次访问写 `sys_audit_log`**（`strict=True` —— 审计写失败直接回滚，
+      宁可拒绝服务也不允许「查了明文却没留痕」）。
+    """
+    plain = row.id_no or ""
+    audit(
+        db,
+        user_id=current.id,
+        module="visitor",
+        action=action,
+        biz_type=biz_type,
+        biz_id=row.id,
+        field_name="id_no",
+        old_value="",
+        new_value=mask_id_no(plain),
+        detail=detail,
+        strict=True,
+    )
+    db.commit()
+    return {"idNo": plain, "masked": mask_id_no(plain)}
+
+
+@router.get("/visits/{vid}/id-no")
+def get_visit_id_no(
+    vid: int,
+    current: User = Depends(require_perm("visitor:idno:view")),
+    db: Session = Depends(get_db),
+):
+    """访客单证件号明文（唯一出口）。"""
+    v = _load_visit(db, vid)
+    return _reveal_id_no(
+        db, current, row=v, action="visitor_visit_idno_view", biz_type="visitor_visit",
+        detail={"visitNo": v.visit_no, "visitorName": v.visitor_name},
+    )
+
+
+@router.get("/nda/{nid}/id-no")
+def get_nda_id_no(
+    nid: int,
+    current: User = Depends(require_perm("visitor:idno:view")),
+    db: Session = Depends(get_db),
+):
+    """NDA 签署人证件号明文（唯一出口）。"""
+    n = db.get(VisitorNda, nid)
+    if not n or n.deleted:
+        raise BizException(R.VISITOR_NOT_FOUND, "NDA 不存在")
+    return _reveal_id_no(
+        db, current, row=n, action="visitor_nda_idno_view", biz_type="visitor_nda",
+        detail={"ndaNo": n.nda_no, "visitorName": n.visitor_name},
+    )
+
+
+@router.get("/blacklist/{bid}/id-no")
+def get_blacklist_id_no(
+    bid: int,
+    current: User = Depends(require_perm("visitor:idno:view")),
+    db: Session = Depends(get_db),
+):
+    """黑名单证件号明文（唯一出口）。"""
+    b = db.get(VisitorBlacklist, bid)
+    if not b or b.deleted:
+        raise BizException(R.VISITOR_NOT_FOUND, "黑名单记录不存在")
+    return _reveal_id_no(
+        db, current, row=b, action="visitor_blacklist_idno_view", biz_type="visitor_blacklist",
+        detail={"visitorName": b.visitor_name, "company": b.company},
+    )
 
 
 # ---------------- 区域管理 ----------------
@@ -308,7 +393,9 @@ def _filtered_visits(db: Session, request: Request, page: PageParams):
         request.query_params,
         db,
         page,
-        search_cols=["visit_no", "visitor_name", "visitor_company", "phone", "id_no", "plate_no", "host_name"],
+        search_cols=["visit_no", "visitor_name", "visitor_company", "phone", "plate_no", "host_name"],
+        # **不要**把 id_no 放进 search_cols（P1-3）：列已改为 AES-GCM 密文（随机
+        # nonce），SQL LIKE 既匹配不到也会把检索词当明文加密后比对 —— 恒不命中。
         filter_cols={"status", "visitor_type", "source", "host_user_id", "host_dept_id", "customer_id"},
         range_cols={"plan_start", "plan_end", "checkin_at", "create_time"},
         sort_cols={"id", "visit_no", "visitor_name", "status", "plan_start", "plan_end", "create_time"},
@@ -438,6 +525,63 @@ def create_visit(
     return _out_visit(db, v)
 
 
+@router.post("/visits/{vid}/submit")
+def submit_visit(
+    vid: int,
+    current: User = Depends(require_perm("visitor:visit:submit")),
+    db: Session = Depends(get_db),
+):
+    """内网访客单提交审批（L17）。
+
+    `registry.BINDINGS` 里的 `visitor_visit` 此前**只对门户侧生效**（`portal/visit_service.py`
+    建单即 `submit_flow`），内网创建的访客单是死条目 —— 前端只能把按钮文案改成「保存」，
+    审批走域内遗留链（host → dept → 敏感区域）。这既让「流程设置」里配的访客流程对内网
+    单据完全无效，也违背 ADR-0004「单一审批引擎」的意图。
+
+    参数口径照抄门户侧（`portal/visit_service.py::create_visit`）：`FORM_USER` /
+    `FORM_ROLE` / `FORM_DEPT_LEADER` 节点按 `variables` 里的 `hostUserId` / `hostDeptId`
+    解析审批人，因此这两个变量必须给全。
+    """
+    from app.modules.approval import registry
+
+    v = _load_visit(db, vid)
+    zones = svc.load_zones(db, svc._split_ids(v.zone_ids))
+    host = db.get(User, v.host_user_id) if v.host_user_id else None
+    instance, _row = registry.submit_flow(
+        db,
+        "visitor_visit",
+        vid,
+        title=f"访客预约 {v.visit_no} · {v.visitor_name}",
+        initiator=current,
+        variables={
+            "hostUserId": v.host_user_id or 0,
+            "hostDeptId": (host.dept_id if host else v.host_dept_id) or 0,
+            "hostName": v.host_name or "",
+            "securityLevel": max((z.security_level or 1) for z in zones) if zones else 1,
+            "zoneIds": svc._split_ids(v.zone_ids),
+            "customerId": v.customer_id or 0,
+        },
+        form_snapshot={
+            "visitNo": v.visit_no,
+            "visitorName": v.visitor_name,
+            "visitorCompany": v.visitor_company or "",
+            "hostName": v.host_name or "",
+            "hostDeptName": v.host_dept_name or "",
+            "purpose": v.purpose or "",
+            "planStart": _t(v.plan_start),
+            "planEnd": _t(v.plan_end),
+            "zoneNames": ",".join(z.name for z in zones),
+        },
+    )
+    audit(
+        db, user_id=current.id, module="visitor", action="visit_submit",
+        biz_type="visitor_visit", biz_id=vid,
+        detail={"visitNo": v.visit_no, "instanceId": instance.id if instance else 0, "passThrough": instance is None},
+    )
+    db.commit()
+    return _out_visit(db, v)
+
+
 @router.post("/visits/{vid}/approve")
 def approve_visit(
     vid: int,
@@ -445,20 +589,24 @@ def approve_visit(
     current: User = Depends(require_perm("visitor:visit:review")),
     db: Session = Depends(get_db),
 ):
-    """逐级审批（被访人 / 部门 / 敏感区域）。
+    """逐级审批（被访人 / 部门 / 敏感区域）—— **域内遗留审批链**。
 
-    F6：访客单接入通用审批引擎后，人工直通端点被拦截（70005），
-    只能通过「提交审批」走流程；流程总开关关闭时才恢复域内审批链。
+    F6 / P2：访客单接入通用审批引擎后，这条遗留链就是**绕过已配置流程的后门**。
+    旧守卫只在 `v.flow_instance_id` 有值时生效 —— 内网创建的访客单 `flow_instance_id`
+    恒为空，于是「流程已启用」时内部单据仍可走遗留链审批，管理员在「流程设置」里
+    配的访客流程被完全绕过（违背 ADR-0004 单一引擎意图）。
+
+    现在：**只要流程总开关启用，就禁止遗留链**（不管有没有 flow_instance_id），
+    内网单据必须先 `POST /visits/{id}/submit` 走流程；开关关闭才恢复域内审批链。
     """
-    v = _load_visit(db, vid)
-    if v.flow_instance_id:
-        from app.modules.approval import registry
+    from app.modules.approval import registry
 
-        if registry.flow_enabled(db, "visitor_visit"):
-            raise BizException(
-                R.APPROVAL_INVALID_STATE,
-                "访客预约已启用审批流程，请在审批中心处理",
-            )
+    v = _load_visit(db, vid)
+    if registry.flow_enabled(db, "visitor_visit"):
+        raise BizException(
+            R.APPROVAL_INVALID_STATE,
+            "访客预约已启用审批流程，请先提交审批并在审批中心处理",
+        )
     svc.approve_visit(
         db,
         v,
@@ -878,7 +1026,8 @@ def _out_nda(n: VisitorNda) -> dict:
         "visitorName": n.visitor_name,
         "visitorCompany": n.visitor_company,
         "signerTitle": n.signer_title,
-        "idNo": n.id_no,
+        # 证件号出参**一律掩码**（P1-3）；明文唯一出口是 GET /visitor/nda/{nid}/id-no
+        "idNo": mask_id_no(n.id_no),
         "signedAt": _t(n.signed_at),
         "evidenceHash": n.evidence_hash,
         "signedById": n.signed_by_id,
@@ -1002,7 +1151,8 @@ def _out_black(b: VisitorBlacklist) -> dict:
     return {
         "id": b.id,
         "visitorName": b.visitor_name,
-        "idNo": b.id_no,
+        # 证件号出参**一律掩码**（P1-3）；明文唯一出口是 GET /visitor/blacklist/{bid}/id-no
+        "idNo": mask_id_no(b.id_no),
         "phone": b.phone,
         "company": b.company,
         "reason": b.reason,
@@ -1029,7 +1179,8 @@ def list_blacklist(
         request.query_params,
         db,
         PageParams(page=page, size=size),
-        search_cols=["visitor_name", "id_no", "phone", "company", "reason"],
+        search_cols=["visitor_name", "phone", "company", "reason"],
+        # **不要**把 id_no 放进 search_cols（P1-3）：列已改为 AES-GCM 密文，不可 SQL 比对。
         filter_cols={"status", "source"},
         range_cols={"effective_from", "effective_to", "create_time"},
         sort_cols={"id", "visitor_name", "status", "create_time"},

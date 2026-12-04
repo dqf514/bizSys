@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import hmac
 import io
 import secrets
 import uuid
@@ -400,11 +401,15 @@ def create_folder(db: Session, body: Any, user: Any) -> Folder:
     space = db.get(Space, body.space_id)
     if not space or space.deleted:
         raise _err(R.KNOWLEDGE_NOT_FOUND, "空间不存在")
+    # 权限码 `knowledge:document:create` 只代表「可以建文件夹」，不代表「可以往
+    # 任意空间里建」—— 必须校验调用者对该空间的写权限（owner / 显式 edit 授权）。
+    assert_space_perm(db, user, space, PERM_EDIT)
     parent: Folder | None = None
     if body.parent_id:
         parent = db.get(Folder, body.parent_id)
         if not parent or parent.deleted or parent.space_id != body.space_id:
             raise _err(R.KNOWLEDGE_NOT_FOUND, "上级文件夹不存在")
+        assert_folder_perm(db, user, parent, PERM_EDIT)
     row = Folder(
         name=body.name,
         space_id=body.space_id,
@@ -576,6 +581,93 @@ def assert_perm(db: Session, user: Any, doc: Document, need: int) -> int:
     return perm
 
 
+def _best_perm_on(db: Session, user: Any, chain: list[tuple[str, int]], role_ids, dept_ids) -> int:
+    """沿授权链取最高档位（不含 owner / 共享空间兜底）。"""
+    best = 0
+    now = _now()
+    for rtype, rid in chain:
+        rows = db.scalars(
+            select(Permission).where(
+                Permission.deleted == 0,
+                Permission.resource_type == rtype,
+                Permission.resource_id == rid,
+            )
+        ).all()
+        for row in rows:
+            if row.expire_at and row.expire_at < now:
+                continue
+            if not _subject_matches(db, row, user, role_ids, dept_ids):
+                continue
+            best = max(best, PERM_LEVELS.get(row.perm, PERM_READ))
+        if best >= PERM_MANAGE:
+            break
+    return best
+
+
+def perm_of_space(db: Session, user: Any, space: Space) -> int:
+    """某用户对某空间的权限档位（0 = 无权）。
+
+    空间拥有者 = manage；shared 空间对所有人至少 read；其余靠显式授权行。
+    """
+    uid = getattr(user, "id", None)
+    if not uid:
+        return 0
+    if space.owner_id == uid:
+        return PERM_MANAGE
+    role_ids = _user_role_ids(db, uid)
+    dept_ids = _user_dept_ids(db, uid)
+    best = _best_perm_on(db, user, [("space", space.id)], role_ids, dept_ids)
+    if best == 0 and space.type == "shared" and space.deleted == 0:
+        best = PERM_READ
+    return best
+
+
+def perm_of_folder(db: Session, user: Any, folder: Folder) -> int:
+    """某用户对某文件夹的权限档位（0 = 无权）。
+
+    沿「文件夹 → 上级文件夹 → … → 空间」继承，与 `perm_chain` 同口径。
+    """
+    uid = getattr(user, "id", None)
+    if not uid:
+        return 0
+    chain: list[tuple[str, int]] = []
+    fid = folder.id
+    guard = 0
+    while fid and guard < 20:
+        guard += 1
+        node = db.get(Folder, fid)
+        if not node or node.deleted:
+            break
+        chain.append(("folder", node.id))
+        fid = node.parent_id
+    chain.append(("space", folder.space_id))
+    role_ids = _user_role_ids(db, uid)
+    dept_ids = _user_dept_ids(db, uid)
+    best = _best_perm_on(db, user, chain, role_ids, dept_ids)
+    if best == 0:
+        space = db.get(Space, folder.space_id)
+        if space and space.deleted == 0:
+            if space.owner_id == uid:
+                return PERM_MANAGE
+            if space.type == "shared":
+                best = PERM_READ
+    return best
+
+
+def assert_folder_perm(db: Session, user: Any, folder: Folder, need: int) -> int:
+    perm = perm_of_folder(db, user, folder)
+    if perm < need:
+        raise _err(R.KNOWLEDGE_PERMISSION_DENIED)
+    return perm
+
+
+def assert_space_perm(db: Session, user: Any, space: Space, need: int) -> int:
+    perm = perm_of_space(db, user, space)
+    if perm < need:
+        raise _err(R.KNOWLEDGE_PERMISSION_DENIED)
+    return perm
+
+
 def visible_document_ids(db: Session, user: Any) -> dict:
     """当前用户可见范围（供列表 SQL 过滤）。"""
     uid = getattr(user, "id", None)
@@ -633,9 +725,31 @@ def create_document(
     expired_at: datetime | None = None,
     version_comment: str = "初始版本",
 ) -> Document:
+    """新建文档（内部上传 / 外部链接上传共用）。
+
+    **写权限与归属校验（P1-6）**：历史实现只校验「空间存在」，既不校验调用者对该
+    空间 / 文件夹有没有写权限，也不校验 `folder_id` 是否真的属于该 `space_id` ——
+    任意持 `knowledge:document:create` 的员工可以往 HR / 财务的空间里塞文档，
+    也能把文档挂到别人空间下的文件夹上（跨空间串号）。
+
+    `user is None` = 外部分享链接上传（`router.public_link_upload`），权限已由
+    链接的 `perm` 与 token 校验过，这里不再重复做内部权限计算。
+    """
     space = db.get(Space, space_id)
     if not space or space.deleted:
         raise _err(R.KNOWLEDGE_NOT_FOUND, "空间不存在")
+    folder: Folder | None = None
+    if folder_id:
+        folder = db.get(Folder, folder_id)
+        if not folder or folder.deleted:
+            raise _err(R.KNOWLEDGE_NOT_FOUND, "文件夹不存在")
+        if folder.space_id != space_id:
+            raise _err(R.KNOWLEDGE_INVALID_STATE, "文件夹不属于该空间")
+    if user is not None:
+        if folder is not None:
+            assert_folder_perm(db, user, folder, PERM_EDIT)
+        else:
+            assert_space_perm(db, user, space, PERM_EDIT)
     doc = Document(
         code=next_document_code(db),
         title=title,
@@ -998,6 +1112,9 @@ LINK_CODE_TTL_SEC = 600
 LINK_TOKEN_TTL_SEC = 7200
 LINK_SEND_COOLDOWN_SEC = 60
 LINK_CODE_FAIL_LIMIT = 5
+# 单 IP 每分钟最多触发多少次短信（跨链接累计，防止换链接轰炸同一批手机号）
+LINK_SEND_IP_LIMIT = 10
+LINK_SEND_IP_WINDOW_SEC = 60
 
 
 def create_link(db: Session, body: Any, user: Any) -> ShareLink:
@@ -1044,8 +1161,21 @@ def link_status(db: Session, link: ShareLink) -> str:
     return "active"
 
 
-def link_send_code(db: Session, link: ShareLink, phone: str) -> dict:
-    """发送短信验证码（Redis 暂存，60s 冷却）。"""
+def link_send_code(db: Session, link: ShareLink, phone: str, ip: str = "") -> dict:
+    """发送短信验证码（Redis 暂存，60s 冷却）。
+
+    **冷却维度（P1-7）**：历史实现按 `link.token` 计冷却 —— 同一手机号可以被
+    **不同链接**反复触发短信（短信轰炸），而单个链接又可以被单 IP 无限换号。
+    现在改为三层闸门：
+
+    1. `手机号` 维 60s 冷却（跨链接生效）；
+    2. `IP` 维 60s 内最多 `LINK_SEND_IP_LIMIT` 次（跨链接、跨手机号生效）；
+    3. 链接自身仍必须处于 active。
+
+    `ip` 由调用方传入（必须走 `app/core/client_ip.py::client_ip`，不能用
+    `request.client.host` —— 后者只是 nginx / 网关容器的内网地址）。
+    """
+    from app.core import ratelimit
     from app.core.redis import get_redis
     from app.modules.settings import notify
 
@@ -1054,11 +1184,23 @@ def link_send_code(db: Session, link: ShareLink, phone: str) -> dict:
     phone = (phone or "").strip()
     if len(phone) < 6:
         raise _err(R.GENERIC_PARAM, "请输入正确的手机号")
+    # 手机号维冷却：跨链接生效
+    ratelimit.guard(
+        "kb_link_send_phone",
+        account=phone,
+        limit_account=1,
+        window_sec=LINK_SEND_COOLDOWN_SEC,
+        message="发送过于频繁，请稍后再试",
+    )
+    # IP 维配额：跨链接 + 跨手机号生效
+    ratelimit.guard(
+        "kb_link_send_ip",
+        ip=ip,
+        limit_ip=LINK_SEND_IP_LIMIT,
+        window_sec=LINK_SEND_IP_WINDOW_SEC,
+        message="发送过于频繁，请稍后再试",
+    )
     r = get_redis()
-    cool_key = f"kb_link_send:{link.token}"
-    if r.get(cool_key):
-        raise _err(R.AUTH_MFA_SEND_TOO_OFTEN, "发送过于频繁，请稍后再试")
-    r.setex(cool_key, LINK_SEND_COOLDOWN_SEC, "1")
     code = f"{secrets.randbelow(1000000):06d}"
     r.setex(f"kb_link_code:{link.token}:{phone}", LINK_CODE_TTL_SEC, code)
     r.delete(f"kb_link_fail:{link.token}:{phone}")
@@ -1067,6 +1209,22 @@ def link_send_code(db: Session, link: ShareLink, phone: str) -> dict:
     if settings.is_dev:
         out["debugCode"] = code
     return out
+
+
+def _link_token_key(link_token: str, access_token: str) -> str:
+    """访问令牌在 Redis 里的键：**按令牌本身分键**，同一链接可多人同时持有。
+
+    旧实现是单键 `kb_link_token:{link.token}` → 值 `"{token}|{phone}"`。
+    后果：第二个人验证通过会**覆盖**第一个人的令牌 —— 第一个人的链接立刻失效，
+    而他完全不知道自己被踢了（外链是发给客户的，排查成本很高）。
+
+    改成 `kb_link_token:{link_token}:{sha256(access_token)[:32]}` → 值 = 手机号：
+    1. 多人并存，各自独立 TTL；
+    2. 校验时**不需要再比字符串**（键本身就是秘密），天然没有时序侧信道；
+    3. 令牌不落 Redis 值里，dump 出来的值只有手机号。
+    """
+    digest = hashlib.sha256((access_token or "").encode("utf-8")).hexdigest()[:32]
+    return f"kb_link_token:{link_token}:{digest}"
 
 
 def link_verify(db: Session, link: ShareLink, phone: str, code: str) -> str:
@@ -1080,7 +1238,8 @@ def link_verify(db: Session, link: ShareLink, phone: str, code: str) -> str:
     stored = r.get(key)
     if not stored:
         raise _err(R.KNOWLEDGE_LINK_CODE_INVALID, "请先获取验证码")
-    if stored != code:
+    # 常量时间比较：短信验证码是 6 位数字，`!=` 的早退差异足以做时序枚举
+    if not hmac.compare_digest(str(stored), str(code or "")):
         fail_key = f"kb_link_fail:{link.token}:{phone}"
         n = r.incr(fail_key)
         r.expire(fail_key, LINK_CODE_TTL_SEC)
@@ -1090,26 +1249,37 @@ def link_verify(db: Session, link: ShareLink, phone: str, code: str) -> str:
         raise _err(R.KNOWLEDGE_LINK_CODE_INVALID)
     r.delete(key)
     token = secrets.token_urlsafe(24)
-    r.setex(f"kb_link_token:{link.token}", LINK_TOKEN_TTL_SEC, f"{token}|{phone}")
+    r.setex(_link_token_key(link.token, token), LINK_TOKEN_TTL_SEC, phone)
     return token
 
 
 def link_check_token(db: Session, link: ShareLink, token: str) -> str:
-    """校验访问令牌，返回手机号。"""
+    """校验访问令牌，返回手机号。
+
+    `require_phone=0` 直接放行是**有意的**「知道链接即可访问」语义（对标网盘的
+    「任何人可查看」），不要改成强制发令牌 —— 那会让这个功能彻底不可用（没有手机号
+    可发验证码）。这条路径的安全性靠三件事，而不是靠第二因子：
+
+    1. 创建者必须对资源持 `manage` 权限（`router.create_link` 两个分支都已校验）；
+    2. 链接 token 是 `uuid4().hex + token_hex(4)` ≈ 154 bit，不可枚举；
+    3. 每次访问写 `kb_link_log`（只追加），可事后追溯。
+
+    真正的历史漏洞是第 1 条缺失：任何持 `knowledge:link:create` 的人都能给
+    **别人的**个人空间文件夹开公开外链。
+    """
     from app.core.redis import get_redis
 
     if link_status(db, link) != "active":
         raise _err(R.KNOWLEDGE_LINK_EXPIRED)
     if not link.require_phone:
         return ""
+    if not token:
+        raise _err(R.KNOWLEDGE_LINK_VERIFY_REQUIRED)
     r = get_redis()
-    raw = r.get(f"kb_link_token:{link.token}")
-    if not raw:
+    phone = r.get(_link_token_key(link.token, token))
+    if not phone:
         raise _err(R.KNOWLEDGE_LINK_VERIFY_REQUIRED)
-    parts = raw.split("|", 1)
-    if len(parts) != 2 or parts[0] != token:
-        raise _err(R.KNOWLEDGE_LINK_VERIFY_REQUIRED)
-    return parts[1]
+    return str(phone)
 
 
 def link_log(db: Session, link: ShareLink, action: str, phone: str = "", file_name: str = "", ip: str = "") -> None:

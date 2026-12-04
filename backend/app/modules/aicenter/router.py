@@ -11,6 +11,7 @@ from app.core.db import get_db
 from app.core.deps import get_current_user, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.core.upload import max_upload_bytes, read_upload_limited
 from app.modules.aicenter import schemas as S
 from app.modules.aicenter import service as svc
 from app.modules.aicenter.models import KnowledgeEntry
@@ -262,7 +263,7 @@ def knowledge_attachment_upload(
     e = db.get(KnowledgeEntry, kid)
     if not e or e.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
-    knowledge.save_attachment(db, e, file.filename or "", file.file.read())
+    knowledge.save_attachment(db, e, file.filename or "", read_upload_limited(file, max_upload_bytes()))
     record(db, user_id=current.id, module="admin", action="ai_knowledge_attachment",
            biz_type="ai_knowledge", biz_id=e.id, detail={"file": file.filename})
     db.commit()
@@ -272,10 +273,22 @@ def knowledge_attachment_upload(
 @router.get("/knowledge/{kid}/attachment")
 def knowledge_attachment_download(
     kid: int,
-    _: User = Depends(get_current_user),
+    current: User = Depends(require_perm("admin:ai:knowledge")),
     db: Session = Depends(get_db),
 ):
-    """附件下载：登录即可（问答页可查阅条目附件）。"""
+    """附件下载 —— **需 `admin:ai:knowledge` 权限点 + 每次下载写审计**（P1-4）。
+
+    历史漏洞：上传要 `admin:ai:knowledge`（见 `knowledge_attachment_upload`），
+    **下载却只校验登录** —— 任意最低权限账号按 id 遍历
+    `/admin/ai/knowledge/{kid}/attachment` 就能把 AI 知识库的全部附件拖走，
+    且**完全没有审计留痕**（事后无法知道谁下载了什么）。
+
+    条目级可见性：`ai_knowledge` 表目前没有 owner / 可见性列（`aicenter/models.py`），
+    因此这里以「知识库管理员」作为可见边界 —— 与上传侧同一权限点。
+    若后续要支持「问答页普通用户可查阅附件」，需要先给 `ai_knowledge` 加可见性列
+    （见报告「需要的迁移」），再把权限拆成 `admin:ai:knowledge`（管理）+
+    `ai:knowledge:attachment`（查阅）两个码。
+    """
     from urllib.parse import quote
 
     from app.modules.aicenter import knowledge
@@ -283,7 +296,20 @@ def knowledge_attachment_download(
     e = db.get(KnowledgeEntry, kid)
     if not e or e.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    if not e.attachment_path:
+        raise BizException(R.GENERIC_NOT_FOUND, "该条目没有附件")
     dest = knowledge.attachment_file(e)
+    record(
+        db,
+        user_id=current.id,
+        module="admin",
+        action="ai_knowledge_attachment_download",
+        biz_type="ai_knowledge",
+        biz_id=e.id,
+        detail={"title": e.title, "file": e.attachment_name},
+        strict=True,
+    )
+    db.commit()
     return Response(
         dest.read_bytes(),
         media_type="application/octet-stream",

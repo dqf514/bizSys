@@ -39,6 +39,7 @@ __all__ = [
     "dept_counts",
     "dept_out",
     "position_out",
+    "position_out_batch",
     "write_org_change",
     "org_options",
 ]
@@ -125,36 +126,64 @@ def dept_out(
 
 
 def position_out(db: Session, p: HrPosition, names: dict[int, str] | None = None) -> dict:
-    """岗位出参（camelCase）。"""
-    if names is None:
-        names = user_names(db, [p.primary_user_id, p.backup_user_id])
-    dept = db.get(Dept, p.dept_id) if p.dept_id else None
-    site = db.get(Dept, p.site_id) if p.site_id else None
-    report_to = db.get(HrPosition, p.report_to_id) if p.report_to_id else None
-    return {
-        "id": p.id,
-        "code": p.code,
-        "name": p.name,
-        "deptId": p.dept_id,
-        "deptName": dept.name if dept else "",
-        "siteId": p.site_id,
-        "siteName": site.name if site else "",
-        "positionType": p.position_type,
-        "positionTypeText": POSITION_TYPE_CN.get(p.position_type, p.position_type),
-        "duty": p.duty,
-        "requirement": p.requirement,
-        "reportToId": p.report_to_id,
-        "reportToName": report_to.name if report_to else "",
-        "keyRole": p.key_role,
-        "keyRoleText": KEY_ROLE_CN.get(p.key_role, p.key_role),
-        "primaryUserId": p.primary_user_id,
-        "primaryUserName": names.get(p.primary_user_id, "") if p.primary_user_id else "",
-        "backupUserId": p.backup_user_id,
-        "backupUserName": names.get(p.backup_user_id, "") if p.backup_user_id else "",
-        "status": p.status,
-        "remark": p.remark,
-        "createTime": p.create_time.isoformat() if p.create_time else "",
-    }
+    """岗位出参（camelCase）。单条用；列表/导出请用 `position_out_batch`。"""
+    return position_out_batch(db, [p])[0]
+
+
+def position_out_batch(db: Session, rows: list[HrPosition]) -> list[dict]:
+    """岗位批量出参 —— **id→name 映射一次 `IN` 预取**。
+
+    P2 性能：单条 `position_out` 每行 4 次查询（`user_names` 一次 + Dept×2 + HrPosition×1），
+    岗位列表 / 导出逐行调用就是 4N 条。
+    """
+    rows = list(rows)
+    if not rows:
+        return []
+    names = user_names(
+        db,
+        [i for p in rows for i in (p.primary_user_id, p.backup_user_id) if i],
+    )
+    dept_ids = {i for p in rows for i in (p.dept_id, p.site_id) if i}
+    dept_names = (
+        {d.id: d.name for d in db.scalars(select(Dept).where(Dept.id.in_(dept_ids))).all()}
+        if dept_ids
+        else {}
+    )
+    report_ids = {p.report_to_id for p in rows if p.report_to_id}
+    report_names = (
+        {q.id: q.name for q in db.scalars(select(HrPosition).where(HrPosition.id.in_(report_ids))).all()}
+        if report_ids
+        else {}
+    )
+    out = []
+    for p in rows:
+        out.append(
+            {
+                "id": p.id,
+                "code": p.code,
+                "name": p.name,
+                "deptId": p.dept_id,
+                "deptName": dept_names.get(p.dept_id, "") if p.dept_id else "",
+                "siteId": p.site_id,
+                "siteName": dept_names.get(p.site_id, "") if p.site_id else "",
+                "positionType": p.position_type,
+                "positionTypeText": POSITION_TYPE_CN.get(p.position_type, p.position_type),
+                "duty": p.duty,
+                "requirement": p.requirement,
+                "reportToId": p.report_to_id,
+                "reportToName": report_names.get(p.report_to_id, "") if p.report_to_id else "",
+                "keyRole": p.key_role,
+                "keyRoleText": KEY_ROLE_CN.get(p.key_role, p.key_role),
+                "primaryUserId": p.primary_user_id,
+                "primaryUserName": names.get(p.primary_user_id, "") if p.primary_user_id else "",
+                "backupUserId": p.backup_user_id,
+                "backupUserName": names.get(p.backup_user_id, "") if p.backup_user_id else "",
+                "status": p.status,
+                "remark": p.remark,
+                "createTime": p.create_time.isoformat() if p.create_time else "",
+            }
+        )
+    return out
 
 
 def write_org_change(

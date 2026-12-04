@@ -39,6 +39,7 @@ from app.modules.hr.models import (
     HrAuthorization,
     HrDelegate,
     HrEmployee,
+    HrEmployeeControl,
     HrEmployment,
     HrEmploymentEvent,
     HrOrgChange,
@@ -104,6 +105,33 @@ def _employee_out(db: Session, e: HrEmployee) -> dict:
     data = emp_svc.employee_out(db, e)
     data["statusText"] = EMP_STATUS_CN.get(e.status, e.status)
     data["controls"] = [emp_svc.control_out(c) for c in emp_svc.active_controls(db, e.id)]
+    return data
+
+
+def _employee_out_batch(db: Session, rows: list[HrEmployee]) -> list[dict]:
+    """列表 / 导出用批量出参 —— **每行 4 条 SQL → 全表 2 条**。
+
+    单条版 `_employee_out` 每行要发 4 条查询（User / Dept / HrPosition 各一次 `db.get`
+    + 一次名单管控），导出端点 `size=100_000` 就是 40 万次查询。
+    """
+    from collections import defaultdict
+
+    rows = list(rows)
+    data = emp_svc.employee_out_batch(db, rows)
+    emp_ids = [e.id for e in rows]
+    controls_by_emp: dict[int, list[dict]] = defaultdict(list)
+    if emp_ids:
+        for c in db.scalars(
+            select(HrEmployeeControl).where(
+                HrEmployeeControl.employee_id.in_(emp_ids),
+                HrEmployeeControl.deleted == 0,
+                HrEmployeeControl.status == "enabled",
+            )
+        ).all():
+            controls_by_emp[int(c.employee_id)].append(emp_svc.control_out(c))
+    for e, item in zip(rows, data, strict=True):
+        item["statusText"] = EMP_STATUS_CN.get(e.status, e.status)
+        item["controls"] = controls_by_emp.get(e.id, [])
     return data
 
 
@@ -200,7 +228,7 @@ def list_employees(
         default_sort=("id", "desc"),
     )
     rows = db.scalars(stmt).all()
-    return page_result([_employee_out(db, e) for e in rows], total, page, size)
+    return page_result(_employee_out_batch(db, rows), total, page, size)
 
 
 @router.get("/employees/counts")
@@ -266,7 +294,7 @@ def export_employees(
     """员工档案导出（与列表同一套过滤口径；证件号仍为掩码）。"""
     stmt, _ = _all_query(request, db)
     rows = list(db.scalars(stmt).all())
-    items = [_employee_out(db, e) for e in rows]
+    items = _employee_out_batch(db, rows)
     payload = export_xlsx_styled(items, EMPLOYEE_EXPORT_COLS, "hr_employees")
     record(
         db,
@@ -368,8 +396,21 @@ def get_employee_id_no(
     current: User = Depends(require_perm("hr:staff:idno")),
     db: Session = Depends(get_db),
 ):
-    """证件号明文 —— **唯一出口**，每次访问写审计日志（ALCOA 可归因）。"""
+    """证件号明文 —— **唯一出口**，每次访问写审计日志（ALCOA 可归因）。
+
+    **运行时 SoD（P2）**：调用者若是该档案的**最近修改人**（`update_by`，从未改过则看
+    `create_by`），一律拒绝。否则持有 `hr:staff:idno` 的人可以「自己改档、自己看明文」，
+    掩码 + 审计等于形同虚设 —— 审计只证明「他看过」，不能阻止他看到自己刚填进去的东西。
+    该档案的证件号须由**另一名**具备 `hr:staff:idno` 的人员查看。
+    """
     e = _load_employee(db, eid)
+    last_modifier = e.update_by or e.create_by
+    if last_modifier and int(last_modifier) == int(current.id):
+        raise BizException(
+            R.AUTH_FORBIDDEN,
+            "职责分离：不能查看由本人最近修改的员工档案证件号明文，请由其他具备该权限的人员操作",
+            http_status=403,
+        )
     plain = emp_svc.decrypt_id_no(e.id_no)
     record(
         db,
@@ -418,7 +459,9 @@ def create_employee(
         user_id=body.user_id,
     )
     data = body.model_dump()
-    data["id_no"] = emp_svc.encrypt_id_no(data.get("id_no", ""))
+    plain_id_no = (data.get("id_no") or "").strip()
+    data["id_no"] = emp_svc.encrypt_id_no(plain_id_no)
+    data["id_no_hash"] = emp_svc.id_no_index_hash(plain_id_no)
     e = HrEmployee(**data, create_by=current.id)
     db.add(e)
     db.flush()
@@ -471,18 +514,38 @@ def update_employee(
         user_id=body.user_id,
         exclude_id=eid,
     )
-    data = body.model_dump()
-    if not (data.get("id_no") or "").strip():
+    data = body.model_dump(exclude_unset=True)
+    plain_id_no = (data.get("id_no") or "").strip()
+    if not plain_id_no:
+        # 留空 = 不修改证件号；仍回填一次盲索引（存量行的 id_no_hash 可能为空）
         data["id_no"] = e.id_no
+        data["id_no_hash"] = emp_svc.id_no_index_hash(emp_svc.decrypt_id_no(e.id_no))
     else:
-        data["id_no"] = emp_svc.encrypt_id_no(data["id_no"])
+        data["id_no"] = emp_svc.encrypt_id_no(plain_id_no)
+        data["id_no_hash"] = emp_svc.id_no_index_hash(plain_id_no)
+    # **必须 exclude_unset**：旧实现 `model_dump()` 全量覆盖，前端编辑表单没传
+    # `userId` / `status` 时，这两个字段会落成 schema 默认值 —— `user_id=None`
+    # 触发 `link_user(db, e, None)` 静默解绑账号并清掉 sys_user.employee_no/hire_date；
+    # `status="enabled"` 把已离职（disabled）的档案重新启用。后续
+    # `effect_employment` 的离职清权（禁号 / 撤 MFA / 撤 B9 授权 / 代理失效 / 清 A/B 角）
+    # 因为 `user_id=None` 全部跳过 —— 这是 B10-1「离职当日清权」的口子。
     new_user_id = data.pop("user_id", None)
+    has_user = "user_id" in body.model_fields_set
+    # 在职状态**只能由人事事务单据改**（`POST /hr/employments/{id}/effect`）。
+    # 离职的副作用是「禁号 + 撤 MFA + 撤 B9 授权 + 代理失效 + 清岗位 A/B 角」五件事，
+    # 全部在 `effect_employment()` 里；直接从档案编辑把 employ_status 置成 resigned
+    # 会跳过全部五项，留下「账号已停但授权仍在」的合规缺口 —— 这正是 CLAUDE.md
+    # 明令禁止的写法。建档时仍可指定初始在职状态（走 create 端点）。
+    if "employ_status" in data and data["employ_status"] != e.employ_status:
+        raise BizException(
+            R.HR_EMP_CONFLICT,
+            "在职状态请通过「人事事务」单据变更（入职 / 调岗 / 离职 / 返聘），不能直接编辑档案",
+        )
+    data.pop("employ_status", None)
     for k, v in data.items():
         setattr(e, k, v)
-    if new_user_id != e.user_id:
+    if has_user and new_user_id != e.user_id:
         emp_svc.link_user(db, e, new_user_id)
-    else:
-        e.user_id = new_user_id
     e.update_by = current.id
     e.update_time = datetime.now()
     db.flush()

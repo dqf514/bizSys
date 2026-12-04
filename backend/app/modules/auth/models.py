@@ -72,5 +72,5 @@ class UserBankAccount(BaseModel):
 
     user_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="所属用户")
     bank_name: Mapped[str] = mapped_column(String(64), comment="开户行")
-    card_no: Mapped[str] = mapped_column(String(32), comment="卡号")
+    card_no: Mapped[str] = mapped_column(String(255), comment="卡号（AES-GCM 密文 enc: 前缀，域 user-bank-card）")
     holder_name: Mapped[str] = mapped_column(String(64), default="", comment="持卡人")

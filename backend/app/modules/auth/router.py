@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
+from app.core import ratelimit
 from app.core.client_ip import client_ip
 from app.core.db import get_db
 from app.core.deps import get_current_user
@@ -27,13 +28,23 @@ router = APIRouter(prefix="/auth", tags=["auth"], route_class=EnvelopeRoute)
 
 
 @router.get("/captcha")
-def captcha():
-    """图形验证码（免登录）：4 位随机字符 SVG，5 分钟有效、一次性。"""
+def captcha(_: None = Depends(ratelimit.limit_by_ip("auth_captcha", limit=30, window_sec=60))):
+    """图形验证码（免登录）：4 位随机字符 SVG，5 分钟有效、一次性。
+
+    **必须限流（P1-7）**：每次调用都在 Redis 里 `SETEX captcha:{uuid}` 一个 5 分钟
+    有效期的 key，无限调用 = 无限 key 洪泛（内存打满 + 清理压力）。按真实客户端 IP
+    限制 30 次 / 分钟。
+    """
     return service.create_captcha()
 
 
 @router.post("/login")
-def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+def login(
+    body: LoginIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(ratelimit.limit_by_ip("auth_login", limit=20, window_sec=60)),
+):
     ip = client_ip(request)
     ua = request.headers.get("user-agent", "")
     return service.login(db, body.username, body.password, body.captcha_id, body.captcha_text, ip, ua,
@@ -41,14 +52,24 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/mfa/send")
-def mfa_send(body: MfaSendIn, request: Request, db: Session = Depends(get_db)):
+def mfa_send(
+    body: MfaSendIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(ratelimit.limit_by_ip("auth_mfa_send", limit=10, window_sec=60)),
+):
     """MFA 第二步：发送验证码（短信/邮件），60 秒冷却。"""
     ip = client_ip(request)
     return service.mfa_send(db, body.mfa_token, body.channel, ip)
 
 
 @router.post("/mfa/verify")
-def mfa_verify(body: MfaVerifyIn, request: Request, db: Session = Depends(get_db)):
+def mfa_verify(
+    body: MfaVerifyIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(ratelimit.limit_by_ip("auth_mfa_verify", limit=20, window_sec=60)),
+):
     """MFA 第二步：校验验证码，通过即发正式 token。"""
     ip = client_ip(request)
     ua = request.headers.get("user-agent", "")
@@ -68,7 +89,11 @@ def mfa_toggle(
 
 
 @router.post("/refresh")
-def refresh(body: RefreshIn, db: Session = Depends(get_db)):
+def refresh(
+    body: RefreshIn,
+    db: Session = Depends(get_db),
+    _: None = Depends(ratelimit.limit_by_ip("auth_refresh", limit=30, window_sec=60)),
+):
     return service.refresh(db, body.refresh_token)
 
 
@@ -138,13 +163,32 @@ def upload_avatar(
     db: Session = Depends(get_db),
 ):
     """头像上传：扩展名 + 大小 + 魔数校验，UUID 存储名。"""
-    url = service.save_avatar(db, user, file.filename or "", file.file.read())
+    from app.core.upload import read_upload_limited
+
+    data = read_upload_limited(
+        file, 5 * 1024 * 1024, message="图片超过 5MB"
+    )
+    url = service.save_avatar(db, user, file.filename or "", data)
     return {"avatarUrl": url}
 
 
 @router.get("/avatar/{uid}")
-def avatar(uid: int, db: Session = Depends(get_db)):
-    """头像读取（公开，同 /public/logo：<img> 标签无法携带 Authorization）。"""
+def avatar(
+    uid: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    _rl: None = Depends(ratelimit.limit_by_ip("auth:avatar", 120, 60)),
+):
+    """头像读取（免鉴权 —— `<img>` 标签无法携带 Authorization 头）。
+
+    **P2 加固**：本端点 `uid` 可枚举且免鉴权，攻击者可以批量抓取全站头像、并用
+    「200 vs 404」做用户存在性枚举。这里加**按真实客户端 IP 的限流**（120 次/分钟）
+    阻断批量抓取。
+
+    彻底修复需要「要求登录」+ 前端改成 axios blob + `URL.createObjectURL`（与访客
+    二维码同一口径）—— 属清单外改动，见报告。直接在此处挂 `get_current_user`
+    会让全站头像立刻 401（`TopBar.vue` / `Profile.vue` 用的是裸 `<img :src>`）。
+    """
     dest, content_type = service.avatar_file(db, uid)
     return FileResponse(dest, media_type=content_type)
 

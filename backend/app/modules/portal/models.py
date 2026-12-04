@@ -17,7 +17,7 @@ class PartnerUser(BaseModel):
 
     __tablename__ = "partner_user"
 
-    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     company_name: Mapped[str] = mapped_column(String(255), index=True, comment="公司名")
     contact_name: Mapped[str] = mapped_column(String(64), default="", comment="联系人")

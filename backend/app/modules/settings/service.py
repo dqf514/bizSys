@@ -5,7 +5,7 @@ F5 新增**类型化开关**读取（``flag`` / ``number`` / ``text``）：
 新代码统一走 ``flag()``，避免"配了 0 还当成开启"这类线上事故。
 """
 
-import time
+import logging
 import uuid
 from pathlib import Path
 
@@ -17,6 +17,8 @@ from app.core.config import settings
 from app.core.crypto import decrypt_text, encrypt_text
 from app.core.exceptions import BizException
 from app.modules.settings.models import SysConfig
+
+logger = logging.getLogger("bizsys.settings")
 
 # ---- 配置键 ----
 KEY_SITE_NAME = "site.name"
@@ -63,39 +65,74 @@ def set_value(db: Session, key: str, value: str, user_id: int | None = None, rem
         row.value = value
         row.update_by = user_id
     db.flush()  # SessionLocal autoflush=False：新建行需显式 flush 才能被同事务后续 SELECT 命中
+    # 本事务内已有未提交的配置写入 → 之后读到的值可能是脏的，禁止写进共享缓存
+    db.info["_cfg_dirty"] = True
     invalidate_switch(key)
 
 
 # ---------------- 类型化开关（F5） ----------------
 
-# 开关读取缓存：命中则免一次 SELECT。写入路径（set_value）会主动失效，
-# 因此不存在"改了配置还要等缓存过期"的问题；缓存 miss 不写入（新建配置立即可见）。
-_SWITCH_TTL_SECONDS = 30.0
-_switch_cache: dict[str, tuple[float, str]] = {}
+# P1-33：开关缓存原先是**进程级 dict**，`invalidate_switch` 只清当前进程 —— 多 worker
+# 部署下其他进程最长 30s 陈旧。权限/流程/事件触发器这类开关一旦陈旧就是**正确性**问题
+# （比如「流程总开关」关了，另一个 worker 还在按开启处理），不只是性能问题。
+#
+# 现在把缓存搬到 **Redis**（全 worker 共享）：`invalidate_switch` 直接 DEL 键（权威失效，
+# 其他进程下一次读立刻回源），并额外 PUBLISH 一条失效消息供观测/未来的本地 memo 使用。
+# Redis 不可用时**不缓存**，直接回源查库 —— 宁可多一次 SELECT，也不返回陈旧开关。
+_SWITCH_TTL_SECONDS = 30
+_SWITCH_KEY_PREFIX = "cfg:switch:"
+_SWITCH_CHANNEL = "cfg:switch:invalidate"
+_NULL_SENTINEL = "\x00__NULL__\x00"
 
 _TRUE_VALUES = {"1", "true", "yes", "on", "y", "t", "enabled"}
 _FALSE_VALUES = {"0", "false", "no", "off", "n", "f", "disabled"}
 
 
+def _redis():
+    """取 Redis 客户端；不可用返回 None（调用方回源查库）。"""
+    try:
+        from app.core.redis import get_redis
+
+        return get_redis()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def invalidate_switch(key: str | None = None) -> None:
-    """失效开关缓存（key=None 全清）。"""
-    if key is None:
-        _switch_cache.clear()
-    else:
-        _switch_cache.pop(key, None)
+    """失效开关缓存（key=None 全清）。跨进程生效（Redis DEL）。"""
+    r = _redis()
+    if r is None:
+        return
+    try:
+        if key is None:
+            for k in r.scan_iter(match=f"{_SWITCH_KEY_PREFIX}*", count=200):
+                r.delete(k)
+        else:
+            r.delete(f"{_SWITCH_KEY_PREFIX}{key}")
+        r.publish(_SWITCH_CHANNEL, key or "*")
+    except Exception:  # noqa: BLE001 缓存失效失败不得阻断业务写入
+        logger.warning("switch cache invalidate failed: %s", key, exc_info=True)
 
 
 def _raw_value(db: Session, key: str) -> str | None:
-    """读原始配置值（带短缓存）；不存在返回 None。"""
-    hit = _switch_cache.get(key)
-    now = time.monotonic()
-    if hit and now - hit[0] < _SWITCH_TTL_SECONDS:
-        return hit[1]
+    """读原始配置值（Redis 共享缓存）；不存在返回 None。"""
+    r = _redis()
+    ck = f"{_SWITCH_KEY_PREFIX}{key}"
+    if r is not None:
+        try:
+            cached = r.get(ck)
+            if cached is not None:
+                return None if cached == _NULL_SENTINEL else cached
+        except Exception:  # noqa: BLE001 Redis 读失败 → 回源
+            r = None
     row = db.scalar(select(SysConfig).where(SysConfig.key == key, SysConfig.deleted == 0))
-    if row is None:
-        return None
-    value = row.value or ""
-    _switch_cache[key] = (now, value)
+    value = row.value or "" if row is not None else None
+    # 本事务有未提交的配置写入 → 读到的可能是脏值，绝不能进共享缓存
+    if r is not None and not db.info.get("_cfg_dirty"):
+        try:
+            r.set(ck, _NULL_SENTINEL if value is None else value, ex=_SWITCH_TTL_SECONDS)
+        except Exception:  # noqa: BLE001
+            pass
     return value
 
 
@@ -185,6 +222,10 @@ def ai_out(db: Session) -> dict:
         "model": cfg["model"],
         "visionModel": cfg["vision_model"],
         "timeout": cfg["timeout"],
+        # 出网白名单：`services/ai.py::assert_base_url_allowed` 会用它拦管理员级 SSRF
+        # （配了白名单 → 主机必须命中；留空 → 只允许公网地址，禁私网/回环/元数据）。
+        # 此前设置页没有这个配置项，管理员无法配置 —— 校验形同虚设。
+        "baseUrlAllowlist": ai.base_url_allowlist(db),
     }
 
 
@@ -200,6 +241,15 @@ def _update_ai(db: Session, a, user_id: int) -> None:
     set_value(db, ai.KEY_AI_TIMEOUT, str(a.timeout), user_id, "AI 超时秒数")
     if a.api_key:  # 空 = 不修改
         set_value(db, ai.KEY_AI_API_KEY, encrypt_text(a.api_key.strip()), user_id, "AI API Key（加密）")
+    # 白名单：None = 不修改；[] / "" = 清空（回落「只允许公网地址」）
+    if a.base_url_allowlist is not None:
+        set_value(
+            db,
+            ai.KEY_AI_BASE_URL_ALLOWLIST,
+            ",".join(a.base_url_allowlist),
+            user_id,
+            "AI 端点域名白名单（逗号分隔）",
+        )
 
 
 # ---------------- 消息通道（邮件 SMTP / 短信） ----------------

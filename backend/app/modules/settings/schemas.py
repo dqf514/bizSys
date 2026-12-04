@@ -85,6 +85,8 @@ class AiIn(CamelModel):
     model: str = Field(default="", max_length=64)
     vision_model: str = Field(default="", max_length=64)
     timeout: int = Field(default=30, ge=1, le=300)
+    # 出网域名白名单（防管理员级 SSRF）。None = 不修改；[] = 清空（回落「只允许公网地址」）。
+    base_url_allowlist: list[str] | None = None
 
 
 class SettingsIn(CamelModel):

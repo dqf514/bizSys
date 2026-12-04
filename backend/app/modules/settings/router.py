@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.core.db import get_db
 from app.core.deps import require_perm
 from app.core.route import EnvelopeRoute
+from app.core.upload import read_upload_limited
 from app.modules.auth.models import User
 from app.modules.auth.service import mask_email, mask_mobile
 from app.modules.settings import automation, notify
@@ -80,7 +81,9 @@ def upload_logo(
     current: User = Depends(require_perm("admin:setting:edit")),
     db: Session = Depends(get_db),
 ):
-    logo_url = svc.save_logo(db, file.filename or "", file.file.read(), current.id)
+    logo_url = svc.save_logo(
+        db, file.filename or "", read_upload_limited(file, svc.LOGO_MAX_BYTES), current.id
+    )
     audit(db, user_id=current.id, module="admin", action="settings_logo", detail={"file": file.filename})
     db.commit()
     return {"logoUrl": logo_url}
@@ -92,7 +95,9 @@ def upload_favicon(
     current: User = Depends(require_perm("admin:setting:edit")),
     db: Session = Depends(get_db),
 ):
-    favicon_url = svc.save_favicon(db, file.filename or "", file.file.read(), current.id)
+    favicon_url = svc.save_favicon(
+        db, file.filename or "", read_upload_limited(file, svc.FAVICON_MAX_BYTES), current.id
+    )
     audit(db, user_id=current.id, module="admin", action="settings_favicon", detail={"file": file.filename})
     db.commit()
     return {"faviconUrl": favicon_url}

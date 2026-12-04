@@ -14,6 +14,7 @@ from app.common import recycle
 from app.common.audit import record as audit
 from app.core import response as R
 from app.core.config import settings
+from app.core.crypto import decrypt_text_domain, encrypt_text_domain
 from app.core.exceptions import BizException
 from app.core.redis import get_redis
 from app.core.security import (
@@ -31,6 +32,57 @@ from app.modules.auth.models import User, UserBankAccount, UserEmergencyContact
 FAIL_KEY = "login_fail:{username}"
 FAIL_LIMIT = 5
 FAIL_WINDOW_SEC = 15 * 60
+
+
+# ---------------- 口令强度（P1-10，内部 / 门户 / 管理员代设共用） ----------------
+
+#: 常见弱口令（大小写不敏感比对；命中即拒）
+WEAK_PASSWORDS = frozenset(
+    {
+        "password", "passw0rd", "password1", "password123", "p@ssw0rd", "p@ssword",
+        "123456", "1234567", "12345678", "123456789", "1234567890", "123456a", "123456abc",
+        "qwerty", "qwerty123", "qwertyuiop", "abc123", "abc12345", "abcd1234",
+        "admin", "admin123", "admin@123", "admin@123456", "admin888", "administrator",
+        "root123", "test123", "test@123", "test@123456", "welcome1", "welcome@1",
+        "iloveyou", "11111111", "00000000", "88888888", "66666666", "a1234567", "a12345678",
+        "qaz123456", "qwer1234", "1qaz2wsx", "zaq12wsx", "abc@1234", "abc@123456",
+        "bizsys", "bizsys123", "hmvic123", "smvic123",
+    }
+)
+
+PASSWORD_MIN_LEN = 10
+
+
+def validate_password_strength(password: str, username: str = "") -> None:
+    """统一口令强度校验（内部改密 / 门户改密 / 管理员代设密码共用）。
+
+    历史口径：内部改密仅 `len >= 8`，门户改密**连长度都不校验**，管理员代设密码
+    同样不校验 —— 无复杂度、无弱口令、无「不得包含用户名」约束。
+
+    规则（不通过抛 `GENERIC_PARAM`，文案面向用户可读）：
+    - 长度 ≥ `PASSWORD_MIN_LEN`（10）；
+    - 至少含大写、小写、数字、符号各一；
+    - 不得命中常见弱口令表（大小写不敏感）；
+    - 不得包含登录名（大小写不敏感，长度 ≥ 3 的登录名才算，避免误伤短名）。
+
+    注意：只约束**新设**口令，历史口令不追溯（避免把存量账号锁在门外）。
+    """
+    pwd = password or ""
+    if len(pwd) < PASSWORD_MIN_LEN:
+        raise BizException(R.GENERIC_PARAM, f"密码长度至少 {PASSWORD_MIN_LEN} 位")
+    if len(pwd) > 128:
+        raise BizException(R.GENERIC_PARAM, "密码长度不能超过 128 位")
+    if pwd.lower() in WEAK_PASSWORDS:
+        raise BizException(R.GENERIC_PARAM, "密码过于简单，请更换")
+    has_upper = any(c.isupper() for c in pwd)
+    has_lower = any(c.islower() for c in pwd)
+    has_digit = any(c.isdigit() for c in pwd)
+    has_symbol = any(not c.isalnum() for c in pwd)
+    if not (has_upper and has_lower and has_digit and has_symbol):
+        raise BizException(R.GENERIC_PARAM, "密码需同时包含大写字母、小写字母、数字和符号")
+    uname = (username or "").strip().lower()
+    if len(uname) >= 3 and uname in pwd.lower():
+        raise BizException(R.GENERIC_PARAM, "密码不能包含登录名")
 
 
 def _fail_guard(username: str) -> None:
@@ -171,9 +223,15 @@ def _remember_session(user_id: int, jti: str, remember: bool) -> None:
     index = f"refresh:user:{user_id}"
     r.sadd(index, jti)
     # 索引 TTL 取「现有与新会话 TTL 的较大值」—— 短会话不能把长会话的索引提前吃掉，
-    # 否则长会话会变成「吊销不到」的漏网之鱼
+    # 否则长会话会变成「吊销不到」的漏网之鱼。
+    #
+    # **P2 内存泄漏**：旧守卫是 `if cur == -2 or (cur != -1 and cur < ttl)`。
+    # `sadd` 新建键后 `ttl()` 返回 **-1（永不过期）**，而守卫对 `-1` **显式跳过**
+    # → `expire` 永远不执行 → 每个登录过的用户都在 Redis 里留一个**永不过期**的
+    # SET（用户数 × 会话数），且永远不会自然清理。
+    # 正确口径：`-2`（键不存在）与 `-1`（无 TTL）都要补 `expire`，其余只在 TTL 不足时延长。
     cur = r.ttl(index)
-    if cur == -2 or (cur != -1 and cur < ttl):
+    if cur == -2 or cur == -1 or cur < ttl:
         r.expire(index, ttl)
 
 
@@ -451,8 +509,9 @@ def change_password(db: Session, user: User, old: str, new: str, keep_refresh_to
         raise BizException(R.AUTH_OLD_PASSWORD_WRONG)
     from app.core.security import hash_password
 
-    if len(new) < 8:
-        raise BizException(R.GENERIC_PARAM, "新密码至少 8 位")
+    validate_password_strength(new, user.username)
+    if new == old:
+        raise BizException(R.GENERIC_PARAM, "新密码不能与旧密码相同")
     user.password_hash = hash_password(new)
     keep_jti = ""
     if keep_refresh_token:
@@ -485,13 +544,37 @@ def avatar_url(user: User) -> str:
 
 
 def step_up(db: Session, user: User, password: str, method: str, ip: str = "") -> dict:
-    """密码重验 → 短时 step-up token。method 预留 sms/email（短信/邮箱验证码接入后复用本通道）。"""
+    """密码重验 → 短时 step-up token。method 预留 sms/email（短信/邮箱验证码接入后复用本通道）。
+
+    **必须纳入失败计数（P1-7）**：历史实现只写了一条审计就抛错，**不计入
+    `_fail_guard` / `_record_fail`** —— 攻击者只要有一个有效 access token（15 分钟），
+    就能对着 `/auth/step-up` 无限次猜密码；猜中即拿到 step-up token，随后可直接读
+    银行卡明文（`/auth/profile/bank-accounts/{id}/reveal`）与改手机号/邮箱。
+
+    现在：与登录同一套 `login_fail:{username}` 计数器（5 次 / 15 分钟窗口），
+    另加 IP 维限流（防止换账号横向爆破）。成功即清零账号维计数。
+    """
+    from app.core import ratelimit
+
     if method != "password":
         raise BizException(R.GENERIC_PARAM, "暂不支持的验证方式")
+    # IP 维：单 IP 每分钟最多 10 次重验（账号维由 _fail_guard 负责）
+    ratelimit.guard(
+        "auth_step_up",
+        ip=ip,
+        account=user.username,
+        limit_ip=10,
+        limit_account=20,
+        window_sec=60,
+        message="二次验证过于频繁，请稍后再试",
+    )
+    _fail_guard(user.username)
     if not verify_password(password, user.password_hash):
+        _record_fail(user.username)
         audit(db, user_id=user.id, module="auth", action="step_up_failed", ip=ip)
         db.commit()
         raise BizException(R.AUTH_OLD_PASSWORD_WRONG, "密码错误")
+    _clear_fail(user.username)
     token = create_step_up_token(user.id, minutes=STEP_UP_EXPIRE_SEC // 60)
     audit(db, user_id=user.id, module="auth", action="step_up", ip=ip)
     db.commit()
@@ -679,6 +762,29 @@ def delete_contact(db: Session, user: User, cid: int) -> None:
 
 # ---- 银行卡 ----
 
+#: 银行卡号加密的域分隔标识（禁止与其他用途共用密钥；`user-` 前缀归入 PII_KEY 根密钥）
+BANK_CARD_DOMAIN = "user-bank-card"
+
+
+def encrypt_card_no(plain: str) -> str:
+    """卡号明文 → AES-GCM 密文（`enc:` 前缀）。空值原样返回。
+
+    历史实现卡号**明文落库**：step-up + 审计的明文出口是对的，但拖库 / 备份包
+    （`admin/maintenance` 的 `.sql.gz`）会一次性暴露全站银行卡号。
+    """
+    v = (plain or "").strip()
+    if not v:
+        return ""
+    return encrypt_text_domain(BANK_CARD_DOMAIN, v)
+
+
+def decrypt_card_no(value: str) -> str:
+    """密文 → 明文。`decrypt_text_domain` 对非 `enc:` 前缀按明文兼容返回，
+    因此**存量明文卡号无需数据迁移即可继续读**；新写入一律加密。"""
+    if not value:
+        return ""
+    return decrypt_text_domain(BANK_CARD_DOMAIN, value)
+
 
 def mask_card(card_no: str) -> str:
     """默认脱敏：仅保留后 4 位。"""
@@ -686,11 +792,12 @@ def mask_card(card_no: str) -> str:
 
 
 def _bank_out(b: UserBankAccount, full: bool = False) -> dict:
+    plain = decrypt_card_no(b.card_no)
     return {
         "id": b.id,
         "bankName": b.bank_name,
-        "cardNo": b.card_no if full else mask_card(b.card_no),
-        "cardLast4": b.card_no[-4:] if len(b.card_no) >= 4 else "",
+        "cardNo": plain if full else mask_card(plain),
+        "cardLast4": plain[-4:] if len(plain) >= 4 else "",
         "holderName": b.holder_name,
         "createTime": b.create_time.strftime("%Y-%m-%d %H:%M:%S") if b.create_time else "",
     }
@@ -714,23 +821,27 @@ def _own_bank(db: Session, user: User, bid: int) -> UserBankAccount:
 
 def create_bank_account(db: Session, user: User, bank_name: str, card_no: str, holder_name: str) -> dict:
     b = UserBankAccount(
-        user_id=user.id, bank_name=bank_name, card_no=card_no, holder_name=holder_name, create_by=user.id
+        user_id=user.id,
+        bank_name=bank_name,
+        card_no=encrypt_card_no(card_no),
+        holder_name=holder_name,
+        create_by=user.id,
     )
     db.add(b)
     db.flush()
     # 审计只落后 4 位，不记完整卡号明文
     audit(db, user_id=user.id, module="auth", action="bank_create", biz_type="user_bank", biz_id=b.id,
-          detail={"bankName": bank_name, "cardLast4": b.card_no[-4:]})
+          detail={"bankName": bank_name, "cardLast4": (card_no or "")[-4:]})
     db.commit()
     return _bank_out(b)
 
 
 def update_bank_account(db: Session, user: User, bid: int, bank_name: str, card_no: str, holder_name: str) -> dict:
     b = _own_bank(db, user, bid)
-    b.bank_name, b.card_no, b.holder_name = bank_name, card_no, holder_name
+    b.bank_name, b.card_no, b.holder_name = bank_name, encrypt_card_no(card_no), holder_name
     b.update_by = user.id
     audit(db, user_id=user.id, module="auth", action="bank_update", biz_type="user_bank", biz_id=b.id,
-          detail={"bankName": bank_name, "cardLast4": card_no[-4:]})
+          detail={"bankName": bank_name, "cardLast4": (card_no or "")[-4:]})
     db.commit()
     return _bank_out(b)
 
@@ -740,7 +851,7 @@ def delete_bank_account(db: Session, user: User, bid: int) -> None:
     recycle.soft_delete(db, UserBankAccount, b, user=user, module="auth", resource="UserBankAccount")
     b.update_by = user.id
     audit(db, user_id=user.id, module="auth", action="bank_delete", biz_type="user_bank", biz_id=b.id,
-          detail={"cardLast4": b.card_no[-4:]})
+          detail={"cardLast4": decrypt_card_no(b.card_no)[-4:]})
     db.commit()
 
 
@@ -748,6 +859,6 @@ def reveal_bank_account(db: Session, user: User, bid: int) -> dict:
     """查看完整卡号：需 step-up（路由已校验），留痕只记后 4 位。"""
     b = _own_bank(db, user, bid)
     audit(db, user_id=user.id, module="auth", action="bank_reveal", biz_type="user_bank", biz_id=b.id,
-          detail={"cardLast4": b.card_no[-4:]})
+          detail={"cardLast4": decrypt_card_no(b.card_no)[-4:]})
     db.commit()
     return _bank_out(b, full=True)

@@ -4,6 +4,8 @@
 - **证件号加密与脱敏**：`id_no` 以 AES-GCM 密文（`enc:` 前缀）落库，域分隔密钥
   `hr-employee-idno`（与配置密钥、电子签名密钥互不复用）；出参一律掩码，
   明文只有 `GET /hr/employees/{id}/id-no` 一条出口且访问留痕。
+- **证件号唯一性**：`id_no_hash` 是 HMAC-SHA256 **盲索引**（域 `hr-employee-idno-index`），
+  唯一性靠它做 SQL 等值比对；列不存在时回落「解密全表逐条比对」（P1-13）。
 - **建档冲突校验**：工号唯一、证件号唯一、兼职冲突（一人只能有一条生效兼职档案；
   兼职人员不得担任关键岗位）。
 - **与 `sys_user` 的联动**：1:1 关联、冗余字段同步（`employee_no` / `hire_date`）。
@@ -12,13 +14,15 @@
 **不依赖 router**：路由层负责鉴权与事务，本模块只做纯逻辑。
 """
 
+import hashlib
+import hmac
 from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import response as R
-from app.core.crypto import decrypt_text_domain, encrypt_text_domain
+from app.core.crypto import decrypt_text_domain, derive_key, encrypt_text_domain
 from app.core.exceptions import BizException
 from app.modules.admin.models import Dept, UserDept
 from app.modules.auth.models import User
@@ -27,6 +31,8 @@ from app.modules.hr.models import HrEmployee, HrEmployeeControl, HrPosition
 
 # 证件号加密的域分隔标识（禁止与其他用途共用密钥）
 IDNO_DOMAIN = "hr-employee-idno"
+# 证件号盲索引的域分隔标识（HMAC 密钥；与加密域、配置密钥、签名密钥全部隔离）
+IDNO_INDEX_DOMAIN = "hr-employee-idno-index"
 
 # 在职状态里"不算在职"的（用于兼职冲突等判定）
 _CLOSED_STATUSES = ("resigned", "retired")
@@ -45,6 +51,23 @@ def decrypt_id_no(value: str) -> str:
     if not value:
         return ""
     return decrypt_text_domain(IDNO_DOMAIN, value)
+
+
+def id_no_index_hash(plain: str) -> str:
+    """证件号 → **盲索引**（HMAC-SHA256，hex）。
+
+    用途：唯一性校验。`id_no` 是随机 nonce 的 AES-GCM 密文，同一明文两次加密结果
+    不同，**无法 SQL 比对**；历史实现因此在每次新增 / 修改员工时把全库身份证号
+    **解密进内存逐条比对**（O(n) + 明文常驻进程，档案量上来后既慢又危险）。
+
+    盲索引用独立域派生的 HMAC 密钥：同一明文恒得同一摘要（可建唯一索引、可 SQL
+    等值比对），但**不可逆**（拿不到明文），密钥与加密密钥、签名密钥互相隔离。
+    空值返回空串（不参与唯一性）。
+    """
+    v = (plain or "").strip()
+    if not v:
+        return ""
+    return hmac.new(derive_key(IDNO_INDEX_DOMAIN), v.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def mask_id_no(plain: str) -> str:
@@ -77,41 +100,79 @@ def _position_name(db: Session, position_id: int | None) -> str:
 
 
 def employee_out(db: Session, e: HrEmployee) -> dict:
-    """员工档案出参（camelCase，证件号**始终掩码**）。"""
-    u = db.get(User, e.user_id) if e.user_id else None
-    return {
-        "id": e.id,
-        "employeeNo": e.employee_no,
-        "userId": e.user_id,
-        "userName": (u.name or u.username) if u else "",
-        "name": e.name,
-        "idNo": mask_id_no(decrypt_id_no(e.id_no)),
-        "idType": e.id_type,
-        "gender": e.gender,
-        "birthDate": e.birth_date.isoformat() if e.birth_date else "",
-        "education": e.education,
-        "major": e.major,
-        "mobile": e.mobile,
-        "email": e.email,
-        "employType": e.employ_type,
-        "employTypeText": EMPLOY_TYPE_CN.get(e.employ_type, e.employ_type),
-        "employStatus": e.employ_status,
-        "employStatusText": EMPLOY_STATUS_CN.get(e.employ_status, e.employ_status),
-        "deptId": e.dept_id,
-        "deptName": _dept_name(db, e.dept_id),
-        "positionId": e.position_id,
-        "positionName": _position_name(db, e.position_id),
-        "hireDate": e.hire_date.isoformat() if e.hire_date else "",
-        "leaveDate": e.leave_date.isoformat() if e.leave_date else "",
-        "contractNo": e.contract_no,
-        "contractStart": e.contract_start.isoformat() if e.contract_start else "",
-        "contractEnd": e.contract_end.isoformat() if e.contract_end else "",
-        "emergencyContact": e.emergency_contact,
-        "emergencyMobile": e.emergency_mobile,
-        "status": e.status,
-        "remark": e.remark,
-        "createTime": e.create_time.isoformat() if e.create_time else "",
-    }
+    """员工档案出参（camelCase，证件号**始终掩码**）。单条用；列表/导出请用 `employee_out_batch`。"""
+    return employee_out_batch(db, [e])[0]
+
+
+def employee_out_batch(db: Session, rows: list[HrEmployee]) -> list[dict]:
+    """员工档案批量出参 —— **id→name 映射一次 `IN` 预取**。
+
+    P2 性能：旧实现 `employee_out` 每行 3 次 `db.get`（User / Dept / HrPosition），
+    导出端点 `size=100_000` → **30 万次查询**。这里先收集三类 id，各发一条 `IN`
+    查询建映射（与 `finance/router.py::_user_names` / `hr/org.py` 同一写法）。
+    """
+    rows = list(rows)
+    if not rows:
+        return []
+    user_ids = {e.user_id for e in rows if e.user_id}
+    dept_ids = {e.dept_id for e in rows if e.dept_id}
+    pos_ids = {e.position_id for e in rows if e.position_id}
+    user_names = (
+        {
+            u.id: (u.name or u.username)
+            for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()
+        }
+        if user_ids
+        else {}
+    )
+    dept_names = (
+        {d.id: d.name for d in db.scalars(select(Dept).where(Dept.id.in_(dept_ids))).all()}
+        if dept_ids
+        else {}
+    )
+    pos_names = (
+        {p.id: p.name for p in db.scalars(select(HrPosition).where(HrPosition.id.in_(pos_ids))).all()}
+        if pos_ids
+        else {}
+    )
+    out = []
+    for e in rows:
+        out.append(
+            {
+                "id": e.id,
+                "employeeNo": e.employee_no,
+                "userId": e.user_id,
+                "userName": user_names.get(e.user_id, "") if e.user_id else "",
+                "name": e.name,
+                "idNo": mask_id_no(decrypt_id_no(e.id_no)),
+                "idType": e.id_type,
+                "gender": e.gender,
+                "birthDate": e.birth_date.isoformat() if e.birth_date else "",
+                "education": e.education,
+                "major": e.major,
+                "mobile": e.mobile,
+                "email": e.email,
+                "employType": e.employ_type,
+                "employTypeText": EMPLOY_TYPE_CN.get(e.employ_type, e.employ_type),
+                "employStatus": e.employ_status,
+                "employStatusText": EMPLOY_STATUS_CN.get(e.employ_status, e.employ_status),
+                "deptId": e.dept_id,
+                "deptName": dept_names.get(e.dept_id, "") if e.dept_id else "",
+                "positionId": e.position_id,
+                "positionName": pos_names.get(e.position_id, "") if e.position_id else "",
+                "hireDate": e.hire_date.isoformat() if e.hire_date else "",
+                "leaveDate": e.leave_date.isoformat() if e.leave_date else "",
+                "contractNo": e.contract_no,
+                "contractStart": e.contract_start.isoformat() if e.contract_start else "",
+                "contractEnd": e.contract_end.isoformat() if e.contract_end else "",
+                "emergencyContact": e.emergency_contact,
+                "emergencyMobile": e.emergency_mobile,
+                "status": e.status,
+                "remark": e.remark,
+                "createTime": e.create_time.isoformat() if e.create_time else "",
+            }
+        )
+    return out
 
 
 def control_out(c: HrEmployeeControl) -> dict:
@@ -200,6 +261,48 @@ def write_control(
     return row
 
 
+def _has_id_no_hash_column(db: Session) -> bool:
+    """`hr_employee.id_no_hash` 列是否可用（模型已声明 **且** 库表已建）。
+
+    本批次不改 `hr/models.py`（不在文件清单内），迁移也由主审统一写。
+    因此这里做**运行时探测**：
+    - 模型没有该属性 → 直接走兜底；
+    - 模型有但库表还没迁移 → 用 SAVEPOINT 包住探测查询，异常回滚到保存点后走兜底，
+      绝不因为「迁移还没上」让建档 / 改档整体 500。
+    """
+    col = getattr(HrEmployee, "id_no_hash", None)
+    if col is None:
+        return False
+    try:
+        with db.begin_nested():
+            db.scalar(select(col).limit(1))
+        return True
+    except Exception:  # noqa: BLE001 — 列未迁移 / 查询失败 → 回落兜底路径
+        return False
+
+
+def _duplicate_id_no_by_index(db: Session, plain: str, exclude_id: int | None) -> bool:
+    """盲索引路径：一条 SQL 等值比对（不把任何明文解密进内存）。"""
+    idx = id_no_index_hash(plain)
+    if not idx:
+        return False
+    q = select(HrEmployee.id).where(HrEmployee.id_no_hash == idx, HrEmployee.deleted == 0)
+    if exclude_id:
+        q = q.where(HrEmployee.id != exclude_id)
+    return bool(db.scalar(q))
+
+
+def _duplicate_id_no_by_decrypt(db: Session, plain: str, exclude_id: int | None) -> bool:
+    """兜底路径：解密全表逐条比对（`id_no_hash` 列未上时的历史口径）。"""
+    rows = db.scalars(select(HrEmployee).where(HrEmployee.id_no != "", HrEmployee.deleted == 0)).all()
+    for other in rows:
+        if exclude_id and other.id == exclude_id:
+            continue
+        if decrypt_id_no(other.id_no) == plain:
+            return True
+    return False
+
+
 def check_employee_conflicts(
     db: Session,
     *,
@@ -215,8 +318,8 @@ def check_employee_conflicts(
     规则：
     1. **工号唯一** —— 同一工号只能有一份档案（63013）；
     2. **证件号唯一** —— 同一证件号只能有一份档案（63013）。
-       证件号是随机 nonce 密文，无法直接 SQL 比对，只能解密后逐条比对；
-       HR 档案量级（千级）下开销可忽略。
+       优先走 `id_no_hash` 盲索引（一条 SQL、不解密任何明文）；列未上时回落
+       「解密全表逐条比对」（P1-13 —— 存量兼容，不再是常态路径）。
     3. **兼职冲突**（63016）—— 同一人员只能有一条生效中的兼职档案；
        兼职人员不得担任关键岗位（技术负责人 / 质量负责人 / 授权签字人等）。
     """
@@ -228,14 +331,12 @@ def check_employee_conflicts(
 
     plain_id = (id_no or "").strip()
     if plain_id:
-        rows = db.scalars(
-            select(HrEmployee).where(HrEmployee.id_no != "", HrEmployee.deleted == 0)
-        ).all()
-        for other in rows:
-            if exclude_id and other.id == exclude_id:
-                continue
-            if decrypt_id_no(other.id_no) == plain_id:
-                raise BizException(R.HR_EMP_DUPLICATE, "证件号已被其他员工档案使用")
+        if _has_id_no_hash_column(db):
+            dup = _duplicate_id_no_by_index(db, plain_id, exclude_id)
+        else:
+            dup = _duplicate_id_no_by_decrypt(db, plain_id, exclude_id)
+        if dup:
+            raise BizException(R.HR_EMP_DUPLICATE, "证件号已被其他员工档案使用")
 
     if employ_type == "part_time":
         if user_id:

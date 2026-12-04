@@ -29,12 +29,14 @@ from sqlalchemy.orm import Session
 from app.common import recycle
 from app.common.audit import record as audit
 from app.common.pagination import PAGE_MAX, PageParams
+from app.core import ratelimit
 from app.core import response as R
 from app.core.client_ip import client_ip
 from app.core.db import get_db
-from app.core.deps import get_current_user, require_any_perm, require_perm
+from app.core.deps import SUPER_ROLE, get_current_user, require_any_perm, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.core.upload import read_upload_limited
 from app.modules.auth.models import User
 from app.modules.knowledge import service as svc
 from app.modules.knowledge.models import (
@@ -58,6 +60,22 @@ from app.modules.knowledge.schemas import (
 )
 
 router = APIRouter(prefix="/knowledge", tags=["知识与文档"], route_class=EnvelopeRoute)
+
+
+def _read_upload(db: Session, file: UploadFile) -> bytes:
+    """分块读取上传内容（64KB 一块，累计超限立即中断）。
+
+    知识库的大小上限来自系统管理区设置（`knowledge.max_mb`），不是全局
+    `settings.upload_max_mb`，所以这里按域内配置取值。旧实现是 `file.file.read()`
+    —— 先把整份（上限 50MB）读进内存再校验，批量上传时还会**同时持有多份**。
+    """
+    limit_mb = svc.max_mb(db)
+    return read_upload_limited(
+        file,
+        limit_mb * 1024 * 1024,
+        code=R.KNOWLEDGE_FILE_TOO_LARGE,
+        message=f"文件超过大小上限 {limit_mb}MB",
+    )
 
 
 # ---------------- 分类 ----------------
@@ -165,6 +183,12 @@ def update_space(
     row = db.get(Space, sid)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "空间不存在")
+    # 权限码 `knowledge:space:edit` 只说明「这个人被允许管空间」，**不等于**
+    # 「这个人可以改别人的空间」。必须再做资源级校验（owner / 显式授权）。
+    svc.assert_space_perm(db, current, row, svc.PERM_EDIT)
+    # 改归属部门 / 拥有者 = 管理动作（会把别人的空间挪走），要求 manage
+    if body.dept_id is not None and body.dept_id != row.dept_id:
+        svc.assert_space_perm(db, current, row, svc.PERM_MANAGE)
     row.name = body.name or row.name
     row.description = body.description
     row.status = body.status or row.status
@@ -186,6 +210,7 @@ def pin_space(
     row = db.get(Space, sid)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "空间不存在")
+    svc.assert_space_perm(db, current, row, svc.PERM_EDIT)
     row.pinned = 1 if body.get("pinned") else 0
     audit(
         db,
@@ -209,6 +234,8 @@ def delete_space(
     row = db.get(Space, sid)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "空间不存在")
+    # 删除整个空间是管理动作（连同其下文件夹 / 文档一起进回收站）
+    svc.assert_space_perm(db, current, row, svc.PERM_MANAGE)
     svc.delete_space(db, row)
     recycle.soft_delete(db, Space, row, user=current, module="knowledge", resource="Space")
     audit(db, user_id=current.id, module="knowledge", action="space_delete", biz_type="kb_space", biz_id=sid)
@@ -292,6 +319,12 @@ def update_folder(
     row = db.get(Folder, fid)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文件夹不存在")
+    # 权限码 `knowledge:document:edit` 是 biz_user 普遍持有的 —— 不做资源级校验
+    # 等于任何员工都能改名 / 改分类 / 改状态别人的（HR、财务）文件夹。
+    svc.assert_folder_perm(db, current, row, svc.PERM_EDIT)
+    if body.category_id is not None and body.category_id != row.category_id:
+        # 改分类会影响该文件夹在整个分类树里的归属，按管理动作处理
+        svc.assert_folder_perm(db, current, row, svc.PERM_MANAGE)
     row.name = body.name or row.name
     row.description = body.description
     row.status = body.status or row.status
@@ -310,6 +343,8 @@ def delete_folder(
     row = db.get(Folder, fid)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文件夹不存在")
+    # 软删文件夹是管理动作（会连带影响其下文档的可见性）
+    svc.assert_folder_perm(db, current, row, svc.PERM_MANAGE)
     svc.delete_folder(db, row)
     recycle.soft_delete(db, Folder, row, user=current, module="knowledge", resource="Folder")
     audit(db, user_id=current.id, module="knowledge", action="folder_delete", biz_type="kb_folder", biz_id=fid)
@@ -394,7 +429,7 @@ def upload_document(
 ):
     """单个文档上传。"""
     name = title.strip() or (file.filename or "文档")
-    file_row = svc.store_file(db, file.filename or "file", file.file.read(), current.id)
+    file_row = svc.store_file(db, file.filename or "file", _read_upload(db, file), current.id)
     doc = svc.create_document(
         db,
         title=name,
@@ -428,7 +463,8 @@ def upload_documents_batch(
     items: list[dict] = []
     for f in files:
         try:
-            file_row = svc.store_file(db, f.filename or "file", f.file.read(), current.id)
+            # 逐个分块读：批量上传不再「同时持有多份完整文件内容」。
+            file_row = svc.store_file(db, f.filename or "file", _read_upload(db, f), current.id)
             doc = svc.create_document(
                 db,
                 title=(f.filename or "文档").rsplit(".", 1)[0],
@@ -459,6 +495,15 @@ def update_document(
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
     svc.assert_perm(db, current, row, svc.PERM_EDIT)
+    # 移动文档 = 往目标文件夹写：必须校验目标文件夹存在、属于同一空间、且调用者对它有编辑权
+    # （否则可把文档「塞进」别人的文件夹 / 别人的空间）
+    if body.folder_id is not None and body.folder_id != row.folder_id:
+        target = db.get(Folder, body.folder_id)
+        if not target or target.deleted:
+            raise BizException(R.KNOWLEDGE_NOT_FOUND, "目标文件夹不存在")
+        if target.space_id != row.space_id:
+            raise BizException(R.KNOWLEDGE_INVALID_STATE, "目标文件夹不属于该文档所在空间")
+        svc.assert_folder_perm(db, current, target, svc.PERM_EDIT)
     row.title = body.title or row.title
     row.folder_id = body.folder_id if body.folder_id is not None else row.folder_id
     row.category_id = body.category_id if body.category_id is not None else row.category_id
@@ -515,7 +560,7 @@ def add_version(
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
     svc.assert_perm(db, current, row, svc.PERM_EDIT)
-    file_row = svc.store_file(db, file.filename or "file", file.file.read(), current.id)
+    file_row = svc.store_file(db, file.filename or "file", _read_upload(db, file), current.id)
     ver = svc.add_version(db, row, file_row, user=current, comment=comment)
     audit(
         db,
@@ -667,7 +712,9 @@ def set_permissions(
         )
     ).all()
     for o in old:
-        o.deleted = 1
+        # P2：走 `recycle.soft_delete`（旧实现裸写 `deleted = 1`，不进回收站、不可恢复）。
+        # 「整体覆盖」语义下旧授权行仍登记进回收站，误覆盖可回滚。
+        recycle.soft_delete(db, Permission, o, user=current, module="knowledge", resource="Permission")
     for item in body:
         db.add(
             Permission(
@@ -721,8 +768,22 @@ def list_links(
     current: User = Depends(require_perm("knowledge:link:list")),
     db: Session = Depends(get_db),
 ):
+    """外部分享链接列表 —— **只返回自己创建的**（超管可看全部）。
+
+    历史漏洞：`knowledge:link:list` 是 biz_user 普遍持有的权限码，而这里的
+    `select(ShareLink)` **没有任何 creator_id 过滤**，且每行原样回显 `token`。
+    链接 token 就是免登录入口（`/knowledge/share/{token}`），任意最低权限员工
+    拿到列表就能打开全站所有对外分享的文件夹 / 文档 —— 等于把「需要 manage 权限
+    才能创建的外链」降级成「任何人都能读」。
+
+    修复后：
+    - 列表按 `creator_id` 过滤（超管保留全局视野，便于审计）；
+    - `token` **只对创建者本人回显**，其他行下发空串（超管看得到全量，便于排障）。
+    """
     from app.common.filters import apply_list_filters
 
+    is_super = SUPER_ROLE in current.role_codes
+    extra_where = None if is_super else [ShareLink.creator_id == current.id]
     stmt, total = apply_list_filters(
         select(ShareLink),
         ShareLink,
@@ -733,13 +794,16 @@ def list_links(
         filter_cols={"status": "status", "resource_type": "resource_type", "perm": "perm"},
         sort_cols={"id", "expire_at", "create_time"},
         default_sort=("create_time", "desc"),
+        extra_where=extra_where,
     )
     rows = db.scalars(stmt).all()
     return {
         "items": [
             {
                 "id": r.id,
-                "token": r.token,
+                # token 是访问凭证：非创建者一律不回显
+                "token": r.token if (is_super or r.creator_id == current.id) else "",
+                "tokenVisible": bool(is_super or r.creator_id == current.id),
                 "title": r.title,
                 "resourceType": r.resource_type,
                 "resourceId": r.resource_id,
@@ -750,6 +814,7 @@ def list_links(
                 "uploadCount": r.upload_count,
                 "downloadCount": r.download_count,
                 "status": svc.link_status(db, r),
+                "creatorId": r.creator_id,
                 "creatorName": r.creator_name,
                 "remark": r.remark,
                 "createTime": r.create_time.strftime("%Y-%m-%d %H:%M:%S") if r.create_time else "",
@@ -768,7 +833,13 @@ def create_link(
     current: User = Depends(require_perm("knowledge:link:create")),
     db: Session = Depends(get_db),
 ):
-    """生成外部分享链接（可只读 / 可上传 / 可编辑）。"""
+    """生成外部分享链接（可只读 / 可上传 / 可编辑）。
+
+    两个分支都必须校验资源级 manage 权限：外链一旦生成就是**免登录入口**，
+    拿到 URL 的人可以列出并下载该文件夹下的全部文档。旧实现只在 document 分支
+    调 `assert_perm(PERM_MANAGE)`，folder 分支只查存在性 —— 任何持
+    `knowledge:link:create` 的账号都能给别人的个人空间文件夹开公开外链。
+    """
     if body.resource_type == "document":
         doc = db.get(Document, body.resource_id)
         if not doc or doc.deleted:
@@ -778,6 +849,7 @@ def create_link(
         folder = db.get(Folder, body.resource_id)
         if not folder or folder.deleted:
             raise BizException(R.KNOWLEDGE_NOT_FOUND, "文件夹不存在")
+        svc.assert_folder_perm(db, current, folder, svc.PERM_MANAGE)
     row = svc.create_link(db, body, current)
     audit(db, user_id=current.id, module="knowledge", action="link_create", biz_type="kb_share_link", biz_id=row.id)
     db.commit()
@@ -802,6 +874,10 @@ def close_link(
     row = db.get(ShareLink, lid)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "分享链接不存在")
+    # 同 P1-1：权限码不代替归属校验 —— 否则任何持 link:delete 的人都能关掉
+    # 别人（甚至超管）开的外链，属于「越权撤销他人对外授权」。
+    if row.creator_id != current.id and SUPER_ROLE not in current.role_codes:
+        raise BizException(R.KNOWLEDGE_PERMISSION_DENIED, "只能关闭自己创建的分享链接")
     row.status = "closed"
     recycle.soft_delete(db, ShareLink, row, user=current, module="knowledge", resource="ShareLink")
     audit(db, user_id=current.id, module="knowledge", action="link_close", biz_type="kb_share_link", biz_id=lid)
@@ -895,11 +971,17 @@ def public_link_send_code(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """发送短信验证码。"""
+    """发送短信验证码。
+
+    两道限流（都在 `svc.link_send_code` 内按 **手机号 + IP** 计数，而不是按
+    `link.token`）：历史实现按 link token 计冷却，同一手机号可以被**不同链接**
+    反复触发短信（短信轰炸）；且完全没有 IP 维度，单 IP 可对同一链接无限换号。
+    """
     link = _load_link(db, token)
     phone = str(body.get("phone", "") or "")
-    out = svc.link_send_code(db, link, phone)
-    svc.link_log(db, link, "code", phone, ip=client_ip(request))
+    ip = client_ip(request)
+    out = svc.link_send_code(db, link, phone, ip=ip)
+    svc.link_log(db, link, "code", phone, ip=ip)
     db.commit()
     return out
 
@@ -915,8 +997,12 @@ def public_link_verify(
     link = _load_link(db, token)
     phone = str(body.get("phone", "") or "")
     code = str(body.get("code", "") or "")
+    ip = client_ip(request)
+    # 验证码是 6 位数字，单链接 5 次即作废，但攻击者可以**换链接**继续猜；
+    # 按 IP + 手机号再加一道跨链接的全局闸门。
+    ratelimit.guard("kb_link_verify", ip=ip, account=phone, limit_ip=30, limit_account=10, window_sec=60)
     access = svc.link_verify(db, link, phone, code)
-    svc.link_log(db, link, "verify", phone, ip=client_ip(request))
+    svc.link_log(db, link, "verify", phone, ip=ip)
     db.commit()
     return {"token": access, "perm": link.perm, "title": link.title}
 
@@ -978,7 +1064,7 @@ def public_link_upload(
         raise BizException(R.KNOWLEDGE_INVALID_STATE, "上传次数已达上限")
     if link.resource_type != "folder":
         raise BizException(R.KNOWLEDGE_INVALID_STATE, "该链接不支持上传")
-    file_row = svc.store_file(db, file.filename or "file", file.file.read(), None)
+    file_row = svc.store_file(db, file.filename or "file", _read_upload(db, file), None)
     doc = svc.create_document(
         db,
         title=(file.filename or "上传文件").rsplit(".", 1)[0],

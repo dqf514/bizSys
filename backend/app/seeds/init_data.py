@@ -693,6 +693,8 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                     (None, "staff-review", "", "", "", "crm:staff:review", []),
                     (None, "staff-edit", "", "", "", "crm:staff:edit", []),
                     (None, "staff-export", "", "", "", "crm:staff:export", []),
+                    # 证件号明文唯一出口（P1-3）—— 独立权限码，不随 staff:list / staff:edit 派发
+                    (None, "staff-idno", "", "", "", "crm:staff:idno", []),
                 ],
             ),
             (
@@ -875,7 +877,11 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 (None, "workapply-create", "", "", "", "oa:workapply:create", []),
             ]),
             # 流程待办：原顶层隐藏菜单，解除隐藏并迁入「流程与办公」
-            ("menu.approval", "ApprovalCenter", "/approval", "approval/TodoList", "Stamp", "approval:view", []),
+            ("menu.approval", "ApprovalCenter", "/approval", "approval/TodoList", "Stamp", "approval:view", [
+                # 跨实例查看：详情可见性不再复用 approval:view（biz_user 默认持有 → 越权），
+                # 只有显式授予本权限点的角色（安保/合规、流程管理员）能看全部审批单。
+                (None, "approval-view-all", "", "", "", "approval:view:all", []),
+            ]),
             ("menu.messages", "Messages", "/messages", "message/MessageCenter", "Bell", "message:center:view", []),
         ],
     ),
@@ -897,9 +903,16 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 "visitor:visit:list",
                 [
                     (None, "visit-create", "", "", "", "visitor:visit:create", []),
+                    # 内网访客单「提交审批」（L17）：`registry.BINDINGS` 里的 `visitor_visit`
+                    # 此前只对门户侧生效，内网创建的访客单是死条目 —— 只能走域内遗留审批链。
+                    (None, "visit-submit", "", "", "", "visitor:visit:submit", []),
                     (None, "visit-review", "", "", "", "visitor:visit:review", []),
                     (None, "visit-checkin", "", "", "", "visitor:visit:checkin", []),
                     (None, "visit-export", "", "", "", "visitor:visit:export", []),
+                    # 证件号明文唯一出口（P1-3）：访客单 / NDA / 黑名单三处共用。
+                    # **刻意不放进 VISITOR_PERMS** —— 安保员日常核验用掩码值（前 4 后 4）
+                    # 就够，明文查看属于职责分离里需要单独授权的动作。
+                    (None, "visit-idno", "", "", "", "visitor:idno:view", []),
                 ],
             ),
             (
@@ -1168,7 +1181,20 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "menu-delete", "", "", "", "admin:menu:delete", []),
                         ],
                     ),
-                    ("menu.audit", "AuditLogs", "/admin/audit", "admin/AuditLogList", "Memo", "admin:audit:list", []),
+                    (
+                        "menu.audit",
+                        "AuditLogs",
+                        "/admin/audit",
+                        "admin/AuditLogList",
+                        "Memo",
+                        "admin:audit:list",
+                        [
+                            # 写操作（锚定链头 / 查看审计缺口）必须与「读审计」分开：
+                            # 只持 admin:audit:list 的人原本能 POST /audit-logs/anchor 往
+                            # DB 之外写锚点文件 —— 那是「写」权限，不是「读」权限。
+                            (None, "audit-manage", "", "", "", "admin:audit:manage", []),
+                        ],
+                    ),
                     (
                         "menu.maintenance",
                         "Maintenance",
@@ -1732,6 +1758,7 @@ def _retire_menus(db: Session, perm_to_id: dict[str, int]) -> None:
 VISITOR_PERMS = [
     "visitor:visit:list",
     "visitor:visit:create",
+    "visitor:visit:submit",
     "visitor:visit:review",
     "visitor:visit:checkin",
     "visitor:visit:export",
@@ -1979,7 +2006,7 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
         db.add(security_role)
         db.flush()
     db.query(RoleMenu).filter(RoleMenu.role_id == security_role.id).delete()
-    for p in [*VISITOR_PERMS, *SAFETY_PERMS, "approval:view"]:
+    for p in [*VISITOR_PERMS, *SAFETY_PERMS, "approval:view", "approval:view:all"]:
         if p in perm_to_id:
             db.add(RoleMenu(role_id=security_role.id, menu_id=perm_to_id[p]))
 
@@ -2011,7 +2038,12 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
         "hr:staff:create",
         "hr:staff:edit",
         "hr:staff:export",
-        "hr:staff:idno",
+        # **P1-11 职责分离**：`hr:staff:idno` 已从 hr_manager 移除。
+        # 历史口径下 hr_manager 同时持 `hr:staff:edit`（改他人证件号）+ `hr:staff:idno`
+        # （查明文）+ `hr:employment:effect`（生效离职 = 禁号 + 撤授权）——
+        # 同一个人可以「改别人的证件号 → 查明文 → 把人踢掉」，SoD 完全失效
+        # （此前 SoD 只在报告域做了 `report/service.py::assert_sod`）。
+        # 明文查看改挂下面的 `hr_idno_viewer` 独立角色。
         "hr:employment:list",
         "hr:employment:create",
         "hr:employment:edit",
@@ -2025,6 +2057,18 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
     ):
         if p in perm_to_id:
             db.add(RoleMenu(role_id=hr_role.id, menu_id=perm_to_id[p]))
+
+    # 证件号明文查看员（P1-11）：**只**持 `hr:staff:idno`，与「能改档案 / 能生效离职」
+    # 的 hr_manager 拆开。默认不绑定任何种子账号（超管 `super` 绕过权限点，仍可查看）。
+    idno_role = db.scalar(select(Role).where(Role.code == "hr_idno_viewer", Role.deleted == 0))
+    if not idno_role:
+        idno_role = Role(code="hr_idno_viewer", name="证件号查看员", data_scope="all")
+        db.add(idno_role)
+        db.flush()
+    db.query(RoleMenu).filter(RoleMenu.role_id == idno_role.id).delete()
+    for p in ("hr:staff:idno", "hr:staff:list"):
+        if p in perm_to_id:
+            db.add(RoleMenu(role_id=idno_role.id, menu_id=perm_to_id[p]))
     return super_role
 
 
@@ -2042,6 +2086,15 @@ def _seed_admin(db: Session, super_role: Role) -> None:
         db.flush()
     if not db.scalar(select(UserRole).where(UserRole.user_id == admin.id, UserRole.deleted == 0)):
         db.add(UserRole(user_id=admin.id, role_id=super_role.id))
+
+    # —— 演示账号（manager1 / leader1 / tech1 / qa1 / hr1 / sim1… / security1，密码统一
+    # `Test@123456`）只在非生产环境播种。`ENV=prod` 时跳过：这些账号是公开的演示口令，
+    # 种子一旦在生产跑过，就等于给攻击者留了 11 个已知密码的登录入口。
+    # 注意：**admin 必须保留**（`_seed_admin` 还会补回被误删的 UserRole 绑定）。
+    from app.core.config import settings as _settings  # noqa: PLC0415 避免种子与模块加载循环
+
+    if not _settings.is_dev:
+        return
 
     # 演示审批人（两级审批种子：挂业务角色——有菜单/权限但不超管，审批动作靠待办指派）
     biz_role = db.scalar(select(Role).where(Role.code == "biz_user", Role.deleted == 0)) or super_role
@@ -2122,6 +2175,24 @@ def _seed_admin(db: Session, super_role: Role) -> None:
         db.flush()
     if not db.scalar(select(UserRole).where(UserRole.user_id == u.id, UserRole.deleted == 0)):
         db.add(UserRole(user_id=u.id, role_id=security_role.id))
+
+
+def _seed_configs(db: Session) -> None:
+    """关键运行配置种子（幂等，只在键不存在时写）。
+
+    **`backup.enabled=1` / `backup.retention=7`**：全仓此前没有任何备份种子 ——
+    调度器读不到 `backup.enabled=1` 就**一次备份都不跑**，生产上线若没人手动去
+    「数据维护」页打开开关，事故发生时会发现一个备份都没有。这里给默认值兜底。
+    """
+    from app.modules.settings.models import SysConfig
+
+    for key, value, remark in (
+        ("backup.enabled", "1", "每日自动备份开关（种子默认开启）"),
+        ("backup.retention", "7", "备份保留份数（种子默认 7）"),
+    ):
+        if not db.scalar(select(SysConfig).where(SysConfig.key == key, SysConfig.deleted == 0)):
+            db.add(SysConfig(key=key, value=value, remark=remark))
+    db.flush()
 
 
 def _seed_dicts(db: Session) -> None:
@@ -2897,11 +2968,14 @@ def _seed_authorizations(db: Session) -> None:
 
 
 def main() -> None:
+    from app.core.config import settings as _settings  # noqa: PLC0415
+
     db: Session = SessionLocal()
     try:
         perm_to_id = _seed_menus(db)
         super_role = _seed_roles(db, perm_to_id)
         _seed_admin(db, super_role)
+        _seed_configs(db)
         _seed_dicts(db)
         _seed_number_rules(db)
         _seed_depts(db)
@@ -2912,15 +2986,21 @@ def main() -> None:
         _seed_knowledge(db)
         _seed_authorizations(db)
         # E1 企业微信移植：全模拟组织 / 人员 / 标签（幂等，重复跑不重复建）
+        # —— 40 个 mock 账号（`mock001…mock040` / `Mock@123456`）同样是公开演示口令，
+        #    `ENV=prod` 时**整批跳过**；依赖它们的 39 个企微模板流程也一并跳过
+        #    （模板节点的审批人指向 `wc_tag_*` 角色 / WC 部门，缺了组织会留下悬空引用）。
         from app.seeds import wecom_org  # noqa: PLC0415 避免种子与模块加载循环
 
-        wc_summary = wecom_org.import_org(db)
-        db.commit()
-        # E1 企业微信移植：39 个在用审批模板 → OA 表单 + 审批定义（幂等）
-        from app.seeds import wecom_templates  # noqa: PLC0415 避免种子与模块加载循环
+        wc_summary: dict | str = "skipped(prod)"
+        wt_summary: dict | str = "skipped(prod)"
+        if _settings.is_dev:
+            wc_summary = wecom_org.import_org(db)
+            db.commit()
+            # E1 企业微信移植：39 个在用审批模板 → OA 表单 + 审批定义（幂等）
+            from app.seeds import wecom_templates  # noqa: PLC0415 避免种子与模块加载循环
 
-        wt_summary = wecom_templates.import_templates(db)
-        db.commit()
+            wt_summary = wecom_templates.import_templates(db)
+            db.commit()
         # B6 设备台账 / 能耗 / 预警（幂等）
         from app.seeds import equipment_seed  # noqa: PLC0415 避免种子与模块加载循环
 

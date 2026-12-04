@@ -1,5 +1,6 @@
 """CRM 客户路由 /api/v1/crm。"""
 
+import logging
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -7,7 +8,9 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile
+from pydantic import ValidationError
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.common import recycle
@@ -20,6 +23,7 @@ from app.core.db import get_db
 from app.core.deps import get_current_user, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.core.upload import max_upload_bytes, read_upload_limited
 from app.modules.auth.models import User
 from app.modules.contract.models import Contract
 from app.modules.crm import schemas as S
@@ -29,6 +33,35 @@ from app.modules.procurement.models import PurchaseContract, PurchaseRequest
 from app.modules.task.models import Task
 from app.services.excel import export_xlsx_styled, import_rows, now_filename, template_xlsx
 from app.services.numbering import next_no
+
+logger = logging.getLogger("bizsys.crm")
+
+# 批量导入分批提交阈值：每 200 条 commit 一次，释放 sys_number_seq 行锁
+IMPORT_BATCH = 200
+
+
+def _first_validation_error(exc: ValidationError) -> str:
+    """取第一条 pydantic 校验错误的可读文案（不暴露内部类名）。"""
+    try:
+        errs = exc.errors()
+        if errs:
+            first = errs[0]
+            loc = ".".join(str(x) for x in first.get("loc", ()))
+            return f"{loc}: {first.get('msg', '取值不合法')}"
+    except Exception:  # noqa: BLE001
+        pass
+    return "取值不合法"
+
+
+def _db_error_brief(exc: IntegrityError) -> str:
+    """把 DB 唯一键/外键冲突压成一句可读文案（不泄露表结构细节）。"""
+    raw = str(getattr(exc, "orig", None) or exc)
+    low = raw.lower()
+    if "duplicate entry" in low:
+        return "唯一键重复（该编号/名称已存在）"
+    if "foreign key" in low:
+        return "关联数据不存在"
+    return "数据不满足约束"
 
 router = APIRouter(prefix="/crm", tags=["crm"], route_class=EnvelopeRoute)
 
@@ -321,11 +354,21 @@ def import_customers(
     current: User = Depends(require_perm("crm:customer:import")),
     db: Session = Depends(get_db),
 ):
+    """批量导入客户。
+
+    P1-29 三处加固：
+
+    1. **分批 commit**（每 ``IMPORT_BATCH`` 条）—— 旧实现整批只在末尾 commit 一次，
+       而每行都调 `next_no()`（持 `sys_number_seq` 行锁）→ 行锁一直持有到导入结束，
+       阻塞所有并发建客户/取号。分批提交把锁持有时间从「整批」压到「200 条」。
+    2. **每行包 SAVEPOINT** —— 一行脏数据（唯一键冲突 / 字段超长）不得毒化整批事务。
+    3. **捕获三类异常** —— 旧实现只 `except BizException`，捕不到 pydantic
+       `ValidationError`（:347 构造 CustomerIn）与 `IntegrityError`（:366 flush），
+       一行脏数据就让整批 500 全量回滚。现在按行报错、其余行照常入库。
+    """
     if not (file.filename or "").lower().endswith(".xlsx"):
         raise BizException(R.GENERIC_PARAM, "仅支持 .xlsx 文件")
-    data = file.file.read()
-    if len(data) > settings.upload_max_mb * 1024 * 1024:
-        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
+    data = read_upload_limited(file, max_upload_bytes())
     cols = [{"key": c["key"], "label": c["label"]} for c in EXPORT_COLS if c["key"] != "createTime"]
 
     def require_name(v, row):
@@ -333,6 +376,7 @@ def import_customers(
 
     ok_rows, errors = import_rows(data, cols, validators={"name": require_name})
     created, skipped = 0, []
+    pending_in_batch = 0
     for idx, row in enumerate(ok_rows, start=2):
         tax_no = str(row.get("taxNo") or "").strip()
         partner_raw = str(row.get("partnerType") or "").strip()
@@ -340,34 +384,48 @@ def import_customers(
         if partner_type not in PARTNER_TYPE_CN:
             partner_type = "customer"
         try:
-            _check_tax_no(db, tax_no)
-            c = Customer(customer_no=next_no(db, "customer"), create_by=current.id)
-            _apply(
-                c,
-                S.CustomerIn(
-                    name=str(row.get("name") or "").strip(),
-                    partner_type=partner_type,
-                    code=str(row.get("code") or "").strip(),
-                    customer_type=str(row.get("customerType") or "").strip(),
-                    tax_no=tax_no,
-                    grade=str(row.get("grade") or "").strip(),
-                    status="enabled",
-                    country=str(row.get("country") or "").strip(),
-                    province=str(row.get("province") or "").strip(),
-                    city=str(row.get("city") or "").strip(),
-                    address=str(row.get("address") or "").strip(),
-                    bank_name=str(row.get("bankName") or "").strip(),
-                    bank_account=str(row.get("bankAccount") or "").strip(),
-                    pay_org=str(row.get("payOrg") or "").strip(),
-                    remark=str(row.get("remark") or "").strip(),
-                ),
-            )
-            db.add(c)
-            db.flush()
+            # SAVEPOINT：单行失败只回滚本行，外层事务保持可用
+            with db.begin_nested():
+                _check_tax_no(db, tax_no)
+                c = Customer(customer_no=next_no(db, "customer"), create_by=current.id)
+                _apply(
+                    c,
+                    S.CustomerIn(
+                        name=str(row.get("name") or "").strip(),
+                        partner_type=partner_type,
+                        code=str(row.get("code") or "").strip(),
+                        customer_type=str(row.get("customerType") or "").strip(),
+                        tax_no=tax_no,
+                        grade=str(row.get("grade") or "").strip(),
+                        status="enabled",
+                        country=str(row.get("country") or "").strip(),
+                        province=str(row.get("province") or "").strip(),
+                        city=str(row.get("city") or "").strip(),
+                        address=str(row.get("address") or "").strip(),
+                        bank_name=str(row.get("bankName") or "").strip(),
+                        bank_account=str(row.get("bankAccount") or "").strip(),
+                        pay_org=str(row.get("payOrg") or "").strip(),
+                        remark=str(row.get("remark") or "").strip(),
+                    ),
+                )
+                db.add(c)
+                db.flush()
             created += 1
+            pending_in_batch += 1
+            if pending_in_batch >= IMPORT_BATCH:
+                # 分批提交：释放 sys_number_seq 行锁，避免阻塞并发建客户
+                db.commit()
+                pending_in_batch = 0
         except BizException as e:
             field = "纳税识别号" if e.code == R.CRM_TAX_NO_DUPLICATE else ""
             errors.append({"row": idx, "field": field, "message": e.message})
+        except ValidationError as e:
+            errors.append({"row": idx, "field": "", "message": f"字段校验失败：{_first_validation_error(e)}"})
+        except IntegrityError as e:
+            errors.append({"row": idx, "field": "", "message": f"数据冲突（唯一键或外键）：{_db_error_brief(e)}"})
+        except Exception as e:  # noqa: BLE001 单行未知错误也不拖垮整批
+            logger.warning("customer import row %s failed: %s", idx, e)
+            errors.append({"row": idx, "field": "", "message": "该行导入失败（数据格式异常）"})
     audit(
         db,
         user_id=current.id,
@@ -621,11 +679,9 @@ def upload_partner_attachment(
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext not in settings.upload_ext_set:
         raise BizException(R.GENERIC_PARAM, f"不支持的文件类型：{ext or '无扩展名'}")
-    data = file.file.read()
+    data = read_upload_limited(file, max_upload_bytes())
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
-    if len(data) > settings.upload_max_mb * 1024 * 1024:
-        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
     magic = _MAGIC.get(ext)
     if magic and not any(data.startswith(m) for m in magic):
         raise BizException(R.GENERIC_PARAM, "文件内容与扩展名不符")
