@@ -7,6 +7,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.deps import SUPER_ROLE
 from app.modules.admin.models import Menu, Notify, Role, RoleMenu, UserRole
 from app.modules.auth.models import User
 
@@ -31,13 +32,14 @@ def users_with_perm(db: Session, perm: str) -> list[int]:
         )
     ).all()
     ids = [r[0] for r in rows]
-    # 超管（role_code=super）绕过权限点，直接补齐
+    # 超管（role_code=super）绕过权限点，直接补齐 —— 角色码取 `core/deps.py::SUPER_ROLE`，
+    # 不再在此硬编码 "super"（改角色码时只改一处）。
     super_ids = db.execute(
         select(User.id)
         .join(UserRole, UserRole.user_id == User.id)
         .join(Role, Role.id == UserRole.role_id)
         .where(
-            Role.code == "super",
+            Role.code == SUPER_ROLE,
             Role.deleted == 0,
             User.deleted == 0,
             User.status == "enabled",

@@ -22,6 +22,20 @@ from app.common.pagination import PageParams
 from app.core import response as R
 from app.core.exceptions import BizException
 
+#: 关键词 `q` 的长度上限。旧实现无上限：`?q=<100KB>` 会生成一个 100KB 的 LIKE 模式，
+#: 既拖慢 MySQL 的模式匹配，也让慢日志/审计 detail 里塞进垃圾。
+Q_MAX_LEN = 100
+#: LIKE 模式里的通配符 —— 必须转义，否则 `?q=%` 等价于「全表扫描」，
+#: `?q=_` 可用于逐字符探测（通配符注入）。
+_LIKE_ESCAPE_CHARS = ("\\", "%", "_")
+
+
+def _escape_like(raw: str) -> str:
+    out = raw
+    for ch in _LIKE_ESCAPE_CHARS:
+        out = out.replace(ch, "\\" + ch)
+    return out
+
 
 def _parse_sort(raw: str | None, allowed: set[str], default: tuple[str, str]):
     if not raw:
@@ -59,7 +73,11 @@ def apply_list_filters(
 
     q = (query_params.get("q") or "").strip()
     if q and search_cols:
-        likes = [getattr(model, c).like(f"%{q}%") for c in search_cols if hasattr(model, c)]
+        q = q[:Q_MAX_LEN]
+        pattern = f"%{_escape_like(q)}%"
+        likes = [
+            getattr(model, c).like(pattern, escape="\\") for c in search_cols if hasattr(model, c)
+        ]
         if likes:
             conditions.append(or_(*likes))
 
@@ -102,8 +120,14 @@ def apply_list_filters(
     total = db.scalar(sa_select(func.count()).select_from(count_sub)) or 0
 
     col_name, direction = _parse_sort(query_params.get("sort"), sort_cols, default_sort)
-    col = getattr(model, col_name)
-    stmt = stmt.order_by(col.desc() if direction == "desc" else col.asc())
+    # P2：`sort_cols` 里登记了模型上**不存在**的列时，旧实现直接 `getattr` → AttributeError → 500。
+    # 白名单外的列一律忽略（回落默认排序），不要因为一个拼错的排序参数把列表页打挂。
+    col = getattr(model, col_name, None)
+    if col is None:
+        col_name, direction = default_sort
+        col = getattr(model, col_name, None)
+    if col is not None:
+        stmt = stmt.order_by(col.desc() if direction == "desc" else col.asc())
     stmt = stmt.offset((page.page - 1) * page.size).limit(page.size)
     return stmt, total
 

@@ -50,6 +50,43 @@ STATUS_PURGED = "purged"
 PURGE_HOOKS: dict[str, Callable[[Session, int], None]] = {}
 
 
+# P1-32①：唯一键里**含 `deleted` 列**的表 —— 软删时不能写 `deleted = 1`。
+# 这类表的唯一键形如 (业务键..., deleted)，写 1 会让同一业务键的**第二条**软删行
+# 直接撞唯一键（IntegrityError → 500）。约定：软删写 `deleted = obj.id`（行 id 唯一，
+# 永不撞键），恢复时统一置回 0。新增这类唯一键时必须同步登记到本集合。
+DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
+    {
+        "sys_number_rule",  # (biz_type, category_key, deleted)
+        "approval_definition",  # (code, flow_version, deleted)
+        "sales_quote_template",  # (key, tpl_version, deleted)
+        "oa_form",  # (key, form_version, deleted)
+        "oa_record_set",  # (key, deleted)
+        "hr_timesheet",  # (user_id, work_date, task_id, deleted)
+        "hr_employee_control",  # (employee_id, control_type, deleted)
+    }
+)
+
+# 彻底删除时**禁止级联清理**的子表（只追加的合规留痕 / 审计表，删了就是毁灭证据）
+PURGE_PROTECTED_TABLES: frozenset[str] = frozenset(
+    {
+        "sys_audit_log",
+        "sys_audit_failure",
+        "hr_authorization_event",
+        "vis_access_log",
+        "vis_nda",
+        "kb_link_log",
+    }
+)
+
+
+def _soft_delete_value(obj: Any, model: Any) -> int:
+    """软删标记值：唯一键含 deleted 的表写行 id，其余写 1。"""
+    table = getattr(model, "__tablename__", "") or ""
+    if table in DELETED_AS_ID_TABLES:
+        return int(getattr(obj, "id", 0) or 0) or 1
+    return 1
+
+
 def register_purge_hook(table_name: str, hook: Callable[[Session, int], None]) -> None:
     """注册某张表的彻底删除钩子（如删磁盘文件）。"""
     PURGE_HOOKS[table_name] = hook
@@ -153,16 +190,20 @@ def soft_delete(
     cascade: Sequence[tuple[Any, Sequence[int]]] | None = None,
     meta: dict[str, Any] | None = None,
 ) -> Any:
-    """软删除一条记录并登记进回收站（返回回收站条目）。"""
+    """软删除一条记录并登记进回收站（返回回收站条目）。
+
+    P1-32①：唯一键含 `deleted` 的表写 `deleted = obj.id`（见 DELETED_AS_ID_TABLES），
+    其余表写 1。判定软删一律 `deleted != 0`，两种写法都能被正确识别。
+    """
     if hasattr(obj, "deleted"):
-        obj.deleted = 1
+        obj.deleted = _soft_delete_value(obj, model)
     for child_model, ids in cascade or []:
         if not ids:
             continue
         for cid in ids:
             child = db.get(child_model, cid)
             if child is not None and hasattr(child, "deleted"):
-                child.deleted = 1
+                child.deleted = _soft_delete_value(child, child_model)
     return track(
         db,
         model,
@@ -177,6 +218,49 @@ def soft_delete(
     )
 
 
+def _model_for_table(table_name: str):
+    """表名 → ORM 模型类（找不到返回 None）。"""
+    for mapper in Base.registry.mappers:
+        tbl = getattr(mapper, "local_table", None)
+        if tbl is not None and tbl.name == table_name:
+            return mapper.class_
+    return None
+
+
+def _restore_row(db: Session, table_name: str, row_id: int, restore_fields: dict[str, Any]) -> None:
+    """按 ORM 恢复一行：置 deleted=0、回填让位字段、**递增 version**。
+
+    P1-32②：旧实现用 `tbl.update()` 绕过 ORM —— 不递增 `version`（乐观锁失效，
+    并发恢复/编辑会互相覆盖）且不校验行是否存在（恢复一条已被物理删掉的行会
+    静默成功，条目状态却变成 restored）。
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    model = _model_for_table(table_name)
+    if model is None:
+        raise BizException(R.RECYCLE_RESTORE_FAILED, f"数据表 {table_name} 未登记 ORM 模型，无法恢复")
+    row = db.get(model, row_id)
+    if row is None:
+        raise BizException(R.RECYCLE_RESTORE_FAILED, f"{table_name}#{row_id} 已不存在，无法恢复")
+    if hasattr(row, "deleted"):
+        row.deleted = 0
+    for key, val in restore_fields.items():
+        if hasattr(row, key):
+            setattr(row, key, val)
+    if hasattr(row, "version"):
+        row.version = (row.version or 0) + 1
+    if hasattr(row, "update_time"):
+        row.update_time = datetime.now()
+    try:
+        with db.begin_nested():  # 唯一键撞车只回滚本行，不毒化外层事务
+            db.flush()
+    except IntegrityError as exc:
+        raise BizException(
+            R.RECYCLE_RESTORE_FAILED,
+            f"恢复 {table_name}#{row_id} 失败：唯一键已被占用（原记录可能已被重建）",
+        ) from exc
+
+
 def restore_entry(db: Session, entry: Any) -> None:
     """恢复一条回收站记录（含级联软删的子行）。"""
     if entry.status != STATUS_RECYCLED:
@@ -184,22 +268,54 @@ def restore_entry(db: Session, entry: Any) -> None:
     tbl = Base.metadata.tables.get(entry.table_name)
     if tbl is None:
         raise BizException(R.RECYCLE_RESTORE_FAILED, f"数据表 {entry.table_name} 不存在，无法恢复")
-    values: dict[str, Any] = {}
-    if "deleted" in tbl.c:
-        values["deleted"] = 0
-    for key, val in _json_load(entry.restore_fields).items():
-        if key in tbl.c:
-            values[key] = val
-    if values:
-        db.execute(tbl.update().where(tbl.c.id == entry.resource_id).values(**values))
+    _restore_row(db, entry.table_name, entry.resource_id, _json_load(entry.restore_fields))
     for child in _json_load(entry.meta).get("cascade", []):
-        ctbl = Base.metadata.tables.get(child.get("table", ""))
-        ids = [int(i) for i in child.get("ids", [])]
-        if ctbl is None or not ids or "deleted" not in ctbl.c:
+        child_table = child.get("table", "")
+        ctbl = Base.metadata.tables.get(child_table)
+        if ctbl is None or "deleted" not in ctbl.c:
             continue
-        db.execute(ctbl.update().where(ctbl.c.id.in_(ids)).values(deleted=0))
+        for cid in [int(i) for i in child.get("ids", [])]:
+            _restore_row(db, child_table, cid, {})
     entry.status = STATUS_RESTORED
     entry.update_time = datetime.now()
+
+
+def _purge_children(db: Session, table_name: str, row_id: int, depth: int = 0) -> list[str]:
+    """P1-32③：彻底删除前先清掉**未登记在 cascade 里**的子表行，否则要么留下孤儿行，
+    要么外键直接报错（500）。
+
+    按 `Base.metadata` 的外键反射找出所有指向该表的子表，逐个按外键列删行（递归一层
+    深度，覆盖「子表还有孙表」）。命中 `PURGE_PROTECTED_TABLES`（只追加的审计/合规留痕）
+    的子表**不删**，改为抛错让管理员先人工处理 —— 证据不能被回收站顺手清掉。
+    """
+    if depth > 2:
+        return []
+    parent = Base.metadata.tables.get(table_name)
+    if parent is None:
+        return []
+    cleaned: list[str] = []
+    for tbl in Base.metadata.tables.values():
+        if tbl.name == table_name or "id" not in tbl.c:
+            continue
+        for col in tbl.c:
+            fks = [fk for fk in col.foreign_keys if fk.column.table is parent and fk.column.name == "id"]
+            if not fks:
+                continue
+            if tbl.name in PURGE_PROTECTED_TABLES:
+                raise BizException(
+                    R.RECYCLE_PURGE_BLOCKED,
+                    f"{table_name}#{row_id} 仍被合规留痕表 {tbl.name} 引用，禁止彻底删除",
+                )
+            child_ids = [int(i) for i in db.scalars(select(tbl.c.id).where(col == row_id)).all()]
+            if not child_ids:
+                break
+            db.execute(tbl.delete().where(col == row_id))
+            cleaned.append(tbl.name)
+            # 孙表按**子行自己的 id** 递归（不是父行 id）
+            for cid in child_ids:
+                cleaned.extend(_purge_children(db, tbl.name, cid, depth + 1))
+            break
+    return cleaned
 
 
 def purge_entry(db: Session, entry: Any, user: Any = None) -> None:
@@ -213,10 +329,12 @@ def purge_entry(db: Session, entry: Any, user: Any = None) -> None:
             R.RECYCLE_RETENTION_ACTIVE,
             f"该记录处于保留期内，还需 {days} 天才能彻底删除（到期日 {entry.purge_after:%Y-%m-%d}）",
         )
+    tbl = Base.metadata.tables.get(entry.table_name)
+    if tbl is not None:
+        _purge_children(db, entry.table_name, entry.resource_id)
     hook = PURGE_HOOKS.get(entry.table_name)
     if hook is not None:
         hook(db, entry.resource_id)
-    tbl = Base.metadata.tables.get(entry.table_name)
     if tbl is not None:
         db.execute(tbl.delete().where(tbl.c.id == entry.resource_id))
     entry.status = STATUS_PURGED

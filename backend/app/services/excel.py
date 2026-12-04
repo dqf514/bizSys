@@ -15,10 +15,19 @@ from app.core.exceptions import BizException
 HeaderFill = PatternFill("solid", fgColor="D9E2F3")
 HeaderFont = Font(bold=True)
 
+#: 会被 Excel / WPS 当成**公式**解析的起始字符（CSV/公式注入）
+_FORMULA_PREFIXES = ("=", "+", "-", "@")
+#: Excel 在判定「是不是公式」之前会**忽略**的前导空白类字符。
+#: 旧实现只 `lstrip()`（默认只去空格），于是 `"\t=cmd|..."` / `"\r=HYPERLINK(...)"`
+#: 能绕过防护 —— Excel 忽略前导 \t / \r 后照样按公式执行。
+_LEADING_IGNORED = " \t\r\n ﻿"
+
 
 def _safe_cell(value: Any) -> Any:
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + value
+    if isinstance(value, str):
+        stripped = value.lstrip(_LEADING_IGNORED)
+        if stripped.startswith(_FORMULA_PREFIXES):
+            return "'" + value
     return value
 
 
@@ -51,18 +60,31 @@ def export_xlsx_styled(
     filename: str,
     sheet_name: str = "data",
 ) -> bytes:
-    """普通模式（带表头样式/列宽），中小数据量导出用。"""
-    wb = Workbook()
-    ws = wb.active
-    ws.title = sheet_name[:31]
-    headers = [c["label"] for c in columns]
-    ws.append(headers)
+    """带表头样式 / 列宽的导出 —— **write_only 流式**，不把整表留在内存。
+
+    旧实现用普通 `Workbook()`：openpyxl 会把**每一个单元格对象**常驻内存，
+    审计日志 / 员工档案这类导出走 `size=100_000`，10 万行 × 13 列 ≈ 130 万个
+    `Cell` 对象（每个上百字节）→ 数百 MB 峰值，并发导出直接 OOM。
+
+    write_only 模式下样式要靠 `WriteOnlyCell` 挂（不能 `ws.cell(row=..., column=...)`），
+    列宽仍走 `column_dimensions`（须在第一次 `append` 之前设置）。
+    """
+    from openpyxl.cell import WriteOnlyCell
+
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet(sheet_name[:31])
     for i, c in enumerate(columns, start=1):
-        cell = ws.cell(row=1, column=i)
+        ws.column_dimensions[get_column_letter(i)].width = c.get("width", 16)
+
+    header_cells = []
+    for c in columns:
+        cell = WriteOnlyCell(ws, value=c["label"])
         cell.fill = HeaderFill
         cell.font = HeaderFont
         cell.alignment = Alignment(vertical="center")
-        ws.column_dimensions[get_column_letter(i)].width = c.get("width", 16)
+        header_cells.append(cell)
+    ws.append(header_cells)
+
     for row in rows:
         ws.append(
             [
