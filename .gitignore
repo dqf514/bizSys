@@ -56,3 +56,11 @@ docs/风洞数字化解决方案V1.docx
 企业微信审批与组织数据技术文档.html
 _wecom_text.txt
 WW_verify_*.txt
+
+# Playwright（后端一路新建了 e2e 骨架；报告与失败产物不入库）
+frontend/playwright-report/
+frontend/test-results/
+frontend/.playwright/
+
+# vue-tsc --noEmit -p tsconfig.node.json（composite:true）产出的增量缓存
+frontend/*.tsbuildinfo

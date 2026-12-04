@@ -1,4 +1,11 @@
-"""一键清空测试数据（破坏性，字母序最后执行）：清空集/保留集断言 + 会话失效 + 清空后重种子。"""
+"""一键清空测试数据（破坏性，字母序最后执行）：清空集/保留集断言 + 会话失效 + 清空后重种子。
+
+**本文件必须整体包在 try/finally 里。**
+清空会删掉非 admin 用户、重置 `sys_number_seq`，随后必须重跑种子并把
+`approval_node.approver_value` 手工重指向新用户 id。任一断言失败如果直接抛出，
+重种子与重指向都不执行 → 保留集里的审批节点**永久**指向已删用户 id，
+下一轮 conftest 的幂等种子修不回来，后续全部审批用例连环失败。
+"""
 
 import uuid
 
@@ -6,13 +13,32 @@ from conftest import post_login
 from sqlalchemy import func, select
 
 from app.core.db import SessionLocal
-from app.modules.admin.models import Dept, DictType, Menu, Role
-from app.modules.approval.models import ApprovalDefinition
+from app.modules.admin.models import AuditLog, Dept, DictType, LoginLog, Menu, Role
+from app.modules.approval.models import ApprovalDefinition, ApprovalInstance, ApprovalNode, ApprovalRecord
 from app.modules.auth.models import User
 from app.modules.contract.models import Contract
 from app.modules.crm.models import Customer
+from app.modules.hr.models import HrAuthorizationEvent
+from app.modules.knowledge.models import LinkLog as KnowledgeLinkLog
+from app.modules.maintenance.service import RETAINED_AUDIT_TABLES
+from app.modules.recycle.models import RecycleBin
+from app.modules.visitor.models import VisitorAccessLog, VisitorNda
 
 UUID = uuid.uuid4().hex[:8]
+
+#: 合规证据表必须**恰好**是这 9 张 —— 少一张就等于给「一个 admin 账号 + 密码 + CLEAR
+#: 销毁证据」开了口子（这正是审计评审的高频不符合项）。
+EXPECTED_RETAINED = {
+    "sys_audit_log",  # 审计追踪 + 哈希链
+    "kb_link_log",  # 外部分享访问/上传留痕（只追加）
+    "vis_access_log",  # 访客通行审计（只追加）
+    "vis_nda",  # 保密协议电子签证据
+    "hr_authorization_event",  # 授权变更轨迹（只追加，B9-C3）
+    "sys_login_log",  # 登录/失败/MFA 事件
+    "approval_instance",  # 审批实例（含表单快照）
+    "approval_record",  # 审批时间线（谁在何时同意了什么）
+    "sys_recycle_bin",  # 保留期内的回收站条目（清空会绕过 180 天闸门）
+}
 
 
 def _count(model) -> int:
@@ -23,90 +49,17 @@ def _count(model) -> int:
         db.close()
 
 
-def test_purge_clears_test_data(client, admin_headers, tmp_path):
-    # 备份目录指向临时目录，避免污染 dev backups
-    r = client.put(
-        "/api/v1/admin/maintenance/settings",
-        headers=admin_headers,
-        json={"backup": {"dir": str(tmp_path)}},
-    ).json()
-    assert r["code"] == 0
+def _reseed_and_repoint() -> None:
+    """重跑种子补回演示账号，并把种子流程 USER 节点的 approver_value 重指到新 id。
 
-    # 造业务数据
-    r = client.post(
-        "/api/v1/crm/customers",
-        headers=admin_headers,
-        json={"name": f"清空测试客户_{UUID}", "level": "A"},
-    ).json()
-    assert r["code"] == 0, r
-    cust_id = r["data"]["id"]
-    r = client.post(
-        "/api/v1/contract/contracts",
-        headers=admin_headers,
-        json={"name": f"清空测试合同_{UUID}", "customer_id": cust_id, "amount": 1},
-    ).json()
-    assert r["code"] == 0, r
-
-    assert _count(Customer) > 0 and _count(Contract) > 0
-    menus_before = _count(Menu)
-    dicts_before = _count(DictType)
-    flows_before = _count(ApprovalDefinition)
-    roles_before = _count(Role)
-    from app.modules.admin.models import AuditLog
-
-    audit_before = _count(AuditLog)
-
-    # 执行清空
-    r = client.post(
-        "/api/v1/admin/maintenance/purge",
-        headers=admin_headers,
-        json={"password": "Admin@123456", "confirm": "CLEAR"},
-    ).json()
-    assert r["code"] == 0, r
-    counts = r["data"]["counts"]
-    assert counts.get("sys_user", 0) >= 1  # 删掉了非 admin 用户
-    assert r["data"]["backup"]["name"].endswith(".sql.gz")  # 清空前自动备份
-    # 合规证据表不参与清空（《合规开发原则》4.4 审计日志不可清空）
-    assert set(r["data"]["retainedAuditTables"]) == {
-        "sys_audit_log",
-        "vis_access_log",
-        "vis_nda",
-        "kb_link_log",
-    }
-
-    db = SessionLocal()
-    try:
-        # 保留集
-        assert _count(Menu) == menus_before
-        assert _count(DictType) == dicts_before
-        assert _count(ApprovalDefinition) == flows_before
-        assert _count(Role) == roles_before
-        assert _count(Dept) > 0
-        usernames = list(db.scalars(select(User.username)))
-        assert usernames == ["admin"]
-        # 清空集
-        assert _count(Customer) == 0 and _count(Contract) == 0
-        # 审计日志**保留**：清空前已有记录 + 本次清空记录
-        actions = list(db.scalars(select(AuditLog.action)))
-        assert "maintenance_purge" in actions
-        assert len(actions) >= audit_before
-    finally:
-        db.close()
-
-    # manager1 已被删除：登录失败；admin 正常
-    r = post_login(client, "manager1", "Test@123456").json()
-    assert r["code"] != 0
-    r = post_login(client, "admin", "Admin@123456").json()
-    assert r["code"] == 0
-
-    # 收尾：重跑种子补回演示账号（保持测试库可重复运行）
+    purge 删除用户后种子以新 id 重建，节点里存的旧 id 会变成悬空引用。
+    （会签节点为 CSV：approver_name / approver_value 同位映射）
+    """
     from app.seeds import init_data
 
     init_data.main()
     db = SessionLocal()
     try:
-        # purge 删除用户后种子以新 id 重建，需把种子流程 USER 节点的 approver_value 重指到新 id
-        # （会签节点为 CSV：approver_name/approver_value 同位映射）
         name_to_username = {
             "部门负责人": "manager1",
             "分管领导": "leader1",
@@ -114,8 +67,6 @@ def test_purge_clears_test_data(client, admin_headers, tmp_path):
             "技术负责人": "tech1",
             "质量负责人": "qa1",
         }
-        from app.modules.approval.models import ApprovalNode
-
         for n in db.scalars(select(ApprovalNode).where(ApprovalNode.approver_type == "USER")):
             names = [s.strip() for s in (n.approver_name or "").split(",") if s.strip()]
             values = [s.strip() for s in (n.approver_value or "").split(",") if s.strip()]
@@ -135,11 +86,144 @@ def test_purge_clears_test_data(client, admin_headers, tmp_path):
             else:
                 n.approver_value = ",".join(new_values)
         db.commit()
-        assert db.scalar(select(User).where(User.username == "manager1", User.deleted == 0))
     finally:
         db.close()
-    client.put(
+
+
+def _restore_backup_dir(client) -> None:
+    """把备份目录配置改回空（否则后续用例的备份会写到 tmp_path）。"""
+    try:
+        r = post_login(client, "admin", "Admin@123456").json()
+        token = r.get("data", {}).get("access_token")
+        if not token:
+            return
+        client.put(
+            "/api/v1/admin/maintenance/settings",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"backup": {"dir": ""}},
+        )
+    except Exception:  # noqa: BLE001 收尾失败不应掩盖原始断言失败
+        pass
+
+
+def test_purge_clears_test_data(client, admin_headers, tmp_path):
+    # 备份目录指向临时目录，避免污染 dev backups
+    r = client.put(
         "/api/v1/admin/maintenance/settings",
-        headers={"Authorization": f"Bearer {r['data']['access_token']}"},
-        json={"backup": {"dir": ""}},
-    )
+        headers=admin_headers,
+        json={"backup": {"dir": str(tmp_path)}},
+    ).json()
+    assert r["code"] == 0
+
+    try:
+        # 造业务数据
+        r = client.post(
+            "/api/v1/crm/customers",
+            headers=admin_headers,
+            json={"name": f"清空测试客户_{UUID}", "level": "A"},
+        ).json()
+        assert r["code"] == 0, r
+        cust_id = r["data"]["id"]
+        r = client.post(
+            "/api/v1/contract/contracts",
+            headers=admin_headers,
+            json={"name": f"清空测试合同_{UUID}", "customer_id": cust_id, "amount": 1},
+        ).json()
+        assert r["code"] == 0, r
+
+        assert _count(Customer) > 0 and _count(Contract) > 0
+        menus_before = _count(Menu)
+        dicts_before = _count(DictType)
+        flows_before = _count(ApprovalDefinition)
+        roles_before = _count(Role)
+        audit_before = _count(AuditLog)
+        # 合规证据表的清空前基线（清空后必须一行不少）
+        retained_before = {
+            "sys_audit_log": audit_before,
+            "kb_link_log": _count(KnowledgeLinkLog),
+            "vis_access_log": _count(VisitorAccessLog),
+            "vis_nda": _count(VisitorNda),
+            "hr_authorization_event": _count(HrAuthorizationEvent),
+            "sys_login_log": _count(LoginLog),
+            "approval_instance": _count(ApprovalInstance),
+            "approval_record": _count(ApprovalRecord),
+            "sys_recycle_bin": _count(RecycleBin),
+        }
+
+        # 执行清空
+        r = client.post(
+            "/api/v1/admin/maintenance/purge",
+            headers=admin_headers,
+            json={"password": "Admin@123456", "confirm": "CLEAR"},
+        ).json()
+        assert r["code"] == 0, r
+        counts = r["data"]["counts"]
+        assert counts.get("sys_user", 0) >= 1  # 删掉了非 admin 用户
+        assert r["data"]["backup"]["name"].endswith(".sql.gz")  # 清空前自动备份
+
+        # 0.16.0 起备份 meta 必须带 sha256（否则恢复前无法校验完整性）
+        backup_meta = r["data"]["backup"]
+        assert backup_meta.get("sha256"), f"备份 meta 缺 sha256：{backup_meta}"
+
+        # ---- 合规证据表：必须是且仅是这 9 张，且一行不少 ----
+        assert set(r["data"]["retainedAuditTables"]) == EXPECTED_RETAINED, (
+            "合规证据保留集变了 —— 少一张就是「admin + 密码 + CLEAR 能销毁证据」的口子，"
+            f"多一张说明清空范围被意外收窄。实际：{sorted(r['data']['retainedAuditTables'])}"
+        )
+        # 服务端常量与接口出参必须一致（防止有人只改一边）
+        assert {m.__tablename__ for m in RETAINED_AUDIT_TABLES} == EXPECTED_RETAINED
+
+        db = SessionLocal()
+        try:
+            # 保留集
+            assert _count(Menu) == menus_before
+            assert _count(DictType) == dicts_before
+            assert _count(ApprovalDefinition) == flows_before
+            assert _count(Role) == roles_before
+            assert _count(Dept) > 0
+            usernames = list(db.scalars(select(User.username)))
+            assert usernames == ["admin"]
+            # 清空集
+            assert _count(Customer) == 0 and _count(Contract) == 0
+            # 审计日志**保留**：清空前已有记录 + 本次清空记录
+            actions = list(db.scalars(select(AuditLog.action)))
+            assert "maintenance_purge" in actions
+            assert len(actions) >= audit_before
+        finally:
+            db.close()
+
+        # 合规证据表逐张校验行数不减少（审批实例/时间线被移出清空集后尤其重要）
+        for table, before in retained_before.items():
+            after = {
+                "sys_audit_log": _count(AuditLog),
+                "kb_link_log": _count(KnowledgeLinkLog),
+                "vis_access_log": _count(VisitorAccessLog),
+                "vis_nda": _count(VisitorNda),
+                "hr_authorization_event": _count(HrAuthorizationEvent),
+                "sys_login_log": _count(LoginLog),
+                "approval_instance": _count(ApprovalInstance),
+                "approval_record": _count(ApprovalRecord),
+                "sys_recycle_bin": _count(RecycleBin),
+            }[table]
+            assert after >= before, f"合规证据表 {table} 被清空了：{before} → {after}"
+
+        # manager1 已被删除：登录失败；admin 正常
+        r = post_login(client, "manager1", "Test@123456").json()
+        assert r["code"] != 0
+        r = post_login(client, "admin", "Admin@123456").json()
+        assert r["code"] == 0
+    finally:
+        # 无论断言在哪一步失败，都必须把库恢复到「后续用例可用」的状态，
+        # 否则审批节点会永久指向已删用户 id，下一轮全量测试连环失败。
+        _reseed_and_repoint()
+        _restore_backup_dir(client)
+
+    # 收尾自检：重种子后演示账号必须回来了（放在 finally 之外，让失败可见）
+    db = SessionLocal()
+    try:
+        assert db.scalar(select(User).where(User.username == "manager1", User.deleted == 0)), (
+            "重种子后 manager1 不存在 —— 后续审批用例会全部失败"
+        )
+        assert db.scalar(select(User).where(User.username == "leader1", User.deleted == 0))
+    finally:
+        db.close()

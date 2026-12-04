@@ -18,6 +18,7 @@ vi.mock('@/modules/oa/formLogic', () => ({
   isFieldReadonly: () => false,
   isFieldRequired: (field: OaField) => Boolean(field.required),
   isFieldVisible: () => true,
+  isFormulaBroken: () => false,
 }))
 
 vi.mock('./OaControl.vue', async () => {

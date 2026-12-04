@@ -2,15 +2,42 @@
 **/node_modules
 **/dist
 .git
+.gitattributes
 .github
 .venv
+**/venv
 **/__pycache__
+**/*.pyc
 **/.pytest_cache
 **/.ruff_cache
-backend/uploads
-deploy/mysql/data
-pre
-docs
-*.log
+**/.mypy_cache
+**/.DS_Store
+.Temp
+
+# 密钥与本地配置：绝不能进构建上下文（否则会进 docker daemon 的层缓存）
 .env
 .env.*
+**/.env
+**/.env.*
+deploy/.env
+
+# 运行时数据
+backend/uploads
+backend/backups
+backend/data
+deploy/mysql/data
+*.log
+
+# 测试与脚本：镜像里不需要，但会显著撑大上下文
+backend/tests
+backend/scripts
+frontend/e2e
+frontend/playwright.config.ts
+
+# 文档与素材
+pre
+docs
+*.docx
+*.csv
+*.html
+*.png

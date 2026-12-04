@@ -21,4 +21,12 @@ COPY backend/app ./app
 COPY CHANGELOG.md ./CHANGELOG.md
 
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && python -m app.seeds.init_data && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# 0.16.0 起 CMD **只跑 uvicorn**。
+# 迁移与种子不再与启动耦合（原 `alembic upgrade head && seed && uvicorn`）：
+#   · 迁移失败 → 容器退出 → `restart: unless-stopped` 无限重启循环，站点持续不可用；
+#   · 多副本时并发 `alembic upgrade` 竞态。
+# 发布时按 deploy/DEPLOY.md「发布顺序」显式执行：
+#   docker compose -f deploy/docker-compose.yml run --rm backend alembic upgrade head
+#   docker compose -f deploy/docker-compose.yml run --rm backend python -m app.seeds.init_data
+# 容器重启（未重新发布）不需要迁移 —— 库结构已在库里。
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

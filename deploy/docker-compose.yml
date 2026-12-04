@@ -1,10 +1,34 @@
 name: bizsys
 
+# ---------------------------------------------------------------------------
+# 数据落盘（0.16.0 起从匿名命名卷改为 bind mount）
+#
+# 原因：匿名命名卷默认落在 /var/lib/docker/volumes —— 数据库、附件、备份、审计锚点
+# **同盘同故障域**。`docker compose down -v` 或宿主机磁盘损坏会让四者同时消失，
+# 备份等于没做。改为 bind mount 后：
+#   · 路径可见、可单独挂到另一块盘（备份与锚点必须与数据盘分开）；
+#   · `docker compose down -v` 不再删数据；
+#   · 备份/锚点可以直接被 rclone / rsync 异地同步。
+#
+# 目录由 Docker 以 root 创建，首次启动前建议：
+#   sudo mkdir -p /var/lib/bizsys/{mysql,uploads,backups,audit-anchor}
+#   sudo chown -R 999:999 /var/lib/bizsys/mysql      # mysql 容器 uid
+# ---------------------------------------------------------------------------
+
+x-logging: &default-logging
+  # 无 logging 段时 json-file 无上限，长期运行会撑爆 /var/lib/docker。
+  logging:
+    driver: json-file
+    options:
+      max-size: "50m"
+      max-file: "5"
+
 services:
   mysql:
     image: mysql:8.4
     container_name: bizsys-mysql
     restart: unless-stopped
+    <<: *default-logging
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set}
       MYSQL_DATABASE: bizsys
@@ -18,18 +42,27 @@ services:
       # 数据库默认仅绑定本机；确需局域网访问时显式设置 MYSQL_BIND 并配合防火墙
       - "${MYSQL_BIND:-127.0.0.1}:${MYSQL_PORT:-3307}:3306"
     volumes:
-      - mysql-data:/var/lib/mysql
+      - ${DATA_ROOT:-/var/lib/bizsys}/mysql:/var/lib/mysql
       - ./mysql/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -p$$MYSQL_ROOT_PASSWORD"]
       interval: 5s
       timeout: 3s
       retries: 30
+    deploy:
+      resources:
+        limits:
+          # mysqldump 大库 + 缓冲池：不给上限时可能 OOM 拖垮整机
+          cpus: "2.0"
+          memory: 2G
+        reservations:
+          memory: 512M
 
   redis:
     image: redis:7-alpine
     container_name: bizsys-redis
     restart: unless-stopped
+    <<: *default-logging
     ports:
       # Redis 默认仅绑定本机，不对局域网开放
       - "${REDIS_BIND:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
@@ -38,6 +71,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+        reservations:
+          memory: 128M
 
   backend:
     build:
@@ -45,6 +85,7 @@ services:
       dockerfile: deploy/backend.Dockerfile
     container_name: bizsys-api
     restart: unless-stopped
+    <<: *default-logging
     environment:
       # 后端容器时区（东八区），与 MySQL --default-time-zone 保持一致
       TZ: Asia/Shanghai
@@ -65,14 +106,40 @@ services:
     ports:
       - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
     volumes:
-      - uploads:/app/uploads
-      - backups:/app/backups
-      - audit-anchor:/app/data/audit-anchor
+      # 不用嵌套默认值（${A:-${B:-x}} 在部分 Compose 版本上不可靠），逐个给全默认路径。
+      # 要换盘就在 deploy/.env 里显式设 UPLOADS_DIR / BACKUPS_DIR / AUDIT_ANCHOR_DIR。
+      - ${UPLOADS_DIR:-/var/lib/bizsys/uploads}:/app/uploads
+      # 备份与审计锚点建议指向**另一块盘**（不同故障域），见 deploy/DEPLOY.md
+      - ${BACKUPS_DIR:-/var/lib/bizsys/backups}:/app/backups
+      - ${AUDIT_ANCHOR_DIR:-/var/lib/bizsys/audit-anchor}:/app/data/audit-anchor
     depends_on:
       mysql:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # 0.16.0 起 CMD 只跑 uvicorn（迁移与种子拆成前置步骤，见 DEPLOY.md「发布顺序」）。
+    # 但容器重启后仍需保证库结构存在：健康检查会在迁移未执行时把容器标为 unhealthy，
+    # frontend 因 service_healthy 不会把流量打过来 —— 不会像以前那样全站 502。
+    healthcheck:
+      # 镜像里没有 curl，用 python urllib；只认 db 探测（status=up），
+      # redis 抖动不置 unhealthy —— 应用对 redis 是 fail-open 的，误摘流量反而放大故障。
+      test:
+        - "CMD-SHELL"
+        - >-
+          python -c "import json,sys,urllib.request;
+          d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health',timeout=5));
+          sys.exit(0 if d.get('data',{}).get('status')=='up' else 1)"
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+        reservations:
+          memory: 512M
 
   frontend:
     build:
@@ -80,14 +147,24 @@ services:
       dockerfile: deploy/frontend.Dockerfile
     container_name: bizsys-web
     restart: unless-stopped
+    <<: *default-logging
     ports:
       # 局域网/网关入口（portal.hmvic.cn 反代指向此端口）
       - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8080}:80"
     depends_on:
-      - backend
-
-volumes:
-  mysql-data:
-  uploads:
-  backups:
-  audit-anchor:
+      backend:
+        # 无 condition 时 backend 挂死 / DB 断连，nginx 照样转发 → 全站 502
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+        reservations:
+          memory: 128M

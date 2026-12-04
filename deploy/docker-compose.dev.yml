@@ -1,9 +1,18 @@
 name: bizsys-dev
 
+x-logging: &default-logging
+  # dev 也会长期跑（本地常驻），无上限的 json-file 一样会撑爆 /var/lib/docker
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "3"
+
 services:
   mysql:
     image: mysql:8.4
     container_name: bizsys-mysql
+    <<: *default-logging
     environment:
       MYSQL_ROOT_PASSWORD: bizsys123
       MYSQL_DATABASE: bizsys
@@ -27,6 +36,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: bizsys-redis
+    <<: *default-logging
     ports:
       - "6379:6379"
     healthcheck:
