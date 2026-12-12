@@ -2445,3 +2445,73 @@ TPC 的 `input` → `text`、`date_range` → `daterange`、`checkbox_group` →
 
 当前 head：`nj2b3c4d5e6_partner_supply_categories.py`（将 `crm_customer.supply_category` 扩展为 `varchar(255)`，保存逗号分隔的多分类）。
 上一迁移 `ni2b3c4d5e6_oa_tpc_form_parity.py` 新增 4 张 OA 表及 3 个审批节点 JSON 列；新增 OA 表已加入 `maintenance/service.py::_PURGE_TABLES`；迁移前必须备份。
+
+## B13 用户反馈与产品建议 BBS
+
+后端 `app/modules/feedback/`（四件套，prefix `/feedback`，在 `main.py` 以 `app.include_router(feedback_router, prefix="/api/v1")` 挂载）；
+前端 `src/modules/feedback/`（列表页 `FeedbackList` / 详情页 `FeedbackDetail` + 提交弹窗 / 截图上传器 / 截图墙 / 受理面板 / 答复编辑器）。
+**入口不在菜单树里**：种子 `HIDDEN_MENUS` 把 `Feedback` 菜单行置 `visible=0`（只承载权限点），
+侧栏左下角按钮（`SideNav.vue::.nav-feedback-btn`）与移动端抽屉底部按钮是硬编码入口，路由走 `router/index.ts::extraRoutes`。
+
+### 1. 数据模型（`fb_` 前缀，均继承 `BaseModel`，删除走 `app/common/recycle.py::soft_delete`）
+
+| 表 | 说明 |
+|---|---|
+| `fb_feedback` | 反馈单：`case_no`（`FB`+日期+流水，唯一）/ `category`（bug·suggestion·feature·other）/ 标题 / 内容 / `module_name` / `page_path` / `page_url` / `user_agent` / `client_ip` / `app_version` / `status`（open·in_progress·resolved·closed·rejected·duplicate）/ `severity`（p0–p3，空 = 未定级）/ `resolution` / `assignee_id`+名 / `duplicate_of` / `tags` / `is_public` / `vote_count` / `reply_count` / `view_count` / `first_read_at` / `first_reply_at` / `resolved_at`+`resolved_by_name` / `closed_at` / `last_activity_at` |
+| `fb_attachment` | 截图：上传后先归上传人（`feedback_id` / `reply_id` 均为空 = 未绑定），提交反馈或答复时绑定；`sort_no` 保序 |
+| `fb_reply` | 处理轨迹：`kind`（comment·fix·plan·release·needmore·wontfix·duplicate·internal）/ `is_developer` / `is_internal` / `status_from` → `status_to` / 内容 |
+| `fb_vote` | 附议（`feedback_id` + `user_id` 唯一，再点一次取消） |
+| `fb_read` | 开发者已读回执（`feedback_id` + `user_id` 唯一；**非开发者打开不写**） |
+
+### 2. 端点
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/feedback/attachment-policy` | 登录 | 截图策略：`maxMb` / `extensions` / `accept` |
+| POST | `/feedback/attachments` | 登录 | 上传截图（multipart `file`，图片魔数 + 大小白名单）→ 未绑定附件 |
+| GET | `/feedback/attachments/{aid}` | 登录 | 下载截图（**归属鉴权**：上传人 / 提交人 / 开发者；不能 `<img src>` 直连） |
+| DELETE | `/feedback/attachments/{aid}` | 登录 | 删除**未绑定**的截图 |
+| GET | `/feedback/feedbacks/counts` | 登录 | 计数：`all` + 6 状态 + `mine` / `assigned` / `voted` / `unread`（`scope` 参数） |
+| GET | `/feedback/feedbacks` | 登录 | 列表：`q`（单号·标题·内容·提交人·模块·标签）、`filters[category]` / `[severity]` / `[reporter_id]` / `[assignee_id]` / `[is_public]`、`range[create_time]` / `[last_activity_at]`、`sort`（白名单含 `vote_count`）、`scope` |
+| POST | `/feedback/feedbacks` | 登录 | 提交：`{category,title,content,moduleName?,pagePath?,pageUrl?,userAgent?,isPublic?,attachmentIds?}` → 生成 case 单号 |
+| GET | `/feedback/feedbacks/{fid}` | 登录 | 详情（附 `attachments` / `replies` / `canTriage` / `canReplyAsDev` / `canViewInternal`；开发者打开即写已读回执） |
+| PUT | `/feedback/feedbacks/{fid}` | 提交人 | 编辑（仅 open / in_progress；截图只允许追加，不解绑） |
+| DELETE | `/feedback/feedbacks/{fid}` | 提交人（未结案）或 `feedback:item:delete` | 软删进回收站（级联回复） |
+| POST | `/feedback/feedbacks/{fid}/vote` | 登录 | 附议 / 取消附议 → `{id, voted, voteCount}` |
+| POST | `/feedback/feedbacks/{fid}/read` | 登录 | 显式标记已读（开发者） |
+| POST | `/feedback/feedbacks/{fid}/triage` | `feedback:triage:edit` | 定级 / 流转 / 指派 / 标签 / 重复 / 处理说明 → `{id, changes, feedback}` |
+| POST | `/feedback/feedbacks/{fid}/replies` | 登录 | 答复：`{kind, content, attachmentIds?, nextStatus?}`；非开发者只能用 `comment` |
+| DELETE | `/feedback/replies/{rid}` | 回复人本人或 `feedback:triage:edit` | 删除答复 |
+
+> **`/feedbacks/counts` 必须声明在 `/feedbacks/{fid}` 之前**（静态路径 vs 路径参数，先声明 `/{id}` 会 422）。
+
+### 3. 口径
+
+- **可见性**：开发者（`feedback:triage:edit`）看全部；其他人只看「公开 + 自己提交的」。私密单越权访问 / 绑定他人截图 → `66003`。
+- **scope**：`all` / `mine` / `voted` 全员可用；`assigned` / `unread` 仅开发者有意义（**非开发者的 `unread` 返回空集**）。
+- **定级区分「没传」与「显式清空」**：`service.UNSET` 哨兵 + router `payload.model_fields_set` —— 没带的字段不动，
+  显式传 `""` / `null` = 取消定级 / 取消指派 / 清标签；前端 `TriagePanel.vue` 只提交真正改动的字段。
+- **状态机**：非法流转 `66002`；标记 `duplicate` 必须同时给 `duplicateOf`（目标单号必须存在且不能是自身）。
+- **内部备注**（`kind=internal`）：仅 `feedback:internal:view` 可见，不计入公开 `replyCount`、不通知提交人、不流转状态。
+- **通知**：新反馈 → 开发者；状态 / 优先级变更、开发者答复 → 提交人；指派 → 处理人。
+- **答复联动状态**：`nextStatus` 留空 = 按 `kind` 自动流转（`fix` / `release` → `resolved`，`plan` → `in_progress`，
+  `wontfix` → `rejected`，`duplicate` → `duplicate`，`needmore` → `in_progress`），`'none'` = 只回复不流转。
+
+### 4. 错误码
+
+| 码 | 名称 | 文案 |
+|---|---|---|
+| 66001 | `FEEDBACK_NOT_FOUND` | 反馈不存在 |
+| 66002 | `FEEDBACK_INVALID_STATE` | 当前反馈状态不允许该操作 |
+| 66003 | `FEEDBACK_PERMISSION_DENIED` | 无权操作该反馈 |
+| 66004 | `FEEDBACK_RATE_LIMITED` | 提交过于频繁，请稍后再试 |
+
+> 定级端点用 `require_perm` 依赖守卫，越权返回框架统一的 `20002`；`66003` 是 service 层逐条判权（可见性 / 绑定他人截图）时才报的码。
+
+### 5. 迁移与清单
+
+- 迁移 `backend/alembic/versions/nl2b3c4d5e6_feedback_bbs.py`（手写，当前迁移链 head）。
+- 5 张表登记进 `app/modules/maintenance/service.py::_PURGE_TABLES`（子表在前：Vote → Read → Attachment → Reply → Feedback），
+  `uploads/feedback` 登记进 `_PURGE_UPLOAD_DIRS`。
+- 编号规则 `feedback_post`（前缀 `FB`，日期位 + 4 位流水），由 `app/seeds/init_data.py::NUMBER_RULES` 登记。
+- 权限码 4 个挂隐藏菜单 `Feedback` 的按钮子项；角色 `developer`（开发者）持有全部 4 个。

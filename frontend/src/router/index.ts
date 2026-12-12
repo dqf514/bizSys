@@ -82,6 +82,31 @@ export const extraRoutes: RouteRecordRaw[] = [
       componentName: 'KnowledgeAsk',
     },
   },
+  // 用户反馈 BBS（B13）：入口是侧栏左下角固定按钮，菜单行隐藏（只承载权限点），故走 extraRoutes
+  {
+    path: '/feedback',
+    name: 'FeedbackList',
+    component: () => import('@/modules/feedback/pages/FeedbackList.vue'),
+    meta: {
+      tabKey: '/feedback',
+      titleKey: 'feedback.title',
+      title: 'Feedback',
+      keepAlive: true,
+      componentName: 'FeedbackList',
+    },
+  },
+  {
+    path: '/feedback/:id',
+    name: 'FeedbackDetail',
+    component: () => import('@/modules/feedback/pages/FeedbackDetail.vue'),
+    meta: {
+      tabKey: '/feedback/detail',
+      titleKey: 'feedback.detail.title',
+      title: 'Feedback Detail',
+      keepAlive: false,
+      componentName: 'FeedbackDetail',
+    },
+  },
   {
     path: '/contract/contracts/new',
     name: 'ContractEditNew',

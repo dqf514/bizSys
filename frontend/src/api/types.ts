@@ -23,7 +23,7 @@ export interface PageResult<T> {
  * 1. **后端新增 / 改名 / 删除任何错误码，必须在同一提交里同步本对象** —— 常量名与数值
  *    都要一致；该脚本按「名字 + 数值」双向比对，漏一个、错一个都会让 CI 失败。
  * 2. 值的分段：0 成功；1xxxx 通用；2xxxx 认证；3xxxx 系统管理；4xxxx CRM；5xxxx 合同；
- *    6xxxx 任务/报告；7xxxx 审批；62xxx OA；63xxx HR；64xxx 销售；65xxx AI；8xxxx 财务；
+ *    6xxxx 任务/报告；7xxxx 审批；62xxx OA；63xxx HR；64xxx 销售；65xxx AI；66xxx 反馈；8xxxx 财务；
  *    9xxxx 集成；94xxx 知识库；95xxx 采购；96xxx 招投标/门户；97xxx 资产与库存；
  *    98xxx 访客与安全；99xxx 生产排程/项目。
  * 3. 每条上方的 `//` 注释是后端 `DEFAULT_MESSAGES` 的默认文案，**仅供阅读**，不要在前端
@@ -345,6 +345,16 @@ export const ERR = {
   PROJECT_NOT_FOUND: 99102,
   // 项目任务不存在
   PROJECT_TASK_NOT_FOUND: 99103,
+
+  /* ---------- 66xxx 用户反馈 BBS ---------- */
+  // 反馈不存在
+  FEEDBACK_NOT_FOUND: 66001,
+  // 当前反馈状态不允许该操作
+  FEEDBACK_INVALID_STATE: 66002,
+  // 无权操作该反馈
+  FEEDBACK_PERMISSION_DENIED: 66003,
+  // 提交过于频繁，请稍后再试
+  FEEDBACK_RATE_LIMITED: 66004,
 
   /* ---------- 94xxx 知识库与文档中心 ---------- */
   // 文档/目录不存在

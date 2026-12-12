@@ -34,7 +34,9 @@ from app.services.numbering import next_no
 # PortalHome / PortalOrders：**外部门户**入口 —— 门户是与内网隔离的第二套外壳
 #   （独立认证 partner_user / typ=portal_access），内网人员点进去只会跳到门户登录页，
 #   体验很差。内网导航不再展示这两个入口，门户用户仍可凭链接直接访问 /portal。
-HIDDEN_MENUS = {"PartnerAccounts", "PortalHome", "PortalOrders"}
+HIDDEN_MENUS = {"PartnerAccounts", "PortalHome", "PortalOrders", "Feedback"}
+# Feedback（B13 用户反馈 BBS）：**导航入口在前端硬编码**（左下角固定按钮 + extraRoutes），
+# 菜单树里只留一个隐藏目录承载 4 个开发者权限点 —— 隐藏菜单不产生前端路由，权限点照常生效。
 
 # B12 文档中心改微盘式：分类管理 / 空间管理**不再作为独立导航入口**，
 # 相关能力并入「文档中心」页面（左栏「分类」页签 + 页面内管理抽屉）。
@@ -1019,6 +1021,21 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
             ),
         ],
     ),
+    # 用户反馈与产品建议 BBS（B13）：隐藏目录，仅承载开发者权限点（见 HIDDEN_MENUS 注释）
+    (
+        "menu.feedback",
+        "Feedback",
+        "",
+        "",
+        "ChatDotRound",
+        "",
+        [
+            (None, "fb-triage", "", "", "", "feedback:triage:edit", []),
+            (None, "fb-reply", "", "", "", "feedback:reply:create", []),
+            (None, "fb-internal", "", "", "", "feedback:internal:view", []),
+            (None, "fb-delete", "", "", "", "feedback:item:delete", []),
+        ],
+    ),
     (
         "menu.system",
         "System",
@@ -1643,6 +1660,8 @@ NUMBER_RULES = [
     ("safety_plan", "", "JH", 4, 2, 2, 4, 1, "", "daily", "JH202611260001"),
     ("safety_inspection", "", "XJ", 4, 2, 2, 4, 1, "", "daily", "XJ202611260001"),
     ("safety_hazard", "", "YH", 4, 2, 2, 4, 1, "", "daily", "YH202611260001"),
+    # 用户反馈单号（B13，每条反馈一个 case）
+    ("feedback_post", "", "FB", 4, 2, 2, 4, 1, "", "daily", "FB202612120001"),
 ]
 
 # (name, code, parent_code)：总经办为根，演示上下级多级审批
@@ -1791,6 +1810,15 @@ SAFETY_PERMS = [
     "safety:hazard:create",
     "safety:hazard:rectify",
     "safety:hazard:verify",
+]
+
+
+# 用户反馈域权限（B13）—— 提交/查看/附议仅需登录，这里只有「开发者」侧的能力
+FEEDBACK_PERMS = [
+    "feedback:triage:edit",
+    "feedback:reply:create",
+    "feedback:internal:view",
+    "feedback:item:delete",
 ]
 
 
@@ -2069,6 +2097,23 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
     for p in ("hr:staff:idno", "hr:staff:list"):
         if p in perm_to_id:
             db.add(RoleMenu(role_id=idno_role.id, menu_id=perm_to_id[p]))
+
+    # 开发者（B13 用户反馈 BBS）：收到新反馈通知、有权定级 / 答复 / 看内部备注。
+    # 默认不绑定任何种子账号 —— 由管理员在「系统管理 → 角色」里把人挂上这个角色。
+    dev_role = db.scalar(select(Role).where(Role.code == "developer", Role.deleted == 0))
+    if not dev_role:
+        dev_role = Role(
+            code="developer",
+            name="开发者",
+            data_scope="all",
+            remark="用户反馈受理：定级 / 流转 / 答复 / 内部备注",
+        )
+        db.add(dev_role)
+        db.flush()
+    db.query(RoleMenu).filter(RoleMenu.role_id == dev_role.id).delete()
+    for p in FEEDBACK_PERMS:
+        if p in perm_to_id:
+            db.add(RoleMenu(role_id=dev_role.id, menu_id=perm_to_id[p]))
     return super_role
 
 

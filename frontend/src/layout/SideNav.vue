@@ -3,7 +3,7 @@ import { computed, h, ref, resolveComponent, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElIcon, ElMenu, ElPopover } from 'element-plus'
-import { ArrowRight, Expand, Fold, Setting } from '@element-plus/icons-vue'
+import { ArrowRight, ChatDotRound, Expand, Fold, Setting } from '@element-plus/icons-vue'
 import SideNavItem from './SideNavItem.vue'
 import NavSortDialog from './NavSortDialog.vue'
 import { countZoneItems, useNavZones, zoneHasPath } from './useNavZones'
@@ -121,6 +121,18 @@ function gotoNode(node: MenuNode) {
 }
 
 /* ---------- 底部工具栏：系统管理入口（向上弹层） + 折叠切换 ---------- */
+
+/**
+ * 用户反馈入口（B13）：固定在导航左下角，**不占菜单** —— 菜单行 `Feedback` 在种子里是隐藏的
+ * （只承载 4 个权限点），所以路由走 `extraRoutes`，这里硬编码入口，全员可点（仅需登录）。
+ */
+const isFeedbackActive = computed(() => route.path.startsWith('/feedback'))
+
+function gotoFeedback() {
+  if (route.path.startsWith('/feedback')) return
+  void router.push('/feedback')
+}
+
 const sysVisible = ref(false)
 const sysBtnRef = ref<HTMLButtonElement>()
 usePopoverA11y(sysVisible, 'nav-system-pop', sysBtnRef, { arrowNav: true })
@@ -256,6 +268,19 @@ watch(sysVisible, (v) => {
         </div>
       </ElPopover>
     </div>
+
+    <!-- 用户反馈入口：固定在导航左下角（系统管理工具条之上） -->
+    <button
+      type="button"
+      class="nav-feedback-btn"
+      :class="{ active: isFeedbackActive }"
+      :title="t('feedback.nav')"
+      :aria-label="t('feedback.nav')"
+      @click="gotoFeedback"
+    >
+      <ElIcon><ChatDotRound /></ElIcon>
+      <span class="nav-label">{{ t('feedback.nav') }}</span>
+    </button>
 
     <div class="nav-footer">
       <ElPopover
@@ -495,6 +520,38 @@ watch(sysVisible, (v) => {
 .zone-item.active {
   color: var(--bs-color-primary);
   background: var(--bs-color-brand-primary-soft);
+}
+
+.nav-feedback-btn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: var(--bs-density-nav-item-height);
+  /* 与 .nav-footer 内按钮的左边缘对齐（footer 自带 --bs-space-1 内边距） */
+  padding: 0 var(--bs-space-3);
+  border: none;
+  border-top: 1px solid var(--bs-color-border-default);
+  background: transparent;
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-sm);
+  cursor: pointer;
+}
+
+.side-nav.collapsed .nav-feedback-btn {
+  justify-content: center;
+  padding: 0;
+}
+
+.nav-feedback-btn:hover {
+  background: var(--bs-color-fill-light);
+  color: var(--bs-color-primary);
+}
+
+.nav-feedback-btn.active {
+  background: var(--bs-color-brand-primary-soft);
+  color: var(--bs-color-primary);
 }
 
 .nav-footer {

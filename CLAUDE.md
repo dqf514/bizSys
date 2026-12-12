@@ -209,6 +209,40 @@ current: User = Depends(get_current_user)              # 仅登录
 - 种子 `app/seeds/work_apply_forms.py::import_work_apply_forms`（幂等，按 `OaForm.key` 跳过已存在模板）。
 - 路由 `app/modules/oa/workapply_router.py`（prefix `/oa`，变量名 `router`）；**撤销仅申请人本人且仅审批中**。
 
+### 用户反馈与产品建议 BBS（B13）
+
+> 目的：让使用者随手把问题 / 建议丢进来（**截图 + 一句话**），每条生成一个 case，
+> 开发者角色收到通知后受理（已读 / 定级 / 指派）并答复（修复 / 排期 / 发布 / 不予处理）。
+
+**新域** `app/modules/feedback/`（四件套齐全，prefix `/feedback`，表前缀 `fb_`，迁移 `nl2b3c4d5e6_feedback_bbs.py`）：
+
+| 表 | 说明 |
+| --- | --- |
+| `fb_feedback` | 反馈单：`case_no`（`FB`+日期+流水）/ 分类（bug·suggestion·feature·other）/ 标题 / 内容 / 模块 / 页面路径 + URL / UA / IP / 系统版本 / 状态 / 优先级 / 处理人 / 重复单号 / 标签 / 公开性 / 附议数 / 回复数 / 首次受理·首次答复·解决时间 |
+| `fb_attachment` | 截图：先归上传人（`feedback_id` / `reply_id` 为空 = 未绑定），提交或答复时绑定 |
+| `fb_reply` | 处理轨迹：`kind`（comment·fix·plan·release·needmore·wontfix·duplicate·internal）/ 是否开发者 / 是否内部 / `status_from`→`status_to` |
+| `fb_vote` | 附议（「我也遇到」，同一单据再点一次取消） |
+| `fb_read` | 开发者已读回执（**非开发者打开不写**，不算「已受理」） |
+
+**权限与角色**（`app/seeds/init_data.py`）：
+
+- 权限码 4 个：`feedback:triage:edit`（定级 / 流转 / 指派 / 已读）/ `feedback:reply:create`（开发者答复）/ `feedback:internal:view`（内部备注）/ `feedback:item:delete`（删任意）。
+- 角色 `developer`（开发者，`data_scope=all`）持有全部 4 个；**提交 / 查看 / 附议 / 补充说明仅需登录**。
+- 菜单行 `Feedback` 在 `HIDDEN_MENUS` 里（`visible=0`，只承载这 4 个权限点）—— **前端入口是侧栏左下角硬编码按钮**（`SideNav.vue` 的 `.nav-feedback-btn`，在 `.nav-footer` 之上；移动端 `MobileNavDrawer.vue` 抽屉底部同入口），路由 `/feedback` 与 `/feedback/:id` 登记在 `router/index.ts::extraRoutes`。**别把 `Feedback` 菜单放回可见**（那会多出一个重复入口）。
+
+**核心口径**：
+
+- **可见性**：开发者看全部；其他人只看「公开 + 自己提交的」。私密单（`isPublic=false`）仅提交人与开发者可见，越权访问报 `66003`。
+- **视图 scope**：`all` / `mine` / `voted` 全员可用；`assigned` / `unread` 只对开发者有意义（**非开发者的 `unread` 返回空集**，前端按 `feedback:triage:edit` 隐藏这两个选项）。
+- **状态机**：不允许的流转报 `66002`；标记重复必须同时给 `duplicateOf`（指向的单号必须存在且不能是自己）。
+- **定级接口区分「没传」与「显式清空」**：`service.UNSET` 哨兵 + router 的 `payload.model_fields_set` —— 没带的字段不动，显式传空 = 取消定级 / 取消指派 / 清标签。前端 `TriagePanel.vue` 只提交**真正改动**的字段。
+- **内部备注**（`kind=internal`）：仅 `feedback:internal:view` 可见，不计入公开 `replyCount`，不通知提交人，也不流转状态。
+- **截图下载带归属鉴权**（提交人 + 开发者）→ 前端**不能 `<img src>` 直连**，必须 `http.request({responseType:'blob'})` + `URL.createObjectURL`（`api/feedback.ts::getFeedbackScreenshotBlob` / `useScreenshotUrls`）。上传走图片魔数 + 大小白名单（`/feedback/attachment-policy`）。
+- **删除走回收站**（`recycle.soft_delete`，`cascade` 带回复）：提交人只能删自己**未结案**的单，开发者可删任意。
+- 错误码 `66001`–`66004`（`FEEDBACK_*`），双侧登记（`app/core/response.py` + `frontend/src/api/types.ts`）。
+- 5 张表已登记进 `maintenance/service.py::_PURGE_TABLES`（子表在前），`uploads/feedback` 登记进 `_PURGE_UPLOAD_DIRS`。
+- **`/feedbacks/counts` 必须声明在 `/feedbacks/{fid}` 之前**（静态路径 vs 路径参数）。
+
 ### HR L1 组织与人事（B10-1）
 
 > 对应《人力资源管理模块功能说明》**L1 基础人事**。组织架构与员工主数据是其余所有域的地基 ——
@@ -381,7 +415,7 @@ current: User = Depends(get_current_user)              # 仅登录
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nj2b3c4d5e6_partner_supply_categories.py`。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `nl2b3c4d5e6_feedback_bbs.py`（B13 用户反馈）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -431,7 +465,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **B11 新表迁移为手写**（`ne2b3c4d5e6_knowledge_recycle.py`），`alembic/env.py` 现已导入知识库/回收站模型。`sys_recycle_bin` 要登记进 `maintenance/service.py::_PURGE_TABLES`；`kb_link_log` 是只追加的合规留痕，登记进 `RETAINED_AUDIT_TABLES`（**不清空**）。
 - **`ListTable` 不透出 `#cell` 具名槽**（B8）：`ListTable` 内部把 `ResponsiveTable` 的 `cell` 槽翻译成**按列名派发**的具名槽（名字 = `col.slot || col.prop`），所以页面里写 `<template #cell="{ row, col }">` 会被**静默忽略**（既不报错也不渲染）。自定义单元格要用**列名槽**：`<template #planNo="{ row }">…</template>`，或给列加 `slot: 'xxx'` 后用 `#xxx`。`#cell` 只有直接用 `ResponsiveTable` 时才有效。
 - **`/counts` 这类静态路径必须注册在 `/{id}` 之前**（B8）：FastAPI 按**声明顺序**匹配，先声明 `/{id}` 会把 `counts` 当路径参数解析 → 422。设备台账 / 巡检 / 隐患 / 作业申请四个列表都踩过这个坑。
-- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `nj2b3c4d5e6_partner_supply_categories.py`。
+- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `nl2b3c4d5e6_feedback_bbs.py`。
 - **产能看板读 `ast_equipment` 必须能降级**（B7）：`production/capacity_router.py` 用 SAVEPOINT 包裹查询，表未建时回滚到保存点并按「无台账数据」降级，**不要改成直接抛错** —— 否则设备台账批次没上线时整个看板 500。
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。

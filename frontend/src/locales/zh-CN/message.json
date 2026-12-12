@@ -26,6 +26,7 @@
     "purchase_contract": "采购合同",
     "tender_award": "招标中标",
     "sales_quotation": "报价",
-    "settlement": "结算"
+    "settlement": "结算",
+    "feedback": "用户反馈"
   }
 }

@@ -52,6 +52,7 @@ MODEL_MODULES = [
     "app.modules.contract.models",
     "app.modules.crm.models",
     "app.modules.finance.models",
+    "app.modules.feedback.models",
     "app.modules.hr.models",
     "app.modules.knowledge.models",
     "app.modules.oa.models",

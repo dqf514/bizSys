@@ -3,7 +3,7 @@ import { computed, h, ref, resolveComponent, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElDrawer, ElIcon } from 'element-plus'
-import { ArrowRight } from '@element-plus/icons-vue'
+import { ArrowRight, ChatDotRound } from '@element-plus/icons-vue'
 import { countZoneItems, useNavZones, zoneHasPath } from './useNavZones'
 import { useBrandingStore } from '@/stores/branding'
 import type { MenuNode } from '@/api/types'
@@ -40,6 +40,15 @@ function isActive(node: MenuNode) {
 function zoneToggleLabel(zone: MenuNode) {
   const action = isZoneOpen(zone) ? t('common.nav.collapseZone') : t('common.nav.expandZone')
   return `${menuTitle(zone)} - ${action}`
+}
+
+/** 用户反馈入口（B13）：与桌面侧栏左下角同一口径 —— 不占菜单，登录即可用 */
+const isFeedbackActive = computed(() => route.path.startsWith('/feedback'))
+
+function gotoFeedback() {
+  visible.value = false
+  if (route.path.startsWith('/feedback')) return
+  void router.push('/feedback')
 }
 
 /* ---------- 系统管理：分组手风琴（与桌面弹层一致，一次只展开一个） ---------- */
@@ -171,6 +180,17 @@ watch(visible, (v) => {
           </div>
         </div>
       </div>
+
+      <!-- 用户反馈：钉在抽屉底部（与桌面左下角一致） -->
+      <button
+        type="button"
+        class="nav-item drawer-feedback"
+        :class="{ active: isFeedbackActive }"
+        @click="gotoFeedback"
+      >
+        <ElIcon><ChatDotRound /></ElIcon>
+        <span class="nav-text">{{ t('feedback.nav') }}</span>
+      </button>
     </div>
   </ElDrawer>
 </template>
@@ -301,6 +321,16 @@ watch(visible, (v) => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 用户反馈：钉在抽屉滚动视口底部（与桌面侧栏左下角一致） */
+.drawer-feedback {
+  position: sticky;
+  bottom: 0;
+  margin-top: var(--bs-space-2);
+  border-top: 1px solid var(--bs-color-border-subtle);
+  border-radius: 0;
+  background: var(--bs-color-bg-surface);
 }
 
 </style>

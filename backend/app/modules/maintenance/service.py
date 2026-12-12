@@ -25,8 +25,6 @@ from pathlib import Path
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-logger = logging.getLogger("bizsys.maintenance")
-
 from app.core import response as R
 from app.core.config import settings
 from app.core.exceptions import BizException
@@ -69,6 +67,7 @@ from app.modules.asset.models import (
 from app.modules.auth.models import User, UserBankAccount, UserEmergencyContact
 from app.modules.contract.models import Contract, ContractAttachment
 from app.modules.crm.models import Customer, PartnerAttachment, PartnerContact, PartnerStaff
+from app.modules.feedback.models import Feedback, FeedbackAttachment, FeedbackRead, FeedbackReply, FeedbackVote
 from app.modules.finance.models import Invoice, Payment, Settlement, SettlementConfirmRecord
 from app.modules.hr.models import (
     HrAuthorization,
@@ -154,6 +153,8 @@ from app.modules.visitor.models import (
     VisitorZone,
 )
 
+logger = logging.getLogger("bizsys.maintenance")
+
 # ---- 配置键 ----
 KEY_BACKUP_ENABLED = "backup.enabled"
 KEY_BACKUP_TIME = "backup.time"
@@ -166,6 +167,12 @@ DEFAULT_RETENTION = 7
 
 # 清空表清单（子表在前，注意外键顺序）
 _PURGE_TABLES = [
+    # 用户反馈与产品建议 BBS（B13，子表在前）
+    FeedbackVote,
+    FeedbackRead,
+    FeedbackAttachment,
+    FeedbackReply,
+    Feedback,
     # 设备台账 / 能耗 / 预警（B6，子表在前）
     EquipmentAlert,
     EquipmentMetric,
@@ -315,7 +322,7 @@ RETAINED_AUDIT_TABLES = (
 )
 
 # uploads 下属于业务数据的子目录（branding 等品牌文件保留）
-_PURGE_UPLOAD_DIRS = ("contract", "report", "portal", "partner", "task_progress", "knowledge")
+_PURGE_UPLOAD_DIRS = ("contract", "report", "portal", "partner", "task_progress", "knowledge", "feedback")
 
 CONFIRM_WORD = "CLEAR"
 

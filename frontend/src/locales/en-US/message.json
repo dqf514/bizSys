@@ -26,6 +26,7 @@
     "purchase_contract": "Purchase Contract",
     "tender_award": "Tender Award",
     "sales_quotation": "Quotation",
-    "settlement": "Settlement"
+    "settlement": "Settlement",
+    "feedback": "Feedback"
   }
 }

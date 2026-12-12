@@ -160,6 +160,7 @@ from app.modules.auth.wecom import router as wecom_router  # noqa: E402
 from app.modules.contract.router import router as contract_router  # noqa: E402
 from app.modules.crm.router import router as crm_router  # noqa: E402
 from app.modules.crm.selfservice_router import router as crm_self_router  # noqa: E402  客户自助体系（B2）
+from app.modules.feedback.router import router as feedback_router  # noqa: E402  用户反馈 BBS（B13）
 from app.modules.finance.router import router as finance_router  # noqa: E402
 from app.modules.hr.authorization_router import router as hr_auth_router  # noqa: E402  人员授权台账（B9-C3）
 from app.modules.hr.employee_router import router as hr_emp_router  # noqa: E402  员工主数据（B10-1）
@@ -235,6 +236,7 @@ app.include_router(maintenance_router, prefix="/api/v1")
 app.include_router(recycle_router, prefix="/api/v1")
 app.include_router(knowledge_router, prefix="/api/v1")
 app.include_router(safety_router, prefix="/api/v1")
+app.include_router(feedback_router, prefix="/api/v1")
 
 # F5：流程与事件订阅的**显式装配**。
 # 以前各域在 service.py 模块级 subscribe()，靠上面那些 noqa import 才会生效 ——
