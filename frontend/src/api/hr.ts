@@ -392,6 +392,26 @@ export function employeeOptions() {
   })
 }
 
+/** 可绑定的系统账号（员工档案「系统账号」下拉用；已被其他档案绑定的账号不返回） */
+export interface BindableAccount {
+  id: number
+  username: string
+  name: string
+  status: string
+  deptName: string
+  employeeNo: string
+  boundEmployeeId: number
+  boundEmployeeName: string
+}
+
+export function employeeAccountOptions(params: { q?: string; employeeId?: number } = {}) {
+  return request<BindableAccount[]>({
+    url: '/hr/employees/account-options',
+    method: 'get',
+    params,
+  })
+}
+
 export function exportEmployees(params: ListQuery) {
   return download(
     { url: '/hr/employees/export', method: 'get', params: toQuery(params as Record<string, unknown>) },

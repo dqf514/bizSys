@@ -8,6 +8,22 @@
 
 ---
 
+## [0.21.0] - 2026-12-12
+
+> 员工档案可以绑定已有系统账号（不必删号重建）。
+
+### Added
+
+- **员工档案「系统账号」绑定 / 解绑**：员工档案新建 / 编辑弹窗新增「系统账号」下拉，可把**已存在的系统账号**绑到档案上（或清空解绑），不必删号重建；下拉只列出**尚未绑定任何档案**的账号 + 当前档案已绑的账号。绑定后工号 / 入职日期以 HR 档案为准同步到账号（`link_user` + `sync_user_redundant`）。
+- 新端点 `GET /hr/employees/account-options?q=&employeeId=&limit=200`（权限 `hr:staff:list`，**声明在 `/employees/{eid}` 之前**）→ `[{id,username,name,status,deptName,employeeNo,boundEmployeeId,boundEmployeeName}]`。
+- 绑定 / 解绑单独写审计（`hr_employee_link_user`，记录 `user_id` 旧值 / 新值，`strict=True`）。
+
+### Changed
+
+- `check_employee_conflicts` 新增**账号 1:1 校验**：一个系统账号只能绑一份员工档案（已被别人绑过 → `63016`），账号不存在 → `63011`。建档与改档两条入口都生效。
+
+---
+
 ## [0.20.0] - 2026-12-12
 
 > 修复「用户管理」选了部门但部门列空白（`dept_name` 一律由 `sys_dept` 派生 + 存量回填）。

@@ -363,7 +363,9 @@
     "controlTo": "Effective To",
     "membershipPrimary": "Primary",
     "membershipLeader": "Leader",
-    "idNoSodBlocked": "Segregation of duties: you cannot view the plain ID number of a record you last modified. Ask another authorized user to do it."
+    "idNoSodBlocked": "Segregation of duties: you cannot view the plain ID number of a record you last modified. Ask another authorized user to do it.",
+    "userAccountPlaceholder": "Pick a system account to bind (optional)",
+    "userAccountTip": "One account can be bound to only one employee record; the list only shows unbound accounts. Leave empty for no account yet — it can be created later via HR Affairs → Onboarding. After binding, employee No. / hire date are synced from this record."
   },
   "employment": {
     "title": "Personnel Actions",

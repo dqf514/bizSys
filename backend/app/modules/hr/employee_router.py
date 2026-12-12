@@ -17,7 +17,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.common import recycle
@@ -29,6 +29,7 @@ from app.core.db import get_db
 from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.modules.admin import org as admin_org
 from app.modules.admin.models import Dept
 from app.modules.auth.models import User
 from app.modules.hr import employee as emp_svc
@@ -283,6 +284,56 @@ def employee_options(
             if e.employ_status not in ("resigned", "retired")
         ],
     }
+
+
+@router.get("/employees/account-options")
+def employee_account_options(
+    q: str = Query("", max_length=64),
+    employee_id: int = Query(0, ge=0, alias="employeeId"),
+    limit: int = Query(200, ge=1, le=500),
+    current: User = Depends(require_perm("hr:staff:list")),
+    db: Session = Depends(get_db),
+):
+    """可绑定的系统账号（员工档案「系统账号」下拉用）。
+
+    只返回**尚未绑定任何员工档案**的账号 + 当前档案（`employeeId`）已绑的账号；
+    已被其他档案绑定的账号不出现（服务端 `check_employee_conflicts` 另有 1:1 校验兜底）。
+
+    **必须声明在 `/employees/{eid}` 之前**（静态路径 vs 路径参数，FastAPI 按声明顺序匹配）。
+    """
+    owners: dict[int, tuple[int, str, str]] = {}
+    for emp_id, user_id, name, emp_no in db.execute(
+        select(HrEmployee.id, HrEmployee.user_id, HrEmployee.name, HrEmployee.employee_no).where(
+            HrEmployee.user_id.is_not(None), HrEmployee.deleted == 0
+        )
+    ).all():
+        owners.setdefault(user_id, (emp_id, name, emp_no))
+
+    stmt = select(User).where(User.deleted == 0)
+    kw = q.strip()
+    if kw:
+        like = f"%{kw}%"
+        stmt = stmt.where(or_(User.username.like(like), User.name.like(like)))
+    rows = db.scalars(stmt.order_by(User.username).limit(limit)).all()
+
+    out = []
+    for u in rows:
+        owner = owners.get(u.id)
+        if owner and owner[0] != employee_id:
+            continue
+        out.append(
+            {
+                "id": u.id,
+                "username": u.username,
+                "name": u.name or u.username,
+                "status": u.status,
+                "deptName": admin_org.dept_name_of(db, u.dept_id),
+                "employeeNo": u.employee_no,
+                "boundEmployeeId": owner[0] if owner else 0,
+                "boundEmployeeName": owner[1] if owner else "",
+            }
+        )
+    return out
 
 
 @router.get("/employees/export")
@@ -544,7 +595,8 @@ def update_employee(
     data.pop("employ_status", None)
     for k, v in data.items():
         setattr(e, k, v)
-    if has_user and new_user_id != e.user_id:
+    old_user_id = e.user_id
+    if has_user and new_user_id != old_user_id:
         emp_svc.link_user(db, e, new_user_id)
     e.update_by = current.id
     e.update_time = datetime.now()
@@ -576,6 +628,21 @@ def update_employee(
         detail={"employeeNo": e.employee_no, "name": e.name},
         strict=True,
     )
+    # 账号绑定变更单独留痕（绑定 = 这个人从此可以登录系统并被审批链 / 授权台账识别）
+    if has_user and new_user_id != old_user_id:
+        record(
+            db,
+            user_id=current.id,
+            module="hr",
+            action="hr_employee_link_user",
+            biz_type="hr_employee",
+            biz_id=e.id,
+            field_name="user_id",
+            old_value=str(old_user_id or ""),
+            new_value=str(new_user_id or ""),
+            detail={"employeeNo": e.employee_no, "name": e.name},
+            strict=True,
+        )
     db.commit()
     return _employee_out(db, e)
 

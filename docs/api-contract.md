@@ -1443,12 +1443,13 @@ FlowBinding(biz_type="hr_authorization", definition_code="hr_authorization_appro
 | GET | `/hr/employees` | `hr:staff:list` | 员工列表（`filters[employ_status]` / `filters[employ_type]` / `filters[dept_id]` / `filters[position_id]` / `filters[education]`） |
 | GET | `/hr/employees/counts` | `hr:staff:list` | 页签计数（按 `employ_status`） |
 | GET | `/hr/employees/options` | `hr:staff:list` | 人员下拉 |
+| GET | `/hr/employees/account-options` | `hr:staff:list` | 可绑定的系统账号（`?q=&employeeId=&limit=200`；只含**未绑定任何档案**的账号 + `employeeId` 本人已绑的账号）→ `[{id,username,name,status,deptName,employeeNo,boundEmployeeId,boundEmployeeName}]`（0.21.0，**声明在 `/employees/{eid}` 之前**） |
 | GET | `/hr/employees/export` | `hr:staff:export` | 导出（证件号仍为掩码） |
 | GET | `/hr/employees/{eid}` | `hr:staff:list` | 详情（档案 + 任职 + 授权 + 代理 + 人事轨迹聚合） |
 | GET | `/hr/employees/{eid}/id-no` | `hr:staff:idno` | **证件号明文唯一出口**（写审计） |
 | GET | `/hr/employees/{eid}/timeline` | `hr:staff:list` | 档案变更时间线 |
-| POST | `/hr/employees` | `hr:staff:create` | 建档（工号 / 证件号 / 兼职冲突 / 关键岗位校验） |
-| PUT | `/hr/employees/{eid}` | `hr:staff:edit` | 改档 |
+| POST | `/hr/employees` | `hr:staff:create` | 建档（工号 / 证件号 / 兼职冲突 / 关键岗位校验 / **账号 1:1 校验**；可带 `userId` 直接绑已有账号） |
+| PUT | `/hr/employees/{eid}` | `hr:staff:edit` | 改档（**显式传 `userId` 才会绑定 / 解绑**，不传 = 不动；绑定 / 解绑写 `hr_employee_link_user` 审计） |
 | DELETE | `/hr/employees/{eid}` | `hr:staff:edit` | 删除（有未完结人事事务时拒绝 → 63012） |
 | POST | `/hr/employees/{eid}/control` | `hr:staff:edit` | 黑白名单管控 |
 

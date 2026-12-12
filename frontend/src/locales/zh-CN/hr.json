@@ -363,7 +363,9 @@
     "controlTo": "失效日期",
     "membershipPrimary": "主部门",
     "membershipLeader": "负责人",
-    "idNoSodBlocked": "职责分离：不能查看由您本人最近修改的员工档案证件号明文，请由其他具备该权限的人员操作。"
+    "idNoSodBlocked": "职责分离：不能查看由您本人最近修改的员工档案证件号明文，请由其他具备该权限的人员操作。",
+    "userAccountPlaceholder": "选择要绑定的系统账号（可留空）",
+    "userAccountTip": "一个账号只能绑定一份员工档案；下拉只列出尚未绑定的账号。留空 = 暂不开账号，之后可在「人事事务 → 入职」里开通。绑定后工号 / 入职日期以档案为准同步到账号。"
   },
   "employment": {
     "title": "人事事务",

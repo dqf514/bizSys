@@ -14,6 +14,7 @@ import {
   createEmployee,
   createEmployeeControl,
   deleteEmployee,
+  employeeAccountOptions,
   employeeCounts,
   exportEmployees,
   getEmployee,
@@ -21,6 +22,7 @@ import {
   getOrgOptions,
   listEmployees,
   updateEmployee,
+  type BindableAccount,
   type EmployeeControlPayload,
   type EmployeePayload,
 } from '@/api/hr'
@@ -211,6 +213,7 @@ const editingId = ref<number | null>(null)
 const form = reactive({
   employeeNo: '',
   name: '',
+  userId: null as number | null,
   idNo: '',
   idType: 'id_card',
   gender: '',
@@ -237,6 +240,7 @@ function resetForm() {
   Object.assign(form, {
     employeeNo: '',
     name: '',
+    userId: null,
     idNo: '',
     idType: 'id_card',
     gender: '',
@@ -260,11 +264,23 @@ function resetForm() {
   })
 }
 
+/** 可绑定的系统账号（未绑定的 + 当前档案已绑的） */
+const accountOptions = ref<BindableAccount[]>([])
+
+async function loadAccountOptions(employeeId?: number) {
+  try {
+    accountOptions.value = (await employeeAccountOptions(employeeId ? { employeeId } : {})) ?? []
+  } catch {
+    accountOptions.value = []
+  }
+}
+
 function openCreate() {
   editingId.value = null
   dialogTitle.value = t('hr.staff.create')
   resetForm()
   dialogVisible.value = true
+  void loadAccountOptions()
 }
 
 function openEdit(row: HrEmployee) {
@@ -273,6 +289,7 @@ function openEdit(row: HrEmployee) {
   Object.assign(form, {
     employeeNo: row.employeeNo || '',
     name: row.name || '',
+    userId: row.userId ?? null,
     idNo: '',
     idType: row.idType || 'id_card',
     gender: row.gender || '',
@@ -295,6 +312,7 @@ function openEdit(row: HrEmployee) {
     remark: row.remark || '',
   })
   dialogVisible.value = true
+  void loadAccountOptions(row.id)
 }
 
 async function save() {
@@ -306,6 +324,8 @@ async function save() {
     const payload: EmployeePayload = {
       employeeNo: form.employeeNo.trim(),
       name: form.name.trim(),
+      // 显式提交：后端按 `model_fields_set` 判定「绑定 / 解绑」，不传 = 不动
+      userId: form.userId ?? null,
       idNo: form.idNo.trim(),
       idType: form.idType,
       gender: form.gender,
@@ -549,6 +569,28 @@ function timelineLabel(item: { kind: string; eventType: string }) {
             :rules="[{ required: true, message: t('common.form.required') }]"
           >
             <el-input v-model="form.name" :maxlength="64" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="24">
+          <el-form-item :label="t('hr.staff.userAccount')">
+            <el-select
+              v-model="form.userId"
+              filterable
+              clearable
+              style="width: 100%"
+              :placeholder="t('hr.staff.userAccountPlaceholder')"
+            >
+              <el-option
+                v-for="a in accountOptions"
+                :key="a.id"
+                :label="`${a.name} (${a.username})`"
+                :value="a.id"
+              >
+                <span>{{ a.name }} ({{ a.username }})</span>
+                <span class="account-opt-sub">{{ a.deptName }}</span>
+              </el-option>
+            </el-select>
+            <div class="field-tip">{{ t('hr.staff.userAccountTip') }}</div>
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -958,5 +1000,18 @@ function timelineLabel(item: { kind: string; eventType: string }) {
   margin-top: var(--bs-space-1);
   color: var(--bs-color-fg-muted);
   font-size: var(--bs-typography-font-size-xs);
+}
+
+.account-opt-sub {
+  float: right;
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+}
+
+.field-tip {
+  margin-top: var(--bs-space-1);
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.6;
 }
 </style>

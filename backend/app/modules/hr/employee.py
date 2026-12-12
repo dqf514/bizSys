@@ -329,6 +329,22 @@ def check_employee_conflicts(
     if db.scalar(q):
         raise BizException(R.HR_EMP_DUPLICATE, f"工号已存在：{employee_no}")
 
+    # **账号 1:1**：一个系统账号只能绑一份档案（`hr_employee.user_id` 是 1:1）。
+    # 绑定入口（档案编辑 / 建档带 userId）必须挡住「已被别人绑过的账号」，否则会出现
+    # 两份档案指向同一个账号 —— 离职清权、授权台账、审批链都会认错人。
+    if user_id:
+        if not db.get(User, user_id):
+            raise BizException(R.HR_EMP_NOT_FOUND, "要绑定的系统账号不存在")
+        q_user = select(HrEmployee).where(HrEmployee.user_id == user_id, HrEmployee.deleted == 0)
+        if exclude_id:
+            q_user = q_user.where(HrEmployee.id != exclude_id)
+        other = db.scalars(q_user).first()
+        if other:
+            raise BizException(
+                R.HR_EMP_CONFLICT,
+                f"该系统账号已绑定员工档案「{other.name}（{other.employee_no}）」，一个账号只能绑定一份档案",
+            )
+
     plain_id = (id_no or "").strip()
     if plain_id:
         if _has_id_no_hash_column(db):
