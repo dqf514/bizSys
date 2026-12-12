@@ -265,12 +265,20 @@ def upgrade() -> None:
         "  GROUP BY task_id);",
     )
     if not _column_exists("task_process", "running_key"):
+        # 必须 VIRTUAL 而非 STORED：task_process.task_id 上有 ON DELETE CASCADE 外键
+        # （fk_task_process_task，n5a2 建），MySQL 8.4 对「已有 CASCADE 外键的表」执行
+        # ALTER ADD STORED 生成列会在重建表时抛 1215（Cannot add foreign key constraint），
+        # 且 STORED 列一旦存在就无法再加外键（3192 Cannot add foreign key on the base
+        # column of stored column）—— 两条路都死。approval_instance / approval_task 的
+        # 外键是 NO ACTION（无级联），不受影响，保持 STORED。
+        # VIRTUAL + 唯一索引的并发强制力与 STORED 完全一致（索引在 DML 时物化并校验，
+        # 重复 running 行照常 1062）；模型侧同步 persisted=False。
         op.add_column(
             "task_process",
             sa.Column(
                 "running_key",
                 sa.BigInteger(),
-                sa.Computed("IF(status='running' AND deleted=0, task_id, NULL)", persisted=True),
+                sa.Computed("IF(status='running' AND deleted=0, task_id, NULL)", persisted=False),
                 comment="并发兜底生成列：同一任务只能一道工序 running（60020）",
             ),
         )

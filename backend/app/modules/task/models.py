@@ -110,9 +110,12 @@ class TaskProcess(BaseModel):
     dept_name: Mapped[str] = mapped_column(String(64), default="")
     remark: Mapped[str] = mapped_column(String(500), default="")
     # 生成列（迁移 nk2b3c4d5e6）：running 且未删时为 task_id，否则 NULL
+    # persisted=False（VIRTUAL）：task_id 上有 ON DELETE CASCADE 外键，MySQL 8.4 下
+    # STORED 生成列与该外键互斥（ALTER 加列 1215 / 加外键 3192），见迁移内注释。
+    # 唯一索引 uq_task_process_running 的并发强制力不因 VIRTUAL 而减弱。
     running_key: Mapped[int | None] = mapped_column(
         BigInteger,
-        Computed("IF(status='running' AND deleted=0, task_id, NULL)", persisted=True),
+        Computed("IF(status='running' AND deleted=0, task_id, NULL)", persisted=False),
         nullable=True,
     )
 
