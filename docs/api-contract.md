@@ -141,7 +141,15 @@
 - 提示词注册表（只读，admin:ai:settings）：`GET /admin/ai/prompts` →
   `[{key,feature,name,version,systemPreview(前100字)}]`；模板集中维护在 `app/services/prompts.py`（report_assist 拆
   conclusion/proofread/completeness 三条），在线不可编辑，调整需改代码并递增 version
-- 连接参数仍在系统设置 AI 卡片：`ai.enabled/ai.base_url/ai.api_key(加密)/ai.model/ai.vision_model(空=复用 model)/ai.timeout`
+- **模型连接（0.22.0 起并入 AI 中心，admin:ai:settings）**：
+  - `GET /admin/ai/connection` → `{enabled,baseUrl,apiKeySet,model,visionModel,timeout,baseUrlAllowlist[]}`
+    （**不回 API Key 明文**；与 `GET /admin/settings` 的 `ai` 块是**同一份 `sys_config` 数据**，
+    键 `ai.enabled/ai.base_url/ai.api_key(AES-GCM 加密)/ai.model/ai.vision_model(空=复用 model)/ai.timeout/ai.base_url_allowlist`）
+  - `PUT /admin/ai/connection` `{enabled,baseUrl,apiKey?,model,visionModel,timeout,baseUrlAllowlist?}`
+    （`apiKey` 空串/不传 = 不修改；`baseUrlAllowlist` 不传 = 不修改、`[]` = 清空回落「只允许公网地址」；
+    `baseUrl` 须以 `http(s)://` 开头；写审计 `ai_connection_update`，**`detail` 不含 Key**）
+  - 入口：AI 中心「AI 设置」页顶部的「模型连接」卡片；「系统设置」自 0.22.0 起不再承载 AI 卡片
+
 - 错误码（65xxx）：65001 AI 未配置或功能已停用 / 65002 功能停用 / 65003 配额超限（quota:reason）/ 65004 AI 输出解析失败
 - 权限码：`admin:ai:usage` / `admin:ai:usage:export` / `admin:ai:settings` / `admin:ai:knowledge`（默认仅 super）
 - AI-4（全局助手/每日摘要/知识库问答，登录即可；知识库管理 admin:ai:knowledge）：

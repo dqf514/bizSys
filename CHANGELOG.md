@@ -8,6 +8,26 @@
 
 ---
 
+## [0.22.0] - 2026-12-12
+
+> AI 模型连接从「系统设置」并入「AI 中心」，AI 设置页改为横向铺开。
+
+### Added
+
+- **AI 中心新增「模型连接」卡片**：AI 设置页顶部维护 OpenAI 兼容端点 / API Key / 模型 / 视觉模型 / 超时 / 出网域名白名单，独立保存按钮。
+- 新端点 `GET /admin/ai/connection` 与 `PUT /admin/ai/connection`（权限 `admin:ai:settings`，不必再给「系统设置」权限）；与 `GET/PUT /admin/settings` 的 `ai` 块是**同一份 `sys_config` 数据**，出参只回 `apiKeySet`、**永不回明文 Key**，更新写审计 `ai_connection_update`（`detail` **不含 Key**）。
+
+### Changed
+
+- 「系统设置」移除 AI 卡片（端点 / Key / 模型入口统一到「AI 中心 → AI 设置」）。
+- AI 设置页「功能开关」由 19 项纵向堆叠改为**自适应多列网格**；「配额」与「出网脱敏」并排为两列，窄屏自动回落单列。
+
+### Fixed
+
+- **自滚页（`.bs-page--scroll`）的卡片被压扁**：`.bs-page` 是 flex 列容器，而 `el-card` 自带 `overflow: hidden`（自动最小尺寸为 0），页面比内容矮时卡片会收缩并在内部冒出滚动条。现在 `.bs-page--scroll > *` 一律 `flex-shrink: 0`，页面按内容自然高度整页滚动。
+
+---
+
 ## [0.21.0] - 2026-12-12
 
 > 员工档案可以绑定已有系统账号（不必删号重建）。

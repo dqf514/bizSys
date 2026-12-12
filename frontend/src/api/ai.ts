@@ -69,6 +69,40 @@ export function listAiPrompts() {
   return request<AiPromptInfo[]>({ url: '/admin/ai/prompts', method: 'get' })
 }
 
+/* ---------- 模型连接（0.22.0 起从「系统设置」并入 AI 中心） ---------- */
+
+export interface AiConnection {
+  enabled: boolean
+  baseUrl: string
+  /** API Key 已配置（后端**不回明文**） */
+  apiKeySet: boolean
+  model: string
+  /** 视觉模型（空 = 复用 model） */
+  visionModel: string
+  timeout: number
+  /** 出网域名白名单（空 = 只允许公网地址，禁私网 / 回环 / 元数据） */
+  baseUrlAllowlist: string[]
+}
+
+export interface AiConnectionPayload {
+  enabled: boolean
+  baseUrl: string
+  /** 留空 = 不修改 */
+  apiKey?: string
+  model: string
+  visionModel: string
+  timeout: number
+  baseUrlAllowlist: string[]
+}
+
+export function getAiConnection() {
+  return request<AiConnection>({ url: '/admin/ai/connection', method: 'get' })
+}
+
+export function updateAiConnection(data: AiConnectionPayload) {
+  return request<AiConnection>({ url: '/admin/ai/connection', method: 'put', data })
+}
+
 // ---------------- AI 辅助（建议 → 人工确认 → 才保存） ----------------
 
 export function aiParseContract(file: File) {

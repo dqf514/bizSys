@@ -16,6 +16,7 @@ from app.modules.aicenter import schemas as S
 from app.modules.aicenter import service as svc
 from app.modules.aicenter.models import KnowledgeEntry
 from app.modules.auth.models import User
+from app.modules.settings.schemas import AiIn
 from app.services.excel import export_xlsx, now_filename
 
 router = APIRouter(prefix="/admin/ai", tags=["admin-ai"], route_class=EnvelopeRoute)
@@ -77,6 +78,49 @@ def put_center_settings(
     record(db, user_id=current.id, module="admin", action="ai_settings_update", detail=body.model_dump())
     db.commit()
     return data
+
+
+@router.get("/connection")
+def get_connection(
+    _: User = Depends(require_perm("admin:ai:settings")),
+    db: Session = Depends(get_db),
+):
+    """AI 模型连接（OpenAI 兼容端点 / 模型 / API Key）—— 0.22.0 起从「系统设置」并入 AI 中心。
+
+    与 `GET /admin/settings` 的 `ai` 块**同一份数据**（`sys_config`），只是权限口径不同：
+    AI 中心用 `admin:ai:settings`，不必再给「系统设置」权限。
+    """
+    from app.modules.settings import service as settings_svc
+
+    return settings_svc.ai_out(db)
+
+
+@router.put("/connection")
+def put_connection(
+    body: AiIn,
+    current: User = Depends(require_perm("admin:ai:settings")),
+    db: Session = Depends(get_db),
+):
+    from app.modules.settings import service as settings_svc
+
+    settings_svc.update_ai(db, body, current.id)
+    out = settings_svc.ai_out(db)
+    # 审计**不落 api_key**（明文只在写入时加密进 sys_config）
+    record(
+        db,
+        user_id=current.id,
+        module="admin",
+        action="ai_connection_update",
+        detail={
+            "enabled": out["enabled"],
+            "baseUrl": out["baseUrl"],
+            "model": out["model"],
+            "visionModel": out["visionModel"],
+            "apiKeySet": out["apiKeySet"],
+        },
+    )
+    db.commit()
+    return out
 
 
 @router.get("/prompts")

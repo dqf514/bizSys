@@ -56,7 +56,7 @@
   },
   "settings": {
     "title": "AI Settings",
-    "connectionTip": "Connection (endpoint/key/model) is managed in System Settings → AI card; AI is not configured or disabled, so switches and quotas below will not take effect.",
+    "connectionTip": "The AI model connection is not configured or is disabled (endpoint / API key / model), so the feature switches and quotas below have no effect. Fill in and save the \"Model connection\" card above.",
     "featureSwitches": "Feature Switches",
     "quota": "Quotas (0 = unlimited)",
     "userDailyCalls": "Calls per user per day",

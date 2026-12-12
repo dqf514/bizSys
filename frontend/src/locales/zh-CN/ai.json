@@ -56,7 +56,7 @@
   },
   "settings": {
     "title": "AI 设置",
-    "connectionTip": "连接参数（端点/Key/模型）在「系统设置 → AI 设置」卡片维护；当前 AI 未配置或未启用，以下开关与配额不会生效。",
+    "connectionTip": "AI 模型连接尚未配置或未启用（端点 / API Key / 模型），下方的功能开关与配额不会生效 —— 请在上方「模型连接」卡片中填写并保存。",
     "featureSwitches": "功能开关",
     "quota": "配额（0 = 不限）",
     "userDailyCalls": "每用户每日调用次数",

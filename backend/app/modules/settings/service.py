@@ -229,6 +229,11 @@ def ai_out(db: Session) -> dict:
     }
 
 
+def update_ai(db: Session, a, user_id: int) -> None:
+    """AI 集成配置写入（系统设置页与 AI 中心「模型连接」共用，0.22.0）。"""
+    _update_ai(db, a, user_id)
+
+
 def _update_ai(db: Session, a, user_id: int) -> None:
     from app.services import ai
 

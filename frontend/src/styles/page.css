@@ -34,6 +34,14 @@
   overflow: auto;
 }
 
+/* 自滚页的直接子块一律不收缩：`.bs-page` 是 flex 列容器，而 el-card 等自带
+   `overflow: hidden` 的子块**自动最小尺寸为 0** —— 页面比内容矮时它们会被压扁、
+   内部冒出滚动条（设置页的卡片曾因此被挤成一窄条）。自滚页本来就该整页滚动，
+   所以让内容保持自然高度即可。 */
+.bs-page--scroll > * {
+  flex-shrink: 0;
+}
+
 /* 无内边距：容器已由 ListPage 等提供 */
 .bs-page--flush {
   padding: 0;

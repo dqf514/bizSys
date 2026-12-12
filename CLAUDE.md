@@ -416,6 +416,8 @@ current: User = Depends(get_current_user)              # 仅登录
 
 `app/modules/aicenter/` 是 AI 中心（用量/统计/功能开关/配额/脱敏级别/模型单价/提示词预览/知识库/自然语言问数/每日摘要/全局助手）。自然语言问数只允许命中白名单意图（`nl_query.py` 的 `DOMAINS`），由服务端映射到手写聚合 SQL，**禁止自由 SQL**。
 
+**模型连接（端点 / API Key / 模型 / 视觉模型 / 超时 / 出网域名白名单）自 0.22.0 起在 AI 中心维护**：`GET/PUT /admin/ai/connection`（权限 `admin:ai:settings`，实现复用 `settings/service.py::ai_out` / `update_ai`，与 `GET/PUT /admin/settings` 的 `ai` 块是**同一份 `sys_config` 数据**）；出参只回 `apiKeySet`、**永不回明文 Key**，更新写审计 `ai_connection_update` 且 **`detail` 不含 Key**。前端入口是 `AiSettings.vue` 顶部的「模型连接」卡片，**「系统设置」不再有 AI 卡片** —— 别把连接配置再加回系统设置页。
+
 各业务域的 AI 辅助在模块内 `ai_*.py`（`approval/ai_assist.py`、`approval/flow_suggest.py`、`oa/ai_prefill.py`、`oa/ai_anomaly.py`、`hr/ai_prefill.py`、`task/ai_sample_ocr.py`、`finance/ai_invoice_ocr.py`、`procurement/ai_price_ref.py`、`procurement/ai_tender.py`），统一形态：服务端组装并截断上下文 → 解析 JSON 并白名单归一 → 返回**草稿**。**AI 结果一律不自动落库，必须人工确认**。
 
 ### 变更日志（Keep a Changelog）
@@ -596,6 +598,8 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
 1. `.bs-page` 基类不得带 `min-height: 100%` —— 列表页的 `height:100%` 父链是 `el-table` 内部滚动的承重链，链断表格会塌成 0 高；需要"填满"请显式加 `.bs-page--fill`。
 2. 不改变页面的滚动模型（全站并存三种：表格内滚 / 页面自滚 / `tab-content` 滚），换了会连带改掉 `TabWorkspace` 的滚动记忆与 `TaskEdit` 的 sticky 头。
 3. 详情页根容器是 `--bs-color-bg-app`（灰底），内部内容块用 `.bs-page-card`（白卡）；不要把根容器刷成 surface 底色 —— 切页时背景会跳变。
+
+`.bs-page--scroll` 的直接子块**一律 `flex-shrink: 0`**（`page.css` 已全局兜底，0.22.0）：`.bs-page` 是 flex 列容器，而 `el-card` 自带 `overflow: hidden` → **自动最小尺寸为 0**，页面比内容矮时卡片会被压扁并在内部冒出滚动条（AI 设置页的卡片曾因此被挤成一窄条）。自滚页本来就该整页滚动，内容保持自然高度即可；**不要为了"填满"给自滚页的子块加 `flex: 1` / 去掉这条兜底**（要内部滚动请显式走 `.bs-page--fill` 模型）。
 
 **不得令牌化的"承重"像素**：`AiUsage` 的图表容器高度（ECharts 初始化时读容器高度且无 `ResizeObserver`，改成变量高度会塌陷）、`QuotationPrint` 的整块打印样式（物理尺寸语义）、`TaskEdit` 的 `scroll-margin-top: 72px`（sticky 头锚点）、`TaskEdit` 的 220px 固定侧栏、`TaskList` 的 `size="70%"` 抽屉、门户自有体系。
 
