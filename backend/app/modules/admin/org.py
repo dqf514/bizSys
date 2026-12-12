@@ -78,11 +78,25 @@ def leader_chain(
     return chain, notes
 
 
+def dept_name_of(db: Session, dept_id: int | None) -> str:
+    """部门名（按 id 查 `sys_dept`；部门不存在 / 已逻辑删除 → 空串）。"""
+    if not dept_id:
+        return ""
+    dept = db.get(Dept, dept_id)
+    if not dept or dept.deleted:
+        return ""
+    return dept.name or ""
+
+
 def sync_primary_membership(db: Session, user: User) -> None:
     """把 user.dept_id 同步为主部门任职（用户创建/更新、部门成员维护后调用）。
 
     - user.dept_id 非空：对应任职 is_primary=1，其余任职 is_primary=0；无任职则补建。
     - user.dept_id 为空：仅清除主部门标记，不删任职。
+
+    同时**由 `sys_dept` 派生 `user.dept_name`**（冗余列以部门表为准）：调用方（前端只提交
+    `deptId`）常常把 `deptName` 留空，按请求体原样落库会让「用户管理」部门列空白，
+    而 `dept_id` 与任职表其实是对的。
     """
     rows = list(
         db.scalars(select(UserDept).where(UserDept.user_id == user.id, UserDept.deleted == 0)).all()
@@ -92,6 +106,7 @@ def sync_primary_membership(db: Session, user: User) -> None:
         r.is_primary = 1 if (target and r.dept_id == target) else 0
     if target and not any(r.dept_id == target for r in rows):
         db.add(UserDept(user_id=user.id, dept_id=target, is_primary=1))
+    user.dept_name = dept_name_of(db, target)
     db.flush()
 
 

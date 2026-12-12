@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -117,6 +117,24 @@ const form = reactive({
 
 const roleOptions = ref<Role[]>([])
 const deptTree = ref<Dept[]>([])
+
+/** 部门树拍平成 id → 名称：选中部门时回填 deptName（后端仍以 sys_dept 为准派生） */
+const deptNameById = computed(() => {
+  const out = new Map<number, string>()
+  const walk = (nodes: Dept[]) => {
+    for (const n of nodes) {
+      out.set(n.id, n.name)
+      if (n.children?.length) walk(n.children)
+    }
+  }
+  walk(deptTree.value)
+  return out
+})
+
+function onDeptChange(id: number | null) {
+  form.deptId = id ?? null
+  form.deptName = id ? (deptNameById.value.get(id) ?? '') : ''
+}
 
 async function loadOptions() {
   try {
@@ -356,6 +374,7 @@ function onReset() {
           check-strictly
           clearable
           style="width: 100%"
+          @change="onDeptChange"
         />
       </el-form-item>
       <el-form-item :label="t('admin.user.mobile')">

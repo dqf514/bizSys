@@ -8,6 +8,18 @@
 
 ---
 
+## [0.20.0] - 2026-12-12
+
+> 修复「用户管理」选了部门但部门列空白（`dept_name` 一律由 `sys_dept` 派生 + 存量回填）。
+
+### Fixed
+
+- **用户管理：选择部门后「部门」列仍为空** —— 用户管理表单只提交 `deptId`（`deptName` 恒为空串），而 `POST /admin/users` / `PUT /admin/users/{id}` 按请求体原样把 `dept_name` 落库，`sync_primary_membership` 也不回填；结果是 `dept_id` 与 `sys_user_dept` 任职都对，唯独列表 / 导出的部门列空白。现在 `dept_name` **一律由 `sys_dept` 派生**（`admin/org.py::sync_primary_membership` + `dept_name_of`），`dept_id` 为空或部门已删除时一并清空，不再信任请求体里的 `deptName`。
+- 用户列表 / 导出（`_user_out`）在冗余列为空时按 `dept_id` 回查部门名兜底（走会话 identity map，不重复发 SQL）；前端选中 / 清空部门时同步回填 `deptName`。
+- 存量数据一次性回填：迁移 `nm2b3c4d5e6_user_dept_name_backfill`（`sys_user.dept_id` 有值且 `dept_name` 为空的行按 `sys_dept.name` 补齐）。
+
+---
+
 ## [0.19.0] - 2026-12-12
 
 > 登录页左侧品牌区换成 Three.js 风洞流光场景（纯前端，无后端接口 / 迁移变动）。

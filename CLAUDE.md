@@ -502,6 +502,8 @@ current: User = Depends(get_current_user)              # 仅登录
 - **邮箱验证码登录只在白名单域名内放行**（B14）：`_check_domain` 必须在 `send_code` 与 `login` **两侧都跑**（否则外部邮箱能借「登录即注册」刷号）；`sys_user.email` **不是唯一列**，命中多个账号时报 20019，**不要静默挑一个**。
 - **清空测试数据的确认码最后才消费**（B14）：`_verify_purge_code` 必须留在密码 / 确认词 / 备份**全部通过之后** —— 提前消费会让「密码打错」也烧掉确认码；Redis 不可用时 `_purge_redis()` **fail-closed**，别改成 fail-open。
 - **验证码在生产环境绝不回显**（B14）：`send_code` / `send_purge_code` 只在 `settings.is_dev` 时带 `debugCode`；测试用例**直接从 Redis 读码**（`email_login_code:{sha256(email)[:32]}` / `purge_code:{adminId}`），不要在开发环境真发邮件。
+- **`sys_user.dept_name` 一律由 `sys_dept` 派生**（0.20.0）：`admin/org.py::sync_primary_membership` 在同步主部门任职时按 `user.dept_id` 回填 `dept_name`（`dept_id` 为空 / 部门已删除 → 清空），**不要按请求体里的 `deptName` 原样落库** —— 用户管理表单只提交 `deptId`，原样落库会让列表「部门」列空白（而 `dept_id` 与任职表其实是对的）。读取侧 `_user_out` 还有一层按 `dept_id` 的兜底；存量数据由迁移 `nm2b3c4d5e6_user_dept_name_backfill` 回填。
+- **账号 ↔ 员工档案只能通过「人事事务 → 入职（开通系统账号）」绑定**：`hr_employee.user_id` 是 1:1，用户管理里直接建的账号**只有 `sys_user`**（不建档案、不绑档案），员工档案页也只**显示**关联账号、没有绑定入口；后端 `PUT /hr/employees/{eid}` 支持传 `userId`（`link_user`）但前端未暴露。要「一个人一套数据」就走 建档 → 入职开号 → 提交审批 → 生效。
 
 ## 合规基线（B9）
 

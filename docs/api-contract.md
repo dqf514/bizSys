@@ -68,6 +68,7 @@
   `PUT /admin/users/{id}` · `DELETE /admin/users/{id}` · `POST /admin/users/{id}/reset-password` `{password}`
   `POST /admin/users/export`（同检索参数，返回 xlsx 流）
   （employeeNo/hireDate/jobLevel 为批次B 组织字段，沿用 admin:user:create / admin:user:edit）
+  （**`deptName` 由服务端按 `deptId` 从 `sys_dept` 派生**，请求体里的 `deptName` 不被信任；`deptId` 为空 / 部门已删除 → 出参 `deptName` 为空串。0.20.0 起）
 - `GET /admin/users/counts`（沿用 admin:user:list）→ `{enabled,disabled,all}`（状态页签计数）
 - `GET /admin/users/options?q=&limit=20` → `[{id,label,sub}]`（登录即可读：流程/通知选人用，仅 enabled 用户）
 - `GET /admin/roles` · `POST/PUT/DELETE /admin/roles[/{id}]` · `PUT /admin/roles/{id}/menus` `{menuIds[]}`

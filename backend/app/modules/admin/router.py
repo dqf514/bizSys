@@ -53,12 +53,15 @@ def _t(v) -> str:
 
 
 def _user_out(db: Session, u: User, with_roles: bool = True) -> dict:
+    # 部门名冗余列可能为空（历史数据 / 外部写入），按 dept_id 回查 sys_dept 兜底；
+    # db.get 走会话 identity map，同一列表里重复部门不会重复发 SQL。
+    dept_name = u.dept_name or (org.dept_name_of(db, u.dept_id) if u.dept_id else "")
     return {
         "id": u.id,
         "username": u.username,
         "name": u.name,
         "deptId": u.dept_id,
-        "deptName": u.dept_name,
+        "deptName": dept_name,
         "mobile": u.mobile,
         "email": u.email,
         "status": u.status,
