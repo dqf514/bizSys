@@ -10,6 +10,7 @@ import { useBrandingStore } from '@/stores/branding'
 import { getCaptcha, mfaSend, sendEmailCode, wecomQrUrl } from '@/api/auth'
 import { portalLogin, portalMe } from '@/api/portal'
 import type { MfaChannel } from '@/api/types'
+import WindTunnelScene from './components/WindTunnelScene.vue'
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -291,55 +292,58 @@ function switchLang() {
 <template>
   <div class="login-page">
     <div class="login-main">
-      <!-- 左侧品牌区：深色渐变 + 风洞流线/仪表刻度抽象装饰（纯 SVG/CSS，无外部图片） -->
+      <!-- 左侧品牌区：深色渐变 + 风洞流光场景（Three.js）；WebGL 不可用时回落到插槽里的静态 SVG -->
       <aside class="brand-zone" aria-hidden="false">
-        <svg class="brand-deco" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs>
-            <linearGradient id="streamFade" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#ffffff" stop-opacity="0" />
-              <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.55" />
-              <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
-            </linearGradient>
-          </defs>
-          <!-- 测量网格（左下，淡出） -->
-          <g class="deco-grid" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1">
-            <line v-for="x in 9" :key="`gx${x}`" :x1="x * 90 - 40" y1="330" :x2="x * 90 - 40" y2="620" />
-            <line v-for="y in 4" :key="`gy${y}`" x1="0" :y1="330 + y * 70" x2="820" :y2="330 + y * 70" />
-          </g>
-          <!-- 风洞流线（静态，压低至网格区，避开文案） -->
-          <g fill="none" stroke="url(#streamFade)" stroke-width="1.2">
-            <path d="M-40 400 C 180 372, 420 428, 840 386" />
-            <path d="M-40 448 C 200 418, 460 474, 840 432" />
-            <path d="M-40 496 C 220 466, 500 520, 840 476" />
-            <path d="M-40 544 C 240 514, 540 564, 840 522" />
-          </g>
-          <!-- 仪表刻度环（右侧，精密仪器意象） -->
-          <g class="deco-gauge" transform="translate(640 190)">
-            <circle r="118" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5" />
-            <circle r="88" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1" />
-            <g stroke="#ffffff" stroke-opacity="0.35" stroke-width="2">
-              <line
-                v-for="i in 24"
-                :key="`tk${i}`"
-                :x1="0"
-                :y1="-118"
-                :x2="0"
-                :y2="i % 6 === 0 ? -102 : -110"
-                :transform="`rotate(${i * 15})`"
-              />
+        <WindTunnelScene>
+          <svg class="brand-deco" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <defs>
+              <linearGradient id="streamFade" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="#ffffff" stop-opacity="0" />
+                <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.55" />
+                <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <!-- 测量网格（左下，淡出） -->
+            <g class="deco-grid" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1">
+              <line v-for="x in 9" :key="`gx${x}`" :x1="x * 90 - 40" y1="330" :x2="x * 90 - 40" y2="620" />
+              <line v-for="y in 4" :key="`gy${y}`" x1="0" :y1="330 + y * 70" x2="820" :y2="330 + y * 70" />
             </g>
-            <path
-              d="M -83 83 A 118 118 0 0 1 83 83"
-              fill="none"
-              stroke="var(--bs-color-brand-primary)"
-              stroke-opacity="0.9"
-              stroke-width="3"
-              stroke-linecap="round"
-              class="gauge-arc"
-            />
-            <circle r="5" fill="#ffffff" fill-opacity="0.8" />
-          </g>
-        </svg>
+            <!-- 风洞流线（静态，压低至网格区，避开文案） -->
+            <g fill="none" stroke="url(#streamFade)" stroke-width="1.2">
+              <path d="M-40 400 C 180 372, 420 428, 840 386" />
+              <path d="M-40 448 C 200 418, 460 474, 840 432" />
+              <path d="M-40 496 C 220 466, 500 520, 840 476" />
+              <path d="M-40 544 C 240 514, 540 564, 840 522" />
+            </g>
+            <!-- 仪表刻度环（右侧，精密仪器意象） -->
+            <g class="deco-gauge" transform="translate(640 190)">
+              <circle r="118" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5" />
+              <circle r="88" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1" />
+              <g stroke="#ffffff" stroke-opacity="0.35" stroke-width="2">
+                <line
+                  v-for="i in 24"
+                  :key="`tk${i}`"
+                  :x1="0"
+                  :y1="-118"
+                  :x2="0"
+                  :y2="i % 6 === 0 ? -102 : -110"
+                  :transform="`rotate(${i * 15})`"
+                />
+              </g>
+              <path
+                d="M -83 83 A 118 118 0 0 1 83 83"
+                fill="none"
+                stroke="var(--bs-color-brand-primary)"
+                stroke-opacity="0.9"
+                stroke-width="3"
+                stroke-linecap="round"
+                class="gauge-arc"
+              />
+              <circle r="5" fill="#ffffff" fill-opacity="0.8" />
+            </g>
+          </svg>
+        </WindTunnelScene>
+        <div class="brand-scrim" aria-hidden="true" />
 
         <div class="brand-top">
           <img v-if="logoSrc" :src="logoSrc" :alt="siteName" class="brand-logo" />
@@ -669,6 +673,7 @@ function switchLang() {
   padding: var(--bs-space-10) var(--bs-space-10) var(--bs-space-6);
   overflow: hidden;
   color: #ffffff;
+  text-shadow: 0 2px 16px rgba(8, 14, 28, 0.55);
   background:
     radial-gradient(
       900px 620px at 88% -12%,
@@ -689,6 +694,19 @@ function switchLang() {
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+/* 文案可读性：压暗品牌区左中部的流光（场景在它下面，文字在它上面） */
+.brand-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    620px 460px at 34% 46%,
+    rgba(8, 14, 28, 0.62) 0%,
+    rgba(8, 14, 28, 0.26) 55%,
+    transparent 100%
+  );
 }
 
 /* 仪表读数弧：固定在 -18°（静态；旧版动画的 transform-origin 落在整个 viewBox
