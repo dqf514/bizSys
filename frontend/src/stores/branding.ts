@@ -33,6 +33,7 @@ export const useBrandingStore = defineStore('branding', () => {
   const faviconUrl = ref('')
   const wecomEnabled = ref(false)
   const showDemoAccounts = ref(false)
+  const emailLoginEnabled = ref(false)
   const loaded = ref(false)
 
   async function load(force = false) {
@@ -44,6 +45,7 @@ export const useBrandingStore = defineStore('branding', () => {
       faviconUrl.value = b.faviconUrl || ''
       wecomEnabled.value = Boolean(b.wecomEnabled)
       showDemoAccounts.value = Boolean(b.showDemoAccounts)
+      emailLoginEnabled.value = Boolean(b.emailLoginEnabled)
       loaded.value = true
       applyFaviconToDocument(faviconUrl.value)
     } catch {
@@ -57,6 +59,7 @@ export const useBrandingStore = defineStore('branding', () => {
     faviconUrl?: string
     wecomEnabled?: boolean
     showDemoAccounts?: boolean
+    emailLoginEnabled?: boolean
   }) {
     if (settings.siteName !== undefined) siteName.value = settings.siteName
     if (settings.logoUrl !== undefined) logoUrl.value = settings.logoUrl
@@ -66,7 +69,18 @@ export const useBrandingStore = defineStore('branding', () => {
     }
     if (settings.wecomEnabled !== undefined) wecomEnabled.value = settings.wecomEnabled
     if (settings.showDemoAccounts !== undefined) showDemoAccounts.value = settings.showDemoAccounts
+    if (settings.emailLoginEnabled !== undefined) emailLoginEnabled.value = settings.emailLoginEnabled
   }
 
-  return { siteName, logoUrl, faviconUrl, wecomEnabled, showDemoAccounts, loaded, load, apply }
+  return {
+    siteName,
+    logoUrl,
+    faviconUrl,
+    wecomEnabled,
+    showDemoAccounts,
+    emailLoginEnabled,
+    loaded,
+    load,
+    apply,
+  }
 })

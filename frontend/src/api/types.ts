@@ -75,6 +75,16 @@ export const ERR = {
   AUTH_MFA_NO_CHANNEL_BOUND: 20014,
   // 请求过于频繁，请稍后再试
   AUTH_RATE_LIMITED: 20015,
+  // 邮箱验证码登录未启用，请联系管理员
+  AUTH_EMAIL_LOGIN_DISABLED: 20016,
+  // 该邮箱域名不在允许范围内
+  AUTH_EMAIL_DOMAIN_NOT_ALLOWED: 20017,
+  // 验证码错误或已失效
+  AUTH_EMAIL_CODE_INVALID: 20018,
+  // 该邮箱关联多个账号，请联系管理员处理
+  AUTH_EMAIL_AMBIGUOUS: 20019,
+  // 该邮箱尚未开通账号，请联系管理员
+  AUTH_EMAIL_NOT_REGISTERED: 20020,
 
   /* ---------- 3xxx 系统管理（审计 / 回收站） ---------- */
   // 用户名已存在
@@ -97,6 +107,10 @@ export const ERR = {
   RECYCLE_NOT_RECYLED: 30009,
   // 该记录仍被合规留痕/审计表引用，禁止彻底删除
   RECYCLE_PURGE_BLOCKED: 30010,
+  // 邮箱确认码错误或已失效
+  MAINTENANCE_PURGE_CODE_INVALID: 30011,
+  // 当前管理员未登记邮箱，无法发送确认码
+  MAINTENANCE_PURGE_EMAIL_MISSING: 30012,
 
   /* ---------- 4xxx CRM ---------- */
   // 纳税识别码已存在
@@ -422,6 +436,8 @@ export interface UserProfile {
   prefs?: UserPrefs
   menus?: MenuNode[]
   allMenuPaths?: string[]
+  /** B14：邮箱验证码自助注册的「待开通」账号（挂着 pending 角色且没有任何权限点） */
+  pendingActivation?: boolean
 }
 
 /** 批次B 个人档案（GET /auth/profile） */
@@ -500,6 +516,25 @@ export interface MfaSendResult {
   mode: 'real' | 'debug'
   /** 仅非生产环境（ENV != prod）回显 */
   debugCode?: string
+}
+
+/** B14：邮箱验证码登录的验证码发送结果 */
+export interface EmailCodeResult {
+  sent: boolean
+  cooldown: number
+  mode: 'real' | 'debug'
+  /** 掩码后的收件邮箱 */
+  target: string
+  /** 仅非生产环境（ENV != prod）回显 */
+  debugCode?: string
+}
+
+/** B14：邮箱验证码登录 + 域名白名单自动注册的配置 */
+export interface EmailLoginSettings {
+  enabled: boolean
+  autoRegister: boolean
+  notifyAdmins: boolean
+  domains: string[]
 }
 
 export interface RefreshResult {

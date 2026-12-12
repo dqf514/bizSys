@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.common.audit import record as audit
 from app.core import response as R
+from app.core.client_ip import client_ip
 from app.core.db import get_db
 from app.core.deps import require_perm
 from app.core.exceptions import BizException
@@ -197,15 +198,28 @@ def remove_backup(
     return None
 
 
+@router.post("/purge/send-code")
+def purge_send_code(
+    request: Request,
+    current: User = Depends(require_perm("admin:maintenance:purge")),
+    db: Session = Depends(get_db),
+):
+    """一键清空前的邮箱确认码（B14）：发到当前管理员登记的邮箱，60 秒冷却、5 分钟有效。
+
+    未登记邮箱直接拒绝（30012）；非生产环境回显 `debugCode` 便于联调。
+    """
+    return svc.send_purge_code(db, current, client_ip(request))
+
+
 @router.post("/purge")
 def purge(
     body: PurgeIn,
     current: User = Depends(require_perm("admin:maintenance:purge")),
     db: Session = Depends(get_db),
 ):
-    """一键清空测试数据（高危）：密码+确认词校验，执行前自动备份，事务失败整体回滚。"""
+    """一键清空测试数据（高危）：密码 + 确认词 + 邮箱确认码校验，执行前自动备份，事务失败整体回滚。"""
     try:
-        result = svc.purge(db, current, body.password, body.confirm, body.force_backup_skip)
+        result = svc.purge(db, current, body.password, body.confirm, body.force_backup_skip, body.email_code)
     except Exception:
         db.rollback()
         raise

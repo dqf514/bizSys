@@ -8,6 +8,31 @@
 
 ---
 
+## [0.18.0] - 2026-12-12
+
+> 清空测试数据加管理员邮箱确认码 + 邮箱验证码登录 / 域名白名单自动注册（B14）。
+> **不含迁移、不新建表**：配置落 `sys_config`，「待开通」角色由种子创建。
+
+### Added
+
+- **清空测试数据加第三道闸门 —— 管理员邮箱确认码**：`POST /admin/maintenance/purge/send-code` 给**当前管理员登记的邮箱**发 6 位确认码（5 分钟有效、一次性、60 秒冷却、错 5 次作废）；`POST /admin/maintenance/purge` 新增必填 `emailCode`。确认码在**密码 / 确认词 `CLEAR` / 自动备份全部通过之后才消费**（前面任何一步失败都不烧掉确认码）；Redis 不可用时 **fail-closed 拒绝操作**；管理员没登记邮箱直接拒绝（`30012`）。前端「系统管理 → 数据维护」弹窗增加确认码输入 + 发送按钮（带倒计时），未填 / 非 6 位数字不发请求。
+- **邮箱验证码登录**：`POST /auth/email-code` + `POST /auth/email-login`，登录页新增「邮箱验证码」页签（由 `GET /public/branding` 的 `emailLoginEnabled` 控制是否渲染）。6 位验证码写 Redis（键按邮箱 sha256 哈希，TTL 5 分钟、一次性），发送 60 秒冷却、错误 5 次作废、IP + 邮箱双维限流；已登记账号直接放行，登录成功仍走 `auth/service.py::_issue_tokens` 单一出口（token / 登录日志 / 审计口径与密码登录一致）。
+- **域名白名单自动注册（登录即注册）**：系统管理新增「邮箱验证码登录」设置页（`/admin/email-login`，权限 `admin:email_login:list` / `admin:email_login:edit`），可配总开关 / 允许的企业邮箱后缀（最多 20 个，子域名同样放行）/ 未登记邮箱是否登录即注册 / 是否通知超管。白名单外的域名在**发送与登录两侧都拒绝**（`20017`），启用时白名单为空会被服务端拒绝。
+- **「待开通」角色与等待开通页**：自助注册的账号无部门、随机不可用口令、只挂 `pending` 角色（**不绑任何菜单权限**），同时给全部启用中的超管发站内通知（链接 `/admin/users`）并写审计 `email_auto_register`；`/auth/me` 出参新增 `pendingActivation`，前端路由守卫把这类账号一律重定向到 `/pending`（`PendingActivation.vue`：刷新状态 / 退出登录），管理员分配部门与角色后即可进入系统。
+- **测试**：`backend/tests/test_b14_email_login.py`（15 条：默认关闭与登录页隐藏、启用必须先配域名、域名归一化、越权改配置、外域邮箱、发送冷却与验证码一致、子域名放行、自动注册出的账号无部门 / 无权限 / `pendingActivation` / 超管收到通知 / 验证码一次性、未开自动注册时不建号、已登记账号验证码登录、同邮箱多账号、错 5 次作废、停用账号登录、清空确认码缺邮箱 / 错码不删数据 / 错密码不消费确认码）。
+
+### Changed
+
+- `POST /admin/maintenance/purge` 请求体**新增必填 `emailCode`**（破坏性变更，调用方必须同步）；`GET /public/branding` 新增 `emailLoginEnabled`，`/auth/me` 新增 `pendingActivation`。
+- 新增错误码 `20016`–`20020`（`AUTH_EMAIL_*`）与 `30011`–`30012`（`MAINTENANCE_PURGE_*`），后端 `app/core/response.py` 与前端 `src/api/types.ts` 双侧登记。
+- 开发环境走 `settings/notify.py` 的 debug 通道并回显 `debugCode`（测试直接从 Redis 读码，不真发邮件）；**生产环境绝不回显验证码**，未配 SMTP 时抛 `ADAPTER_NOT_CONFIGURED`。
+
+### Fixed
+
+- `tests/test_zz_purge.py` 的备份目录口径：`maintenance/backup.py::backup_dir()` 强制备份目录落在 `settings.backup_root_dir` 之下，原先把 `backup.dir` 指向 `tmp_path` 必然报「清空前自动备份失败」，改为 monkeypatch `backup_root_dir`。
+
+---
+
 ## [0.17.0] - 2026-12-12
 
 > 用户反馈与产品建议 BBS（B13）：导航左下角固定入口 + 截图粘贴提交 + case 单号 + 开发者受理 / 答复闭环。

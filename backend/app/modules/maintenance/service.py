@@ -20,6 +20,7 @@
 """
 
 import logging
+import secrets
 from pathlib import Path
 
 from sqlalchemy import delete
@@ -376,8 +377,108 @@ def do_backup(db: Session, kind: str) -> dict:
     return info
 
 
-def purge(db: Session, admin: User, password: str, confirm: str, force_backup_skip: bool) -> dict:
-    """一键清空测试数据。要求当前管理员密码 + 确认词；执行前自动备份（失败则阻止）。"""
+# ---------------- 清空前的邮箱确认码（B14：密码 + 确认词之外的第三道闸门） ----------------
+
+PURGE_CODE_TTL_SEC = 5 * 60
+PURGE_CODE_COOLDOWN_SEC = 60
+PURGE_CODE_FAIL_LIMIT = 5
+
+
+def _purge_redis():
+    """取 Redis 客户端；不可用时**拒绝操作**（fail-closed）—— 校验服务挂了不能当成"通过"。"""
+    from app.core.redis import get_redis
+
+    try:
+        return get_redis()
+    except Exception as exc:  # noqa: BLE001
+        raise BizException(R.GENERIC_SYSTEM, "验证码服务不可用，已阻止操作") from exc
+
+
+def send_purge_code(db: Session, admin: User, ip: str = "") -> dict:
+    """给当前管理员邮箱发 6 位确认码（60 秒冷却、5 分钟有效、一次性）。
+
+    管理员**没登记邮箱**就直接拒绝（30012）—— 不允许"没有邮箱也能清空全站数据"。
+    """
+    from app.common.audit import record as audit
+    from app.core import ratelimit
+    from app.modules.auth.service import mask_email
+    from app.modules.settings import notify
+
+    email = (admin.email or "").strip().lower()
+    if not email:
+        raise BizException(R.MAINTENANCE_PURGE_EMAIL_MISSING)
+    ratelimit.guard(
+        "maintenance_purge_code",
+        ip=ip,
+        account=str(admin.id),
+        limit_ip=10,
+        limit_account=3,
+        window_sec=60,
+        message="确认码发送过于频繁，请稍后再试",
+    )
+    r = _purge_redis()
+    if r.get(f"purge_code_send:{admin.id}"):
+        raise BizException(R.AUTH_MFA_SEND_TOO_OFTEN, http_status=429)
+    r.setex(f"purge_code_send:{admin.id}", PURGE_CODE_COOLDOWN_SEC, "1")
+
+    code = f"{secrets.randbelow(1000000):06d}"
+    r.setex(f"purge_code:{admin.id}", PURGE_CODE_TTL_SEC, code)
+    r.delete(f"purge_code_fail:{admin.id}")
+
+    mode = notify.send_email(
+        db,
+        email,
+        "清空测试数据确认码",
+        f"您正在执行「一键清空测试数据」。确认码 {code}，{PURGE_CODE_TTL_SEC // 60} 分钟内有效、仅可使用一次。"
+        "如非本人操作，请立即修改密码并检查账号安全。",
+    )
+    audit(
+        db,
+        user_id=admin.id,
+        module="admin",
+        action="maintenance_purge_code",
+        detail={"target": mask_email(email), "mode": mode},
+        ip=ip,
+    )
+    db.commit()
+    out: dict = {"sent": True, "cooldown": PURGE_CODE_COOLDOWN_SEC, "mode": mode, "target": mask_email(email)}
+    if settings.is_dev:
+        out["debugCode"] = code  # 仅非生产环境回显，生产（ENV=prod）绝不返回
+    return out
+
+
+def _verify_purge_code(admin: User, code: str) -> None:
+    """校验并一次性消费确认码；错 5 次即作废（必须重新获取）。"""
+    r = _purge_redis()
+    stored = r.get(f"purge_code:{admin.id}")
+    if not stored:
+        raise BizException(R.MAINTENANCE_PURGE_CODE_INVALID, "请先获取邮箱确认码")
+    if not secrets.compare_digest(str(stored), (code or "").strip()):
+        fail_key = f"purge_code_fail:{admin.id}"
+        n = r.incr(fail_key)
+        r.expire(fail_key, PURGE_CODE_TTL_SEC)
+        if n >= PURGE_CODE_FAIL_LIMIT:
+            r.delete(f"purge_code:{admin.id}")
+            r.delete(fail_key)
+            raise BizException(R.MAINTENANCE_PURGE_CODE_INVALID, "错误次数过多，请重新获取确认码")
+        raise BizException(R.MAINTENANCE_PURGE_CODE_INVALID)
+    r.delete(f"purge_code:{admin.id}")
+    r.delete(f"purge_code_fail:{admin.id}")
+
+
+def purge(
+    db: Session,
+    admin: User,
+    password: str,
+    confirm: str,
+    force_backup_skip: bool,
+    email_code: str = "",
+) -> dict:
+    """一键清空测试数据。
+
+    三道闸门：当前管理员密码 + 确认词 + **邮箱确认码**（B14）；执行前自动备份（失败则阻止）。
+    确认码在密码/确认词/备份全部通过后才消费 —— 前面任何一步失败都不烧掉确认码。
+    """
     if not verify_password(password, admin.password_hash):
         raise BizException(R.AUTH_OLD_PASSWORD_WRONG, "当前密码不正确")
     if confirm != CONFIRM_WORD:
@@ -394,6 +495,7 @@ def purge(db: Session, admin: User, password: str, confirm: str, force_backup_sk
             ) from exc
 
     counts: dict[str, int] = {}
+    _verify_purge_code(admin, email_code)
     for model in _PURGE_TABLES:
         result = db.execute(delete(model))
         counts[model.__tablename__] = result.rowcount

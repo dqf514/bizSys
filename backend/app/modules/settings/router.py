@@ -13,9 +13,9 @@ from app.core.route import EnvelopeRoute
 from app.core.upload import read_upload_limited
 from app.modules.auth.models import User
 from app.modules.auth.service import mask_email, mask_mobile
-from app.modules.settings import automation, notify
+from app.modules.settings import automation, email_login, notify
 from app.modules.settings import service as svc
-from app.modules.settings.schemas import AutomationIn, MessagingTestIn, SettingsIn
+from app.modules.settings.schemas import AutomationIn, EmailLoginIn, MessagingTestIn, SettingsIn
 
 router = APIRouter(prefix="/admin", tags=["admin-settings"], route_class=EnvelopeRoute)
 public_router = APIRouter(prefix="/public", tags=["public"], route_class=EnvelopeRoute)
@@ -70,6 +70,34 @@ def put_automation(
         module="admin",
         action="automation_update",
         detail={"flows": len(body.flows or []), "events": len(body.events or [])},
+    )
+    db.commit()
+    return out
+
+
+@router.get("/email-login")
+def get_email_login(
+    _: User = Depends(require_perm("admin:email_login:list")),
+    db: Session = Depends(get_db),
+):
+    """邮箱验证码登录 + 域名白名单自动注册配置（B14）。"""
+    return email_login.out(db)
+
+
+@router.put("/email-login")
+def put_email_login(
+    body: EmailLoginIn,
+    current: User = Depends(require_perm("admin:email_login:edit")),
+    db: Session = Depends(get_db),
+):
+    """保存邮箱验证码登录配置：写入 sys_config 即时生效。"""
+    out = email_login.update(db, body, current.id)
+    audit(
+        db,
+        user_id=current.id,
+        module="admin",
+        action="email_login_update",
+        detail={"enabled": out["enabled"], "autoRegister": out["autoRegister"], "domains": out["domains"]},
     )
     db.commit()
     return out

@@ -115,3 +115,13 @@ class AutomationIn(CamelModel):
 
     flows: list[AutomationFlowIn] | None = None
     events: list[AutomationEventIn] | None = None
+
+
+class EmailLoginIn(CamelModel):
+    """邮箱验证码登录 + 域名白名单自动注册（B14）。未传的键保持不变。"""
+
+    enabled: bool | None = None
+    auto_register: bool | None = None
+    notify_admins: bool | None = None
+    #: 允许的企业邮箱后缀；传空数组 = 清空白名单（此时若仍启用总开关会被拒绝）
+    domains: list[str] | None = None

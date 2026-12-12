@@ -355,6 +355,7 @@ def _update_messaging(db: Session, m, user_id: int) -> None:
 
 def branding_out(db: Session) -> dict:
     from app.modules.maintenance.service import KEY_SHOW_DEMO
+    from app.modules.settings import email_login
 
     return {
         "siteName": get_value(db, KEY_SITE_NAME, DEFAULT_SITE_NAME),
@@ -362,6 +363,8 @@ def branding_out(db: Session) -> dict:
         "faviconUrl": FAVICON_URL if get_value(db, KEY_SITE_FAVICON) else "",
         "wecomEnabled": wecom_ready(db),
         "showDemoAccounts": get_value(db, KEY_SHOW_DEMO) == "1",
+        # 登录页据此决定是否渲染「邮箱验证码」页签（免登录可读，只暴露一个布尔）
+        "emailLoginEnabled": email_login.enabled(db) and bool(email_login.domains(db)),
     }
 
 

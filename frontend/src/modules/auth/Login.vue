@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import { registerMenuRoutes } from '@/router'
 import { useThemeStore } from '@/stores/theme'
 import { useBrandingStore } from '@/stores/branding'
-import { getCaptcha, mfaSend, wecomQrUrl } from '@/api/auth'
+import { getCaptcha, mfaSend, sendEmailCode, wecomQrUrl } from '@/api/auth'
 import { portalLogin, portalMe } from '@/api/portal'
 import type { MfaChannel } from '@/api/types'
 
@@ -91,6 +91,71 @@ function startCountdown(seconds: number) {
 }
 
 onUnmounted(() => window.clearInterval(countdownTimer))
+
+// ---- B14 邮箱验证码登录（仅品牌接口返回 emailLoginEnabled 时渲染该页签） ----
+const emailForm = reactive({ email: '', code: '' })
+const emailSending = ref(false)
+const emailLoading = ref(false)
+const emailCountdown = ref(0)
+const emailDebugCode = ref('')
+let emailTimer: number | undefined
+
+function startEmailCountdown(seconds: number) {
+  emailCountdown.value = seconds
+  window.clearInterval(emailTimer)
+  emailTimer = window.setInterval(() => {
+    emailCountdown.value -= 1
+    if (emailCountdown.value <= 0) window.clearInterval(emailTimer)
+  }, 1000)
+}
+
+onUnmounted(() => window.clearInterval(emailTimer))
+
+async function sendEmailLoginCode() {
+  const email = emailForm.email.trim()
+  if (!email) {
+    ElMessage.warning(t('auth.login.emailRequired'))
+    return
+  }
+  emailSending.value = true
+  try {
+    const r = await sendEmailCode(email)
+    emailDebugCode.value = r.debugCode ?? ''
+    startEmailCountdown(r.cooldown || 60)
+    ElMessage.success(t('auth.login.emailCodeSent', { target: r.target }))
+  } catch {
+    /* http notifies */
+  } finally {
+    emailSending.value = false
+  }
+}
+
+async function doEmailLogin() {
+  const email = emailForm.email.trim()
+  if (!email) {
+    ElMessage.warning(t('auth.login.emailRequired'))
+    return
+  }
+  if (!/^\d{6}$/.test(emailForm.code)) {
+    ElMessage.warning(t('auth.login.emailCodeRequired'))
+    return
+  }
+  emailLoading.value = true
+  try {
+    await auth.doEmailLogin(email, emailForm.code, remember.value)
+    // 自助注册的「待开通」账号没有部门与任何权限 → 只进等待开通页
+    if (auth.user?.pendingActivation) {
+      router.replace('/pending')
+      return
+    }
+    await afterLogin()
+  } catch {
+    /* http notifies；验证码一次性，失败后清空重填 */
+    emailForm.code = ''
+  } finally {
+    emailLoading.value = false
+  }
+}
 
 async function afterLogin() {
   registerMenuRoutes(auth.menus)
@@ -383,6 +448,72 @@ function switchLang() {
                 </el-form-item>
                 <el-button type="primary" size="large" class="login-btn" :loading="loading" @click="doLogin">
                   {{ loading ? t('auth.login.loggingIn') : t('auth.login.submit') }}
+                </el-button>
+              </el-form>
+            </el-tab-pane>
+            <el-tab-pane
+              v-if="branding.emailLoginEnabled"
+              :label="t('auth.login.emailTab')"
+              name="email"
+            >
+              <el-form class="login-form" @submit.prevent="doEmailLogin">
+                <el-form-item>
+                  <el-input
+                    v-model="emailForm.email"
+                    :placeholder="t('auth.login.emailPlaceholder')"
+                    :aria-label="t('auth.login.email')"
+                    size="large"
+                    inputmode="email"
+                    @keyup.enter="sendEmailLoginCode"
+                  />
+                </el-form-item>
+                <el-form-item>
+                  <div class="mfa-code-row">
+                    <el-input
+                      v-model="emailForm.code"
+                      :placeholder="t('auth.login.emailCodePlaceholder')"
+                      :aria-label="t('auth.login.emailCodePlaceholder')"
+                      size="large"
+                      maxlength="6"
+                      inputmode="numeric"
+                      class="mfa-code-input"
+                      @keyup.enter="doEmailLogin"
+                    />
+                    <el-button
+                      size="large"
+                      :loading="emailSending"
+                      :disabled="emailCountdown > 0"
+                      @click="sendEmailLoginCode"
+                    >
+                      {{
+                        emailCountdown > 0
+                          ? t('auth.login.emailResendAfter', { s: emailCountdown })
+                          : t('auth.login.sendEmailCode')
+                      }}
+                    </el-button>
+                  </div>
+                </el-form-item>
+                <el-form-item>
+                  <el-checkbox v-model="remember" class="remember-box">
+                    {{ t('auth.login.remember') }}
+                  </el-checkbox>
+                </el-form-item>
+                <el-alert
+                  v-if="emailDebugCode"
+                  type="warning"
+                  :closable="false"
+                  class="mfa-debug"
+                  :title="t('auth.login.emailDebugTip', { code: emailDebugCode })"
+                />
+                <p class="email-tip">{{ t('auth.login.emailTip') }}</p>
+                <el-button
+                  type="primary"
+                  size="large"
+                  class="login-btn"
+                  :loading="emailLoading"
+                  @click="doEmailLogin"
+                >
+                  {{ t('auth.login.emailSubmit') }}
                 </el-button>
               </el-form>
             </el-tab-pane>
@@ -767,6 +898,13 @@ function switchLang() {
 
 .mfa-back {
   align-self: center;
+}
+
+.email-tip {
+  margin: 0;
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.6;
 }
 
 .login-btn {

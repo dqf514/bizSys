@@ -92,6 +92,7 @@
   "flow": "流程配置",
   "flowPackages": "审批模板包",
   "automation": "流程与事件开关",
+  "emailLogin": "邮箱验证码登录",
   "changelog": "变更日志",
   "recycle": "回收站",
   "knowledgeSettings": "知识中心设置",

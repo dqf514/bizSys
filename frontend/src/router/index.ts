@@ -239,6 +239,13 @@ const router = createRouter({
       component: () => import('@/modules/auth/Login.vue'),
       meta: { public: true },
     },
+    // B14：邮箱自助注册账号的「等待开通」页（无壳、无标签页；守卫把待开通账号一律引导到这里）
+    {
+      path: '/pending',
+      name: 'PendingActivation',
+      component: () => import('@/modules/auth/pages/PendingActivation.vue'),
+      meta: { tabless: true, titleKey: 'auth.pending.title', title: 'Pending Activation' },
+    },
     // 报价单打印视图：无壳干净页（打印→另存 PDF 即正式输出），需登录
     {
       path: '/sales/quotations/:id/print',

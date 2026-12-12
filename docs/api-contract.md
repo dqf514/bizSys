@@ -2515,3 +2515,67 @@ TPC 的 `input` → `text`、`date_range` → `daterange`、`checkbox_group` →
   `uploads/feedback` 登记进 `_PURGE_UPLOAD_DIRS`。
 - 编号规则 `feedback_post`（前缀 `FB`，日期位 + 4 位流水），由 `app/seeds/init_data.py::NUMBER_RULES` 登记。
 - 权限码 4 个挂隐藏菜单 `Feedback` 的按钮子项；角色 `developer`（开发者）持有全部 4 个。
+
+---
+
+## B14 清空测试数据邮箱确认 + 邮箱验证码登录 / 域名白名单自动注册
+
+**不新建任何表、不含迁移**：配置落 `sys_config`，「待开通」角色由种子创建。
+后端 `app/modules/auth/email_login.py`（登录服务）+ `app/modules/settings/email_login.py`（配置层）+
+`app/modules/maintenance/service.py`（清空确认码）；前端登录页邮箱页签、`/pending` 等待开通页、
+`src/modules/admin/pages/EmailLoginSettings.vue`（菜单 `menu.emailLogin` → `/admin/email-login`）。
+
+### 1. 端点
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/auth/email-code` | 公开 | 申请登录验证码：`{email}` → `{sent, cooldown, mode, target, debugCode?}`；IP 限流 `auth_email_code_ip` 10/60s + 服务端 `auth_email_code`（IP 10 / 邮箱 5 每 60s） |
+| POST | `/auth/email-login` | 公开 | 验证码登录：`{email, code, remember}` → `LoginResult`；IP 限流 `auth_email_login_ip` 20/60s + 服务端 `auth_email_login`（IP 20 / 邮箱 10 每 60s） |
+| GET | `/admin/email-login` | `admin:email_login:list` | 读取配置 `{enabled, autoRegister, notifyAdmins, domains}` |
+| PUT | `/admin/email-login` | `admin:email_login:edit` | 更新配置（未传的键保持不变；审计 action `email_login_update`） |
+| POST | `/admin/maintenance/purge/send-code` | `admin:maintenance:purge` | 给**当前管理员邮箱**发 6 位清空确认码 → `{sent, cooldown, mode, target, debugCode?}` |
+| POST | `/admin/maintenance/purge` | `admin:maintenance:purge` | 原有三参数之外**新增必填 `emailCode`**（6 位数字） |
+| GET | `/public/branding` | 公开 | 新增 `emailLoginEnabled`（总开关开启 **且** 已配域名白名单）—— 登录页据此渲染邮箱页签 |
+
+### 2. 口径
+
+**配置**（`sys_config`，写入即生效）：`auth.email_login.enabled`（默认关）/ `auth.email_login.domains`（JSON 数组，最多 20 个）/
+`auth.email_login.auto_register`（默认关）/ `auth.email_login.notify_admins`（默认开）。
+域名匹配 = 精确相等或 `.suffix` 后缀（`mail.hmvic.cn` 属于 `hmvic.cn`）；**启用时白名单为空会被服务端拒绝**。
+
+**验证码**：6 位数字，Redis 键 `email_login_code:{sha256(email)[:32]}`（**邮箱哈希化，不把用户输入拼进键**），
+TTL 5 分钟、一次性；发送冷却 `email_login_send:{hash}` 60 秒（重复发送 20013）；错误计数 `email_login_fail:{hash}`，
+**错 5 次即作废本次验证码**。开发环境（`ENV != prod`）走 `settings/notify.py` 的 debug 通道并回显 `debugCode`，
+生产环境未配 SMTP 时抛 `ADAPTER_NOT_CONFIGURED`（**绝不回显验证码**）。
+
+**登录即注册**：已登记邮箱直接放行；未登记且开启自动注册 → 建 `sys_user`（`dept_id=None`、随机不可用口令、
+只挂 `pending` 角色、**该角色不绑任何菜单权限**）→ 给全部启用中的超管发 `sys_notify`（链接 `/admin/users`）→
+写审计 `email_auto_register` → 仍走 `auth/service.py::_issue_tokens` 单一出口（token / 登录日志口径与密码登录一致）。
+`/auth/me` 出参新增 `pendingActivation`（挂 `pending` 角色且无任何权限点）；前端路由守卫把这类账号**一律重定向到 `/pending`**。
+
+**清空测试数据三道闸门**：当前管理员密码 → 确认词 `CLEAR` → 自动备份（失败默认阻止，可勾选 `forceBackupSkip`）→
+**邮箱确认码**。确认码在密码 / 确认词 / 备份**全部通过后才消费**（前面任何一步失败都不烧掉确认码）；
+Redis 键 `purge_code:{adminId}` / `purge_code_fail:{adminId}` / `purge_code_send:{adminId}`，TTL 5 分钟、冷却 60 秒、错 5 次作废；
+**Redis 不可用时 fail-closed（拒绝操作）**，不允许「校验服务挂了当成通过」；管理员没登记邮箱直接 30012。
+
+### 3. 错误码
+
+| 码 | 名称 | 文案 |
+|---|---|---|
+| 20016 | `AUTH_EMAIL_LOGIN_DISABLED` | 邮箱验证码登录未启用 |
+| 20017 | `AUTH_EMAIL_DOMAIN_NOT_ALLOWED` | 该邮箱域名不在白名单内 |
+| 20018 | `AUTH_EMAIL_CODE_INVALID` | 验证码不正确或已失效 |
+| 20019 | `AUTH_EMAIL_AMBIGUOUS` | 该邮箱对应多个账号，请联系管理员 |
+| 20020 | `AUTH_EMAIL_NOT_REGISTERED` | 该邮箱尚未开通，请联系管理员 |
+| 30011 | `MAINTENANCE_PURGE_CODE_INVALID` | 邮箱确认码不正确或已失效 |
+| 30012 | `MAINTENANCE_PURGE_EMAIL_MISSING` | 当前管理员未登记邮箱，无法获取确认码 |
+
+> 发送冷却复用 `20013`（`AUTH_MFA_SEND_TOO_OFTEN`）；`sys_user.email` **不是唯一列** —— 同一邮箱命中多个账号时报 20019
+> （不做静默挑一个）。未登记且未开自动注册时报 20020，**此时不消费验证码**（用户补开开关后可直接复用）。
+
+### 4. 种子与权限
+
+- `_seed_roles` 新增角色 `pending`（待开通，`data_scope=self`，**每次跑种子都清空其 `RoleMenu` 绑定**）。
+- `MENU_TREE` 新增菜单 `menu.emailLogin` / `/admin/email-login` / `admin/EmailLoginSettings` / 图标 `Message`，
+  权限码 `admin:email_login:list` + 按钮子项 `admin:email_login:edit`（**一码一菜单**）。
+- 前端 `src/icons.ts` 已登记 `Message` 图标。

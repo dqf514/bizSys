@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -14,6 +14,7 @@ import {
   retimeLookup,
   retimeRecord,
   runBackup,
+  sendPurgeCode,
   updateMaintenanceSettings,
   verifyBackup,
   type BackupFile,
@@ -65,7 +66,23 @@ const showDemoAccounts = ref(false)
 
 const purgeVisible = ref(false)
 const purging = ref(false)
-const purgeForm = reactive({ password: '', confirm: '', forceBackupSkip: false })
+const purgeForm = reactive({ password: '', confirm: '', emailCode: '', forceBackupSkip: false })
+/* B14：清空前的邮箱确认码（密码 + 确认词之外的第三道闸门） */
+const purgeCodeSending = ref(false)
+const purgeCodeCountdown = ref(0)
+const purgeCodeDebug = ref('')
+let purgeCodeTimer: number | undefined
+
+function startPurgeCountdown(seconds: number) {
+  purgeCodeCountdown.value = seconds
+  window.clearInterval(purgeCodeTimer)
+  purgeCodeTimer = window.setInterval(() => {
+    purgeCodeCountdown.value -= 1
+    if (purgeCodeCountdown.value <= 0) window.clearInterval(purgeCodeTimer)
+  }, 1000)
+}
+
+onUnmounted(() => window.clearInterval(purgeCodeTimer))
 
 /* ---------- 记录时间修正 ---------- */
 const retimeForm = reactive({ bizType: 'report', key: '' })
@@ -315,8 +332,26 @@ async function onBackupAction(key: string, row: BackupFile) {
 function openPurge() {
   purgeForm.password = ''
   purgeForm.confirm = ''
+  purgeForm.emailCode = ''
   purgeForm.forceBackupSkip = false
+  purgeCodeDebug.value = ''
+  purgeCodeCountdown.value = 0
+  window.clearInterval(purgeCodeTimer)
   purgeVisible.value = true
+}
+
+async function sendPurgeEmailCode() {
+  purgeCodeSending.value = true
+  try {
+    const r = await sendPurgeCode()
+    purgeCodeDebug.value = r.debugCode ?? ''
+    startPurgeCountdown(r.cooldown || 60)
+    ElMessage.success(t('admin.maintenance.purgeCodeSent', { target: r.target }))
+  } catch {
+    /* http notifies */
+  } finally {
+    purgeCodeSending.value = false
+  }
 }
 
 async function doPurge() {
@@ -328,11 +363,16 @@ async function doPurge() {
     ElMessage.warning(t('admin.maintenance.purgeConfirmMismatch'))
     return
   }
+  if (!/^\d{6}$/.test(purgeForm.emailCode)) {
+    ElMessage.warning(t('admin.maintenance.purgeCodeRequired'))
+    return
+  }
   purging.value = true
   try {
     await purgeData({
       password: purgeForm.password,
       confirm: purgeForm.confirm,
+      emailCode: purgeForm.emailCode,
       forceBackupSkip: purgeForm.forceBackupSkip,
     })
     purgeVisible.value = false
@@ -516,6 +556,7 @@ async function doPurge() {
         <p>{{ t('admin.maintenance.purgeWarn1') }}</p>
         <p>{{ t('admin.maintenance.purgeWarn2') }}</p>
         <p>{{ t('admin.maintenance.purgeWarn3') }}</p>
+        <p>{{ t('admin.maintenance.purgeWarn4') }}</p>
       </el-alert>
       <el-form label-width="110px" class="purge-form">
         <el-form-item :label="t('admin.maintenance.purgePassword')" required>
@@ -525,6 +566,35 @@ async function doPurge() {
           <el-input v-model="purgeForm.confirm" placeholder="CLEAR" />
           <div class="form-tip">{{ t('admin.maintenance.purgeConfirmTip') }}</div>
         </el-form-item>
+        <el-form-item :label="t('admin.maintenance.purgeEmailCode')" required>
+          <div class="purge-code-row">
+            <el-input
+              v-model="purgeForm.emailCode"
+              maxlength="6"
+              inputmode="numeric"
+              :placeholder="t('admin.maintenance.purgeEmailCodePlaceholder')"
+            />
+            <el-button
+              :loading="purgeCodeSending"
+              :disabled="purgeCodeCountdown > 0"
+              @click="sendPurgeEmailCode"
+            >
+              {{
+                purgeCodeCountdown > 0
+                  ? t('admin.maintenance.purgeCodeResendAfter', { s: purgeCodeCountdown })
+                  : t('admin.maintenance.purgeSendCode')
+              }}
+            </el-button>
+          </div>
+          <div class="form-tip">{{ t('admin.maintenance.purgeEmailCodeTip') }}</div>
+        </el-form-item>
+        <el-alert
+          v-if="purgeCodeDebug"
+          type="warning"
+          :closable="false"
+          class="purge-debug"
+          :title="t('admin.maintenance.purgeCodeDebugTip', { code: purgeCodeDebug })"
+        />
         <el-form-item>
           <el-checkbox v-model="purgeForm.forceBackupSkip">{{ t('admin.maintenance.forceBackupSkip') }}</el-checkbox>
         </el-form-item>
@@ -629,6 +699,16 @@ async function doPurge() {
   width: auto;
   margin-top: 0;
   margin-left: var(--bs-space-2);
+}
+
+.purge-code-row {
+  display: flex;
+  gap: var(--bs-space-2);
+  width: 100%;
+}
+
+.purge-debug {
+  margin-bottom: var(--bs-space-3);
 }
 
 .backup-table {

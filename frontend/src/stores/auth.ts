@@ -29,6 +29,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isSuper = computed(() => (user.value?.roles ?? []).includes('super'))
   const isLoggedIn = computed(() => Boolean(token.value))
+  /** B14：邮箱自助注册的「待开通」账号（无部门、无任何权限点），路由守卫据此引导到等待开通页 */
+  const isPending = computed(() => Boolean(user.value?.pendingActivation))
 
   function hasPerm(code: string): boolean {
     if (!code) return true
@@ -83,6 +85,23 @@ export const useAuthStore = defineStore('auth', () => {
       remember,
     })
     await fetchMe()
+  }
+
+  /**
+   * B14：邮箱验证码登录。
+   * 未登记的白名单邮箱在开启自动注册时「登录即注册」——建出来的账号挂着 pending 角色、
+   * 没有部门也没有任何权限点（`user.pendingActivation`），必须由管理员开通后才能用系统。
+   */
+  async function doEmailLogin(email: string, code: string, remember = true) {
+    const data = await authApi.emailLogin(email, code, remember)
+    applySession({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      user: data.user,
+      remember: data.remember ?? remember,
+    })
+    await fetchMe()
+    return data
   }
 
   async function doWecomLogin(code: string, state: string) {
@@ -186,9 +205,11 @@ export const useAuthStore = defineStore('auth', () => {
     loaded,
     isSuper,
     isLoggedIn,
+    isPending,
     hasPerm,
     doLogin,
     doMfaVerify,
+    doEmailLogin,
     doWecomLogin,
     fetchMe,
     tryRestore,

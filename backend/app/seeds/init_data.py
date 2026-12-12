@@ -1248,6 +1248,18 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "automation-edit", "", "", "", "admin:automation:edit", []),
                         ],
                     ),
+                    # 邮箱验证码登录 + 域名白名单自动注册（B14）
+                    (
+                        "menu.emailLogin",
+                        "EmailLogin",
+                        "/admin/email-login",
+                        "admin/EmailLoginSettings",
+                        "Message",
+                        "admin:email_login:list",
+                        [
+                            (None, "email-login-edit", "", "", "", "admin:email_login:edit", []),
+                        ],
+                    ),
                     # 变更日志（Keep a Changelog）：数据源 = 仓库根 CHANGELOG.md
                     (
                         "menu.changelog",
@@ -2114,6 +2126,21 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
     for p in FEEDBACK_PERMS:
         if p in perm_to_id:
             db.add(RoleMenu(role_id=dev_role.id, menu_id=perm_to_id[p]))
+
+    # 待开通（B14 邮箱验证码自助注册）：**不绑任何菜单** —— 自助注册出来的账号只有这个角色，
+    # 必须由管理员在「系统管理 → 用户」里分配部门与角色后才能真正使用系统。
+    # 前端据 `pendingActivation` 渲染「账号待开通」引导页。
+    pending_role = db.scalar(select(Role).where(Role.code == "pending", Role.deleted == 0))
+    if not pending_role:
+        pending_role = Role(
+            code="pending",
+            name="待开通",
+            data_scope="self",
+            remark="邮箱验证码自助注册账号的初始角色（无任何菜单权限，等待管理员分配部门与角色）",
+        )
+        db.add(pending_role)
+        db.flush()
+    db.query(RoleMenu).filter(RoleMenu.role_id == pending_role.id).delete()
     return super_role
 
 

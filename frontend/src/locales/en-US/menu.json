@@ -92,6 +92,7 @@
   "flow": "Flow Definitions",
   "flowPackages": "Flow Packages",
   "automation": "Flow & Event Switches",
+  "emailLogin": "Email Code Sign-in",
   "changelog": "Changelog",
   "recycle": "Recycle Bin",
   "knowledgeSettings": "Knowledge Settings",

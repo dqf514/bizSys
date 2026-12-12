@@ -126,6 +126,12 @@ export function setupGuards(router: Router) {
       }
     }
 
+    // B14：邮箱自助注册的「待开通」账号没有部门也没有任何权限点 —— 一律停在等待开通页
+    if (auth.isPending) {
+      return to.path === '/pending' ? true : { path: '/pending', replace: true }
+    }
+    if (to.path === '/pending') return { path: '/' }
+
     return true
   })
 

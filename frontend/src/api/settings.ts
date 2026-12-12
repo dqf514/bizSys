@@ -1,4 +1,5 @@
 import { request } from './http'
+import type { EmailLoginSettings } from './types'
 
 export interface WecomSettings {
   enabled: boolean
@@ -55,6 +56,8 @@ export interface Branding {
   faviconUrl: string
   wecomEnabled: boolean
   showDemoAccounts: boolean
+  /** B14：邮箱验证码登录是否可用（总开关开启且已配域名白名单）—— 登录页据此决定是否渲染邮箱页签 */
+  emailLoginEnabled: boolean
 }
 
 export interface SystemSettingsUpdate {
@@ -214,4 +217,15 @@ export function getAutomation() {
 
 export function updateAutomation(data: AutomationUpdate) {
   return request<AutomationPanel>({ url: '/admin/automation', method: 'put', data })
+}
+
+/* ---------- 邮箱验证码登录 + 域名白名单自动注册（B14） ---------- */
+
+export function getEmailLoginSettings() {
+  return request<EmailLoginSettings>({ url: '/admin/email-login', method: 'get' })
+}
+
+/** 未传的键保持不变；`domains: []` = 清空白名单（此时若仍启用总开关会被服务端拒绝） */
+export function updateEmailLoginSettings(data: Partial<EmailLoginSettings>) {
+  return request<EmailLoginSettings>({ url: '/admin/email-login', method: 'put', data })
 }

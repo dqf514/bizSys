@@ -117,7 +117,29 @@ export function verifyBackup(name: string) {
   })
 }
 
-export function purgeData(data: { password: string; confirm: string; forceBackupSkip?: boolean }) {
+/** B14：一键清空前的邮箱确认码发送结果 */
+export interface PurgeCodeResult {
+  sent: boolean
+  cooldown: number
+  mode: 'real' | 'debug'
+  /** 掩码后的管理员邮箱 */
+  target: string
+  /** 仅非生产环境（ENV != prod）回显 */
+  debugCode?: string
+}
+
+/** B14：给当前管理员登记的邮箱发 6 位确认码（60 秒冷却、5 分钟有效、一次性） */
+export function sendPurgeCode() {
+  return request<PurgeCodeResult>({ url: '/admin/maintenance/purge/send-code', method: 'post' })
+}
+
+export function purgeData(data: {
+  password: string
+  confirm: string
+  /** 管理员邮箱收到的 6 位确认码（B14 第三道闸门） */
+  emailCode: string
+  forceBackupSkip?: boolean
+}) {
   return request<PurgeResult>({ url: '/admin/maintenance/purge', method: 'post', data })
 }
 

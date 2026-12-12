@@ -9,11 +9,13 @@ from app.core.client_ip import client_ip
 from app.core.db import get_db
 from app.core.deps import get_current_user
 from app.core.route import EnvelopeRoute
-from app.modules.auth import service
+from app.modules.auth import email_login, service
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
     BankAccountIn,
     ContactIn,
+    EmailCodeIn,
+    EmailLoginIn,
     LoginIn,
     MfaSendIn,
     MfaToggleIn,
@@ -49,6 +51,33 @@ def login(
     ua = request.headers.get("user-agent", "")
     return service.login(db, body.username, body.password, body.captcha_id, body.captcha_text, ip, ua,
                          body.remember)
+
+
+@router.post("/email-code")
+def email_code(
+    body: EmailCodeIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(ratelimit.limit_by_ip("auth_email_code_ip", limit=10, window_sec=60)),
+):
+    """邮箱验证码登录（B14）：发送 6 位登录验证码，5 分钟有效、60 秒冷却。
+
+    仅**白名单域名**可发；未启用总开关时一律 20016。IP 维限流之外，服务层再按邮箱维限流。
+    """
+    return email_login.send_code(db, body.email, client_ip(request))
+
+
+@router.post("/email-login")
+def email_login_submit(
+    body: EmailLoginIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(ratelimit.limit_by_ip("auth_email_login_ip", limit=20, window_sec=60)),
+):
+    """邮箱验证码登录（B14）：未登记的白名单邮箱在开启自动注册时**登录即注册**（待开通账号）。"""
+    ip = client_ip(request)
+    ua = request.headers.get("user-agent", "")
+    return email_login.login(db, body.email, body.code, ip, ua, body.remember)
 
 
 @router.post("/mfa/send")

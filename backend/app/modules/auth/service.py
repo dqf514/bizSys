@@ -488,6 +488,8 @@ def _user_out(db: Session, user: User) -> dict:
         "roles": user.role_codes,
         "perms": user.perm_codes,
         "prefs": _prefs(db, user.id),
+        # 邮箱验证码自助注册（B14）：挂着「待开通」角色且一个权限点都没有 → 前端引导去找管理员
+        "pendingActivation": PENDING_ROLE_CODE in user.role_codes and not user.perm_codes,
     }
 
 
@@ -532,6 +534,9 @@ AVATAR_MAX_BYTES = 5 * 1024 * 1024
 AVATAR_CONTENT_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
 # 邮箱作为后期邮箱验证码登录标识预留：格式 + 全库唯一（排除本人、含软删不看——与 username 唯一策略一致仅看未删）
 EMAIL_RE = re.compile(r"^[\w.+-]+@[\w-]+(\.[\w-]+)+$")
+#: 邮箱验证码「登录即注册」建出来的账号挂的角色（种子创建，**不绑任何菜单**）——
+#: 前端据此渲染「账号待开通」页，管理员据此在用户列表里筛出待开通的人。
+PENDING_ROLE_CODE = "pending"
 MOBILE_RE = re.compile(r"^[\d+\- ]{5,20}$")
 
 

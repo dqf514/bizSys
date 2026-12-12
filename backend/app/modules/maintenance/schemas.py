@@ -30,6 +30,8 @@ class MaintenanceSettingsIn(CamelModel):
 class PurgeIn(CamelModel):
     password: str = Field(..., min_length=1, max_length=128)
     confirm: str = Field(..., min_length=1, max_length=32)
+    #: 管理员邮箱收到的 6 位确认码（B14 第三道闸门）
+    email_code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
     force_backup_skip: bool = False
 
 

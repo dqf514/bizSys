@@ -2,6 +2,7 @@ import { request, download } from './http'
 import type {
   BankAccount,
   CaptchaResult,
+  EmailCodeResult,
   EmergencyContact,
   LoginOutcome,
   LoginResult,
@@ -34,6 +35,16 @@ export function login(
       remember,
     },
   })
+}
+
+/** B14：申请邮箱登录验证码（仅白名单域名可发，60 秒冷却） */
+export function sendEmailCode(email: string) {
+  return request<EmailCodeResult>({ url: '/auth/email-code', method: 'post', data: { email } })
+}
+
+/** B14：邮箱验证码登录；未登记的白名单邮箱在开启自动注册时「登录即注册」（待开通账号） */
+export function emailLogin(email: string, code: string, remember = true) {
+  return request<LoginResult>({ url: '/auth/email-login', method: 'post', data: { email, code, remember } })
 }
 
 export function mfaSend(mfaToken: string, channel: 'sms' | 'email') {

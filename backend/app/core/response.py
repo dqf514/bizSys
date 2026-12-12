@@ -32,6 +32,12 @@ AUTH_MFA_NO_CHANNEL_BOUND = 20014
 # 语义上把「短信通道冷却」与「接口被限流」混成一个码，前端无法区分该重试还是该等。
 # 注意 20014 已被 AUTH_MFA_NO_CHANNEL_BOUND 占用，故取 20015。
 AUTH_RATE_LIMITED = 20015
+# 邮箱验证码登录 + 域名白名单自动注册（B14）
+AUTH_EMAIL_LOGIN_DISABLED = 20016
+AUTH_EMAIL_DOMAIN_NOT_ALLOWED = 20017
+AUTH_EMAIL_CODE_INVALID = 20018
+AUTH_EMAIL_AMBIGUOUS = 20019
+AUTH_EMAIL_NOT_REGISTERED = 20020
 
 ADMIN_USERNAME_EXISTS = 30001
 ADMIN_NUMBER_CONFLICT = 30002
@@ -46,6 +52,9 @@ RECYCLE_RESTORE_FAILED = 30008
 RECYCLE_NOT_RECYLED = 30009
 # 彻底删除被合规留痕表引用阻断（只追加的审计/留痕表不可被回收站顺手清掉）
 RECYCLE_PURGE_BLOCKED = 30010
+# 一键清空测试数据的邮箱确认码（B14）：密码 + 确认词之外的第三道闸门
+MAINTENANCE_PURGE_CODE_INVALID = 30011
+MAINTENANCE_PURGE_EMAIL_MISSING = 30012
 
 CRM_TAX_NO_DUPLICATE = 40001
 # 客户自助体系（B2）：外来人员备案 / 客户自助账号
@@ -230,6 +239,11 @@ DEFAULT_MESSAGES: dict[int, str] = {
     AUTH_MFA_SEND_TOO_OFTEN: "发送过于频繁，请稍后再试",
     AUTH_MFA_NO_CHANNEL_BOUND: "请先绑定手机号或邮箱后再开启二步验证",
     AUTH_RATE_LIMITED: "请求过于频繁，请稍后再试",
+    AUTH_EMAIL_LOGIN_DISABLED: "邮箱验证码登录未启用，请联系管理员",
+    AUTH_EMAIL_DOMAIN_NOT_ALLOWED: "该邮箱域名不在允许范围内",
+    AUTH_EMAIL_CODE_INVALID: "验证码错误或已失效",
+    AUTH_EMAIL_AMBIGUOUS: "该邮箱关联多个账号，请联系管理员处理",
+    AUTH_EMAIL_NOT_REGISTERED: "该邮箱尚未开通账号，请联系管理员",
     ADMIN_USERNAME_EXISTS: "用户名已存在",
     ADMIN_NUMBER_CONFLICT: "编号规则冲突",
     ADMIN_AUDIT_CHAIN_BROKEN: "审计链校验不通过：日志可能被篡改或删除",
@@ -240,6 +254,8 @@ DEFAULT_MESSAGES: dict[int, str] = {
     RECYCLE_RESTORE_FAILED: "恢复失败，记录已被物理删除或数据表已变更",
     RECYCLE_NOT_RECYLED: "该记录不在回收站中",
     RECYCLE_PURGE_BLOCKED: "该记录仍被合规留痕/审计表引用，禁止彻底删除",
+    MAINTENANCE_PURGE_CODE_INVALID: "邮箱确认码错误或已失效",
+    MAINTENANCE_PURGE_EMAIL_MISSING: "当前管理员未登记邮箱，无法发送确认码",
     CRM_TAX_NO_DUPLICATE: "纳税识别码已存在",
     CRM_STAFF_INVALID_STATE: "当前人员备案状态不允许该操作",
     CRM_STAFF_NOT_FOUND: "客户人员档案不存在",

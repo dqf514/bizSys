@@ -106,14 +106,53 @@ def _restore_backup_dir(client) -> None:
         pass
 
 
-def test_purge_clears_test_data(client, admin_headers, tmp_path):
-    # 备份目录指向临时目录，避免污染 dev backups
+def _admin_id() -> int:
+    db = SessionLocal()
+    try:
+        return db.scalar(select(User.id).where(User.username == "admin", User.deleted == 0))
+    finally:
+        db.close()
+
+
+def _prepare_purge_code(client, admin_headers) -> str:
+    """B14：清空前必须拿到管理员邮箱确认码（第三道闸门）。直接从 Redis 读，不依赖真实发信。"""
+    from app.core.redis import get_redis
+
+    db = SessionLocal()
+    try:
+        admin = db.scalar(select(User).where(User.username == "admin", User.deleted == 0))
+        if not (admin.email or "").strip():
+            admin.email = f"admin-{UUID}@purge.local"
+            db.commit()
+    finally:
+        db.close()
+
+    r = get_redis()
+    for key in list(r.scan_iter("purge_code*")):
+        r.delete(key)
+
+    resp = client.post("/api/v1/admin/maintenance/purge/send-code", headers=admin_headers).json()
+    assert resp["code"] == 0, resp
+    code = r.get(f"purge_code:{_admin_id()}")
+    assert code, "确认码没写进 Redis"
+    return code
+
+
+def test_purge_clears_test_data(client, admin_headers, tmp_path, monkeypatch):
+    # 备份产物落临时目录，避免污染开发库的 backups。
+    # `backup_dir()` 强制「备份目录必须位于 BACKUP_ROOT_DIR 之下」（路径穿越防护），
+    # 所以不能把 `backup.dir` 直接设成 tmp_path —— 要改的是**根目录**。
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "backup_root_dir", str(tmp_path))
     r = client.put(
         "/api/v1/admin/maintenance/settings",
         headers=admin_headers,
-        json={"backup": {"dir": str(tmp_path)}},
+        json={"backup": {"dir": ""}},
     ).json()
     assert r["code"] == 0
+
+    email_code = _prepare_purge_code(client, admin_headers)
 
     try:
         # 造业务数据
@@ -150,11 +189,11 @@ def test_purge_clears_test_data(client, admin_headers, tmp_path):
             "sys_recycle_bin": _count(RecycleBin),
         }
 
-        # 执行清空
+        # 执行清空（B14：密码 + 确认词 + 邮箱确认码）
         r = client.post(
             "/api/v1/admin/maintenance/purge",
             headers=admin_headers,
-            json={"password": "Admin@123456", "confirm": "CLEAR"},
+            json={"password": "Admin@123456", "confirm": "CLEAR", "emailCode": email_code},
         ).json()
         assert r["code"] == 0, r
         counts = r["data"]["counts"]

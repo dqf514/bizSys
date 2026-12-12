@@ -14,6 +14,20 @@ class LoginIn(CamelModel):
     remember: bool = False
 
 
+class EmailCodeIn(CamelModel):
+    """邮箱验证码登录（B14）：申请发送登录验证码。仅白名单域名可发。"""
+
+    email: str = Field(min_length=3, max_length=128)
+
+
+class EmailLoginIn(CamelModel):
+    """邮箱验证码登录（B14）：未登记的白名单邮箱在开启自动注册时「登录即注册」。"""
+
+    email: str = Field(min_length=3, max_length=128)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    remember: bool = False
+
+
 class MfaSendIn(CamelModel):
     mfa_token: str = Field(min_length=1, max_length=1024)
     channel: str = Field(pattern=r"^(sms|email)$")

@@ -243,6 +243,34 @@ current: User = Depends(get_current_user)              # 仅登录
 - 5 张表已登记进 `maintenance/service.py::_PURGE_TABLES`（子表在前），`uploads/feedback` 登记进 `_PURGE_UPLOAD_DIRS`。
 - **`/feedbacks/counts` 必须声明在 `/feedbacks/{fid}` 之前**（静态路径 vs 路径参数）。
 
+### 邮箱验证码登录 / 域名白名单自动注册 + 清空确认码（B14）
+
+> **不新建表、不含迁移**：配置落 `sys_config`，「待开通」角色由种子创建。
+
+**配置层** `app/modules/settings/email_login.py`（`sys_config` 键 `auth.email_login.enabled|domains|auto_register|notify_admins`，写入即生效；
+`domains` 是 JSON 数组、最多 20 个，匹配 = 精确相等或 `.suffix` 后缀，`mail.hmvic.cn` 属于 `hmvic.cn`；**启用时白名单为空会被服务端拒绝**）。
+端点 `GET/PUT /admin/email-login`（`admin:email_login:list` / `admin:email_login:edit`），菜单 `menu.emailLogin` → `/admin/email-login` →
+`admin/EmailLoginSettings.vue`（图标 `Message`，已在 `src/icons.ts` 登记）。
+
+**登录服务** `app/modules/auth/email_login.py`：
+
+- `POST /auth/email-code` → 6 位验证码写 Redis `email_login_code:{sha256(email)[:32]}`（**邮箱哈希化，不把用户输入拼进键**），TTL 5 分钟、一次性；
+  发送冷却 `email_login_send:{hash}` 60 秒（重复发 20013）；错误计数 `email_login_fail:{hash}`，**错 5 次即作废本次验证码**；
+  IP + 邮箱双维限流（`app/core/ratelimit.py`）。
+- `POST /auth/email-login` → 已登记邮箱直接放行；**未登记且开启自动注册 → 登录即注册**：
+  建 `sys_user`（`dept_id=None`、随机不可用口令、只挂 `pending` 角色）→ 给启用中的超管发 `sys_notify`（链接 `/admin/users`）→
+  写审计 `email_auto_register` → 仍走 `auth/service.py::_issue_tokens` **单一出口**（token / 登录日志口径与密码登录一致）。
+- `/auth/me` 出参新增 `pendingActivation`（挂 `pending` 角色且无任何权限点）；前端 `guards.ts` 把这类账号**一律重定向到 `/pending`**（`src/modules/auth/pages/PendingActivation.vue`）。
+- 登录页邮箱页签由 `GET /public/branding` 的 `emailLoginEnabled`（总开关开启 **且** 已配白名单）控制是否渲染。
+- 开发环境走 `settings/notify.py` 的 debug 通道并回显 `debugCode`；**生产环境绝不回显验证码**（未配 SMTP 时抛 `ADAPTER_NOT_CONFIGURED`）。
+
+**清空测试数据三道闸门**（`app/modules/maintenance/service.py`）：当前管理员密码 → 确认词 `CLEAR` → 自动备份（失败默认阻止）→
+**邮箱确认码**（`POST /admin/maintenance/purge/send-code`，`purge()` 新增必填 `emailCode`）。
+确认码在密码 / 确认词 / 备份**全部通过后才消费**；Redis 键 `purge_code:{adminId}` / `purge_code_fail:{adminId}` / `purge_code_send:{adminId}`；
+**Redis 不可用时 fail-closed（拒绝操作）**，管理员没登记邮箱直接 30012。
+
+错误码 `20016`–`20020`（`AUTH_EMAIL_*`）+ `30011`–`30012`（`MAINTENANCE_PURGE_*`），双侧登记。
+
 ### HR L1 组织与人事（B10-1）
 
 > 对应《人力资源管理模块功能说明》**L1 基础人事**。组织架构与员工主数据是其余所有域的地基 ——
@@ -470,6 +498,10 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。
 - **作业申请复用 OA 域**（B8）：单据是 `oa_instance`（`category='work_apply'`），**不要另建单据表**；撤销走 `approval/service.py::withdraw`（仅申请人本人 + 仅审批中）。
+- **`pending` 角色不绑任何菜单权限**（B14）：邮箱自助注册的账号只有这个角色，`pendingActivation=true` 的用户被路由守卫**一律重定向到 `/pending`** —— 别给 `pending` 角色加菜单，否则「等待管理员开通」的口径就漏了；也**不要**在注册时自动分配部门或默认角色（那等于把白名单域名变成越权入口）。
+- **邮箱验证码登录只在白名单域名内放行**（B14）：`_check_domain` 必须在 `send_code` 与 `login` **两侧都跑**（否则外部邮箱能借「登录即注册」刷号）；`sys_user.email` **不是唯一列**，命中多个账号时报 20019，**不要静默挑一个**。
+- **清空测试数据的确认码最后才消费**（B14）：`_verify_purge_code` 必须留在密码 / 确认词 / 备份**全部通过之后** —— 提前消费会让「密码打错」也烧掉确认码；Redis 不可用时 `_purge_redis()` **fail-closed**，别改成 fail-open。
+- **验证码在生产环境绝不回显**（B14）：`send_code` / `send_purge_code` 只在 `settings.is_dev` 时带 `debugCode`；测试用例**直接从 Redis 读码**（`email_login_code:{sha256(email)[:32]}` / `purge_code:{adminId}`），不要在开发环境真发邮件。
 
 ## 合规基线（B9）
 
