@@ -45,8 +45,13 @@ HIDDEN_MENUS = {"PartnerAccounts", "PortalHome", "PortalOrders", "Feedback"}
 # 「基础档案 / 预警分析」两个视图，权限码统一收口到 asset:item:*。
 # 种子只增不删，这里显式登记「已下线的菜单」：运行种子时把这些菜单逻辑删除，
 # 并把它们的角色授权**改挂**到承载同一权限码的新按钮上（避免角色丢权限）；
-# 权限码已整体退役的（Materials）授权行直接物理删除，业务角色仍按前缀拿到 asset:item:*。
-REMOVED_MENUS = {"KnowledgeCategories", "KnowledgeSpaces", "Materials"}
+# 权限码已整体退役的（Materials / OaStats）授权行直接物理删除，业务角色仍按前缀拿到 asset:item:*。
+# OaStats（OA 统计看板）：与「OA 流程统计」OaFlowStats 读的是**同一份聚合**（oa/service.py::stats），
+# 只差 `with_backlog`；用户侧那个页面没有任何角色被授权（oa:stats:view 只对超管可见），
+# 已合并为系统管理里的单一看板（/admin/oa/stats，权限 oa:admin:stats）。
+# OaRelated（OA 与我相关）：与流程中心 `/approval` 读的是**同一组审批待办**（只是固定 biz_type=oa），
+# 已合并为流程中心的「业务类型」筛选（深链 /approval?bizType=oa），权限码 oa:related 退役。
+REMOVED_MENUS = {"KnowledgeCategories", "KnowledgeSpaces", "Materials", "OaStats", "OaRelated"}
 
 MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashboard", "Odometer", "workbench:view", []),
     # 业务中心：往来单位/合同/任务/报告/项目/财务（财务分组按业务顺序：结算→开票→到账）
@@ -862,8 +867,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
         [
             ("menu.oaApply", "OaApply", "/oa/apply", "oa/ApplyForm", "Promotion", "oa:apply", []),
             ("menu.oaMy", "OaMy", "/oa/my", "oa/MyInstances", "Document", "oa:my", []),
-            ("menu.oaRelated", "OaRelated", "/oa/related", "oa/Related", "Bell", "oa:related", []),
-            ("menu.oaStats", "OaStats", "/oa/stats", "oa/StatsBoard", "DataAnalysis", "oa:stats:view", []),
             # 作业申请（叉车/吊装/高处/动火）：权限码独立，避免与新申请的 oa:apply 撞车
             ("menu.workApply", "WorkApply", "/oa/work-apply", "oa/WorkApplyList", "Tools", "oa:workapply:list", [
                 (None, "workapply-create", "", "", "", "oa:workapply:create", []),
@@ -1888,7 +1891,6 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
         "approval:view",
         "oa:apply",
         "oa:my",
-        "oa:related",
         "procurement:request:list",
         "procurement:request:create",
         "procurement:request:edit",

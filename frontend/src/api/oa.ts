@@ -121,18 +121,6 @@ export function exportMyOaInstances(params: { status?: string; q?: string }) {
   )
 }
 
-export function listOaRelated(tab: 'todo' | 'done' | 'cc', params: ListQuery) {
-  return request<PageResult<Record<string, unknown>>>({
-    url: '/oa/related',
-    method: 'get',
-    params: toQuery({ ...params, tab } as Record<string, unknown>),
-  })
-}
-
-export function oaRelatedCounts() {
-  return request<Record<string, number>>({ url: '/oa/related/counts', method: 'get' })
-}
-
 export function getOaInstance(id: number) {
   return request<OaInstanceDetail>({ url: `/oa/instances/${id}`, method: 'get' })
 }
@@ -142,10 +130,6 @@ export function withdrawOaInstance(id: number) {
     url: `/oa/instances/${id}/withdraw`,
     method: 'post',
   })
-}
-
-export function getOaStats() {
-  return request<OaStats>({ url: '/oa/stats', method: 'get' })
 }
 
 /* ---------- 管理侧：表单设计 ---------- */

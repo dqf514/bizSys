@@ -127,16 +127,7 @@
     "searchQ": "Keyword",
     "placeholderQ": "Search no./form name"
   },
-  "related": {
-    "title": "Related to Me",
-    "tabTodo": "To-do",
-    "tabDone": "Done",
-    "tabCc": "CC",
-    "searchQ": "Keyword",
-    "placeholderQ": "Search title"
-  },
   "stats": {
-    "title": "Statistics",
     "total": "Total",
     "inFlight": "In Flight",
     "approvedRate": "Approval Rate",

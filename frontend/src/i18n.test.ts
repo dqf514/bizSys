@@ -54,13 +54,12 @@ describe('i18n messages wired by namespace', () => {
       'common.nav.customize',
       'oa.my.searchQ',
       'oa.my.placeholderQ',
-      'oa.related.searchQ',
-      'oa.related.placeholderQ',
+      'approval.approval.bizTypeAll',
     ]) {
       expect(resolved(key), key).not.toBe(key)
     }
     await setLocale('en-US')
-    for (const key of ['common.nav.customize', 'oa.my.searchQ', 'oa.related.searchQ']) {
+    for (const key of ['common.nav.customize', 'oa.my.searchQ', 'approval.approval.bizTypeAll']) {
       expect(resolved(key), key).not.toBe(key)
     }
     await setLocale('zh-CN')

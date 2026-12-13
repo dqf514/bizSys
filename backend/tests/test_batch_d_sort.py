@@ -106,7 +106,9 @@ def test_approval_tasks_sort_param(client, admin_headers, seed_rows):
         _get(client, admin_headers, f"/approval/tasks?tab={tab}&sort=create_time:asc")
         _get(client, admin_headers, f"/approval/tasks?tab={tab}&sort=bogus:desc")
     _get(client, admin_headers, "/approval/cc?sort=create_time:asc")
-    _get(client, admin_headers, "/oa/related?tab=todo&sort=create_time:asc")
+    # 原 OA「与我相关」页已并入流程中心：按业务类型筛选（bizType=oa）
+    _get(client, admin_headers, "/approval/tasks?tab=todo&sort=create_time:asc&bizType=oa")
+    _get(client, admin_headers, "/approval/tasks/counts?bizType=oa")
 
 
 def test_oa_admin_instances_sort(client, admin_headers, seed_rows):

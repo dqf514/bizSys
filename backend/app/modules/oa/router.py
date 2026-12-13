@@ -53,6 +53,7 @@ def _user_or_404(db: Session, user_id: int) -> User:
     u = db.scalar(select(User).where(User.id == user_id, User.deleted == 0))
     if not u or u.status != "enabled":
         raise BizException(R.GENERIC_NOT_FOUND, f"用户不存在或已停用：{user_id}")
+    return u
 
 
 def _with_q(params, q: str):
@@ -62,7 +63,6 @@ def _with_q(params, q: str):
     items = [(k, v) for k, v in params.multi_items() if k != "q"]
     items.append(("q", q))
     return QueryParams(items)
-    return u
 
 
 # ---------------- 用户侧 ----------------
@@ -321,38 +321,6 @@ def export_my_instances(
     )
 
 
-@router.get("/related")
-def related(
-    tab: str = Query("todo", pattern="^(todo|done|cc)$"),
-    q: str = Query("", max_length=64),
-    sort: str = Query("", max_length=50),
-    page: int = Query(1, ge=1, le=PAGE_MAX),
-    size: int = Query(20, ge=1, le=200),
-    current: User = Depends(require_perm("oa:related")),
-    db: Session = Depends(get_db),
-):
-    """与我相关：待办/已办/抄送——复用 approval 查询，过滤 biz_type='oa'。"""
-    pp = PageParams(page=page, size=size)
-    if tab == "cc":
-        return approval_svc.list_cc(db, current, pp, biz_type="oa", sort=sort, q=q)
-    return approval_svc.list_tasks(db, current, pp, tab, biz_type="oa", sort=sort, q=q)
-
-
-@router.get("/related/counts")
-def related_counts(
-    current: User = Depends(require_perm("oa:related")),
-    db: Session = Depends(get_db),
-):
-    """与我相关页签计数（todo/done/cc，限 OA 单据）。"""
-    counts = approval_svc.task_counts(db, current, biz_type="oa")
-    return {k: counts[k] for k in ("todo", "done", "cc")}
-
-
-@router.get("/stats")
-def stats(current: User = Depends(require_perm("oa:stats:view")), db: Session = Depends(get_db)):
-    return svc.stats(db)
-
-
 @router.get("/calendar-events")
 def oa_calendar_events(
     form_keys: str = Query("", alias="formKeys"),
@@ -532,6 +500,11 @@ def admin_flow_defs(current: User = Depends(require_perm("oa:admin:design")), db
 
 @router.get("/admin/stats")
 def admin_stats(current: User = Depends(require_perm("oa:admin:stats")), db: Session = Depends(get_db)):
+    """OA 流程统计（**全站唯一**的 OA 统计入口）：申请量 / 平均审批时长 / 趋势 + 各模板积压待办。
+
+    原用户侧 `GET /oa/stats`（权限 `oa:stats:view`）与本端点读的是同一份聚合，只差 `with_backlog`，
+    且没有任何角色被授权 `oa:stats:view` —— 已随 `OaStats` 菜单一并下线。
+    """
     return svc.stats(db, with_backlog=True)
 
 

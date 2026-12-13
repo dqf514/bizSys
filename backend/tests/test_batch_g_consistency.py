@@ -100,18 +100,21 @@ def test_approval_counts_and_q(client, admin_headers, manager_headers):
     ).json()
     assert miss["data"]["total"] == 0
 
-    # todo（审批人=manager1）q 命中 / related q 命中
+    # todo（审批人=manager1）q 命中；按业务类型筛选（原 OA「与我相关」页，已并入流程中心）同样命中
     todo_hit = client.get(
         "/api/v1/approval/tasks", params={"tab": "todo", "q": key, "page": 1, "size": 50}, headers=manager_headers
     ).json()
     assert todo_hit["data"]["total"] >= 1
     rel_hit = client.get(
-        f"{BASE_OA}/related", params={"tab": "todo", "q": key, "page": 1, "size": 50}, headers=manager_headers
+        "/api/v1/approval/tasks",
+        params={"tab": "todo", "q": key, "bizType": "oa", "page": 1, "size": 50},
+        headers=manager_headers,
     ).json()
     assert rel_hit["data"]["total"] >= 1
+    assert all(i["bizType"] == "oa" for i in rel_hit["data"]["items"])
     rel_miss = client.get(
-        f"{BASE_OA}/related",
-        params={"tab": "todo", "q": "zzz_no_match", "page": 1, "size": 50},
+        "/api/v1/approval/tasks",
+        params={"tab": "todo", "q": "zzz_no_match", "bizType": "oa", "page": 1, "size": 50},
         headers=manager_headers,
     ).json()
     assert rel_miss["data"]["total"] == 0
@@ -122,7 +125,10 @@ def test_approval_counts_and_q(client, admin_headers, manager_headers):
     my_miss = client.get(f"{BASE_OA}/instances/my", params={"q": "zzz_no_match"}, headers=admin_headers).json()
     assert my_miss["data"]["total"] == 0
 
-    # 与我相关 counts 键齐全（manager1 至少 1 条待办）
-    rc = client.get(f"{BASE_OA}/related/counts", headers=manager_headers).json()
-    assert rc["code"] == 0 and set(rc["data"]) == {"todo", "done", "cc"}
+    # 流程中心 counts 键齐全（manager1 至少 1 条待办）；bizType=oa 时同样齐全
+    rc = client.get("/api/v1/approval/tasks/counts", headers=manager_headers).json()
+    assert rc["code"] == 0 and set(rc["data"]) == {"todo", "done", "initiated", "cc"}
     assert rc["data"]["todo"] >= 1
+    rc_oa = client.get("/api/v1/approval/tasks/counts", params={"bizType": "oa"}, headers=manager_headers).json()
+    assert rc_oa["code"] == 0 and rc_oa["data"]["todo"] >= 1
+    assert rc_oa["data"]["todo"] <= rc["data"]["todo"]

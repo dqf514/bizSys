@@ -164,8 +164,6 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     assert _children(oa) == [
         "OaApply",
         "OaMy",
-        "OaRelated",
-        "OaStats",
         "WorkApply",
         "ApprovalCenter",
         "Messages",

@@ -8,6 +8,26 @@
 
 ---
 
+## [0.24.0] - 2026-12-13
+
+> 收敛批次第 2 步（上）：OA 统计双入口、OA「与我相关」双入口合并。
+
+### Changed
+
+- **OA 统计只剩管理侧一个入口**：`GET /oa/stats`（用户侧）与 `GET /oa/admin/stats` 读的是同一份 `oa/service.py::stats` 聚合，只差 `with_backlog`，且 `oa:stats:view` 从未授权给任何角色 —— 统一保留 `/oa/admin/stats`（`oa:admin:stats`，含各模板积压待办表）。
+- **OA「与我相关」并入流程中心**：审批中心四个端点 `GET /approval/tasks` · `/approval/tasks/counts` · `/approval/tasks/export` · `/approval/cc` 全部支持 `bizType`（camelCase 别名）筛选，OA 待办即 `?bizType=oa`；流程中心搜索栏新增「业务类型」下拉并同步地址栏（深链 `/approval?bizType=oa`），旧深链 `/oa/related` 自动重定向；OA 单据在流程中心详情抽屉里额外回显表单（按当前待办节点字段权限掩码，可编辑字段随审批动作提交）。
+
+### Removed
+
+- 用户侧 OA 统计端点 `GET /oa/stats`、权限码 `oa:stats:view`、「申请统计」菜单（`OaStats`）与页面 `StatsBoard.vue`（登记进 `init_data.py::REMOVED_MENUS`）。
+- `GET /oa/related` · `GET /oa/related/counts`、权限码 `oa:related`、「相关申请」菜单（`OaRelated`）与页面 `Related.vue`。
+
+### Fixed
+
+- **管理侧转办必 500**：`oa/router.py::_user_or_404` 的 `return u` 被误写在 `_with_q` 末尾（ruff F821），`POST /oa/admin/instances/{id}/reassign` 拿到的 `to_user` 恒为 `None`，写审计时 `to_user.username` 抛 `AttributeError` —— 已把 `return u` 放回原函数。
+
+---
+
 ## [0.23.0] - 2026-12-13
 
 > 收敛批次第 1 步：门户账号可见性越界、死邮件通道、物料台账双入口与孤儿端点。

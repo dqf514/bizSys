@@ -3,6 +3,14 @@
 import uuid
 
 BASE = "/api/v1/oa"
+APPROVAL = "/api/v1/approval"
+
+
+def _related(client, headers, tab):
+    """原 OA「与我相关」端点已下线：改走流程中心 + bizType=oa（同一份审批待办）。"""
+    r = client.get(f"{APPROVAL}/tasks", headers=headers, params={"tab": tab, "bizType": "oa"})
+    assert r.status_code == 200, r.text[:200]
+    return r.json()["data"]
 
 
 def _uniq(prefix: str) -> str:
@@ -146,13 +154,13 @@ def test_apply_flow_variables_and_approve(client, admin_headers, manager_headers
     assert snap["variables"]["amount"] == 88.5 and "kind" not in snap["variables"]
 
     # 与我相关：manager1 待办可见（仅 oa 业务）
-    todo = client.get(f"{BASE}/related", headers=manager_headers, params={"tab": "todo"}).json()["data"]
+    todo = _related(client, manager_headers, "todo")
     hit = [t for t in todo["items"] if t["instanceId"] == flow_inst_id]
     assert hit and hit[0]["bizType"] == "oa"
 
     # 两级审批走完 → OA 状态回写 approved
     client.post(f"/api/v1/approval/tasks/{hit[0]['id']}/approve", headers=manager_headers, json={"comment": "同意"})
-    todo2 = client.get(f"{BASE}/related", headers=leader_headers, params={"tab": "todo"}).json()["data"]
+    todo2 = _related(client, leader_headers, "todo")
     hit2 = [t for t in todo2["items"] if t["instanceId"] == flow_inst_id]
     assert hit2
     client.post(f"/api/v1/approval/tasks/{hit2[0]['id']}/approve", headers=leader_headers, json={"comment": "同意"})
@@ -161,7 +169,7 @@ def test_apply_flow_variables_and_approve(client, admin_headers, manager_headers
     assert detail["formData"]["reason"] == "测试事由"
     assert any(x["action"] == "start" for x in detail["timeline"])
     # 已办页签
-    done = client.get(f"{BASE}/related", headers=leader_headers, params={"tab": "done"}).json()["data"]
+    done = _related(client, leader_headers, "done")
     assert any(t["instanceId"] == flow_inst_id for t in done["items"])
 
 
@@ -201,16 +209,15 @@ def test_withdraw(client, admin_headers, manager_headers):
 
 
 def test_stats_and_permission(client, admin_headers, manager_headers):
-    r = client.get(f"{BASE}/stats", headers=admin_headers).json()
+    # 用户侧 GET /oa/stats（oa:stats:view）已随 OaStats 菜单下线 —— OA 统计只剩管理侧一个入口
+    assert client.get(f"{BASE}/stats", headers=admin_headers).status_code == 404
+    r = client.get(f"{BASE}/admin/stats", headers=admin_headers).json()
     assert r["code"] == 0
     data = r["data"]
     assert data["total"] >= 1 and len(data["trend"]) == 6
     assert sum(data["byStatus"].values()) == data["total"]
-    # 管理员版含积压
-    a = client.get(f"{BASE}/admin/stats", headers=admin_headers).json()["data"]
-    assert "backlog" in a
-    # manager1 无 oa:stats:view / oa:admin:stats
-    assert client.get(f"{BASE}/stats", headers=manager_headers).status_code == 403
+    assert "backlog" in data  # 管理员版含各模板积压
+    # manager1 无 oa:admin:stats
     assert client.get(f"{BASE}/admin/stats", headers=manager_headers).status_code == 403
 
 
@@ -243,7 +250,7 @@ def test_admin_terminate(client, admin_headers, manager_headers):
 
 def test_admin_reassign(client, admin_headers, manager_headers, leader_headers):
     inst = _apply_running(client, admin_headers, manager_headers, "ut_reas_")
-    todo = client.get(f"{BASE}/related", headers=manager_headers, params={"tab": "todo"}).json()["data"]
+    todo = _related(client, manager_headers, "todo")
     task = next(t for t in todo["items"] if t["instanceId"] == inst["flowInstanceId"])
     users = client.get("/api/v1/admin/users", headers=admin_headers, params={"q": "leader1"}).json()["data"]
     leader_id = next(u["id"] for u in users["items"] if u["username"] == "leader1")
@@ -254,13 +261,13 @@ def test_admin_reassign(client, admin_headers, manager_headers, leader_headers):
     ).json()
     assert r["code"] == 0, r
     # leader1 收到待办，manager1 该任务已转办
-    todo2 = client.get(f"{BASE}/related", headers=leader_headers, params={"tab": "todo"}).json()["data"]
+    todo2 = _related(client, leader_headers, "todo")
     assert any(t["instanceId"] == inst["flowInstanceId"] for t in todo2["items"])
 
 
 def test_admin_restart_after_reject(client, admin_headers, manager_headers, leader_headers):
     inst = _apply_running(client, admin_headers, manager_headers, "ut_rst_")
-    todo = client.get(f"{BASE}/related", headers=manager_headers, params={"tab": "todo"}).json()["data"]
+    todo = _related(client, manager_headers, "todo")
     task = next(t for t in todo["items"] if t["instanceId"] == inst["flowInstanceId"])
     r = client.post(
         f"/api/v1/approval/tasks/{task['id']}/reject", headers=manager_headers, json={"comment": "材料不全"}
@@ -276,7 +283,7 @@ def test_admin_restart_after_reject(client, admin_headers, manager_headers, lead
     detail = client.get(f"{BASE}/instances/{inst['id']}", headers=manager_headers).json()["data"]
     assert detail["status"] == "running"
     assert any(x["action"] == "restart" for x in detail["timeline"])
-    todo2 = client.get(f"{BASE}/related", headers=manager_headers, params={"tab": "todo"}).json()["data"]
+    todo2 = _related(client, manager_headers, "todo")
     assert any(t["instanceId"] == inst["flowInstanceId"] for t in todo2["items"])
     # 目标节点非法
     bad = client.post(

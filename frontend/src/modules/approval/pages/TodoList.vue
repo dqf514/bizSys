@@ -14,6 +14,7 @@ import StatusTag from '@/components/common/StatusTag.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
 import ApprovalActionbar from '@/components/approval/ApprovalActionbar.vue'
 import FlowGraphViewer from '@/components/flow/FlowGraphViewer.vue'
+import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import { aiApprovalAssist } from '@/api/ai'
@@ -27,7 +28,14 @@ import {
   markCcRead,
   type ApprovalTab,
 } from '@/api/approval'
-import type { ApprovalAssistResult, ApprovalInstanceDetail, ApprovalTask, TimelineRecord } from '@/api/types'
+import { getOaInstance } from '@/api/oa'
+import type {
+  ApprovalAssistResult,
+  ApprovalInstanceDetail,
+  ApprovalTask,
+  OaInstanceDetail,
+  TimelineRecord,
+} from '@/api/types'
 
 defineOptions({ name: 'TodoList' })
 
@@ -37,10 +45,46 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
-const searchModel = ref<Record<string, any>>({ q: '' })
-const searchFields: SearchField[] = [
-  { key: 'q', labelKey: 'approval.approval.titleField', width: 220 },
+const searchModel = ref<Record<string, any>>({
+  q: '',
+  // 深链 /approval?bizType=oa（原 OA「与我相关」页并入本筛选）
+  bizType: typeof route.query.bizType === 'string' ? route.query.bizType : '',
+})
+
+/** 业务类型下拉：与 bizTypeLabel 的映射保持一致 */
+const BIZ_TYPE_OPTIONS = [
+  'oa',
+  'contract',
+  'task',
+  'report',
+  'invoice',
+  'purchase_request',
+  'purchase_contract',
+  'tender_award',
+  'sales_quotation',
 ]
+
+const searchFields = computed<SearchField[]>(() => [
+  { key: 'q', labelKey: 'approval.approval.titleField', width: 220 },
+  {
+    key: 'bizType',
+    labelKey: 'approval.approval.bizType',
+    type: 'select',
+    width: 160,
+    options: [
+      { label: t('approval.approval.bizTypeAll'), value: '' },
+      ...BIZ_TYPE_OPTIONS.map((v) => ({ label: bizTypeLabel(v), value: v })),
+    ],
+  },
+])
+
+/** 把当前筛选同步到地址栏，便于收藏 / 分享深链（保留 tab） */
+function syncQuery() {
+  const query: Record<string, string> = {}
+  if (activeTab.value !== 'todo') query.tab = activeTab.value
+  if (searchModel.value.bizType) query.bizType = String(searchModel.value.bizType)
+  router.replace({ query })
+}
 
 const CENTER_TABS: CenterTab[] = ['todo', 'initiated', 'cc', 'done']
 // 支持 /approval?tab=xx 深链（工作台板块「更多」入口）
@@ -65,6 +109,7 @@ const list = useListPage<Row>({
         status: undefined,
         unread: ccUnreadOnly.value ? 1 : 0,
         q: searchModel.value.q || undefined,
+        bizType: searchModel.value.bizType || undefined,
       })
       return { items: data.items as unknown as Row[], total: data.total ?? 0 }
     }
@@ -72,6 +117,7 @@ const list = useListPage<Row>({
       ...params,
       status: undefined,
       q: searchModel.value.q || undefined,
+      bizType: searchModel.value.bizType || undefined,
     })
     return { items: data.items as unknown as Row[], total: data.total ?? 0 }
   },
@@ -109,7 +155,7 @@ const columns = computed<ListColumn[]>(() => (activeTab.value === 'cc' ? ccColum
 
 async function refreshTabCounts() {
   try {
-    counts.value = (await approvalTaskCounts()) ?? {}
+    counts.value = (await approvalTaskCounts(searchModel.value.bizType || undefined)) ?? {}
   } catch {
     counts.value = {}
   }
@@ -117,8 +163,7 @@ async function refreshTabCounts() {
 
 function switchTab(tab: string) {
   activeTab.value = tab as CenterTab
-  // 地址栏同步 tab，便于收藏/分享深链
-  router.replace({ query: tab === 'todo' ? {} : { tab } })
+  syncQuery()
   list.query.page = 1
   list.refresh()
 }
@@ -136,12 +181,17 @@ const current = ref<Row | null>(null)
 const detail = ref<ApprovalInstanceDetail | null>(null)
 const records = ref<TimelineRecord[]>([])
 const detailLoading = ref(false)
+// OA 单据额外回显表单（字段权限按当前待办节点掩码），原「与我相关」页的能力并入此处
+const oaDetail = ref<OaInstanceDetail | null>(null)
+const editableData = ref<Record<string, unknown>>({})
+const rendererRef = ref<InstanceType<typeof FormRenderer> | null>(null)
 
 async function openDetail(row: Row) {
   current.value = row
   detail.value = null
   records.value = []
   assistResult.value = null
+  oaDetail.value = null
   drawerVisible.value = true
   detailLoading.value = true
   try {
@@ -157,6 +207,14 @@ async function openDetail(row: Row) {
     }
   } finally {
     detailLoading.value = false
+  }
+  if (row.bizType === 'oa' && row.bizId) {
+    try {
+      oaDetail.value = await getOaInstance(Number(row.bizId))
+      editableData.value = JSON.parse(JSON.stringify(oaDetail.value.formData)) as Record<string, unknown>
+    } catch {
+      oaDetail.value = null
+    }
   }
   // 抄送条目打开即标记已读
   if (activeTab.value === 'cc' && row.id && !row.readAt) {
@@ -226,6 +284,14 @@ function bizTypeLabel(bt: string) {
 
 const canAct = computed(() => activeTab.value === 'todo' && current.value?.status === 'pending')
 const canWithdraw = computed(() => activeTab.value === 'initiated' && current.value?.status === 'running')
+/** 当前待办节点允许编辑表单字段时，审批动作才带上表单数据 */
+const canEditForm = computed(
+  () => canAct.value && Object.values(oaDetail.value?.fieldPermissions ?? {}).some((p) => p === 'editable'),
+)
+
+async function validateForm(): Promise<boolean> {
+  return (await rendererRef.value?.validate()) ?? true
+}
 
 // --- AI 审批助手（建议 → 人工引用修改 → 随审批动作提交，不自动落库） ---
 
@@ -279,7 +345,14 @@ onMounted(() => {
       <ExportButton
         v-if="activeTab !== 'cc'"
         v-permission="'approval:view'"
-        :export-fn="() => exportApprovalTasks(activeTab as ApprovalTab, searchModel.q || undefined)"
+        :export-fn="
+          () =>
+            exportApprovalTasks(
+              activeTab as ApprovalTab,
+              searchModel.q || undefined,
+              searchModel.bizType || undefined,
+            )
+        "
       />
       <el-button @click="list.refresh(); refreshTabCounts()">{{ t('common.action.refresh') }}</el-button>
     </template>
@@ -288,8 +361,8 @@ onMounted(() => {
       <SearchBar
         v-model="searchModel"
         :fields="searchFields"
-        @search="list.search()"
-        @reset="searchModel = { q: '' }; list.reset()"
+        @search="syncQuery(); list.search()"
+        @reset="searchModel = { q: '', bizType: '' }; syncQuery(); list.reset()"
       />
     </template>
 
@@ -351,7 +424,11 @@ onMounted(() => {
     </template>
   </ListPage>
 
-  <el-drawer v-model="drawerVisible" :title="t('approval.approval.detail')" size="var(--bs-layout-drawer-sm)">
+  <el-drawer
+    v-model="drawerVisible"
+    :title="t('approval.approval.detail')"
+    :size="oaDetail ? 'var(--bs-layout-drawer-md)' : 'var(--bs-layout-drawer-sm)'"
+  >
     <div v-if="current" class="drawer-body" v-loading="detailLoading">
       <el-descriptions :column="1" border>
         <el-descriptions-item :label="t('approval.approval.titleField')">{{ current.title }}</el-descriptions-item>
@@ -362,6 +439,19 @@ onMounted(() => {
         <el-descriptions-item :label="t('approval.approval.initiatorName')">{{ current.initiatorName }}</el-descriptions-item>
         <el-descriptions-item :label="t('approval.approval.comment')">{{ current.comment || '-' }}</el-descriptions-item>
       </el-descriptions>
+
+      <template v-if="oaDetail">
+        <div class="section-title">{{ t('oa.my.formData') }}</div>
+        <FormRenderer
+          ref="rendererRef"
+          v-model="editableData"
+          :fields="oaDetail.schema?.fields ?? []"
+          :sections="oaDetail.schema?.sections ?? []"
+          :disabled="!canEditForm"
+          :field-node-required="oaDetail.fieldNodeRequired ?? {}"
+          :field-must-modify="oaDetail.fieldMustModify ?? {}"
+        />
+      </template>
 
       <template v-if="detail?.processGraph?.nodes?.length">
         <div class="section-title">{{ t('approval.approval.flowGraph') }}</div>
@@ -447,6 +537,8 @@ onMounted(() => {
           :task="current as unknown as ApprovalTask"
           :can-act="canAct"
           :can-withdraw="canWithdraw"
+          :form-data="canEditForm ? editableData : undefined"
+          :validate-form="validateForm"
           @done="onDone"
         />
       </template>

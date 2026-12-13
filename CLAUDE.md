@@ -500,6 +500,9 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。
 - **作业申请复用 OA 域**（B8）：单据是 `oa_instance`（`category='work_apply'`），**不要另建单据表**；撤销走 `approval/service.py::withdraw`（仅申请人本人 + 仅审批中）。
+- **OA 统计只有 `/oa/admin/stats` 一个入口**（0.24.0）：用户侧 `GET /oa/stats`（`oa:stats:view`）与它读同一份 `oa/service.py::stats`、只差 `with_backlog`，且没有任何角色被授权 —— 已随 `OaStats` 菜单下线，**别再新建第二个 OA 统计端点**。
+- **OA「与我相关」已并入流程中心**（0.24.0）：`/oa/related` 与 `/oa/related/counts` 下线、权限码 `oa:related` 退役；审批中心四个端点（`/approval/tasks`、`/tasks/counts`、`/tasks/export`、`/cc`）都支持 `bizType`（camelCase 别名）筛选，OA 单据详情在流程中心抽屉里额外回显表单（按当前待办节点字段权限掩码）。新增「按业务类型看审批」的页面请走这条线，不要再复制一个待办列表。
+- **`_user_or_404` 必须返回值**（0.24.0）：`oa/router.py::_user_or_404` 曾把 `return u` 误写在 `_with_q` 末尾（ruff F821），导致管理侧转办 `to_user=None` → 500；改 `oa/router.py` 时留意这个函数的返回值。
 - **`pending` 角色不绑任何菜单权限**（B14）：邮箱自助注册的账号只有这个角色，`pendingActivation=true` 的用户被路由守卫**一律重定向到 `/pending`** —— 别给 `pending` 角色加菜单，否则「等待管理员开通」的口径就漏了；也**不要**在注册时自动分配部门或默认角色（那等于把白名单域名变成越权入口）。
 - **邮箱验证码登录只在白名单域名内放行**（B14）：`_check_domain` 必须在 `send_code` 与 `login` **两侧都跑**（否则外部邮箱能借「登录即注册」刷号）；`sys_user.email` **不是唯一列**，命中多个账号时报 20019，**不要静默挑一个**。
 - **清空测试数据的确认码最后才消费**（B14）：`_verify_purge_code` 必须留在密码 / 确认词 / 备份**全部通过之后** —— 提前消费会让「密码打错」也烧掉确认码；Redis 不可用时 `_purge_redis()` **fail-closed**，别改成 fail-open。

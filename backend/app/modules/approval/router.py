@@ -81,32 +81,40 @@ def list_tasks(
     tab: str = Query("todo", pattern="^(todo|done|initiated)$"),
     q: str = Query("", max_length=64),
     sort: str = Query("", max_length=50),
+    biz_type: str = Query("", alias="bizType", max_length=32),
     page: int = Query(1, ge=1, le=PAGE_MAX),
     size: int = Query(20, ge=1, le=200),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return service.list_tasks(db, user, PageParams(page=page, size=size), tab, sort=sort, q=q)
+    """审批中心列表；`bizType` 限定业务类型（原 OA「与我相关」页即 `bizType=oa`，已并入本端点）。"""
+    return service.list_tasks(
+        db, user, PageParams(page=page, size=size), tab, biz_type=biz_type or None, sort=sort, q=q
+    )
 
 
 @router.get("/tasks/counts")
 def task_counts(
+    biz_type: str = Query("", alias="bizType", max_length=32),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """审批页签计数（todo/done/initiated/cc）。"""
-    return service.task_counts(db, user)
+    """审批页签计数（todo/done/initiated/cc）；`bizType` 限定时按业务类型过滤。"""
+    return service.task_counts(db, user, biz_type=biz_type or None)
 
 
 @router.get("/tasks/export")
 def export_tasks(
     tab: str = Query("todo", pattern="^(todo|done|initiated)$"),
     q: str = Query("", max_length=64),
+    biz_type: str = Query("", alias="bizType", max_length=32),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """审批中心导出（与 /tasks 同为登录可用，复用 list_tasks 过滤）。"""
-    data = service.list_tasks(db, user, SimpleNamespace(page=1, size=100_000), tab, q=q)
+    data = service.list_tasks(
+        db, user, SimpleNamespace(page=1, size=100_000), tab, biz_type=biz_type or None, q=q
+    )
     rows = []
     for item in data["items"]:
         item = dict(item)
@@ -268,12 +276,16 @@ def list_cc(
     unread: int = Query(0, ge=0, le=1),
     q: str = Query("", max_length=64),
     sort: str = Query("", max_length=50),
+    biz_type: str = Query("", alias="bizType", max_length=32),
     page: int = Query(1, ge=1, le=PAGE_MAX),
     size: int = Query(20, ge=1, le=200),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return service.list_cc(db, user, PageParams(page=page, size=size), unread_only=bool(unread), sort=sort, q=q)
+    return service.list_cc(
+        db, user, PageParams(page=page, size=size), unread_only=bool(unread),
+        biz_type=biz_type or None, sort=sort, q=q,
+    )
 
 
 @router.post("/cc/{cc_id}/read")

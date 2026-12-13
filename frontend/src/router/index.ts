@@ -56,6 +56,12 @@ export const extraRoutes: RouteRecordRaw[] = [
     name: 'PartnerAccountsRedirect',
     redirect: { path: '/crm/customers', query: { tab: 'accounts' } },
   },
+  // OA「与我相关」并入流程中心（按业务类型筛选），旧深链重定向
+  {
+    path: '/oa/related',
+    name: 'OaRelatedRedirect',
+    redirect: { path: '/approval', query: { bizType: 'oa' } },
+  },
   // 个人档案（批次B）：头像菜单"我的信息"进入，不占菜单
   {
     path: '/profile',

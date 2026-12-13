@@ -476,13 +476,15 @@
   报价模板（QuoteTemplates，`/sales/templates`，componentKey `sales/QuoteTemplateList`）；存量库归并经 `backend/scripts/migrate_nav_sales.py`（委托批次E）
 
 ## 审批中心 /approval（自研引擎）
-- `GET /approval/tasks?tab=todo|done|initiated&page&size&q=` →
+- `GET /approval/tasks?tab=todo|done|initiated&page&size&q=&bizType=` →
   `{items:[{id,instanceId,bizType,bizId,title,status,nodeName,comment,initiatorName,assigneeName,createTime,actedAt}],...}`
   - todo=我待办(status=pending & assignee=me)；done=我已办；initiated=我发起的实例
   - `q` 按单标题模糊检索（各 tab 均生效）
-- `GET /approval/tasks/counts` → `{todo,done,initiated,cc}`（页签计数，登录可用）
-- `GET /approval/tasks/export?tab=todo|done|initiated&q=`（xlsx 流，与列表同为登录可用）
-- `GET /approval/cc?page&size&unread=&q=`（抄送我的；`q` 按标题模糊检索）
+  - `bizType`（camelCase 别名）限定业务类型（如 `oa`）—— 原 OA「与我相关」页（`GET /oa/related`）已并入本筛选，
+    前端深链 `/approval?bizType=oa`，详情抽屉对 OA 单据额外回显表单（按当前待办节点字段权限掩码）
+- `GET /approval/tasks/counts?bizType=` → `{todo,done,initiated,cc}`（页签计数，登录可用；`bizType` 同上）
+- `GET /approval/tasks/export?tab=todo|done|initiated&q=&bizType=`（xlsx 流，与列表同为登录可用）
+- `GET /approval/cc?page&size&unread=&q=&bizType=`（抄送我的；`q` 按标题模糊检索，`bizType` 同上）
 - `GET /approval/instances/{instance_id}` → 实例快照 + 时间线（含 formSnapshot、records）；仅实例相关人或 `approval:view`，否则 403/20002
 - `GET /approval/instances/{instance_id}/timeline` → 同上访问控制
 - `GET /approval/instances/{bizType}/{bizId}/timeline` →
@@ -543,8 +545,10 @@
 - `GET /oa/instances/my?status=&page&size&q=`（oa:my；`q` 按单号/表单名模糊检索）·
   `GET /oa/instances/my/export?status=&q=`（xlsx 流，沿用 oa:my）
 - `GET /oa/instances/my/counts`（沿用 oa:my）→ `{running,approved,rejected,withdrawn,terminated,all}`
-- `GET /oa/related?tab=todo|done|cc&page&size&q=`（复用通用审批端点，biz_type=oa；`q` 按标题模糊检索）
-- `GET /oa/related/counts` → `{todo,done,cc}`（页签计数）
+- ~~`GET /oa/related`~~ / ~~`GET /oa/related/counts`~~：**已下线**（权限码 `oa:related` 随 `OaRelated` 菜单退役）——
+  OA 待办/已办/抄送改走审批中心 `GET /approval/tasks?bizType=oa` · `/approval/tasks/counts?bizType=oa` · `/approval/cc?bizType=oa`
+- OA 统计**只有管理侧一个入口** `GET /oa/admin/stats`（`oa:admin:stats`）→ 申请量/在办量/平均审批时长/近 6 月趋势
+  + `backlog`（各模板积压待办）；原用户侧 `GET /oa/stats`（`oa:stats:view`，与它同一份聚合、只差 `with_backlog`）已下线
 - 管理端单据检索：`GET /oa/admin/instances?status=&keyword=&stuckDays=&page&size`（oa:admin:handle）·
   `GET /oa/admin/instances/counts` → `{running,approved,rejected,withdrawn,terminated,all}`
 - `POST /oa/ai-prefill`（oa:apply，feature `oa_prefill`）`{formId}` → `{data,filledKeys,historyCount}`：
@@ -985,8 +989,9 @@
   （`HIDDEN_MENUS` 强制 visible=0，权限点仍由菜单承载）—— 门户是独立认证的第二套外壳，
   内网人员点进去只会跳到门户登录页；门户用户仍可直接访问 `/portal`。
 - 行政人事（HrSystem）：工时填报 TimesheetFill / 工时统计 TimesheetStats / 人员档案 Staff。
-- 流程与办公（OaSystem）：新申请 OaApply / 我的申请 OaMy / 相关申请 OaRelated / 申请统计 OaStats /
-  作业申请 WorkApply / 流程中心 ApprovalCenter / 消息中心 Messages。
+- 流程与办公（OaSystem）：新申请 OaApply / 我的申请 OaMy / 作业申请 WorkApply / 流程中心 ApprovalCenter /
+  消息中心 Messages（相关申请 OaRelated、申请统计 OaStats 已下线：前者并入流程中心 `?bizType=oa` 筛选，
+  后者并入系统管理「OA 流程统计」`/admin/oa/stats`）。
 - 访客与安全（VisitorSafety）：访客登记 Visits / 区域与权限 VisitorZones / 保密协议 VisitorNda / 安全巡检 SafetyInspections。
 - 系统管理（System）：组织与权限 SysOrg / 基础数据 SysData / 流程管理 OaAdmin / 运维中心 SysOps / AI 中心 AiCenter
   （AI 用量监控 AiUsage `admin:ai:usage` / AI 设置 AiSettings `admin:ai:settings`；连接参数仍在 系统设置 页 AI 卡片）。
