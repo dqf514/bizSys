@@ -3,6 +3,7 @@
 import io
 import json
 import uuid
+import zipfile
 from datetime import date, timedelta
 
 from openpyxl import load_workbook
@@ -375,11 +376,24 @@ def _make_report(client, headers) -> int:
     assert client.post(f"/api/v1/task/tasks/{tid2}/submit", headers=headers).json()["code"] == 0
     item = client.get(f"/api/v1/task/tasks/{tid2}", headers=headers).json()["data"]["items"][0]
     docx_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    # 0.30 统一附件起 verify_content 要求 OOXML 真结构（zip + [Content_Types].xml），
+    # 假 PK 头会被拒（10001 文件内容与扩展名不符）
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+        )
+        zf.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body/></w:document>",
+        )
     up = client.post(
         "/api/v1/report/reports",
         headers=headers,
         data={"item_id": str(item["id"])},
-        files={"file": ("报告.docx", b"PK\x03\x04 fake docx", docx_mime)},
+        files={"file": ("报告.docx", buf.getvalue(), docx_mime)},
     ).json()
     assert up["code"] == 0, up
     return up["data"]["id"]

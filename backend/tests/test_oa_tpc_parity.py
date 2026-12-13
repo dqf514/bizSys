@@ -1,4 +1,8 @@
-"""TPCworkflow 表单/流程能力对齐：附件、全控件、配置表与节点编辑。"""
+"""TPCworkflow 表单/流程能力对齐：附件、全控件、配置表与节点编辑。
+
+2e83c27 起 OA「与我相关」并入流程中心：`GET /oa/related*` 已下线，
+待办查询改走 `GET /approval/tasks?bizType=oa`。
+"""
 
 import uuid
 
@@ -229,7 +233,9 @@ def test_node_required_must_modify_and_field_permissions(client, admin_headers, 
     assert "kind" not in {field["key"] for field in detail["schema"]["fields"]}
     amount = next(field for field in detail["schema"]["fields"] if field["key"] == "amount")
     assert amount["readOnly"] is True
-    todo = client.get(f"{BASE}/related", headers=manager_headers, params={"tab": "todo"}).json()["data"]["items"]
+    todo = client.get(
+        "/api/v1/approval/tasks", headers=manager_headers, params={"tab": "todo", "bizType": "oa"}
+    ).json()["data"]["items"]
     task = next(row for row in todo if row["bizId"] == instance_id)
     unchanged = client.post(
         f"/api/v1/approval/tasks/{task['id']}/approve",
@@ -278,10 +284,14 @@ def test_initiator_specific_department_empty_transfer_and_duplicate_rules(client
     form_id = _create_form(client, admin_headers, _uniq("ut_org_form_"), fields, flow_id)
     applied = _apply(client, admin_headers, form_id, {"reason": "组织节点"})
     assert applied["code"] == 0
-    admin_todo = client.get(f"{BASE}/related", headers=admin_headers, params={"tab": "todo"}).json()["data"]["items"]
+    admin_todo = client.get(
+        "/api/v1/approval/tasks", headers=admin_headers, params={"tab": "todo", "bizType": "oa"}
+    ).json()["data"]["items"]
     first = next(row for row in admin_todo if row["bizId"] == applied["data"]["id"])
     client.post(f"/api/v1/approval/tasks/{first['id']}/approve", headers=admin_headers, json={"comment": "确认"})
-    manager_todo = client.get(f"{BASE}/related", headers=manager_headers, params={"tab": "todo"}).json()["data"][
+    manager_todo = client.get(
+        "/api/v1/approval/tasks", headers=manager_headers, params={"tab": "todo", "bizType": "oa"}
+    ).json()["data"][
         "items"
     ]
     assert any(row["bizId"] == applied["data"]["id"] for row in manager_todo)
@@ -304,7 +314,9 @@ def test_initiator_specific_department_empty_transfer_and_duplicate_rules(client
     empty_form = _create_form(client, admin_headers, _uniq("ut_empty_form_"), fields, empty_flow)
     empty_applied = _apply(client, admin_headers, empty_form, {"reason": "空节点"})
     assert empty_applied["code"] == 0
-    manager_todo = client.get(f"{BASE}/related", headers=manager_headers, params={"tab": "todo"}).json()["data"][
+    manager_todo = client.get(
+        "/api/v1/approval/tasks", headers=manager_headers, params={"tab": "todo", "bizType": "oa"}
+    ).json()["data"][
         "items"
     ]
     assert any(row["bizId"] == empty_applied["data"]["id"] for row in manager_todo)
@@ -333,7 +345,9 @@ def test_initiator_specific_department_empty_transfer_and_duplicate_rules(client
     )
     duplicate_form = _create_form(client, admin_headers, _uniq("ut_dup_form_"), fields, duplicate_flow)
     duplicate_applied = _apply(client, admin_headers, duplicate_form, {"reason": "重复审批"})
-    manager_todo = client.get(f"{BASE}/related", headers=manager_headers, params={"tab": "todo"}).json()["data"][
+    manager_todo = client.get(
+        "/api/v1/approval/tasks", headers=manager_headers, params={"tab": "todo", "bizType": "oa"}
+    ).json()["data"][
         "items"
     ]
     task = next(row for row in manager_todo if row["bizId"] == duplicate_applied["data"]["id"])

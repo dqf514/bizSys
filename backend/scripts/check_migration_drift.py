@@ -32,6 +32,8 @@ import sys
 import types
 from pathlib import Path
 
+from sqlalchemy.inspection import _registrars  # noqa: F401  (SQLAlchemy 无公开的检查器注册 API)
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 VERSIONS_DIR = BACKEND_ROOT / "alembic" / "versions"
 
@@ -43,6 +45,7 @@ if str(BACKEND_ROOT) not in sys.path:
 # autogenerate 看不见，同样是漂移源）。
 # ---------------------------------------------------------------------------
 MODEL_MODULES = [
+    "app.common.attachments",  # 0.30.0 sys_attachment（复合主键，不继承 BaseModel）
     "app.modules.admin.models",
     "app.modules.aicenter.models",
     "app.modules.approval.models",
@@ -168,6 +171,18 @@ class _FakeResult:
     def fetchone(self):
         return None
 
+    def mappings(self):
+        # 0.30 统一附件迁移用 `.mappings().all()` 读存量行；fake 重放没有存量数据，
+        # 返回空结果集即可（结构重放不受影响）。
+        class _EmptyMappings:
+            def all(self):
+                return []
+
+            def first(self):
+                return None
+
+        return _EmptyMappings()
+
 
 _INFO_STATISTICS_RE = re.compile(r"information_schema\.statistics", re.I)
 _INFO_COLUMNS_RE = re.compile(r"information_schema\.columns", re.I)
@@ -203,6 +218,31 @@ class _FakeConn:
         if "COUNT(" in text.upper():
             return 0
         return 1
+
+
+class _FakeInspector:
+    """`sa.inspect(_FakeConn)` 的检查器 —— 0.30 统一附件迁移用
+    `inspect(bind).has_table/get_columns` 做幂等守卫，不注册会被
+    `NoInspectionAvailable` 拒绝。"""
+
+    def __init__(self, conn: _FakeConn) -> None:
+        self._conn = conn
+
+    def has_table(self, name: str) -> bool:
+        st = self._conn._state
+        if st is None:
+            return True  # 无重放状态时按「已存在」回答（与 _FakeConn._answer 口径一致）
+        return name in st.tables
+
+    def get_columns(self, table: str) -> list[dict]:
+        st = self._conn._state
+        if st is None:
+            return []
+        t = st.tables.get(table) or {}
+        return [{"name": c} for c in t.get("cols", {})]
+
+
+_registrars[_FakeConn] = _FakeInspector
 
 
 class SchemaState:
