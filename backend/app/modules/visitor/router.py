@@ -475,6 +475,8 @@ def get_visit(
             "handoverUserName": h.handover_user_name,
             "receiveUserName": h.receive_user_name,
             "handoverAt": _t(h.handover_at),
+            "prototypeId": h.prototype_id,
+            "prototypeCode": h.prototype_code or "",
         }
         for h in handover
     ]
@@ -1300,7 +1302,7 @@ def list_handovers(
         db,
         PageParams(page=page, size=size),
         search_cols=["handover_no", "sample_no", "sample_name", "barcode", "handover_user_name"],
-        filter_cols={"visit_id", "sample_type", "status"},
+        filter_cols={"visit_id", "sample_type", "status", "prototype_id"},
         range_cols={"handover_at", "create_time"},
         sort_cols={"id", "handover_no", "sample_no", "handover_at"},
         default_sort=("id", "desc"),
@@ -1319,6 +1321,8 @@ def list_handovers(
             "handoverUserName": h.handover_user_name,
             "receiveUserName": h.receive_user_name,
             "handoverAt": _t(h.handover_at),
+            "prototypeId": h.prototype_id,
+            "prototypeCode": h.prototype_code or "",
             "status": h.status,
             "remark": h.remark or "",
         }
@@ -1356,6 +1360,8 @@ def create_handover(
         "handoverUserName": row.handover_user_name,
         "receiveUserName": row.receive_user_name,
         "handoverAt": _t(row.handover_at),
+        "prototypeId": row.prototype_id,
+        "prototypeCode": row.prototype_code or "",
         "status": row.status,
         "remark": row.remark or "",
     }

@@ -222,7 +222,8 @@
     "create": "登记交接",
     "createTitle": "样品 / 样车交接登记",
     "bindVisit": "关联访客单",
-    "visitId": "访客单 id"
+    "visitId": "访客单 id",
+    "prototype": "样件台账"
   },
   "alert": {
     "title": "访客预警",

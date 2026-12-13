@@ -3,6 +3,7 @@ import type {
   ListQuery,
   OperationFlow,
   PageResult,
+  SampleMovement,
   SampleRow,
   Task,
   TaskAssignment,
@@ -85,6 +86,16 @@ export function listSamples(params: ListQuery) {
     method: 'get',
     params: toQuery(params as Record<string, unknown>),
   })
+}
+
+/** 样品流转轨迹：已关联样件台账时返回该样件的全部流水，否则只返回样品自己的流水 */
+export function sampleMovements(sampleId: number) {
+  return request<{
+    items: SampleMovement[]
+    total: number
+    prototypeId: number | null
+    prototypeCode: string
+  }>({ url: `/task/samples/${sampleId}/movements`, method: 'get' })
 }
 
 export function sampleCounts() {

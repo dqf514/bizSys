@@ -679,6 +679,11 @@ def verify_nda_signature(nda: VisitorNda) -> dict:
 
 def create_handover(db: Session, body, visit: VisitorVisit | None) -> VisitorSampleHandover:
     """样品样车交接登记（送样人 + 条码 + 交接时间 + 接收人）。"""
+    from app.services.sample_movements import resolve_prototype
+
+    prototype_id, prototype_code = resolve_prototype(
+        db, prototype_id=body.prototype_id, sample_no=body.sample_no, barcode=body.barcode
+    )
     row = VisitorSampleHandover(
         handover_no=next_no(db, "visitor_handover"),
         visit_id=visit.id if visit else None,
@@ -690,6 +695,8 @@ def create_handover(db: Session, body, visit: VisitorVisit | None) -> VisitorSam
         handover_user_name=body.handover_user_name or (visit.visitor_name if visit else ""),
         receive_user_name=body.receive_user_name,
         handover_at=_now(),
+        prototype_id=prototype_id,
+        prototype_code=prototype_code,
         status="done",
         remark=body.remark,
     )

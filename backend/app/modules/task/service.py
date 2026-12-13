@@ -19,7 +19,7 @@ from app.core import response as R
 from app.core.exceptions import BizException
 from app.modules.admin.models import DictItem, Notify
 from app.modules.auth.models import User
-from app.modules.task.models import Task, TaskItem, TaskSample
+from app.modules.task.models import Task, TaskItem, TaskSample, TaskSampleFlow
 from app.services import prompts
 
 # action: (允许的前置状态, 目标状态或 None=动态)
@@ -284,7 +284,17 @@ def sync_items(db: Session, task: Task, items) -> None:
     db.flush()
 
 
-def sync_samples(db: Session, task: Task, samples) -> None:
+def sync_sample_prototype(db: Session, row: TaskSample, prototype_id: int | None = None) -> None:
+    """样品 → 样件台账单向关联（0.27.0）：显式 id 优先，否则按 VIN / 样品编号唯一匹配。"""
+    from app.services.sample_movements import resolve_prototype
+
+    row.prototype_id, row.prototype_code = resolve_prototype(
+        db, prototype_id=prototype_id, sample_no=row.sample_no or "", vin=row.vin or ""
+    )
+
+
+def sync_samples(db: Session, task: Task, samples, user: User | None = None) -> None:
+    """整体替换任务样品（子行物理删除）。新增行写一条初始流水，`user` 为空时跳过。"""
     keep_ids = {s.id for s in samples if s.id}
     for old in list(task.samples):
         if old.deleted:
@@ -293,6 +303,7 @@ def sync_samples(db: Session, task: Task, samples) -> None:
             db.delete(old)
             task.samples.remove(old)  # 同步内存集合，避免响应带出已删行
     existing = {s.id: s for s in task.samples}
+    created: list[TaskSample] = []
     for body in samples:
         row = existing.get(body.id) if body.id else None
         if row is None:
@@ -301,6 +312,7 @@ def sync_samples(db: Session, task: Task, samples) -> None:
             row = TaskSample(task_id=task.id, sample_no=next_sample_no(db, task) if task.task_no else None)
             db.add(row)
             task.samples.append(row)
+            created.append(row)
         row.name = body.name
         row.model = body.model
         row.vin = body.vin
@@ -313,7 +325,22 @@ def sync_samples(db: Session, task: Task, samples) -> None:
             if proc_svc.pending_sample_stock_map(db, [row.id]):
                 raise BizException(R.TASK_INVALID_STATE, "样品存在待确认的出入库单，禁止直接调整库存状态")
         row.in_stock = body.in_stock
+        sync_sample_prototype(db, row, body.prototype_id)
     db.flush()
+    if user is not None:
+        # 样品登记也留痕（0.27.0）：否则随任务表单新建的样品在流转轨迹里是空白的
+        for row in created:
+            db.add(
+                TaskSampleFlow(
+                    sample_id=row.id,
+                    task_id=task.id,
+                    action=row.in_stock,
+                    operator_id=user.id,
+                    operator_name=user.name or user.username,
+                    remark="任务保存时登记",
+                )
+            )
+        db.flush()
 
 
 def next_sample_no(db: Session, task: Task) -> str:

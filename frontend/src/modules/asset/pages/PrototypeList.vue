@@ -19,9 +19,10 @@ import {
   getPrototype,
   listPrototypes,
   prototypeCounts,
+  prototypeMovements,
   updatePrototype,
 } from '@/api/asset'
-import type { AssetPrototype, AssetPrototypeLoan } from '@/api/types'
+import type { AssetPrototype, AssetPrototypeLoan, SampleMovement } from '@/api/types'
 import { useDeptTree, useLocationOptions } from '../composables/useAssetOptions'
 
 defineOptions({ name: 'PrototypeList' })
@@ -242,16 +243,35 @@ async function remove(row: AssetPrototype) {
 const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detail = ref<(AssetPrototype & { loans?: AssetPrototypeLoan[] }) | null>(null)
+const movements = ref<SampleMovement[]>([])
+const movementsLoading = ref(false)
+
+function sourceLabel(row: SampleMovement) {
+  return t(`common.sampleMovement.source_${row.source}`)
+}
+
+function actionLabel(row: SampleMovement) {
+  return t(`common.sampleMovement.action_${row.action}`)
+}
 
 async function openDetail(id: number) {
   detailVisible.value = true
   detailLoading.value = true
+  movements.value = []
+  movementsLoading.value = true
   try {
     detail.value = await getPrototype(id)
   } catch {
     detail.value = null
   } finally {
     detailLoading.value = false
+  }
+  try {
+    movements.value = (await prototypeMovements(id)).items ?? []
+  } catch {
+    movements.value = []
+  } finally {
+    movementsLoading.value = false
   }
 }
 
@@ -445,6 +465,29 @@ watch(
               <StatusTag :status="String(row.status)" i18n-prefix="asset.status" />
             </template>
           </el-table-column>
+        </el-table>
+
+        <div class="section-title">{{ t('asset.prototype.movements') }}</div>
+        <el-table
+          v-loading="movementsLoading"
+          :data="movements"
+          :empty-text="t('common.sampleMovement.empty')"
+          border
+          stripe
+          size="small"
+        >
+          <el-table-column :label="t('common.sampleMovement.at')" prop="at" width="160" />
+          <el-table-column :label="t('common.sampleMovement.source')" width="110">
+            <template #default="{ row }">{{ sourceLabel(row) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('common.sampleMovement.action')" width="100">
+            <template #default="{ row }">{{ actionLabel(row) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('common.sampleMovement.refNo')" prop="refNo" min-width="140" />
+          <el-table-column :label="t('common.sampleMovement.sampleNo')" prop="sampleNo" min-width="140" />
+          <el-table-column :label="t('common.sampleMovement.operator')" prop="operatorName" width="110" />
+          <el-table-column :label="t('common.sampleMovement.counterparty')" prop="counterparty" width="110" />
+          <el-table-column :label="t('common.sampleMovement.remark')" prop="remark" min-width="160" />
         </el-table>
       </template>
     </div>

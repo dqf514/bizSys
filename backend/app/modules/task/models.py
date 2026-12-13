@@ -201,6 +201,11 @@ class TaskSample(BaseModel):
     vehicle_type: Mapped[str] = mapped_column(String(64), default="", comment="车型")
     sample_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     in_stock: Mapped[str] = mapped_column(String(8), default="in", comment="in=在库 out=出库")
+    # 样品三台账收敛（0.27.0）：单向指向样件台账 ast_prototype.id（样件台账不反向写）
+    prototype_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="样件 ast_prototype.id（显式指定或按 VIN/编号唯一匹配）"
+    )
+    prototype_code: Mapped[str] = mapped_column(String(64), default="", comment="样件编号冗余")
 
 
 class TaskSampleFlow(BaseModel):

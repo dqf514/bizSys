@@ -8,6 +8,24 @@
 
 ---
 
+## [0.27.0] - 2026-12-13
+
+> 收敛批次第 3 步（样品三台账）：任务样品 / 样件借出 / 访客交接单向收敛到样件台账，三条流水在读取时合并成一条时间线。
+
+### Added
+
+- **样品单向关联样件台账**：`task_sample` 与 `vis_sample_handover` 新增 `prototype_id` / `prototype_code`，**单向**指向 `ast_prototype.id`（样件台账不反向写、不双写）。显式 `prototypeId` 优先，否则按 VIN / 样品编号 / 条码在样件台账里**唯一**匹配；匹配不到保持未关联（不猜、不新建）；显式 id 指向不存在的样件 → `10002`。
+- **跨域只读模型 `app/services/sample_movements.py`**：`resolve_prototype()`（关联解析）+ `timeline()` —— 把任务样品出入库（`task_sample_flow`）、样件借出归还（`ast_prototype_loan`）、访客交接（`vis_sample_handover`）三条流水按时间倒序合并成一条轨迹，行结构含来源 / 动作 / 时间 / 单号 / 样品编号 / 操作人 / 对方 / 备注。三类单据形态不同，**不做物理合并**，只在读侧收敛。
+- **两个流转轨迹端点**：`GET /asset/prototypes/{id}/movements`（`asset:prototype:list`）与 `GET /task/samples/{id}/movements`（`task:sample:list`）；样品端点额外回 `prototypeId` / `prototypeCode`，未关联台账时只返回样品自己的流水。
+- 任务保存时随表单新增的样品也写一条初始 `task_sample_flow`（`remark="任务保存时登记"`），否则这类样品在流转轨迹里是空白的。
+- 前端：样件详情抽屉新增「流转轨迹」表；样品列表新增「样件台账」列与「流转轨迹」抽屉；访客交接列表新增「样件台账」列。
+- 手写迁移 `no2b3c4d5e6_sample_prototype_link.py`（当前 head，存量数据不回填）。
+
+### Changed
+
+- 任务样品 / 访客交接的入参接受 `prototypeId`，出参补 `prototypeId` / `prototypeCode`；两个列表支持 `filters[prototype_id]`。
+- 新增 i18n 命名空间 `common.sampleMovement.*`（中英键集同步）。
+
 ## [0.26.0] - 2026-12-13
 
 > 收敛批次第 3 步（采购双线 + 两套库存）：采购出入库确认即写库存流水，物资采购订单可挂采购合同。

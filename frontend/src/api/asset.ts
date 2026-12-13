@@ -26,6 +26,7 @@ import type {
   AssetWarehouseStats,
   ListQuery,
   PageResult,
+  SampleMovement,
 } from './types'
 
 /* ---------- 仓库与库位 ---------- */
@@ -426,6 +427,14 @@ export function listAllPrototypes() {
 export function getPrototype(id: number) {
   return request<AssetPrototype & { loans: AssetPrototypeLoan[] }>({
     url: `/asset/prototypes/${id}`,
+    method: 'get',
+  })
+}
+
+/** 样件流转轨迹（任务样品出入库 + 借出归还 + 访客交接 合并时间线） */
+export function prototypeMovements(id: number) {
+  return request<{ items: SampleMovement[]; total: number }>({
+    url: `/asset/prototypes/${id}/movements`,
     method: 'get',
   })
 }

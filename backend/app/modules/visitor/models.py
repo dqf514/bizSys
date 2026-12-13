@@ -246,6 +246,11 @@ class VisitorSampleHandover(BaseModel):
     receive_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="接收人 id")
     receive_user_name: Mapped[str] = mapped_column(String(64), default="", comment="接收人")
     handover_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), comment="交接时间")
+    # 样品三台账收敛（0.27.0）：单向指向样件台账 ast_prototype.id（按编号/条码唯一匹配）
+    prototype_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="样件 ast_prototype.id（显式指定或按编号/条码唯一匹配）"
+    )
+    prototype_code: Mapped[str] = mapped_column(String(64), default="", comment="样件编号冗余")
     status: Mapped[str] = mapped_column(String(16), default="done", comment="done/returned")
     remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
 

@@ -1194,6 +1194,22 @@ export interface TaskSample {
   inStock: 'in' | 'out'
   /** 未确认（registered）的出入库单；存在时样品处于「确认中」 */
   pendingOrder?: StockOrderRef | null
+  /** 单向关联的样件台账（ast_prototype）；未匹配到台账时为空 */
+  prototypeId?: number | null
+  prototypeCode?: string
+}
+
+/** 样品流转轨迹行（任务样品出入库 / 样件借出归还 / 访客交接 合并后的只读时间线） */
+export interface SampleMovement {
+  source: 'task_sample' | 'prototype_loan' | 'visitor_handover'
+  action: string
+  at: string
+  refNo: string
+  sampleNo: string
+  sampleName: string
+  operatorName: string
+  counterparty: string
+  remark: string
 }
 
 /** 跨任务样品列表行（GET /task/samples） */
@@ -3723,6 +3739,9 @@ export interface VisitorHandover {
   handoverUserName: string
   receiveUserName: string
   handoverAt: string
+  /** 单向关联的样件台账（ast_prototype）；按编号/条码匹配不到时为空 */
+  prototypeId?: number | null
+  prototypeCode?: string
   status: string
   remark: string
 }

@@ -128,6 +128,22 @@ _ensure_columns(
     },
 )
 
+# 0.27.0 样品三台账单向收敛：任务样品 / 访客交接 → 样件台账
+_ensure_columns(
+    "task_sample",
+    {
+        "prototype_id": "prototype_id BIGINT NULL COMMENT '样件 ast_prototype.id'",
+        "prototype_code": "prototype_code VARCHAR(64) NOT NULL DEFAULT '' COMMENT '样件编号冗余'",
+    },
+)
+_ensure_columns(
+    "vis_sample_handover",
+    {
+        "prototype_id": "prototype_id BIGINT NULL COMMENT '样件 ast_prototype.id'",
+        "prototype_code": "prototype_code VARCHAR(64) NOT NULL DEFAULT '' COMMENT '样件编号冗余'",
+    },
+)
+
 # B5 补充：任务字段扩展（task_task）
 _ensure_columns(
     "task_task",

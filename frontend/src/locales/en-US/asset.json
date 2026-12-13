@@ -239,7 +239,8 @@
     "purchaseDate": "Purchase Date",
     "value": "Value",
     "remark": "Remark",
-    "loanTitle": "Loan Records"
+    "loanTitle": "Loan Records",
+    "movements": "Movement history"
   },
   "prototypeLoan": {
     "title": "Prototype Loans",

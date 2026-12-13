@@ -59,6 +59,7 @@ const columns: ListColumn[] = [
   { prop: 'sampleNo', labelKey: 'visitor.handover.sampleNo', width: 150 },
   { prop: 'sampleName', labelKey: 'visitor.handover.sampleName', minWidth: 160 },
   { prop: 'barcode', labelKey: 'visitor.handover.barcode', width: 140 },
+  { prop: 'prototypeCode', labelKey: 'visitor.handover.prototype', width: 140 },
   { prop: 'sampleType', labelKey: 'visitor.handover.sampleType', width: 100 },
   { prop: 'qty', labelKey: 'visitor.handover.qty', width: 90, align: 'center' },
   { prop: 'handoverUserName', labelKey: 'visitor.handover.handoverUserName', width: 110 },
@@ -160,6 +161,9 @@ async function submit() {
           <el-tag size="small" effect="light" round>
             {{ row.status === 'returned' ? t('visitor.handover.statusReturned') : t('visitor.handover.statusDone') }}
           </el-tag>
+        </template>
+        <template #prototypeCode="{ row }">
+          {{ row.prototypeCode || '-' }}
         </template>
       </ListTable>
     </template>

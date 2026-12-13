@@ -184,6 +184,8 @@ def _sample_out(s: TaskSample, pending=None) -> dict:
         "vehicleType": s.vehicle_type,
         "sampleDate": _d(s.sample_date),
         "inStock": s.in_stock,
+        "prototypeId": s.prototype_id,
+        "prototypeCode": s.prototype_code or "",
         "pendingOrder": (
             {"id": pending.id, "orderNo": pending.order_no, "orderType": pending.order_type, "status": pending.status}
             if pending
@@ -349,7 +351,7 @@ def create_task(
     db.add(t)
     db.flush()
     svc.sync_items(db, t, body.items)
-    svc.sync_samples(db, t, body.samples)
+    svc.sync_samples(db, t, body.samples, current)
     audit(db, user_id=current.id, module="task", action="task_create", biz_type="task", biz_id=t.id)
     db.commit()
     return _detail(db, t)
@@ -439,7 +441,7 @@ def update_task(
     t.version += 1
     t.update_time = datetime.now()
     svc.sync_items(db, t, body.items)
-    svc.sync_samples(db, t, body.samples)
+    svc.sync_samples(db, t, body.samples, current)
     audit(db, user_id=current.id, module="task", action="task_update", biz_type="task", biz_id=tid)
     db.commit()
     return _detail(db, t)
@@ -644,6 +646,9 @@ def _filtered_samples(db: Session, request: Request, page: PageParams):
     stock = request.query_params.get("status")
     if stock in ("in", "out"):
         stmt = stmt.where(TaskSample.in_stock == stock)
+    proto = (request.query_params.get("filters[prototype_id]") or "").strip()
+    if proto.isdigit():
+        stmt = stmt.where(TaskSample.prototype_id == int(proto))
     sort = (request.query_params.get("sort") or "").strip()
     sort_cols = {
         "create_time": TaskSample.create_time,
@@ -757,6 +762,7 @@ def add_sample(
         sample_date=body.sample_date,
         in_stock=body.in_stock,
     )
+    svc.sync_sample_prototype(db, row, body.prototype_id)
     db.add(row)
     t.update_time = datetime.now()
     db.flush()
@@ -802,6 +808,7 @@ def update_sample(
     row.vin = body.vin
     row.vehicle_type = body.vehicle_type
     row.sample_date = body.sample_date
+    svc.sync_sample_prototype(db, row, body.prototype_id)
     if body.in_stock != row.in_stock:
         pending = _pending_map(db, [row.id]).get(row.id)
         if pending:
@@ -833,6 +840,27 @@ def delete_sample(
     recycle.soft_delete(db, TaskSample, row, user=current, module="task", resource="TaskSample")
     db.commit()
     return None
+
+
+@router.get("/samples/{sid}/movements")
+def sample_movements(
+    sid: int,
+    user: User = Depends(require_perm("task:sample:list")),
+    db: Session = Depends(get_db),
+):
+    """样品流转轨迹（0.27.0）：已关联样件台账 → 该样件的全部流水（任务出入库 + 借出归还 + 访客交接）。"""
+    from app.services.sample_movements import timeline
+
+    row = db.get(TaskSample, sid)
+    if not row or row.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    items = timeline(db, sample_id=sid)
+    return {
+        "items": items,
+        "total": len(items),
+        "prototypeId": row.prototype_id,
+        "prototypeCode": row.prototype_code or "",
+    }
 
 
 def _stock(sid: int, flag: str, current: User, db: Session) -> dict:

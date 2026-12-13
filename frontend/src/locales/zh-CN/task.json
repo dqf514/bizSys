@@ -144,7 +144,9 @@
     },
     "pendingIn": "入库确认中",
     "pendingOut": "出库确认中",
-    "goStockOrder": "查看出入库单"
+    "goStockOrder": "查看出入库单",
+    "movements": "流转轨迹",
+    "prototype": "样件台账"
   },
   "entrust": {
     "title": "在线任务委托",

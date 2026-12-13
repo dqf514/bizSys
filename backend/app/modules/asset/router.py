@@ -2422,6 +2422,20 @@ def get_prototype(
     return data
 
 
+@router.get("/prototypes/{pid}/movements")
+def prototype_movements(
+    pid: int,
+    user: User = Depends(require_perm("asset:prototype:list")),
+    db: Session = Depends(get_db),
+):
+    """样件流转轨迹（0.27.0）：任务样品出入库 + 借出归还 + 访客交接合并成一条时间线。"""
+    from app.services.sample_movements import timeline
+
+    svc.load_prototype(db, pid)
+    items = timeline(db, prototype_id=pid)
+    return {"items": items, "total": len(items)}
+
+
 @router.post("/prototypes", status_code=201)
 def create_prototype(
     body: S.PrototypeIn,

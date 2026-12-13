@@ -10,8 +10,8 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
-import { listSamples, sampleCounts, exportSamples } from '@/api/task'
-import type { SampleRow } from '@/api/types'
+import { listSamples, sampleCounts, exportSamples, sampleMovements } from '@/api/task'
+import type { SampleRow, SampleMovement } from '@/api/types'
 
 defineOptions({ name: 'SampleList' })
 
@@ -60,6 +60,7 @@ const columns: ListColumn[] = [
   { prop: 'model', labelKey: 'task.sample.model', width: 120 },
   { prop: 'vin', labelKey: 'task.sample.vin', width: 160 },
   { prop: 'taskNo', labelKey: 'task.sample.task', width: 150, sortable: 'task_no' },
+  { prop: 'prototypeCode', labelKey: 'task.sample.prototype', width: 140 },
   { prop: 'customerName', labelKey: 'task.sample.customer', minWidth: 140, sortable: 'customer_name' },
   { prop: 'sampleDate', labelKey: 'task.sample.sampleDate', width: 110, sortable: 'sample_date' },
   { prop: 'inStock', labelKey: 'task.sample.inStock', width: 90, sortable: 'in_stock' },
@@ -80,14 +81,50 @@ function pendingLabel(row: SampleRow) {
 }
 
 function rowActions(row: SampleRow): ActionItem[] {
-  const acts: ActionItem[] = [{ key: 'goTask', tip: 'task.sample.goTask', icon: 'Position' }]
+  const acts: ActionItem[] = [
+    { key: 'goTask', tip: 'task.sample.goTask', icon: 'Position' },
+    { key: 'movements', tip: 'task.sample.movements', icon: 'DataLine' },
+  ]
   if (row.pendingOrder) acts.push({ key: 'goStockOrder', tip: 'task.sample.goStockOrder', icon: 'Tickets' })
   return acts
 }
 
 function onRowAction(key: string, row: SampleRow) {
   if (key === 'goStockOrder') openStockOrder(row)
+  else if (key === 'movements') void openMovements(row)
   else openTask(row)
+}
+
+/* ---------- 流转轨迹抽屉 ---------- */
+const movementVisible = ref(false)
+const movementLoading = ref(false)
+const movementItems = ref<SampleMovement[]>([])
+const movementPrototypeCode = ref('')
+const movementSampleNo = ref('')
+
+function sourceLabel(row: SampleMovement) {
+  return t(`common.sampleMovement.source_${row.source}`)
+}
+
+function actionLabel(row: SampleMovement) {
+  return t(`common.sampleMovement.action_${row.action}`)
+}
+
+async function openMovements(row: SampleRow) {
+  movementVisible.value = true
+  movementLoading.value = true
+  movementItems.value = []
+  movementSampleNo.value = row.sampleNo || ''
+  movementPrototypeCode.value = row.prototypeCode || ''
+  try {
+    const data = await sampleMovements(row.id)
+    movementItems.value = data.items ?? []
+    movementPrototypeCode.value = data.prototypeCode || ''
+  } catch {
+    movementItems.value = []
+  } finally {
+    movementLoading.value = false
+  }
 }
 </script>
 
@@ -138,8 +175,11 @@ function onRowAction(key: string, row: SampleRow) {
             {{ row.taskNo || '-' }}
           </el-button>
         </template>
+        <template #prototypeCode="{ row }">
+          {{ row.prototypeCode || '-' }}
+        </template>
         <template #extraColumns>
-          <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
+          <el-table-column :label="t('common.action.operate')" width="120" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
                 :actions="rowActions(row)"
@@ -151,10 +191,62 @@ function onRowAction(key: string, row: SampleRow) {
       </ListTable>
     </template>
   </ListPage>
+
+  <el-drawer v-model="movementVisible" size="var(--bs-layout-drawer-lg)">
+    <template #header>
+      <div class="drawer-header">
+        <span class="drawer-title">{{ t('task.sample.movements') }}</span>
+        <el-tag v-if="movementSampleNo" size="small" effect="light">{{ movementSampleNo }}</el-tag>
+        <el-tag v-if="movementPrototypeCode" size="small" type="success" effect="light">
+          {{ movementPrototypeCode }}
+        </el-tag>
+      </div>
+    </template>
+    <div class="drawer-body">
+      <el-table
+        v-loading="movementLoading"
+        :data="movementItems"
+        :empty-text="t('common.sampleMovement.empty')"
+        border
+        stripe
+        size="small"
+      >
+        <el-table-column :label="t('common.sampleMovement.at')" prop="at" width="160" />
+        <el-table-column :label="t('common.sampleMovement.source')" width="110">
+          <template #default="{ row }">{{ sourceLabel(row) }}</template>
+        </el-table-column>
+        <el-table-column :label="t('common.sampleMovement.action')" width="100">
+          <template #default="{ row }">{{ actionLabel(row) }}</template>
+        </el-table-column>
+        <el-table-column :label="t('common.sampleMovement.refNo')" prop="refNo" min-width="140" />
+        <el-table-column :label="t('common.sampleMovement.sampleNo')" prop="sampleNo" min-width="140" />
+        <el-table-column :label="t('common.sampleMovement.operator')" prop="operatorName" width="110" />
+        <el-table-column :label="t('common.sampleMovement.counterparty')" prop="counterparty" width="110" />
+        <el-table-column :label="t('common.sampleMovement.remark')" prop="remark" min-width="160" />
+      </el-table>
+    </div>
+  </el-drawer>
 </template>
 
 <style scoped>
 .pending-tag {
   margin-left: var(--bs-space-1);
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
+}
+
+.drawer-title {
+  font-size: var(--bs-typography-font-size-lg);
+  font-weight: 600;
+}
+
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-3);
 }
 </style>

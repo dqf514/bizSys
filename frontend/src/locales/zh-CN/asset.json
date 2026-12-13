@@ -239,7 +239,8 @@
     "purchaseDate": "购置日期",
     "value": "价值",
     "remark": "备注",
-    "loanTitle": "借出记录"
+    "loanTitle": "借出记录",
+    "movements": "流转轨迹"
   },
   "prototypeLoan": {
     "title": "样件出借归还",

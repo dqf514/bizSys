@@ -118,6 +118,8 @@ class HandoverIn(CamelModel):
 
     visit_id: int | None = None
     sample_no: str = Field(..., min_length=1, max_length=64)
+    # 样件台账 ast_prototype.id（0.27.0）：不传则按编号/条码唯一匹配，匹配不到保持未关联
+    prototype_id: int | None = None
     sample_name: str = Field("", max_length=128)
     barcode: str = Field("", max_length=64)
     sample_type: str = Field("sample", pattern="^(sample|vehicle|model)$")

@@ -222,7 +222,8 @@
     "create": "New Handover",
     "createTitle": "Sample / Vehicle Handover",
     "bindVisit": "Linked Visit",
-    "visitId": "Visit Id"
+    "visitId": "Visit Id",
+    "prototype": "Prototype ledger"
   },
   "alert": {
     "title": "Visitor Alerts",

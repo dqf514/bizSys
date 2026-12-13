@@ -29,6 +29,8 @@ class SampleIn(CamelModel):
     vehicle_type: str = Field("", max_length=64)
     sample_date: OptionalDate = None
     in_stock: str = Field("in", pattern="^(in|out)$")
+    # 样件台账 ast_prototype.id（0.27.0）：不传则按 VIN / 样品编号唯一匹配，匹配不到保持未关联
+    prototype_id: int | None = None
 
 
 class TaskIn(CamelModel):

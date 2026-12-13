@@ -418,8 +418,11 @@
 - `POST /visitor/blacklist`（`visitor:blacklist:edit`）· `PUT /visitor/blacklist/{bid}` · `POST /visitor/blacklist/{bid}/toggle`
 
 ### 样品 / 样车交接（权限码 `visitor:handover:*`）
-- `GET /visitor/handovers`（`visitor:handover:list`）分页，`q`（交接单号/样品编号/条码）、`filters[visit_id|sample_type|status]`
+- `GET /visitor/handovers`（`visitor:handover:list`）分页，`q`（交接单号/样品编号/条码）、`filters[visit_id|sample_type|status|prototype_id]`
 - `POST /visitor/handovers`（`visitor:handover:create`）登记交接，可关联访客单（`visit_id`）反查带入的样品/样车。
+- 样品三台账单向收敛（0.27.0）：入参可带 `prototypeId`（`ast_prototype.id`），出参补 `prototypeId` / `prototypeCode`
+  （列表、详情、访客单详情 `handovers[]` 均带）。显式 `prototypeId` 优先，否则按样品编号 / 条码在样件台账里
+  **唯一**匹配；匹配不到保持未关联（不猜、不新建）；显式 id 指向不存在的样件 → 10002。
 
 ### 错误码（98xxx）
 98001 状态不允许该操作 · 98002 记录不存在 · 98003 区域不存在 · 98004 命中黑名单 · 98005 超出计划来访时间窗
@@ -615,7 +618,11 @@
 - 子条目 `task_item`：`{id,itemCode,name,std,dept,inspector,qty,settleType,needReport,reportNo,reportStatus}`
   嵌套路由 `POST /task/tasks/{id}/items` · `PUT /task/items/{itemId}` · `DELETE /task/items/{itemId}`
   `needReport=true` → 自动分配 `reportNo`（BG 规则）
-- 样品 `task_sample`：`{id,sampleNo,name,model,vin,vehicleType,sampleDate,inStock:"in"|"out",pendingOrder}`
+- 样品 `task_sample`：`{id,sampleNo,name,model,vin,vehicleType,sampleDate,inStock:"in"|"out",pendingOrder,prototypeId,prototypeCode}`
+  - 样品三台账单向收敛（0.27.0）：`prototypeId` / `prototypeCode` **单向**指向样件台账 `ast_prototype`
+    （样件台账不反向写、不双写）。入参可带 `prototypeId`（任务表单 `samples[]` 与样品单条新增/编辑均支持），
+    不传时按 VIN / 样品编号在台账里**唯一**匹配；匹配不到保持未关联；显式 id 不存在 → 10002。
+  - 任务保存时随表单**新增**的样品也写一条初始 `task_sample_flow`（`remark="任务保存时登记"`）。
 - `POST /task/samples/ai-ocr`（task:edit，feature `sample_ocr`，multipart file：jpg/jpeg/png）→
   `{name,model,vin,vehicleType,sampleDate,source:"ai"}`；样品标签照片多模态提取草稿，不落库（人工核对后随任务/样品保存）
   `POST /task/tasks/{id}/samples`（sampleNo 自动 `任务号-01`）
@@ -631,7 +638,13 @@
     详情 `samples[]` 与样品列表/导出行均带
 - 跨任务样品列表（样品管理页，批次A）：
   `GET /task/samples` 分页（`task:sample:list`），行 = 样品字段 + `{taskId,taskNo,taskName,customerName,createTime}`；
-  检索：`q`（样品编号/名称/VIN/任务名/客户名）、`status=in|out` 页签、`sort=create_time|sample_date|id:asc|desc`
+  检索：`q`（样品编号/名称/VIN/任务名/客户名）、`status=in|out` 页签、`filters[prototype_id]`、
+  `sort=create_time|sample_date|id:asc|desc`
+- `GET /task/samples/{sid}/movements`（`task:sample:list`）→ `{items,total,prototypeId,prototypeCode}`：
+  样品流转轨迹（0.27.0）。已关联样件台账时返回**该样件的全部流水**（任务样品出入库 + 样件借出归还 + 访客交接），
+  未关联时只返回样品自己的 `task_sample_flow`。行结构
+  `{source:"task_sample"|"prototype_loan"|"visitor_handover",action,at,refNo,sampleNo,sampleName,operatorName,counterparty,remark}`，
+  按时间倒序。实现见 `app/services/sample_movements.py::timeline`。
 - `GET /task/samples/counts`（`task:sample:list`）→ `{in,out,all}`
 - `POST /task/samples/export`（`task:sample:list:export`，xlsx 中文表头，同列表过滤条件）
 - `POST /task/tasks/export`
@@ -925,6 +938,10 @@
 - `GET /asset/prototypes` 分页：`{id,code,name,kind,kindText,model,vin,deptId,deptName,locationId,locationName,purchaseDate,value,remark,status,statusText,version,createTime,updateTime}`
 - `GET /asset/prototypes/counts` → `{all,in_stock,loaned,maintenance,scrapped}`
 - `GET /asset/prototypes/{id}` · `POST` · `PUT` · `DELETE`（入参 `{code*,name*,kind?,model?,vin?,deptId?,locationId?,purchaseDate?,value?,remark?,status?,version?}`；编码重复 97004）
+- `GET /asset/prototypes/{id}/movements`（`asset:prototype:list`）→ `{items,total}`：样件流转轨迹（0.27.0）——
+  任务样品出入库（`task_sample_flow`）+ 样件借出归还（`ast_prototype_loan`）+ 访客交接（`vis_sample_handover`）
+  **读侧合并**成一条时间线（按时间倒序）；三类单据形态不同，不做物理合并。行结构与
+  `/task/samples/{sid}/movements` 一致；样件不存在 → 97002。
 - `GET /asset/prototype-loans` 分页：`{id,loanNo,prototypeId,prototypeCode,prototypeName,borrowerId,borrowerName,deptId,deptName,loanDate,dueDate,returnDate,purpose,handlerId,handlerName,remark,status,statusText,version,createTime,updateTime}`
   检索：`q`（loanNo/prototypeName）、`status`、`filters[prototype_id]`、`range[due_date]`（逾期口径）
   （借出单状态 `borrowed`/`returned`；逾期由 `statusText` 标注）

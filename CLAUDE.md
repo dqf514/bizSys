@@ -445,7 +445,7 @@ current: User = Depends(get_current_user)              # 仅登录
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nn2b3c4d5e6_stock_ledger_link.py`（0.26.0 库存一本账；其前是 `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `no2b3c4d5e6_sample_prototype_link.py`（0.27.0 样品三台账收敛；其前是 `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -495,7 +495,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **B11 新表迁移为手写**（`ne2b3c4d5e6_knowledge_recycle.py`），`alembic/env.py` 现已导入知识库/回收站模型。`sys_recycle_bin` 要登记进 `maintenance/service.py::_PURGE_TABLES`；`kb_link_log` 是只追加的合规留痕，登记进 `RETAINED_AUDIT_TABLES`（**不清空**）。
 - **`ListTable` 不透出 `#cell` 具名槽**（B8）：`ListTable` 内部把 `ResponsiveTable` 的 `cell` 槽翻译成**按列名派发**的具名槽（名字 = `col.slot || col.prop`），所以页面里写 `<template #cell="{ row, col }">` 会被**静默忽略**（既不报错也不渲染）。自定义单元格要用**列名槽**：`<template #planNo="{ row }">…</template>`，或给列加 `slot: 'xxx'` 后用 `#xxx`。`#cell` 只有直接用 `ResponsiveTable` 时才有效。
 - **`/counts` 这类静态路径必须注册在 `/{id}` 之前**（B8）：FastAPI 按**声明顺序**匹配，先声明 `/{id}` 会把 `counts` 当路径参数解析 → 422。设备台账 / 巡检 / 隐患 / 作业申请四个列表都踩过这个坑。
-- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `nn2b3c4d5e6_stock_ledger_link.py`。
+- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `no2b3c4d5e6_sample_prototype_link.py`。
 - **产能看板读 `ast_equipment` 必须能降级**（B7）：`production/capacity_router.py` 用 SAVEPOINT 包裹查询，表未建时回滚到保存点并按「无台账数据」降级，**不要改成直接抛错** —— 否则设备台账批次没上线时整个看板 500。
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。
@@ -511,6 +511,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **库存只有一本账：采购出入库确认即写 `ast_ledger`**（0.26.0）：采购线（`pur_request` → `pur_contract` → `pur_stock_order`）此前只记「纸面出入库」，与资产线（`ast_purchase_order` → `ast_receipt` → `ast_ledger`）是两本账。现在 `POST /procurement/stock-orders/{id}/confirm` 逐行写 `ast_ledger`（`biz_type=stock_order`、`reason=stock_in|stock_out`），`asset/service.py::item_stock` 是唯一在库口径。**别再让采购出入库只记单据不记账**；样品单（`source_type=sample`）不记账，仍走样品台账。
 - **出入库明细必须落到存货台账**（0.26.0）：`pur_stock_item.item_id` / `item_code` 与 `pur_stock_order.warehouse_id` / `warehouse_name` 是新增列（迁移 `nn2b3c4d5e6_stock_ledger_link.py`）。解析口径 = 显式 `itemId` 优先 → 按「品名 + 规格」**唯一**精确匹配 `ast_item`；**匹配不到或重名就拒绝确认（95004）**，出库还要先校验可用库存（不足 95005）。`warehouse` 仍是字典 code 字符串，只有能匹配 `ast_warehouse.code` 时才回填 `warehouse_id` —— 别把它当外键用。
 - **采购合同与物资采购订单是「引用」不是「复制」**（0.26.0）：`ast_purchase_order.contract_id` 只读引用 `pur_contract`（`asset/service.py::load_purchase_contract`），**不要在资产域新建第二张合同表**；两个下拉端点（`GET /procurement/stock-item-options`、`GET /asset/purchase-orders/contract-options`）各自挂在**本域**权限上，为的是不让用户为了选个货去要另一域的权限。
+- **样品三台账是「单向收敛 + 读侧合并」，不是物理合并**（0.27.0）：`task_sample.prototype_id` 与 `vis_sample_handover.prototype_id` **单向**指向 `ast_prototype.id` —— **样件台账不反向写、不双写**；任务样品出入库（`task_sample_flow`）、样件借出归还（`ast_prototype_loan`）、访客交接（`vis_sample_handover`）三类单据形态不同，**不要为了「一本账」把三条流水合成一张表**。跨域只读模型在 `app/services/sample_movements.py`（`resolve_prototype` + `timeline`），两个端点 `GET /asset/prototypes/{id}/movements` / `GET /task/samples/{sid}/movements`。解析口径 = 显式 `prototypeId` 优先（不存在 → 10002）→ VIN / 样品编号 / 条码在台账里**唯一**命中；**匹配不到就保持未关联，不猜也不新建样件**。迁移 `no2b3c4d5e6_sample_prototype_link.py`，存量数据不回填。
 - **账号 ↔ 员工档案的绑定有两条入口**（0.21.0）：① **人事事务 → 入职（开通系统账号）** 审批通过后「生效」自动建号并回填 `hr_employee.user_id`；② **员工档案新建 / 编辑里的「系统账号」下拉**，把已存在的账号绑上或解绑（`userId` 显式传 → `link_user`；**不传 = 不动**，所以前端必须显式提交）。用户管理里直接建的账号**只有 `sys_user`**（不建档案），靠入口 ② 补绑。
 - **`hr_employee.user_id` 是 1:1，服务端强校验**（0.21.0）：`check_employee_conflicts` 挡住「已被别的档案绑过的账号」（`63016`）与「账号不存在」（`63011`）；候选账号来自 `GET /hr/employees/account-options`（**必须声明在 `/employees/{eid}` 之前**）。绑定 / 解绑写 `hr_employee_link_user` 审计。
 

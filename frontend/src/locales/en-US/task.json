@@ -144,7 +144,9 @@
     },
     "pendingIn": "Stock-In Pending",
     "pendingOut": "Stock-Out Pending",
-    "goStockOrder": "View Stock Order"
+    "goStockOrder": "View Stock Order",
+    "movements": "Movement history",
+    "prototype": "Prototype ledger"
   },
   "entrust": {
     "title": "Online Task Entrust",
