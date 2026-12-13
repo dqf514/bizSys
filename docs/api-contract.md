@@ -2801,7 +2801,7 @@ Redis 键 `purge_code:{adminId}` / `purge_code_fail:{adminId}` / `purge_code_sen
 
 ### 4. 迁移
 
-`ns2b3c4d5e6_assignment_resource_refs.py`（**当前 head**，`down_revision = nr2b3c4d5e6`）：
+`ns2b3c4d5e6_assignment_resource_refs.py`（`down_revision = nr2b3c4d5e6`）：
 
 1. `task_assignment` 加 `person_id` / `equipment_id` / `material_id` / `vehicle_id`（BigInteger，可空）+ `ix_task_assignment_<col>` 索引；
 2. 按维度 `UPDATE task_assignment a JOIN <主数据> m ON m.id = a.resource_id AND m.deleted = 0 SET a.<dim>_id = a.resource_id WHERE a.dimension = '<dim>' AND a.resource_id IS NOT NULL AND a.deleted = 0` —— **只回填未软删主数据**，匹配不上的保持 NULL（历史行继续走兼容镜像）；
@@ -2809,3 +2809,44 @@ Redis 键 `purge_code:{adminId}` / `purge_code_fail:{adminId}` / `purge_code_sen
 
 **不建 DB 外键**（`ast_equipment` 在 `maintenance/service.py::_PURGE_TABLES` 里排在 `task_assignment` / `hr_authorization` 之前，外键会让「一键清空」直接报错）；
 **`hr_authorization.scope_device_id` 不做数据清洗** —— 悬空 id 在 fail-closed 口径下永远匹配不上（静默失效），但置空等于把「限某设备」放宽成「不限设备」，那是放宽权限。
+
+---
+
+## 0.33.0 其余低危项收敛
+
+> 四类「两份真相 / 死代码」的历史遗留。**端点路径与权限码全部未变**，仅两处出参变化 + 一个新错误码。
+
+### 1. 任务全过程追溯：报告输出节点必须关联真实报告
+
+| 端点 | 变更 |
+| --- | --- |
+| `POST /task/tasks/{tid}/traces` | `nodeCode = 'output_report'` 时 `refNo` **必须**是本任务下未软删的报告号：不存在 / 已软删 / 属于别的任务 / 空号一律 `60025`（报错文案附带「本任务现有报告：…」提示）。其余节点照旧接受自由文本 |
+| `GET /task/tasks/{tid}/traces` | 出参新增 `refId`（报告 id，无关联为 `null`）/ `refStatus`（报告状态，取自 `rpt_report`，无关联为 `""`）/ `refLinked`（bool） |
+| `POST /task/tasks/{tid}/traces`（响应） | 同上（创建即回显） |
+| `GET /task/tasks/{tid}/operation-flow` | 追溯节点新增 `refId` / `refStatus` |
+
+**报告状态以 `rpt_report` 为准**，追溯行只回显 —— `task_trace` 不再是报告状态的第二份真相源。解析口径在 `app/services/report_refs.py`（跨域只读服务，不 commit）。
+
+### 2. 新增错误码
+
+| 码 | 常量 | 含义 |
+| --- | --- | --- |
+| `60025` | `TASK_TRACE_REPORT_NOT_FOUND` | 报告输出节点必须关联本任务下真实存在的报告 |
+
+### 3. 客户方人员备案出参
+
+`GET /crm/partner-staffs` · `GET /crm/partner-staffs/{sid}` 出参**移除 `visitorId`**（`crm_partner_staff.visitor_id` 是全仓无写入的死列，恒为 null）。
+
+### 4. 站内通知
+
+`sys_notify` 的写入口收敛为 `app/common/notify.py::notify()`（新增可选 `create_by`）：7 处直接 `db.add(Notify(...))` 全部改走它（AI 每日摘要 / 审批结果通知 / 邮箱自助注册通知管理员 / 结算单待客户确认 / 审批待办提醒 / OA 催办 / 任务指派）。**接口层无变化**，只是口径（收件人去重 / 剔除操作者 / flush 时机）从此只有一份。
+
+### 5. 任务分组字典
+
+任务类型 → 角色分组的 `TYPE_TO_GROUP` / `GROUP_CN` / `role_group_of` 单一来源移到 `app/services/task_groups.py`（跨域只读服务）；`task/extension.py` 重新导出、`project/service.py` 改为 import。**接口层无变化**。
+
+### 6. 迁移
+
+`nt2b3c4d5e6_drop_partner_staff_visitor_id.py`（**当前 head**，`down_revision = ns2b3c4d5e6`）：inspector 守卫下删 `crm_partner_staff.visitor_id` 列与 `ix_crm_partner_staff_visitor_id` 索引（列已不存在则直接返回，幂等）；`downgrade()` 把列（BigInteger，可空）与索引加回来。
+
+> `approval/registry.py` 里 `settlement` 的 `submit_from` 与 `invoice` 的 `model_path` 经勘察已是修正后的状态，本批次未改动。

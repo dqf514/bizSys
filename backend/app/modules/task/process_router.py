@@ -397,7 +397,7 @@ def list_traces(
     task = _load_task(db, tid)
     ext.assert_task_visible(db, task, user)
     rows = ext.list_traces(db, tid)
-    return {"items": [ext.trace_out(r) for r in rows], "total": len(rows)}
+    return {"items": ext.traces_out(db, rows), "total": len(rows)}
 
 
 @router.post("/tasks/{tid}/traces", status_code=201)
@@ -418,7 +418,7 @@ def create_trace(
         trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
-    return ext.trace_out(row)
+    return ext.traces_out(db, [row])[0]
 
 
 @router.delete("/traces/{tid}")

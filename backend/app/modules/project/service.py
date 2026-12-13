@@ -16,28 +16,9 @@ from sqlalchemy.orm import Session
 from app.modules.project.models import Project, ProjectTask
 from app.modules.task.models import Task
 
-# 任务类型 → 项目任务分组（CSV 18：仿真 / 模型 / 试验 / 委外）
-TYPE_TO_GROUP = {
-    "sim": "sim",
-    "simulation": "sim",
-    "cfd": "sim",
-    "model": "model",
-    "modeling": "model",
-    "test": "test",
-    "windtunnel": "test",
-    "wind_tunnel": "test",
-    "testing": "test",
-    "experiment": "test",
-    "outsource": "outsource",
-    "outsourcing": "outsource",
-}
-
-GROUP_CN = {
-    "sim": "仿真",
-    "model": "模型",
-    "test": "试验",
-    "outsource": "委外",
-}
+# 任务类型 → 项目任务分组（CSV 18：仿真 / 模型 / 试验 / 委外）—— **单一来源**
+# `app/services/task_groups.py`（0.33.0 起不再在这里抄一份，避免与任务域的分组漂移）
+from app.services.task_groups import GROUP_CN, TYPE_TO_GROUP  # noqa: F401
 
 
 def group_of(task_type: str, fallback: str = "") -> str:

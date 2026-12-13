@@ -349,7 +349,17 @@ current: User = Depends(get_current_user)              # 仅登录
 - **B9-C3 派工授权校验新建与编辑共用**：`task/process_router.py::_assert_assignment_auth` 读 `row.ref_id`（不读请求体），引用变更或状态进入 `allocated` / `confirmed` 时重跑 —— 编辑接口此前**完全没有**这道闸门。
 - 候选下拉 `GET /task/assignment-options`（`task:assignment:edit` 或 `task:list` **任一**）/ `GET /hr/authorizations/options/devices`（`hr:authorization:list`）—— **挂在本域自己的权限上**，别让用户为了选台设备去要资产域权限。`options()` 排除已报废（`scrapped`）/ 停用（`disabled`）资源，但 `resolve()` **不过滤状态**（存量引用必须仍能解析）。
 - `hr_authorization.scope_device_id` 写入 / 编辑即校验（`63020`），`scope_device_name` 由台账派生（截断 64）；**存量悬空 id 不做数据清洗** —— 置空等于把「限某设备」放宽成「不限设备」，那是**放宽权限**。
-- 迁移 `ns2b3c4d5e6_assignment_resource_refs.py`（**当前 head**，`down_revision = nr2b3c4d5e6`）：加 4 列 + 索引，按维度 `UPDATE ... JOIN` 只回填**未软删**主数据；`downgrade()` 先删索引再删列。
+- 迁移 `ns2b3c4d5e6_assignment_resource_refs.py`（`down_revision = nr2b3c4d5e6`）：加 4 列 + 索引，按维度 `UPDATE ... JOIN` 只回填**未软删**主数据；`downgrade()` 先删索引再删列。
+
+### 其余低危项收敛（0.33.0）
+
+> 四类「两份真相 / 死代码」的历史遗留：任务分组字典两处拷贝、`sys_notify` 两种写法、客户方人员备案的死列、追溯「报告输出」与 `rpt_report` 的双记录。
+> 另：`approval/registry.py` 里 `settlement` 的 `submit_from` 与 `invoice` 的 `model_path` 经勘察**已是修正后的状态**，本批次未改动。
+
+- **`sys_notify` 唯一写入口 = `app/common/notify.py::notify()`**（新增 `create_by` 参数）：7 处直接 `db.add(Notify(...))` 已全部改走它（AI 每日摘要 / 审批结果通知 / 邮箱自助注册通知管理员 / 结算单待客户确认 / 审批待办提醒 / OA 催办 / 任务指派）。**新增通知不要再 import `admin.models.Notify` 直接写** —— 收件人去重、剔除操作者、flush 时机都在 `notify()` 里（`tests/test_lowrisk_cleanup_033.py` 有源码扫描用例守这条）。
+- **任务类型 → 角色分组单一来源 = `app/services/task_groups.py`**（`TYPE_TO_GROUP` / `GROUP_CN` / `role_group_of`，跨域只读服务）：`task/extension.py` 重新导出（`ext.GROUP_CN` / `ext.role_group_of` 照旧可用），`project/service.py` 改为 import —— **不要在哪个域里再抄一份**，否则任务列表与项目甘特的分组会漂移。
+- **`crm_partner_staff.visitor_id` 死列已删**（模型 / `_staff_out` 的 `visitorId` / 前端类型 / 迁移 `nt2b3c4d5e6_drop_partner_staff_visitor_id.py`）：全仓没有任何一处写入，出参恒为 null；访客预登记关联若要做，得先有真正的写入链路再把列加回来。
+- **追溯「报告输出」节点必须关联本任务下真实存在的报告**（`app/services/report_refs.py` 只读解析 + `60025`）：不存在 / 已软删 / 属于别的任务 / 空号一律拒绝（报错里提示本任务现有报告号）；出参 `refId` / `refStatus` / `refLinked` 回显**报告的权威状态** —— 追溯行不再与 `rpt_report` 各说各话。非报告节点照旧接受自由文本。
 
 ### 企业微信审批移植（E1）
 
@@ -509,7 +519,7 @@ current: User = Depends(get_current_user)              # 仅登录
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `ns2b3c4d5e6_assignment_resource_refs.py`（0.32.0 资源引用；其前是 `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `nt2b3c4d5e6_drop_partner_staff_visitor_id.py`（0.33.0 死列下线；其前是 `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -559,7 +569,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **B11 新表迁移为手写**（`ne2b3c4d5e6_knowledge_recycle.py`），`alembic/env.py` 现已导入知识库/回收站模型。`sys_recycle_bin` 要登记进 `maintenance/service.py::_PURGE_TABLES`；`kb_link_log` 是只追加的合规留痕，登记进 `RETAINED_AUDIT_TABLES`（**不清空**）。
 - **`ListTable` 不透出 `#cell` 具名槽**（B8）：`ListTable` 内部把 `ResponsiveTable` 的 `cell` 槽翻译成**按列名派发**的具名槽（名字 = `col.slot || col.prop`），所以页面里写 `<template #cell="{ row, col }">` 会被**静默忽略**（既不报错也不渲染）。自定义单元格要用**列名槽**：`<template #planNo="{ row }">…</template>`，或给列加 `slot: 'xxx'` 后用 `#xxx`。`#cell` 只有直接用 `ResponsiveTable` 时才有效。
 - **`/counts` 这类静态路径必须注册在 `/{id}` 之前**（B8）：FastAPI 按**声明顺序**匹配，先声明 `/{id}` 会把 `counts` 当路径参数解析 → 422。设备台账 / 巡检 / 隐患 / 作业申请四个列表都踩过这个坑。
-- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `ns2b3c4d5e6_assignment_resource_refs.py`。
+- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `nt2b3c4d5e6_drop_partner_staff_visitor_id.py`。
 - **产能看板读 `ast_equipment` 必须能降级**（B7）：`production/capacity_router.py` 用 SAVEPOINT 包裹查询，表未建时回滚到保存点并按「无台账数据」降级，**不要改成直接抛错** —— 否则设备台账批次没上线时整个看板 500。
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。
@@ -594,6 +604,10 @@ current: User = Depends(get_current_user)              # 仅登录
 - **跨域资源引用不建 DB 外键**（0.32.0）：`ast_equipment` 在 `_PURGE_TABLES` 里排在 `task_assignment` / `hr_authorization` **之前**，加外键会让「一键清空」直接报外键约束错误；存在性由写入时校验保证 —— **不要为了「数据干净」补外键**，也别把历史悬空的 `scope_device_id` 置空（那是放宽权限）。
 - **资源候选端点挂本域权限**（0.32.0）：`GET /task/assignment-options` 与 `GET /hr/authorizations/options/devices` 刻意**不**要求资产域权限，别「顺手」改成 `asset:equipment:list`。
 - **法 / 环 / 测 / 安四维不接受资源 id**（0.32.0）：给了就报 `60024`；这四维没有主数据，前端保留纯文本输入 —— 别为了「统一」给它们也挂选择器。
+- **通知只能走 `common/notify.py::notify()`**（0.33.0）：别在模块里 `db.add(Notify(...))` —— 去重 / 剔除操作者 / `create_by` / flush 时机只有一份口径，`tests/test_lowrisk_cleanup_033.py::test_notify_is_sole_write_entry` 会扫源码拦这种写法。
+- **任务分组字典只认 `app/services/task_groups.py`**（0.33.0）：`task/extension.py` 重新导出、`project/service.py` import；再抄一份就是「任务列表分组 ≠ 项目甘特分组」的开始。
+- **追溯「报告输出」的 `ref_no` 不是自由文本**（0.33.0）：必须是**本任务下**未软删的报告号（否则 `60025`），报告状态以 `rpt_report` 为准、追溯行只回显（`refStatus`）—— 别把 `task_trace` 当成报告状态的第二份真相源。
+- **`crm_partner_staff.visitor_id` 已不存在**（0.33.0）：出参里的 `visitorId` 一并下线，别再往 `PartnerStaff` 上加回这个列（它从来没有写入方）。
 
 ## 合规基线（B9）
 

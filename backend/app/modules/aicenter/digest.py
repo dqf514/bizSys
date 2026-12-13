@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.modules.admin.models import Notify
+from app.common import notify as notify_svc
 from app.modules.approval.models import ApprovalInstance, ApprovalTask
 from app.modules.auth.models import User
 from app.modules.task.models import Task
@@ -133,15 +133,13 @@ def push_digest(db: Session, user: User, summary: str, highlights: list[str]) ->
             channel = "wecom"
         except Exception as exc:  # noqa: BLE001 —— 外部通道失败回落站内
             logger.warning("wecom digest push failed: user=%s err=%s", user.id, exc)
-    db.add(
-        Notify(
-            user_id=user.id,
-            title="AI 每日待办摘要",
-            content=content[:2000],
-            biz_type="daily_digest",
-            link="/workbench",
-            create_by=user.id,
-        )
+    notify_svc.notify(
+        db,
+        [user.id],
+        "AI 每日待办摘要",
+        content[:2000],
+        biz_type="daily_digest",
+        link="/workbench",
+        create_by=user.id,
     )
-    db.flush()
     return {"channel": channel}

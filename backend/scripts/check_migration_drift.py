@@ -241,6 +241,14 @@ class _FakeInspector:
         t = st.tables.get(table) or {}
         return [{"name": c} for c in t.get("cols", {})]
 
+    def get_indexes(self, table: str) -> list[dict]:
+        """0.33 死列下线迁移用 `inspect(bind).get_indexes` 判断索引是否还在。"""
+        st = self._conn._state
+        if st is None:
+            return []
+        t = st.tables.get(table) or {}
+        return [{"name": n} for n in t.get("indexes", {})]
+
 
 _registrars[_FakeConn] = _FakeInspector
 

@@ -259,6 +259,7 @@
     "nodeName": "节点名称",
     "happenAt": "发生时间",
     "refNo": "关联单号",
+    "reportTip": "报告输出节点必须填写本任务下已存在的报告号，报告状态以报告为准",
     "addTrace": "添加追溯节点",
     "deleteTrace": "删除节点",
     "operator": "操作人",

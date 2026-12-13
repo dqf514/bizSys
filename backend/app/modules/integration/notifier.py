@@ -11,8 +11,8 @@ import logging
 
 from sqlalchemy.orm import Session
 
+from app.common import notify as notify_svc
 from app.common.events import ApprovalTodoCreated, subscribe, switch_key
-from app.modules.admin.models import Notify
 from app.modules.auth.models import User
 from app.modules.integration.adapters import ADAPTERS
 from app.modules.settings import service as settings_svc
@@ -48,15 +48,14 @@ def _push_wecom(db: Session, event: ApprovalTodoCreated) -> None:
 def _on_todo_created(event: ApprovalTodoCreated) -> None:
     db: Session = event.db
     try:
-        db.add(
-            Notify(
-                user_id=event.assignee_id,
-                title=f"新审批待办：{event.title}",
-                content=f"节点：{event.node_name}",
-                biz_type=event.biz_type,
-                biz_id=event.biz_id,
-                link="/approval",
-            )
+        notify_svc.notify(
+            db,
+            [event.assignee_id],
+            f"新审批待办：{event.title}",
+            f"节点：{event.node_name}",
+            biz_type=event.biz_type,
+            biz_id=event.biz_id,
+            link="/approval",
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("in-app todo notify failed: %s", exc)

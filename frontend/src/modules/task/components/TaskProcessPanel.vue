@@ -468,7 +468,15 @@ function assignTagType(status: string): 'success' | 'warning' | 'info' | 'danger
           <el-table-column :label="t('task.process.nodeCode')" prop="nodeText" width="120" />
           <el-table-column :label="t('task.process.nodeName')" prop="nodeName" min-width="140" />
           <el-table-column :label="t('task.process.happenAt')" prop="happenAt" width="160" />
-          <el-table-column :label="t('task.process.refNo')" prop="refNo" width="140" />
+          <el-table-column :label="t('task.process.refNo')" prop="refNo" width="180">
+            <template #default="{ row }">
+              <span>{{ row.refNo }}</span>
+              <!-- 报告状态以 rpt_report 为准（0.33.0），追溯行只回显 -->
+              <el-tag v-if="row.refStatus" size="small" effect="light" round class="ref-status">
+                {{ t(`report.status.${row.refStatus}`) }}
+              </el-tag>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('task.process.operator')" prop="operatorName" width="110" />
           <el-table-column :label="t('task.process.remark')" prop="remark" min-width="140" />
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right">
@@ -683,6 +691,9 @@ function assignTagType(status: string): 'success' | 'warning' | 'info' | 'danger
         </el-form-item>
         <el-form-item :label="t('task.process.refNo')">
           <el-input v-model="traceForm.refNo" />
+          <div v-if="traceForm.nodeCode === 'output_report'" class="resource-tip">
+            {{ t('task.process.reportTip') }}
+          </div>
         </el-form-item>
         <el-form-item :label="t('task.process.happenAt')">
           <el-date-picker
@@ -774,5 +785,9 @@ function assignTagType(status: string): 'success' | 'warning' | 'info' | 'danger
   margin-top: var(--bs-space-1);
   font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-muted);
+}
+
+.ref-status {
+  margin-left: var(--bs-space-1);
 }
 </style>

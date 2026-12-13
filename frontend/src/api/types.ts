@@ -353,6 +353,8 @@ export const ERR = {
   TASK_ASSIGNMENT_REF_REQUIRED: 60022,
   TASK_ASSIGNMENT_REF_NOT_FOUND: 60023,
   TASK_ASSIGNMENT_REF_UNSUPPORTED: 60024,
+  // 报告输出节点必须关联本任务下真实存在的报告
+  TASK_TRACE_REPORT_NOT_FOUND: 60025,
 
   /* ---------- 99xxx 生产排程 / 项目 ---------- */
   // 当前排程单据状态不允许该操作
@@ -1146,6 +1148,10 @@ export interface TaskTrace {
   seq: number
   happenAt: string
   refNo: string
+  /** 「报告输出」节点解析到的报告（权威状态来自 rpt_report，0.33.0） */
+  refId?: number | null
+  refStatus?: string
+  refLinked?: boolean
   operatorId: number | null
   operatorName: string
   remark: string
@@ -1165,6 +1171,9 @@ export interface OperationFlowNode {
   actualEnd?: string
   happenAt?: string
   refNo?: string
+  /** 追溯节点「报告输出」解析到的报告（0.33.0） */
+  refId?: number | null
+  refStatus?: string
   operatorName: string
   remark: string
 }
@@ -3311,7 +3320,6 @@ export interface PartnerStaff {
   reviewComment: string
   bizOwnerId: number | null
   bizOwnerName: string
-  visitorId: number | null
   remark: string
   createTime: string
   updateTime: string

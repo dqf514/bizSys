@@ -259,6 +259,7 @@
     "nodeName": "Node Name",
     "happenAt": "Occurred At",
     "refNo": "Reference No.",
+    "reportTip": "The report output node must reference an existing report of this task; the report status is authoritative",
     "addTrace": "Add Trace Node",
     "deleteTrace": "Delete Node",
     "operator": "Operator",

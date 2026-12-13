@@ -20,6 +20,7 @@ import secrets
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.common import notify as notify_svc
 from app.common.audit import record as audit
 from app.core import ratelimit
 from app.core import response as R
@@ -27,7 +28,7 @@ from app.core.config import settings
 from app.core.exceptions import BizException
 from app.core.redis import get_redis
 from app.core.security import hash_password
-from app.modules.admin.models import Notify, Role, UserRole
+from app.modules.admin.models import Role, UserRole
 from app.modules.auth import service as auth_svc
 from app.modules.auth.models import User
 from app.modules.settings import email_login as cfg
@@ -161,17 +162,15 @@ def _notify_admins(db: Session, user: User) -> None:
                 User.status == "enabled",
             )
         ).all()
-        for admin in admins:
-            db.add(
-                Notify(
-                    user_id=admin.id,
-                    title="新账号自助注册，待开通权限",
-                    content=f"{user.name or user.username}（{user.email}）通过邮箱验证码首次登录，请分配部门与角色。",
-                    biz_type="sys_user",
-                    biz_id=user.id,
-                    link="/admin/users",
-                )
-            )
+        notify_svc.notify(
+            db,
+            [a.id for a in admins],
+            "新账号自助注册，待开通权限",
+            f"{user.name or user.username}（{user.email}）通过邮箱验证码首次登录，请分配部门与角色。",
+            biz_type="sys_user",
+            biz_id=user.id,
+            link="/admin/users",
+        )
     except Exception:  # noqa: BLE001 —— 通知失败不影响注册本身
         pass
 

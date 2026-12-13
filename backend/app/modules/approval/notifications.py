@@ -12,7 +12,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.modules.admin.models import Notify
+from app.common import notify as notify_svc
 from app.modules.approval.graph import parse_json
 from app.modules.approval.models import ApprovalInstance, ApprovalNode
 from app.modules.auth.models import User
@@ -50,14 +50,15 @@ def notify_node(
     if node.node_type == "executor" and trigger == "on_enter" and instance.initiator_id > 0:
         notice = config.get("notifyApplicantOnEnter") or config.get("notify_applicant_on_enter") or {}
         if notice.get("enabled"):
-            db.add(Notify(
-                user_id=instance.initiator_id,
-                title=_text(str(notice.get("subject") or "请准备办理材料"), instance, node),
-                content=_text(str(notice.get("body") or "流程已进入办理节点，请及时准备相关材料。"), instance, node),
+            notify_svc.notify(
+                db,
+                [instance.initiator_id],
+                _text(str(notice.get("subject") or "请准备办理材料"), instance, node),
+                _text(str(notice.get("body") or "流程已进入办理节点，请及时准备相关材料。"), instance, node),
                 biz_type=instance.biz_type,
                 biz_id=instance.biz_id,
                 link=f"/oa/my?instance={instance.biz_id}",
-            ))
+            )
     email = config.get("sendEmail") or config.get("send_email") or {}
     if not email.get("enabled") or (email.get("trigger") or "on_enter") != trigger:
         return

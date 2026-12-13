@@ -140,7 +140,4 @@ class PartnerStaff(BaseModel):
     notify_visitor_admin: Mapped[int] = mapped_column(
         Integer, default=1, comment="是否抄送访客管理人员并勾选访客系统权限"
     )
-    visitor_id: Mapped[int | None] = mapped_column(
-        BigInteger, nullable=True, index=True, comment="访客档案 id（B3 预登记）"
-    )
     remark: Mapped[str] = mapped_column(String(500), default="")

@@ -7,6 +7,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.common import notify as notify_svc
 from app.common.events import (
     ApprovalCompleted,
     ApprovalRejected,
@@ -17,7 +18,7 @@ from app.common.events import (
 )
 from app.core import response as R
 from app.core.exceptions import BizException
-from app.modules.admin.models import DictItem, Notify
+from app.modules.admin.models import DictItem
 from app.modules.auth.models import User
 from app.modules.task.models import Task, TaskItem, TaskSample, TaskSampleFlow
 from app.services import prompts
@@ -219,15 +220,14 @@ def register_flow_handlers() -> None:
 
 
 def _add_notify(db: Session, user_id: int, title: str, task: Task) -> None:
-    db.add(
-        Notify(
-            user_id=user_id,
-            title=title,
-            content=f"{task.task_name}（{task.customer_name}）",
-            biz_type="task",
-            biz_id=task.id,
-            link=f"/task/tasks?id={task.id}",
-        )
+    notify_svc.notify(
+        db,
+        [user_id],
+        title,
+        f"{task.task_name}（{task.customer_name}）",
+        biz_type="task",
+        biz_id=task.id,
+        link=f"/task/tasks?id={task.id}",
     )
 
 

@@ -95,7 +95,6 @@ def _staff_out(s: PartnerStaff, staff_type_labels: dict | None = None) -> dict:
         "reviewComment": s.review_comment or "",
         "bizOwnerId": s.biz_owner_id,
         "bizOwnerName": s.biz_owner_name,
-        "visitorId": s.visitor_id,
         "remark": s.remark or "",
         "createTime": _t(s.create_time),
         "updateTime": _t(s.update_time),

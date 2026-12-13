@@ -409,6 +409,9 @@ _ensure_columns(
 # 老测试库残留的 NOT NULL 列会让种子插入报 1364，必须显式删掉。
 _drop_columns("ai_knowledge", ["attachment_path", "attachment_name"])
 
+# 0.33.0 客户方人员备案的死列（全仓无任何写入）：模型已删，残留测试库要同步删列
+_drop_columns("crm_partner_staff", ["visitor_id"])
+
 from app.seeds import init_data as seed  # noqa: E402
 
 _seed_session = SessionLocal()

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.common import notify as notify_svc
 from app.common.audit import record as audit
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
@@ -17,7 +18,6 @@ from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.core.upload import max_upload_bytes, read_upload_limited
-from app.modules.admin.models import Notify
 from app.modules.approval import registry
 from app.modules.approval import service as approval_svc
 from app.modules.auth.models import User
@@ -586,18 +586,17 @@ def send_settlement_confirm(
             create_by=current.id,
         )
     )
-    db.add(
-        Notify(
-            user_id=receiver.id,
-            title=f"结算单待客户确认 {s.settlement_no}",
-            content=(
-                f"请与客户核对结算单 {s.settlement_no}（{s.customer_name}，金额 {s.amount} 元），"
-                f"并在结算单详情回填确认结果。{f'备注：{body.note}' if body.note else ''}"
-            ),
-            biz_type="settlement",
-            biz_id=s.id,
-            link="/finance/settlements",
-        )
+    notify_svc.notify(
+        db,
+        [receiver.id],
+        f"结算单待客户确认 {s.settlement_no}",
+        (
+            f"请与客户核对结算单 {s.settlement_no}（{s.customer_name}，金额 {s.amount} 元），"
+            f"并在结算单详情回填确认结果。{f'备注：{body.note}' if body.note else ''}"
+        ),
+        biz_type="settlement",
+        biz_id=s.id,
+        link="/finance/settlements",
     )
     s.confirm_status = "pending"
     s.update_time = datetime.now()

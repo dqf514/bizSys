@@ -1927,7 +1927,7 @@ def restart(db: Session, inst_id: int, seq: int, operator: User, comment: str = 
 
 def urge(db: Session, inst_id: int, operator: User, comment: str = "") -> dict:
     """催办：给当前全部待办审批人各写一条站内通知（sys_notify），不改变流程状态。"""
-    from app.modules.admin.models import Notify
+    from app.common import notify as notify_svc
 
     inst = _oa_by_id(db, inst_id)
     flow = _flow_of(db, inst)
@@ -1944,19 +1944,17 @@ def urge(db: Session, inst_id: int, operator: User, comment: str = "") -> dict:
         raise BizException(R.APPROVAL_NO_TODO, "当前无待办审批人")
     title = f"催办：{inst.display_no} {inst.form_name}"
     content = comment.strip() or f"单据已滞留，请尽快处理（当前节点：{tasks[0].node_name or '审批'}）。"
-    for t in tasks:
-        db.add(
-            Notify(
-                user_id=t.assignee_id,
-                title=title,
-                content=content[:500],
-                biz_type="oa",
-                biz_id=inst.id,
-                link="/approval",
-            )
-        )
-    db.flush()
-    return {"instanceId": flow.id, "urged": len(tasks)}
+    # 同一审批人在多个待办上只写一条（notify() 统一去重），`urged` 报**实际写入条数**
+    urged = notify_svc.notify(
+        db,
+        [t.assignee_id for t in tasks],
+        title,
+        content[:500],
+        biz_type="oa",
+        biz_id=inst.id,
+        link="/approval",
+    )
+    return {"instanceId": flow.id, "urged": urged}
 
 
 def _visible_instance_ids(db: Session, user: User, flow_ids: list[int]) -> set[int]:

@@ -20,30 +20,11 @@ from app.core.exceptions import BizException
 from app.modules.admin.models import DictItem, Role, UserRole
 from app.modules.auth.models import User
 from app.modules.task.models import MASTER_DIMENSIONS, Task, TaskAssignment, TaskProcess, TaskTrace
-from app.services import resource_refs
+from app.services import report_refs, resource_refs
 
-# 任务类型 → 角色分组
-TYPE_TO_GROUP = {
-    "sim": "sim",
-    "simulation": "sim",
-    "cfd": "sim",
-    "model": "model",
-    "modeling": "model",
-    "test": "test",
-    "windtunnel": "test",
-    "wind_tunnel": "test",
-    "testing": "test",
-    "experiment": "test",
-    "outsource": "outsource",
-    "outsourcing": "outsource",
-}
-
-GROUP_CN = {
-    "sim": "仿真",
-    "model": "模型",
-    "test": "试验",
-    "outsource": "委外",
-}
+# 任务类型 → 角色分组：**单一来源在 `app/services/task_groups.py`**（0.33.0 起，
+# 项目域不再自己抄一份）。这里重新导出，`ext.GROUP_CN` / `ext.role_group_of` 照旧可用。
+from app.services.task_groups import GROUP_CN, TYPE_TO_GROUP, role_group_of  # noqa: F401
 
 PROCESS_STATUS_CN = {
     "pending": "待开始",
@@ -83,12 +64,6 @@ TRACE_NODE_CN = {
 def _text(mapping: dict[str, str], value: str | None) -> str:
     key = value or ""
     return mapping.get(key, key)
-
-
-def role_group_of(task_type: str) -> str:
-    """任务类型 → 角色分组（未登记的类型按类型本身归组）。"""
-    key = (task_type or "").strip().lower()
-    return TYPE_TO_GROUP.get(key, key)
 
 
 def resolve_owner(db: Session, task_type: str, dept_id: int | None) -> tuple[int | None, str]:
@@ -328,13 +303,26 @@ def list_traces(db: Session, task_id: int) -> list[TaskTrace]:
 def add_trace(db: Session, task: Task, body, user: User) -> TaskTrace:
     rows = list_traces(db, task.id)
     seq = body.seq or (max((r.seq for r in rows), default=0) + 1)
+    ref_no = (body.ref_no or "").strip()
+    if body.node_code == "output_report":
+        # 0.33.0：「报告输出」不能是一段自由文本 —— 必须指向本任务下真实存在的报告，
+        # 否则 task_trace 与 rpt_report 就是两份各说各话的记录（追溯里写着已输出，
+        # 报告其实不存在 / 已删除 / 属于别的任务）。
+        ref = report_refs.resolve(db, ref_no)
+        if ref is None:
+            candidates = report_refs.task_report_numbers(db, task.id)
+            hint = f"（本任务现有报告：{'、'.join(candidates)}）" if candidates else "（本任务暂无报告）"
+            raise BizException(R.TASK_TRACE_REPORT_NOT_FOUND, f"报告号「{ref_no or '空'}」不存在或已删除{hint}")
+        if ref.task_id != task.id:
+            raise BizException(R.TASK_TRACE_REPORT_NOT_FOUND, f"报告「{ref_no}」不属于任务 {task.task_no}")
+        ref_no = ref.report_no
     row = TaskTrace(
         task_id=task.id,
         node_code=body.node_code,
         node_name=body.node_name or TRACE_NODE_CN.get(body.node_code, body.node_code),
         seq=seq,
         happen_at=body.happen_at or datetime.now(),
-        ref_no=body.ref_no,
+        ref_no=ref_no,
         operator_id=user.id,
         operator_name=user.name or "",
         remark=body.remark,
@@ -351,6 +339,7 @@ def operation_flow(db: Session, task: Task) -> dict:
     """
     processes = list_processes(db, task.id)
     traces = list_traces(db, task.id)
+    refs = _report_refs_of(db, traces)
     nodes: list[dict] = []
     for p in processes:
         nodes.append(
@@ -370,6 +359,7 @@ def operation_flow(db: Session, task: Task) -> dict:
             }
         )
     for t in traces:
+        ref = refs.get(t.ref_no) if t.node_code == "output_report" else None
         nodes.append(
             {
                 "type": "trace",
@@ -380,6 +370,8 @@ def operation_flow(db: Session, task: Task) -> dict:
                 "seq": t.seq,
                 "happenAt": t.happen_at.strftime("%Y-%m-%d %H:%M") if t.happen_at else "",
                 "refNo": t.ref_no,
+                "refId": ref.id if ref else None,
+                "refStatus": ref.status if ref else "",
                 "operatorName": t.operator_name,
                 "remark": t.remark,
             }
@@ -443,7 +435,14 @@ def assignment_out(a: TaskAssignment) -> dict:
     }
 
 
-def trace_out(t: TaskTrace) -> dict:
+def _report_refs_of(db: Session, rows: list[TaskTrace]) -> dict:
+    """一次查完这批追溯行里「报告输出」节点指向的报告（避免 N+1）。"""
+    nos = [r.ref_no for r in rows if r.node_code == "output_report" and r.ref_no]
+    return report_refs.resolve_many(db, nos)
+
+
+def trace_out(t: TaskTrace, ref=None) -> dict:
+    """追溯节点出参；`ref` 为「报告输出」节点解析到的报告（权威状态来自 `rpt_report`）。"""
     return {
         "id": t.id,
         "taskId": t.task_id,
@@ -453,10 +452,19 @@ def trace_out(t: TaskTrace) -> dict:
         "seq": t.seq,
         "happenAt": t.happen_at.strftime("%Y-%m-%d %H:%M:%S") if t.happen_at else "",
         "refNo": t.ref_no,
+        "refId": ref.id if ref else None,
+        "refStatus": ref.status if ref else "",
+        "refLinked": ref is not None,
         "operatorId": t.operator_id,
         "operatorName": t.operator_name,
         "remark": t.remark,
     }
+
+
+def traces_out(db: Session, rows: list[TaskTrace]) -> list[dict]:
+    """列表出参（批量解析报告引用）。"""
+    refs = _report_refs_of(db, rows)
+    return [trace_out(r, refs.get(r.ref_no) if r.node_code == "output_report" else None) for r in rows]
 
 
 def today() -> date:

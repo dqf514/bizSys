@@ -8,6 +8,35 @@
 
 ---
 
+## [0.33.0] - 2026-12-13
+
+> 收敛批次第 6 步（其余低危项）：四类「两份真相 / 死代码」的历史遗留 —— 任务分组字典在任务域与项目域**各抄一份**、`sys_notify` 有 7 处**绕过统一入口**直接 `db.add(Notify(...))`、`crm_partner_staff.visitor_id` 是一个**全仓无写入**的死列、追溯的「报告输出」节点只存一段**自由文本**（与 `rpt_report` 各说各话）。另：流程注册表里 `settlement` 的 `submit_from` 与 `invoice` 的 `model_path` 经勘察**已是修正后的状态**，本批次无需改动。
+
+### Added
+
+- **`app/services/task_groups.py`（跨域只读服务）**：任务类型 → 角色分组的 `TYPE_TO_GROUP` / `GROUP_CN` / `role_group_of` **单一来源**；任务域 `task/extension.py` 重新导出（`ext.GROUP_CN` / `ext.role_group_of` 照旧可用），项目域 `project/service.py` 改为 import。
+- **`app/services/report_refs.py`（跨域只读服务）**：按报告号解析 `rpt_report`（只认未软删），`resolve()` / `resolve_many()` / `task_report_numbers()`；任务域据此在写入时校验、出参时回显报告的**权威状态**。与 `resource_refs.py` / `sample_movements.py` 同规格：只读、不 commit。
+- 新错误码 `60025`（`TASK_TRACE_REPORT_NOT_FOUND`）：「报告输出」节点必须关联本任务下真实存在的报告，双侧登记（`app/core/response.py` + `frontend/src/api/types.ts`）。
+- 手写迁移 `nt2b3c4d5e6_drop_partner_staff_visitor_id.py`（**当前 head**，`down_revision = ns2b3c4d5e6`）：inspector 守卫下删 `crm_partner_staff.visitor_id` 列与索引；`downgrade()` 把列与索引加回来（列可空，存量数据不需要回填）。已在 scratch 库验证 upgrade / downgrade 与两侧幂等。
+- 新增测试 `backend/tests/test_lowrisk_cleanup_033.py`（6 例：分组字典单一来源 / `sys_notify` 唯一写入口源码扫描 + 去重与剔除操作者 / 死列三处下线 / 追溯报告校验四种拒绝 + 权威状态回显 / 非报告节点仍接受自由文本）。
+
+### Changed
+
+- **`sys_notify` 收敛为唯一写入口**：`app/common/notify.py::notify()` 新增 `create_by` 参数，7 处直接 `db.add(Notify(...))` 全部改走它 —— AI 每日摘要（`aicenter/digest.py`）、审批结果通知（`approval/notifications.py`）、邮箱自助注册通知管理员（`auth/email_login.py`）、结算单待客户确认（`finance/router.py`）、审批待办提醒（`integration/notifier.py`）、OA 催办（`oa/service.py`）、任务指派通知（`task/service.py`）。口径（收件人去重 / 剔除操作者 / flush 时机）从此只有一份。
+- 追溯出参新增 `refId` / `refStatus` / `refLinked`（列表、创建响应、操作流程图三处一致）：报告状态以 `rpt_report` 为准，追溯行只回显。前端追溯列表在单号旁显示报告状态标签，填报弹窗在选中「报告输出」时提示必须填本任务下已存在的报告号。
+
+### Removed
+
+- `crm_partner_staff.visitor_id` 死列（模型、`_staff_out` 的 `visitorId`、前端 `PartnerStaff` 类型、迁移）：该列注释写「访客档案 id（B3 预登记）」，但登记、审核与访客域都**没有任何一处写入**，出参恒为 null，列表里还挂着一个永远为空的索引。
+
+### Fixed
+
+- 追溯「报告输出」节点此前只存自由文本 `ref_no`，既不校验报告是否存在、也不校验是否属于本任务 —— `task_trace` 与 `rpt_report` 是两份可以各说各话的记录（追溯里写着「报告已输出」，报告其实不存在 / 已删除 / 属于别的任务）；现写入时校验（不存在 / 已软删 / 属于别的任务 / 空号一律 `60025`，报错里提示本任务现有报告号），出参回显报告权威状态。
+- 任务分组字典此前在 `task/extension.py` 与 `project/service.py` 各有一份拷贝，改一处忘另一处就会让「任务列表的分组」与「项目甘特的分组」漂移；现单一来源（回归用例断言两侧是同一对象）。
+- 迁移漂移检测脚本的 fake 检查器补 `get_indexes`（`scripts/check_migration_drift.py::_FakeInspector`）：本批次的死列下线迁移用 `inspect(bind).get_indexes` 做幂等守卫，fake 没这个方法会让「迁移链全量重放」直接报错 —— 漂移检测等于静默漏查。
+
+---
+
 ## [0.32.1] - 2026-12-13
 
 > 基于 0.32.0 收敛批次之后：测试债清零（186 failed → 0）+ 四处产品缺陷修复；上游 CI 的 Ruff 步骤恢复通过。
@@ -21,6 +50,8 @@
 - **测试套件**：186 failed / 574 passed → **776 passed / 0 failed**。覆盖弱口令表、AI mock 签名、流程直通口径、分页/过滤参数格式、P1-12/P1-32①/P1-35/P1-46② 等上游新安全语义对齐、测试库 Redis/备份目录隔离、admin 改密测试恢复口令等。
 - **Ruff 13 处存量违规清零**（`ruff check app tests` 全绿）——上游 CI 自 `d94dca6` 起死于该步骤，pytest / alembic 已 8 天未跑。
 - **CSP 拦掉了 anti-FOUC 主题脚本**：nginx `script-src 'self'` 与注释声明的口径不符（注释说用 unsafe-inline、实现没加），index.html 的主题/密度/强调色恢复内联脚本被拦 → 暗色主题刷新闪白。按 sha256 精确放行该脚本，不引入 `unsafe-inline`。
+
+---
 
 ## [0.32.0] - 2026-12-13
 

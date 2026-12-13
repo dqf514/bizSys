@@ -58,8 +58,14 @@ def notify(
     biz_id: int | None = None,
     link: str = "",
     exclude_user_id: int | None = None,
+    create_by: int | None = None,
 ) -> int:
-    """写站内通知，返回实际写入条数（去重并剔除操作者本人）。"""
+    """写站内通知，返回实际写入条数（去重并剔除操作者本人）。
+
+    **全站唯一的 `sys_notify` 写入口**（0.33.0）：此前有 7 处直接 `db.add(Notify(...))`
+    绕过这里，口径（去重 / 剔除操作者 / flush 时机）各写各的。新增通知一律走本函数，
+    不要在模块里再 import `admin.models.Notify`。
+    """
     targets = [u for u in dict.fromkeys(user_ids) if u and u != exclude_user_id]
     for uid in targets:
         db.add(
@@ -70,6 +76,7 @@ def notify(
                 biz_type=biz_type,
                 biz_id=biz_id,
                 link=link,
+                create_by=create_by,
             )
         )
     db.flush()
