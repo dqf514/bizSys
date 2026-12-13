@@ -43,7 +43,12 @@ def _board(client, headers, **params):
 
 
 def _mk_customer(db, name=None):
-    c = Customer(name=name or f"营收客户_{UUID}_{uuid.uuid4().hex[:4]}", level="A")
+    # 0.29.0：`Customer` 早已没有 `level` 列（评级是 `grade`），且 `customer_no` 非空 —— 补齐后用例才能跑
+    c = Customer(
+        customer_no=f"CC{UUID}{uuid.uuid4().hex[:6]}",
+        name=name or f"营收客户_{UUID}_{uuid.uuid4().hex[:4]}",
+        grade="A",
+    )
     db.add(c)
     db.commit()
     db.refresh(c)

@@ -176,12 +176,13 @@ current: User = Depends(get_current_user)              # 仅登录
 - **排程行 ↔ 台账匹配优先级：编号 > 名称 > id**（`resource_code`=equipment_no → `resource_name`=name → `resource_id`）；给了编号却查不到台账 → 按「未登记设备」处理，**不按 id 猜**。
 - **降级**：`ast_equipment` 表未建 / 查询失败时按「无台账数据」降级（SAVEPOINT 包裹查询，回滚到保存点，接口不 500）。
 
-**B7 营收分析看板**（`app/modules/sales/revenue_router.py`，prefix `/sales`，变量名 `revenue_router`，**不建表**）：
+**B7 营收分析看板**（0.29.0 起指标服务在 finance 域：`app/modules/finance/metrics.py`（取数 / 状态白名单 / 归期规则 / 三口径汇总）+ `app/modules/finance/revenue_router.py`（HTTP 适配，prefix `/sales`，变量名 `revenue_router`，**不建表**）；URL `/api/v1/sales/revenue/*` 与权限码 `sales:revenue:view` 不变）：
 
 - **三口径不可相加**：合同额（`ctr_contract` 且 `status='approved'`，归期 `coalesce(start_date, date(create_time))` —— 合同表**无** `sign_date` 列）/ 结算额（`fin_settlement` 且客户已确认或已开票收付款，归期 `date(create_time)` —— 结算单**无**日期列）/ 回款额（`fin_payment` 且 `status='confirmed'`，归期 `paid_at`）。
 - **业务线 `biz_block` 只存在于 `task_task`**；合同 → 其任务 `biz_block` 去重集合（多值 = `multi`，无值 = `unknown`），结算单沿合同或自身任务，回款沿结算单 —— 保证同一笔业务三个口径落同一个桶。
 - 字典 `biz_block` 真实取值：`consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`（**不是** `wind_tunnel` / `machining`）。
 - 口径说明由服务端下发（`caliber` / `caliberEn`），**前端不写死口径文案**。
+- **状态白名单与归期规则只有一份**（`finance/metrics.py`）：`SIGNED_CONTRACT_STATUSES` / `EFFECTIVE_SETTLEMENT_STATUSES` / `CONFIRMED_SETTLEMENT_STATUSES` / `CONFIRMED_PAYMENT_STATUSES`，归期表达式 `contract_sign_date_expr()` / `settlement_date_expr()` / `payment_date_expr()` 及其列常量 `CONTRACT_PERIOD_COLS` / `SETTLEMENT_PERIOD_COLS` / `PAYMENT_PERIOD_COLS`。合同 / 结算 / 回款**列表的 `range[...]` 归期过滤与「已确认回款」判定复用同一套常量**（合同财务汇总、结算详情 `paidAmount`、回款核销 `flow_handlers.confirmed_paid_total`）—— **别再在别的域里另抄一份状态白名单**。
 
 ### 安全巡检与作业申请（B8）
 

@@ -21,7 +21,7 @@ from app.modules.admin.models import Notify
 from app.modules.approval import registry
 from app.modules.approval import service as approval_svc
 from app.modules.auth.models import User
-from app.modules.finance import flow_handlers
+from app.modules.finance import flow_handlers, metrics
 from app.modules.finance import schemas as S
 from app.modules.finance import service as svc
 from app.modules.finance.models import (
@@ -270,7 +270,8 @@ def _settlement_filtered(db: Session, request: Request, page: PageParams):
         page,
         search_cols=["settlement_no", "task_no", "customer_name", "contract_no"],
         filter_cols={"status", "task_id", "contract_id", "customer_id", "confirm_status"},
-        range_cols={"create_time"},
+        # 0.29.0：归期列与营收看板共用同一套常量（结算归期 = date(create_time)）
+        range_cols=set(metrics.SETTLEMENT_PERIOD_COLS),
         sort_cols={
             "update_time", "create_time", "id", "settlement_no", "amount", "invoiceable_amount",
             "task_no", "contract_no", "customer_name", "status", "confirm_status",
@@ -538,7 +539,9 @@ def get_settlement(
     data["invoices"] = [_invoice_out(i, s, users) for i in invoices]
     data["payments"] = [_payment_out(p, s, users) for p in payments]
     # 已到账金额只认复核通过的回款（未复核的登记不计入应收核销）
-    data["paidAmount"] = _money(sum((p.amount for p in payments if p.status == "confirmed"), Decimal(0)))
+    data["paidAmount"] = _money(
+        sum((p.amount for p in payments if p.status in metrics.CONFIRMED_PAYMENT_STATUSES), Decimal(0))
+    )
     data["timeline"] = approval_svc.timeline(db, "invoice", sid)["records"]
     records = db.scalars(
         select(SettlementConfirmRecord)
@@ -889,7 +892,8 @@ def _payment_filtered(db: Session, request: Request, page: PageParams):
         page,
         search_cols=["payment_no", "payer_name", "payer_account"],
         filter_cols={"pay_type", "settlement_id", "status"},
-        range_cols={"paid_at", "create_time"},
+        # 0.29.0：归期列与营收看板共用同一套常量（回款归期 = paid_at）
+        range_cols=set(metrics.PAYMENT_PERIOD_COLS) | {"create_time"},
         sort_cols={"update_time", "create_time", "id", "payment_no", "amount", "paid_at", "pay_type", "payer_name"},
         extra_where=_rel_filters(Payment, request.query_params),
     )

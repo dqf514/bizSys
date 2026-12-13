@@ -19,6 +19,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.modules.finance import metrics
 from app.modules.finance.models import Payment, Settlement
 
 
@@ -28,7 +29,7 @@ def confirmed_paid_total(db: Session, settlement_id: int) -> Decimal:
         select(func.coalesce(func.sum(Payment.amount), 0)).where(
             Payment.settlement_id == settlement_id,
             Payment.deleted == 0,
-            Payment.status == "confirmed",
+            Payment.status.in_(metrics.CONFIRMED_PAYMENT_STATUSES),
         )
     )
     return Decimal(str(total or 0))

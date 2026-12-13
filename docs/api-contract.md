@@ -2150,10 +2150,19 @@ knowledge/ShareAccess
 
 ## B7 营收分析看板（CSV 第 3 项）
 
-后端 `app/modules/sales/revenue_router.py`（独立 router，变量名 `revenue_router`，
+后端 `app/modules/finance/revenue_router.py`（独立 router，变量名 `revenue_router`，
 在 `main.py` 以 `app.include_router(revenue_router, prefix="/api/v1")` 挂载，与 `sales/router.py`
 同前缀 `/sales`）；前端 `src/modules/sales/pages/RevenueBoard.vue`
 （componentKey `sales/RevenueBoard`，菜单 `menu.revenue`，权限 `sales:revenue:view`）。
+
+> **0.29.0 指标服务下沉**：取数 / 状态白名单 / 归期规则 / 三口径汇总全部在
+> `app/modules/finance/metrics.py`（router 只做参数解析、鉴权、导出与审计，不再自己读
+> finance / contract / task 表）。**URL、权限码与出参不变**。状态白名单
+> （`SIGNED_CONTRACT_STATUSES` / `EFFECTIVE_SETTLEMENT_STATUSES` /
+> `CONFIRMED_SETTLEMENT_STATUSES` / `CONFIRMED_PAYMENT_STATUSES`）与归期列常量
+> （`CONTRACT_PERIOD_COLS` = `start_date` + `create_time`、`SETTLEMENT_PERIOD_COLS` = `create_time`、
+> `PAYMENT_PERIOD_COLS` = `paid_at`）供合同 / 结算 / 回款列表的 `range[...]` 过滤与
+> 「已确认回款」判定复用。
 
 **本看板不建表**，全部金额从既有业务表实时汇总：`ctr_contract` / `fin_settlement` / `fin_payment` /
 `task_task` / `sys_dict_item`（`biz_block` 字典）。

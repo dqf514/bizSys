@@ -8,6 +8,21 @@
 
 ---
 
+## [0.29.0] - 2026-12-13
+
+> 收敛批次第 3 步（营收看板归属）：营收指标服务从 sales 域下沉到 finance 域，状态白名单与归期规则收敛为单一常量并供列表复用。
+
+### Added
+
+- **营收指标服务 `app/modules/finance/metrics.py`**：`build_board()` / `resolve_range()` 与三口径口径说明（`CALIBER` / `CALIBER_EN`）成为**唯一**口径源；状态白名单 `SIGNED_CONTRACT_STATUSES` / `EFFECTIVE_SETTLEMENT_STATUSES` / `CONFIRMED_SETTLEMENT_STATUSES` / `CONFIRMED_PAYMENT_STATUSES`，归期表达式 `contract_sign_date_expr()` / `settlement_date_expr()` / `payment_date_expr()` 与列常量 `CONTRACT_PERIOD_COLS` / `SETTLEMENT_PERIOD_COLS` / `PAYMENT_PERIOD_COLS` 全部只此一份。
+- 合同 / 结算 / 回款列表的 `range[...]` 归期过滤改用上述列常量；合同下拉（仅已通过合同）、合同财务汇总 `paidTotal`、结算详情 `paidAmount`、回款核销 `flow_handlers.confirmed_paid_total` 统一复用同一套状态白名单。
+- 新增测试 `backend/tests/test_revenue_metrics.py`（单一口径源 / 列表归期过滤 / 财务汇总与看板同口径 / 结算详情 `paidAmount`）。
+
+### Changed
+
+- 营收看板路由移到 `app/modules/finance/revenue_router.py`（prefix `/sales`，变量名 `revenue_router`），只保留参数解析、鉴权、导出与审计，**不再自己读 finance / contract / task 表**；`app/modules/sales/revenue_router.py` 删除。**URL `/api/v1/sales/revenue/*`、权限码 `sales:revenue:view` 与出参全部不变**，前端无需改动。
+- 修复 `tests/test_b7_revenue_http.py` 的建数助手（`Customer` 已无 `level` 列、`customer_no` 非空）—— 该文件此前 13 个用例全部因模型漂移报错，等于零覆盖，现已恢复。
+
 ## [0.28.0] - 2026-12-13
 
 > 收敛批次第 3 步（结算金额口径）：结算金额不再纯人工录入，由「合同可开票余额」推导，人工偏差进调整留痕；合同补报价单反向链。

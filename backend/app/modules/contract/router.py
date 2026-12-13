@@ -26,6 +26,7 @@ from app.modules.auth.models import User
 from app.modules.contract import schemas as S
 from app.modules.contract import service as svc
 from app.modules.contract.models import Contract, ContractAttachment
+from app.modules.finance import metrics
 from app.modules.finance.models import Invoice, Payment, Settlement
 from app.services.excel import export_xlsx_styled, now_filename
 from app.services.numbering import next_no
@@ -155,7 +156,8 @@ def _filtered(db: Session, request: Request, page: PageParams):
         page,
         search_cols=["name", "contract_no", "customer_name"],
         filter_cols={"status", "customer_id", "contract_type"},
-        range_cols={"start_date", "end_date", "create_time"},
+        # 0.29.0：归期列与营收看板共用同一套常量（合同归期 = start_date，回落 create_time）
+        range_cols=set(metrics.CONTRACT_PERIOD_COLS) | {"end_date"},
         sort_cols={
             "update_time", "create_time", "id", "contract_no", "amount", "name",
             "customer_name", "status", "start_date", "end_date", "contract_type",
@@ -199,7 +201,7 @@ def contract_options(
     db: Session = Depends(get_db),
 ):
     """仅已通过合同（建任务时用）。"""
-    stmt = select(Contract).where(Contract.deleted == 0, Contract.status == "approved")
+    stmt = select(Contract).where(Contract.deleted == 0, Contract.status.in_(metrics.SIGNED_CONTRACT_STATUSES))
     if q.strip():
         like = f"%{q.strip()}%"
         from sqlalchemy import or_
@@ -233,7 +235,7 @@ def framework_contract_options(
     """
     stmt = select(Contract).where(
         Contract.deleted == 0,
-        Contract.status == "approved",
+        Contract.status.in_(metrics.SIGNED_CONTRACT_STATUSES),
         Contract.contract_type == "framework",
         Contract.contract_no.is_not(None),
     )
@@ -297,7 +299,7 @@ def contract_finance_summary(
         select(func.count(), func.coalesce(func.sum(Payment.amount), 0)).where(
             Payment.settlement_id.in_(settlement_sub),
             Payment.deleted == 0,
-            Payment.status == "confirmed",
+            Payment.status.in_(metrics.CONFIRMED_PAYMENT_STATUSES),
         )
     ).one()
     return {

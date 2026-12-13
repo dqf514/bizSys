@@ -1,7 +1,17 @@
-"""营收分析看板路由 /api/v1/sales/revenue（B7 · CSV 第 3 项）。
+"""营收指标服务（finance 域 · B7 · 0.29.0 下沉）。
 
 按 **业务线 / 客户 / 合同 / 期间** 四个维度做营收分析，并给出三口径说明。
-业务规则集中在本文件（与前端 `src/modules/sales/pages/RevenueBoard.vue` 同一份口径）。
+0.29.0 起本模块是**唯一**的营收口径持有者（原 `app/modules/sales/revenue_router.py`
+自带一份状态白名单与归期规则，sales 域直接读 finance / contract / task 表）：
+
+- 状态白名单：`SIGNED_CONTRACT_STATUSES` / `EFFECTIVE_SETTLEMENT_STATUSES` /
+  `CONFIRMED_SETTLEMENT_STATUSES` / `CONFIRMED_PAYMENT_STATUSES`；
+- 归期规则：`contract_sign_date_expr()` / `settlement_date_expr()` / `payment_date_expr()`
+  及其列常量 `CONTRACT_PERIOD_COLS` / `SETTLEMENT_PERIOD_COLS` / `PAYMENT_PERIOD_COLS`
+  —— **合同 / 结算 / 回款列表的 `range[...]` 过滤复用同一套常量**。
+
+HTTP 适配（参数解析 / 鉴权 / 导出 / 审计）在 `app/modules/finance/revenue_router.py`，
+URL（`/api/v1/sales/revenue/*`）、权限码（`sales:revenue:view`）与出参全部保持不变。
 
 ================ 口径定义（写死，前后端同一份） ================
 
@@ -54,41 +64,36 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.common.audit import record as audit
 from app.core import response as R
-from app.core.db import get_db
-from app.core.deps import require_perm
 from app.core.exceptions import BizException
-from app.core.route import EnvelopeRoute
-from app.modules.auth.models import User
 from app.modules.contract.models import Contract
 from app.modules.finance.models import Payment, Settlement
 from app.modules.task.models import Task
-from app.services.excel import export_xlsx_styled, now_filename
-
-router = APIRouter(prefix="/sales", tags=["sales"], route_class=EnvelopeRoute)
 
 # ---------------- 状态口径 ----------------
 
 #: 计入合同额的状态（已审批通过 = 已签订）
-CONTRACT_STATUS_IN = ("approved",)
+SIGNED_CONTRACT_STATUSES = ("approved",)
 #: 计入结算额的状态（排除审批中 / 已驳回）
-SETTLEMENT_STATUS_IN = ("pending", "invoicing", "invoiced", "paid")
+EFFECTIVE_SETTLEMENT_STATUSES = ("pending", "invoicing", "invoiced", "paid")
 #: 客户已确认的结算单状态（进入开票环节必然已确认客户）
-SETTLEMENT_CONFIRMED_STATUS_IN = ("invoicing", "invoiced", "paid")
+CONFIRMED_SETTLEMENT_STATUSES = ("invoicing", "invoiced", "paid")
 #: 计入回款额的状态（已确认到账；排除待复核 / 复核中 / 已驳回）
-PAYMENT_STATUS_IN = ("confirmed",)
+CONFIRMED_PAYMENT_STATUSES = ("confirmed",)
+
+#: 归期列 —— 列表 `range[...]` 过滤与看板共用同一套口径（列表只按列过滤，不做 coalesce）
+CONTRACT_PERIOD_COLS = ("start_date", "create_time")
+SETTLEMENT_PERIOD_COLS = ("create_time",)
+PAYMENT_PERIOD_COLS = ("paid_at",)
 
 #: 业务线兜底桶（合同下无任务 / 无任何业务线信息）
 BIZ_UNKNOWN = "unknown"
 #: 业务线混合桶（同一合同下任务跨多个业务线）
 BIZ_MULTI = "multi"
 
-PERM = "sales:revenue:view"
 
 CALIBER = {
     "contractAmount": "已签合同金额合计（已审批通过合同，按合同签订日期归期）",
@@ -124,18 +129,6 @@ CALIBER_EN = {
     ),
 }
 
-EXPORT_COLS = [
-    {"key": "customerName", "label": "客户", "width": 28},
-    {"key": "contractAmount", "label": "合同额(元)", "width": 16},
-    {"key": "settledAmount", "label": "结算额(元)", "width": 16},
-    {"key": "receivedAmount", "label": "回款额(元)", "width": 16},
-    {"key": "unsettledAmount", "label": "已签未结算(元)", "width": 16},
-    {"key": "unreceivedAmount", "label": "已结算未回款(元)", "width": 18},
-    {"key": "contractCount", "label": "合同数", "width": 10},
-    {"key": "bizBlocks", "label": "业务线", "width": 24},
-    {"key": "collectionRate", "label": "结算率(%)", "width": 12},
-    {"key": "receivableRate", "label": "回款率(%)", "width": 12},
-]
 
 
 # ---------------- 小工具 ----------------
@@ -210,9 +203,24 @@ def _dict_labels(db: Session) -> dict[str, tuple[str, str]]:
 # ---------------- 取数 ----------------
 
 
+def contract_sign_date_expr():
+    """合同归期 = ``coalesce(start_date, date(create_time))``（合同表**没有** ``sign_date`` 列）。"""
+    return func.coalesce(Contract.start_date, func.date(Contract.create_time))
+
+
+def settlement_date_expr():
+    """结算归期 = ``date(create_time)``（结算单**没有**日期列）。"""
+    return func.date(Settlement.create_time)
+
+
+def payment_date_expr():
+    """回款归期 = ``paid_at``（到账日期）。"""
+    return Payment.paid_at
+
+
 def _load_contracts(db: Session, from_date: date, to_date: date, customer_id: int | None) -> list[dict]:
     """期间内已审批通过合同。归期列 = coalesce(start_date, date(create_time))。"""
-    sign = func.coalesce(Contract.start_date, func.date(Contract.create_time))
+    sign = contract_sign_date_expr()
     stmt = select(
         Contract.id,
         Contract.contract_no,
@@ -224,7 +232,7 @@ def _load_contracts(db: Session, from_date: date, to_date: date, customer_id: in
         Contract.create_time,
     ).where(
         Contract.deleted == 0,
-        Contract.status.in_(CONTRACT_STATUS_IN),
+        Contract.status.in_(SIGNED_CONTRACT_STATUSES),
         sign >= from_date,
         sign <= to_date,
     )
@@ -256,7 +264,7 @@ def _load_settlements(db: Session, from_date: date, to_date: date, customer_id: 
     （`confirm_status = 'confirmed'` 或 `status IN (invoicing, invoiced, paid)`）。
     —— pending 且客户未确认 / 有异议（objected）的结算单**不计入**结算额。
     """
-    sdate = func.date(Settlement.create_time)
+    sdate = settlement_date_expr()
     stmt = select(
         Settlement.id,
         Settlement.contract_id,
@@ -266,10 +274,10 @@ def _load_settlements(db: Session, from_date: date, to_date: date, customer_id: 
         Settlement.create_time,
     ).where(
         Settlement.deleted == 0,
-        Settlement.status.in_(SETTLEMENT_STATUS_IN),
+        Settlement.status.in_(EFFECTIVE_SETTLEMENT_STATUSES),
         or_(
             Settlement.confirm_status == "confirmed",
-            Settlement.status.in_(SETTLEMENT_CONFIRMED_STATUS_IN),
+            Settlement.status.in_(CONFIRMED_SETTLEMENT_STATUSES),
         ),
         sdate >= from_date,
         sdate <= to_date,
@@ -304,7 +312,7 @@ def _load_payments(db: Session, from_date: date, to_date: date, customer_id: int
         Payment.paid_at,
     ).where(
         Payment.deleted == 0,
-        Payment.status.in_(PAYMENT_STATUS_IN),
+        Payment.status.in_(CONFIRMED_PAYMENT_STATUSES),
         Payment.paid_at >= from_date,
         Payment.paid_at <= to_date,
     )
@@ -420,7 +428,7 @@ def _block_text(block: str, labels: dict[str, tuple[str, str]]) -> str:
 # ---------------- 看板 ----------------
 
 
-def _build_board(
+def build_board(
     db: Session,
     from_date: date,
     to_date: date,
@@ -732,10 +740,11 @@ def _build_board(
     }
 
 
-# ---------------- 端点 ----------------
+# ---------------- 期间 ----------------
 
 
-def _resolve_range(date_from: date | None, date_to: date | None) -> tuple[date, date]:
+def resolve_range(date_from: date | None, date_to: date | None) -> tuple[date, date]:
+    """期间缺省 + 合法性校验（起始晚于截止 → 64005）。"""
     default_from, default_to = _default_range()
     from_date = _parse_date(date_from.isoformat() if date_from else None, default_from)
     to_date = _parse_date(date_to.isoformat() if date_to else None, default_to)
@@ -744,69 +753,21 @@ def _resolve_range(date_from: date | None, date_to: date | None) -> tuple[date, 
     return from_date, to_date
 
 
-@router.get("/revenue/board")
-def revenue_board(
-    date_from: date | None = Query(None, alias="from", description="起始日期（含）"),
-    date_to: date | None = Query(None, alias="to", description="截止日期（含）"),
-    biz_block: str | None = Query(None, max_length=32, description="业务线 biz_block"),
-    customer_id: int | None = Query(None, description="客户 crm_customer.id"),
-    _: User = Depends(require_perm(PERM)),
-    db: Session = Depends(get_db),
-):
-    """营收分析看板：业务线 / 客户 / 合同 / 期间 四个维度。"""
-    from_date, to_date = _resolve_range(date_from, date_to)
-    return _build_board(db, from_date, to_date, biz_block or None, customer_id)
-
-
-@router.get("/revenue/caliber")
-def revenue_caliber(
-    _: User = Depends(require_perm(PERM)),
-):
-    """口径说明（与 board 的 caliber 一致），供前端单独展示。"""
-    return {"caliber": dict(CALIBER), "caliberEn": dict(CALIBER_EN)}
-
-
-@router.get("/revenue/export")
-def export_revenue(
-    request: Request,
-    date_from: date | None = Query(None, alias="from"),
-    date_to: date | None = Query(None, alias="to"),
-    biz_block: str | None = Query(None, max_length=32),
-    customer_id: int | None = Query(None),
-    current: User = Depends(require_perm(PERM)),
-    db: Session = Depends(get_db),
-):
-    """导出「按客户」明细（xlsx）。"""
-    from_date, to_date = _resolve_range(date_from, date_to)
-    board = _build_board(db, from_date, to_date, biz_block or None, customer_id)
-    rows = []
-    for r in board["byCustomer"]:
-        row = dict(r)
-        row["bizBlocks"] = "、".join(r.get("bizBlocks") or [])
-        rows.append(row)
-    payload = export_xlsx_styled(rows, EXPORT_COLS, "sales_revenue")
-    audit(
-        db,
-        user_id=current.id,
-        module="sales",
-        action="revenue_export",
-        detail={"count": len(rows), "from": from_date.isoformat(), "to": to_date.isoformat()},
-        trace_id=getattr(request.state, "trace_id", ""),
-    )
-    db.commit()
-    return Response(
-        payload,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{now_filename('sales_revenue')}"},
-    )
-
-
 __all__ = [
-    "router",
+    "build_board",
+    "resolve_range",
     "CALIBER",
     "CALIBER_EN",
-    "CONTRACT_STATUS_IN",
-    "SETTLEMENT_STATUS_IN",
-    "SETTLEMENT_CONFIRMED_STATUS_IN",
-    "PAYMENT_STATUS_IN",
+    "SIGNED_CONTRACT_STATUSES",
+    "EFFECTIVE_SETTLEMENT_STATUSES",
+    "CONFIRMED_SETTLEMENT_STATUSES",
+    "CONFIRMED_PAYMENT_STATUSES",
+    "CONTRACT_PERIOD_COLS",
+    "SETTLEMENT_PERIOD_COLS",
+    "PAYMENT_PERIOD_COLS",
+    "contract_sign_date_expr",
+    "settlement_date_expr",
+    "payment_date_expr",
+    "BIZ_UNKNOWN",
+    "BIZ_MULTI",
 ]

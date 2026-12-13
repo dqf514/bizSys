@@ -161,6 +161,7 @@ from app.modules.contract.router import router as contract_router  # noqa: E402
 from app.modules.crm.router import router as crm_router  # noqa: E402
 from app.modules.crm.selfservice_router import router as crm_self_router  # noqa: E402  客户自助体系（B2）
 from app.modules.feedback.router import router as feedback_router  # noqa: E402  用户反馈 BBS（B13）
+from app.modules.finance.revenue_router import router as revenue_router  # noqa: E402  营收看板（B7）
 from app.modules.finance.router import router as finance_router  # noqa: E402
 from app.modules.hr.authorization_router import router as hr_auth_router  # noqa: E402  人员授权台账（B9-C3）
 from app.modules.hr.employee_router import router as hr_emp_router  # noqa: E402  员工主数据（B10-1）
@@ -183,7 +184,6 @@ from app.modules.project.router import router as project_router  # noqa: E402  �
 from app.modules.recycle.router import router as recycle_router  # noqa: E402  全站回收站（B11）
 from app.modules.report.router import router as report_router  # noqa: E402
 from app.modules.safety.router import router as safety_router  # noqa: E402  安全巡检管理（B8）
-from app.modules.sales.revenue_router import router as revenue_router  # noqa: E402  营收分析看板（B7）
 from app.modules.sales.router import router as sales_router  # noqa: E402  报价审批（F5 订阅由 wiring.install 装配）
 from app.modules.settings.router import public_router  # noqa: E402
 from app.modules.settings.router import router as settings_router  # noqa: E402

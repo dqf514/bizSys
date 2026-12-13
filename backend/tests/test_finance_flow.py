@@ -502,8 +502,8 @@ def test_revenue_customer_filter_applies_to_all_three_measures(db):
     from datetime import date
 
     from app.modules.contract.models import Contract
+    from app.modules.finance.metrics import build_board
     from app.modules.finance.models import Payment, Settlement
-    from app.modules.sales.revenue_router import _build_board
 
     suffix = uuid.uuid4().hex[:8]
     today = date.today()
@@ -549,7 +549,7 @@ def test_revenue_customer_filter_applies_to_all_three_measures(db):
             settlements.append(settlement)
             payments.append(payment)
         db.commit()
-        board = _build_board(db, today, today, None, 910001)
+        board = build_board(db, today, today, None, 910001)
         assert board["summary"]["contractAmount"] == 100
         assert board["summary"]["settledAmount"] == 50
         assert board["summary"]["receivedAmount"] == 20
