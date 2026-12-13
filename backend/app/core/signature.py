@@ -93,7 +93,9 @@ def verify(payload: dict[str, object], fields: Iterable[str], signature: str | N
     return False
 
 
-def verify_with_version(payload: dict[str, object], fields: Iterable[str], signature: str | None, version: str | None) -> bool:
+def verify_with_version(
+    payload: dict[str, object], fields: Iterable[str], signature: str | None, version: str | None
+) -> bool:
     """按落库的 sign_version 指定密钥验签；版本未知时退回全候选。
 
     用于「已经用新密钥签过、但库里还留着旧版本号」以及反之的过渡期。

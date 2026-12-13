@@ -8,7 +8,7 @@
 - `kb_folder` —— 空间下的文件夹（可单独共享给外部）
 - `kb_document` —— 文档主表（作者 / 编辑者 / 当前版本）
 - `kb_version` —— 版本历史（可回滚）
-- `kb_file` —— 物理文件登记（软删时**不**立即删盘，由回收站到期清理）
+- 物理文件 —— 0.30.0 起并入全站统一附件表 `sys_attachment`（`domain='knowledge'`）
 - `kb_permission` —— 授权（内部用户/角色/部门 × 只读/可编辑/可管理；内部 or 外部）
 - `kb_share_link` —— 外部分享链接（手机号 + 短信验证码后访问/上传）
 - `kb_link_log` —— 外部链接访问/上传留痕（只追加）
@@ -87,19 +87,6 @@ class Folder(BaseModel):
     sort: Mapped[int] = mapped_column(Integer, default=0)
     description: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(16), default="enabled", index=True)
-
-
-class File(BaseModel):
-    """物理文件登记（正文本体）。软删文档时**不删盘**，由回收站到期清理。"""
-
-    __tablename__ = "kb_file"
-
-    file_name: Mapped[str] = mapped_column(String(255), default="", comment="原始文件名")
-    ext: Mapped[str] = mapped_column(String(32), default="", index=True, comment="扩展名（小写）")
-    size: Mapped[int] = mapped_column(BigInteger, default=0, comment="字节数")
-    path: Mapped[str] = mapped_column(String(255), default="", comment="相对存储路径")
-    content_type: Mapped[str] = mapped_column(String(128), default="")
-    sha256: Mapped[str] = mapped_column(String(64), default="", index=True, comment="内容哈希（去重/校验）")
 
 
 class Document(BaseModel):

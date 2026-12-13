@@ -5,7 +5,7 @@
   结算额（客户已确认，归期 `date(create_time)`）/ 回款额（`fin_payment.status='confirmed'`，归期 `paid_at`）；
 - **业务线 `biz_block` 只存在于 `task_task`**：合同 → 其任务 `biz_block` 去重集合（多值=`multi`，无值=`unknown`），
   结算单沿合同或自身任务，回款沿结算单 —— **保证同一笔业务三个口径落同一个桶**；
-- 字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`（**不是** `wind_tunnel` / `machining`）；
+- 字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`（不是 `wind_tunnel` / `machining`）；
 - `unsettledAmount` / `unreceivedAmount` 按**同一合同**累计、逐合同在 0 处截断（不跨期相减）；
 - 口径说明由**服务端下发**（`caliber` / `caliberEn`），前端不写死。
 """
@@ -255,7 +255,7 @@ def test_biz_block_multi_and_unknown(client, admin_headers, db):
     _mk_task(db, multi, "cfd")
     _mk_task(db, multi, "model_center")
     # 没有任何任务 → unknown
-    unknown = _mk_contract(db, cust, amount=200)
+    _mk_contract(db, cust, amount=200)
 
     board = _board(client, admin_headers, customer_id=cust.id)
     assert _block(board, "multi") is not None

@@ -27,7 +27,6 @@ from app.modules.oa.service import (
     _sum_of_column,
 )
 
-
 # ---------------- _sum_of_column ----------------
 
 

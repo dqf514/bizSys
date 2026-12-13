@@ -4,11 +4,11 @@
 
 - `fb_feedback`    反馈单 —— 每条反馈生成一个 case（单号 `FB` + 日期 + 流水）
 - `fb_reply`       处理轨迹 —— 答复 / 修复说明 / 排期 / 不予处理 / 内部备注（**接口层只追加**）
-- `fb_attachment`  截图与附件 —— 可绑反馈单或某条回复
+- 截图与附件 —— 0.30.0 起走全站统一附件表 `sys_attachment`（`domain='feedback'`）
 - `fb_vote`        「我也遇到」附议（每人每单一条有效行）
 - `fb_read`        已读回执 —— **按人记录**，不是一个全局已读开关
 
-五张表都继承 `BaseModel`（有 `deleted` 逻辑删除），删除动作走全站统一回收站
+四张表都继承 `BaseModel`（有 `deleted` 逻辑删除），删除动作走全站统一回收站
 （`app/common/recycle.py::soft_delete`）。
 """
 
@@ -106,29 +106,6 @@ class FeedbackReply(BaseModel):
     status_from: Mapped[str] = mapped_column(String(16), default="", comment="本条引起的状态变化（变更前）")
     status_to: Mapped[str] = mapped_column(String(16), default="", comment="本条引起的状态变化（变更后）")
     attachment_count: Mapped[int] = mapped_column(Integer, default=0, comment="随回复上传的截图数")
-
-
-class FeedbackAttachment(BaseModel):
-    """截图与附件 —— 上传时先归属上传人，提交反馈 / 回复时绑定。
-
-    只收图片（截图场景），类型与魔数校验复用 `oa/attachments.py` 的口径。
-    """
-
-    __tablename__ = "fb_attachment"
-    __table_args__ = (Index("ux_fb_attachment_storage_name", "storage_name", unique=True),)
-
-    storage_name: Mapped[str] = mapped_column(String(64), comment="磁盘文件名（UUID.ext）")
-    file_name: Mapped[str] = mapped_column(String(255), comment="原始文件名")
-    content_type: Mapped[str] = mapped_column(String(128), default="application/octet-stream")
-    size: Mapped[int] = mapped_column(BigInteger, default=0, comment="字节数")
-    uploader_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="上传人 id")
-    feedback_id: Mapped[int | None] = mapped_column(
-        BigInteger, nullable=True, index=True, comment="绑定的反馈单 id（未绑定为 None）"
-    )
-    reply_id: Mapped[int | None] = mapped_column(
-        BigInteger, nullable=True, index=True, comment="绑定的回复 id（未绑定为 None）"
-    )
-    sort_no: Mapped[int] = mapped_column(Integer, default=0, comment="展示顺序")
 
 
 class FeedbackVote(BaseModel):

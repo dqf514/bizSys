@@ -19,8 +19,9 @@
 
 1. 「整体替换」语义下的子行是物理删除（`db.delete` / `delete-orphan`），
    恢复父记录时这些子行**不会**回来（任务条目 / 样品、BOM 子件行、流程定义节点）。
-2. 磁盘文件（合同附件、合作方附件、头像等）在软删时会被立即 `unlink`，
-   恢复后拿不回文件；知识库域的文件**不做即时 unlink**（由 `kb_file` 登记，到期清理）。
+2. 统一附件（0.30.0 `sys_attachment`）软删**不删磁盘文件**，彻底删除时由
+   `PURGE_HOOKS["sys_attachment"]` 删盘 —— 回收站恢复后文件还在。头像等**未纳入统一附件**
+   的历史上传仍沿用「软删即删盘」，恢复后拿不回文件。
 """
 
 from __future__ import annotations
@@ -47,7 +48,12 @@ STATUS_PURGED = "purged"
 # 原表名 → 彻底删除前的额外清理钩子（如删除磁盘文件）
 # 按**表名**而不是模块注册：同一模块下不同表的彻底删除动作不一样
 # （文档要删磁盘文件，分类/文件夹不用）。
-PURGE_HOOKS: dict[str, Callable[[Session, int], None]] = {}
+# 钩子签名 `(db, row_id, domain="")` —— `domain` 仅对复合主键表有意义（见 COMPOSITE_KEY_TABLES）。
+PURGE_HOOKS: dict[str, Callable[..., None]] = {}
+
+#: **复合主键**表：单靠 `resource_id` 定位不到唯一行，必须带上 `meta.domain`。
+#: 值 = 域列名（目前只有统一附件 `sys_attachment(domain, id)`）。
+COMPOSITE_KEY_TABLES: frozenset[str] = frozenset({"sys_attachment"})
 
 
 # P1-32①：唯一键里**含 `deleted` 列**的表 —— 软删时不能写 `deleted = 1`。
@@ -87,9 +93,20 @@ def _soft_delete_value(obj: Any, model: Any) -> int:
     return 1
 
 
-def register_purge_hook(table_name: str, hook: Callable[[Session, int], None]) -> None:
-    """注册某张表的彻底删除钩子（如删磁盘文件）。"""
+def register_purge_hook(table_name: str, hook: Callable[..., None]) -> None:
+    """注册某张表的彻底删除钩子（如删磁盘文件）。
+
+    钩子签名统一为 `(db, row_id, domain="")` —— 复合主键表需要域才能定位到行。
+    """
     PURGE_HOOKS[table_name] = hook
+
+
+def _domain_of(entry: Any) -> str:
+    """回收站条目的域（复合主键表的第二主键，登记时写在 `meta.domain`）。"""
+    if entry.table_name not in COMPOSITE_KEY_TABLES:
+        return ""
+    meta = _json_load(entry.meta)
+    return str(meta.get("domain", "") or "")
 
 
 def retention_days(db: Session) -> int:
@@ -227,19 +244,22 @@ def _model_for_table(table_name: str):
     return None
 
 
-def _restore_row(db: Session, table_name: str, row_id: int, restore_fields: dict[str, Any]) -> None:
+def _restore_row(db: Session, table_name: str, row_id: int, restore_fields: dict[str, Any], domain: str = "") -> None:
     """按 ORM 恢复一行：置 deleted=0、回填让位字段、**递增 version**。
 
     P1-32②：旧实现用 `tbl.update()` 绕过 ORM —— 不递增 `version`（乐观锁失效，
     并发恢复/编辑会互相覆盖）且不校验行是否存在（恢复一条已被物理删掉的行会
     静默成功，条目状态却变成 restored）。
+
+    复合主键表（`sys_attachment`）按 `(domain, id)` 定位 —— `db.get` 传元组即可。
     """
     from sqlalchemy.exc import IntegrityError
 
     model = _model_for_table(table_name)
     if model is None:
         raise BizException(R.RECYCLE_RESTORE_FAILED, f"数据表 {table_name} 未登记 ORM 模型，无法恢复")
-    row = db.get(model, row_id)
+    ident: Any = (domain, row_id) if domain else row_id
+    row = db.get(model, ident)
     if row is None:
         raise BizException(R.RECYCLE_RESTORE_FAILED, f"{table_name}#{row_id} 已不存在，无法恢复")
     if hasattr(row, "deleted"):
@@ -268,7 +288,7 @@ def restore_entry(db: Session, entry: Any) -> None:
     tbl = Base.metadata.tables.get(entry.table_name)
     if tbl is None:
         raise BizException(R.RECYCLE_RESTORE_FAILED, f"数据表 {entry.table_name} 不存在，无法恢复")
-    _restore_row(db, entry.table_name, entry.resource_id, _json_load(entry.restore_fields))
+    _restore_row(db, entry.table_name, entry.resource_id, _json_load(entry.restore_fields), _domain_of(entry))
     for child in _json_load(entry.meta).get("cascade", []):
         child_table = child.get("table", "")
         ctbl = Base.metadata.tables.get(child_table)
@@ -329,14 +349,18 @@ def purge_entry(db: Session, entry: Any, user: Any = None) -> None:
             R.RECYCLE_RETENTION_ACTIVE,
             f"该记录处于保留期内，还需 {days} 天才能彻底删除（到期日 {entry.purge_after:%Y-%m-%d}）",
         )
+    domain = _domain_of(entry)
     tbl = Base.metadata.tables.get(entry.table_name)
     if tbl is not None:
         _purge_children(db, entry.table_name, entry.resource_id)
     hook = PURGE_HOOKS.get(entry.table_name)
     if hook is not None:
-        hook(db, entry.resource_id)
+        hook(db, entry.resource_id, domain)
     if tbl is not None:
-        db.execute(tbl.delete().where(tbl.c.id == entry.resource_id))
+        conds = [tbl.c.id == entry.resource_id]
+        if domain and "domain" in tbl.c:
+            conds.append(tbl.c.domain == domain)
+        db.execute(tbl.delete().where(*conds))
     entry.status = STATUS_PURGED
     entry.purged_at = now
     entry.purged_by = getattr(user, "id", None)

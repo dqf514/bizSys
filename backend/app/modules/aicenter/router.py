@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
+from app.common import attachments as att
 from app.common import recycle
 from app.common.audit import record
 from app.common.pagination import PAGE_MAX, PageParams
@@ -307,11 +308,11 @@ def knowledge_attachment_upload(
     e = db.get(KnowledgeEntry, kid)
     if not e or e.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
-    knowledge.save_attachment(db, e, file.filename or "", read_upload_limited(file, max_upload_bytes()))
+    row = knowledge.save_attachment(db, e, file.filename or "", read_upload_limited(file, max_upload_bytes()), current)
     record(db, user_id=current.id, module="admin", action="ai_knowledge_attachment",
-           biz_type="ai_knowledge", biz_id=e.id, detail={"file": file.filename})
+           biz_type="ai_knowledge", biz_id=e.id, detail={"file": row.file_name})
     db.commit()
-    return {"id": e.id, "attachmentName": e.attachment_name}
+    return {"id": e.id, "attachmentName": row.file_name}
 
 
 @router.get("/knowledge/{kid}/attachment")
@@ -333,16 +334,14 @@ def knowledge_attachment_download(
     （见报告「需要的迁移」），再把权限拆成 `admin:ai:knowledge`（管理）+
     `ai:knowledge:attachment`（查阅）两个码。
     """
-    from urllib.parse import quote
-
     from app.modules.aicenter import knowledge
 
     e = db.get(KnowledgeEntry, kid)
     if not e or e.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
-    if not e.attachment_path:
+    row = knowledge.attachment_of(db, e.id)
+    if row is None:
         raise BizException(R.GENERIC_NOT_FOUND, "该条目没有附件")
-    dest = knowledge.attachment_file(e)
     record(
         db,
         user_id=current.id,
@@ -350,12 +349,8 @@ def knowledge_attachment_download(
         action="ai_knowledge_attachment_download",
         biz_type="ai_knowledge",
         biz_id=e.id,
-        detail={"title": e.title, "file": e.attachment_name},
+        detail={"title": e.title, "file": row.file_name},
         strict=True,
     )
     db.commit()
-    return Response(
-        dest.read_bytes(),
-        media_type="application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(e.attachment_name or 'file')}"},
-    )
+    return att.file_response(row)

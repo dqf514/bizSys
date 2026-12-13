@@ -6,13 +6,27 @@ F5：用章申请与实际签章分离 —— 未走用章审批不能签章（6
 
 import io
 import uuid
+import zipfile
 
 from conftest import approve_instance
 from openpyxl import load_workbook
 
 UUID = uuid.uuid4().hex[:8]
 
-DOCX = b"PK\x03\x04 fake docx content"
+
+def _docx_bytes() -> bytes:
+    """最小合法 OOXML 包（统一附件会验 ZIP 魔数 + `[Content_Types].xml`）。"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+        )
+        zf.writestr("word/document.xml", "<w:document/>")
+    return buf.getvalue()
+
+
+DOCX = _docx_bytes()
 PDF = b"%PDF-1.4 fake pdf content"
 
 

@@ -20,7 +20,6 @@ from app.core.exceptions import BizException
 from app.modules.auth.models import User
 from app.modules.feedback.models import (
     Feedback,
-    FeedbackAttachment,
     FeedbackRead,
     FeedbackReply,
     FeedbackVote,
@@ -293,26 +292,36 @@ def bind_attachments(
 ) -> int:
     """把本人刚上传、尚未绑定的截图绑到反馈单（`reply_id` 非空时同时绑到回复）。
 
-    只允许绑定**本人上传且尚未使用**的附件 —— 阻止把别人的附件 ID 塞进来。
-    回复截图**同时写 `feedback_id`**：下载鉴权按反馈单的可见性判定，只写 `reply_id`
-    的话回复里的截图对提交人不可见。返回绑定条数。
+    只允许绑定**本人上传且尚未使用**的附件 —— 阻止把别人的附件 ID 塞进来
+    （`allow_same_owner=False`：连"已绑到本单"的重放也拒绝）。
+    回复截图**同时写 `owner_id=feedback_id`**：下载鉴权按反馈单的可见性判定，
+    只写 `ref` 的话回复里的截图对提交人不可见。返回绑定条数。
     """
-    bound = 0
-    for index, aid in enumerate(attachment_ids or []):
-        row = db.get(FeedbackAttachment, int(aid))
-        if (
-            not row
-            or row.deleted
-            or row.uploader_id != user.id
-            or row.feedback_id is not None
-            or row.reply_id is not None
-        ):
+    from app.common import attachments as common_att
+    from app.modules.feedback.attachments import DOMAIN, OWNER_FEEDBACK, REF_REPLY
+
+    rows: list[common_att.Attachment] = []
+    for aid in attachment_ids or []:
+        row = common_att.get(db, DOMAIN, int(aid))
+        if row is None or row.uploader_id != user.id or row.owner_id is not None or row.ref_id is not None:
             raise BizException(R.FEEDBACK_PERMISSION_DENIED, "含无权使用或已绑定的截图", http_status=403)
-        row.feedback_id = feedback_id
-        row.reply_id = reply_id
+        rows.append(row)
+    for index, row in enumerate(rows):
         row.sort_no = index
-        bound += 1
-    return bound
+    common_att.bind(
+        db,
+        rows,
+        owner_type=OWNER_FEEDBACK,
+        owner_id=feedback_id,
+        user=user,
+        ref_type=REF_REPLY if reply_id else "",
+        ref_id=reply_id,
+        require_uploader=True,
+        allow_same_owner=False,
+        code=R.FEEDBACK_PERMISSION_DENIED,
+        label="截图",
+    )
+    return len(rows)
 
 
 # ---------------- 已读 ----------------

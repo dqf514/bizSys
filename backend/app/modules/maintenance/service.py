@@ -1,7 +1,8 @@
 """数据维护：备份设置 / 一键清空测试数据（高危）。
 
 清空范围（显式表清单，失败整体回滚）：
-- 业务数据：合同+附件、任务+明细+样品+样品流转、报告+文件、结算/开票/收款、客户、OA 表单+实例、
+- 全站统一附件表 sys_attachment（0.30.0，7 类归属一张表）；
+- 业务数据：合同、任务+明细+样品+样品流转、报告、结算/开票/收款、客户、OA 表单+实例、
   采购申请+明细、采购合同、出入库单+明细、招标项目+报名+投标+评标、门户合作方账号、工时填报、
   报价单+明细+发送留痕+报价模板、资产与库存域（仓库/库位/物料/采购订单/验收单/流水/盘点/样件/
   固定资产/折旧/处置/工具）、知识库条目、员工紧急联系人与银行账号；
@@ -26,6 +27,7 @@ from pathlib import Path
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from app.common.attachments import Attachment
 from app.core import response as R
 from app.core.config import settings
 from app.core.exceptions import BizException
@@ -66,9 +68,9 @@ from app.modules.asset.models import (
     Warehouse,
 )
 from app.modules.auth.models import User, UserBankAccount, UserEmergencyContact
-from app.modules.contract.models import Contract, ContractAttachment
-from app.modules.crm.models import Customer, PartnerAttachment, PartnerContact, PartnerStaff
-from app.modules.feedback.models import Feedback, FeedbackAttachment, FeedbackRead, FeedbackReply, FeedbackVote
+from app.modules.contract.models import Contract
+from app.modules.crm.models import Customer, PartnerContact, PartnerStaff
+from app.modules.feedback.models import Feedback, FeedbackRead, FeedbackReply, FeedbackVote
 from app.modules.finance.models import (
     Invoice,
     Payment,
@@ -95,9 +97,6 @@ from app.modules.knowledge.models import (
     Document as KnowledgeDocument,
 )
 from app.modules.knowledge.models import (
-    File as KnowledgeFile,
-)
-from app.modules.knowledge.models import (
     Folder as KnowledgeFolder,
 )
 from app.modules.knowledge.models import (
@@ -116,7 +115,7 @@ from app.modules.knowledge.models import (
     Version as KnowledgeVersion,
 )
 from app.modules.maintenance import backup as backup_svc
-from app.modules.oa.models import OaAttachment, OaForm, OaInstance, OaRecord, OaRecordSet, OaSerialCounter
+from app.modules.oa.models import OaForm, OaInstance, OaRecord, OaRecordSet, OaSerialCounter
 from app.modules.portal.models import PartnerUser
 from app.modules.procurement.models import (
     PurchaseContract,
@@ -132,7 +131,7 @@ from app.modules.procurement.models import (
 from app.modules.production.models import ProdPlan, ProdSchedule
 from app.modules.project.models import Project, ProjectTask
 from app.modules.recycle.models import RecycleBin
-from app.modules.report.models import Report, ReportFile
+from app.modules.report.models import Report
 from app.modules.safety.models import SafetyHazard, SafetyInspection, SafetyInspectionPlan
 from app.modules.sales.models import SalesQuotation, SalesQuotationItem, SalesQuoteSendLog, SalesQuoteTemplate
 from app.modules.settings.service import get_value, set_value
@@ -174,10 +173,11 @@ DEFAULT_RETENTION = 7
 
 # 清空表清单（子表在前，注意外键顺序）
 _PURGE_TABLES = [
+    # 全站统一附件表（0.30.0，domain 区分 7 类归属；无外键，清空顺序不受约束）
+    Attachment,
     # 用户反馈与产品建议 BBS（B13，子表在前）
     FeedbackVote,
     FeedbackRead,
-    FeedbackAttachment,
     FeedbackReply,
     Feedback,
     # 设备台账 / 能耗 / 预警（B6，子表在前）
@@ -193,7 +193,6 @@ _PURGE_TABLES = [
     KnowledgePermission,
     KnowledgeShareLink,
     KnowledgeDocument,
-    KnowledgeFile,
     KnowledgeFolder,
     KnowledgeCategory,
     KnowledgeSpace,
@@ -223,7 +222,6 @@ _PURGE_TABLES = [
     ApprovalViewState,
     ApprovalCc,
     ApprovalTask,
-    OaAttachment,
     OaInstance,
     OaForm,
     OaRecord,
@@ -260,7 +258,6 @@ _PURGE_TABLES = [
     PurchaseContract,
     PurchaseRequestItem,
     PurchaseRequest,
-    ContractAttachment,
     Contract,
     TaskProgressLog,
     TaskSampleFlow,
@@ -269,7 +266,6 @@ _PURGE_TABLES = [
     TaskEntrustItem,
     TaskEntrust,
     Task,
-    ReportFile,
     Report,
     SettlementConfirmRecord,
     SettlementAdjust,
@@ -297,7 +293,6 @@ _PURGE_TABLES = [
     Bom,
     Item,
     Warehouse,
-    PartnerAttachment,
     PartnerContact,
     PartnerStaff,
     Customer,
@@ -330,7 +325,17 @@ RETAINED_AUDIT_TABLES = (
 )
 
 # uploads 下属于业务数据的子目录（branding 等品牌文件保留）
-_PURGE_UPLOAD_DIRS = ("contract", "report", "portal", "partner", "task_progress", "knowledge", "feedback")
+_PURGE_UPLOAD_DIRS = (
+    "contract",
+    "report",
+    "portal",
+    "partner",
+    "task_progress",
+    "knowledge",
+    "feedback",
+    "oa",
+    "ai",
+)
 
 CONFIRM_WORD = "CLEAR"
 

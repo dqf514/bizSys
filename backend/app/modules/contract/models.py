@@ -1,9 +1,9 @@
-"""合同表 + 附件表。"""
+"""合同表（附件 0.30.0 起走全站统一附件表 `sys_attachment`，`domain='contract'`）。"""
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Date, ForeignKey, Numeric, String, Text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import BigInteger, Date, Numeric, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.models import BaseModel
 
@@ -40,23 +40,3 @@ class Contract(BaseModel):
     quotation_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="sales_quotation.id（由报价转合同时回填）"
     )
-
-    attachments = relationship(
-        "ContractAttachment",
-        foreign_keys="ContractAttachment.contract_id",
-        cascade="all, delete-orphan",
-        lazy="selectin",
-    )
-
-
-class ContractAttachment(BaseModel):
-    __tablename__ = "ctr_contract_attachment"
-
-    contract_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("ctr_contract.id"), index=True)
-    file_name: Mapped[str] = mapped_column(String(255))
-    category: Mapped[str] = mapped_column(
-        String(32), default="other", comment="附件分类：econtract 合同电子版 / other 其他附件"
-    )
-    size: Mapped[int] = mapped_column(BigInteger, default=0)
-    content_type: Mapped[str] = mapped_column(String(128), default="")
-    path: Mapped[str] = mapped_column(String(255), comment="相对 upload_dir 的路径")

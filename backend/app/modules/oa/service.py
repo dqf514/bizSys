@@ -14,8 +14,7 @@ from app.common.pagination import PageParams, page_result
 from app.core import response as R
 from app.core.exceptions import BizException
 from app.modules.admin.models import Dept, UserDept
-from app.modules.approval import engine
-from app.modules.approval import registry
+from app.modules.approval import engine, registry
 from app.modules.approval import service as approval_svc
 from app.modules.approval.condition import eval_rule_value
 from app.modules.approval.graph import parse_json

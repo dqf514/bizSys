@@ -8,6 +8,42 @@
 
 ---
 
+## [0.30.0] - 2026-12-13
+
+> 收敛批次第 3 步（附件体系）：7 套各自为政的附件实现收敛为一张多态归属表 `sys_attachment` + 一个公共模块，校验强度、删除语义、下载响应头与归属鉴权统一口径。
+
+### Added
+
+- **全站统一附件 `app/common/attachments.py`**：新表 `sys_attachment`（复合主键 `domain` + `id`，按域保留存量 id —— `oa_instance.data` JSON、`rpt_report.file_id/pdf_file_id`、`kb_document.file_id`、`kb_version.file_id`、`crm_customer.license_file_id` 的既有引用零改动）。多态归属 `owner_type/owner_id` + 二级引用 `ref_type/ref_id`，**不建外键**（外键会让回收站的 `_purge_children` 反向扫描把 7 个域绑死在一张表上）；「删父即删附件」改由各域注册的回收站钩子承担。
+- 统一能力：扩展名白名单 + **内容魔数校验**（jpg/png/gif/webp/bmp/pdf/zip/rar/7z 验魔数，OOXML 必须是含 `[Content_Types].xml` 的 ZIP，OLE2 验 8 字节头；无签名格式 txt/md/csv/rtf/wps/et/dps 跳过不拒）、统一存储 `uploads/<storage_dir>/<uuid4hex>[.ext]`、存储名守卫（`[a-f0-9]{32}(\.[a-z0-9]{1,8})?`）阻断 `../` 穿越、统一下载响应（`Content-Disposition` + `X-Content-Type-Options: nosniff`，仅白名单类型允许 `inline`）。
+- 回收站打通：`soft_delete()` 登记 `sys_recycle_bin`（`meta.domain`），`recycle.COMPOSITE_KEY_TABLES` 支持复合主键的恢复 / 彻底删除；彻底删除时由 `PURGE_HOOKS["sys_attachment"]` 删盘。
+- 手写迁移 `nq2b3c4d5e6_unified_attachments.py`（**当前 head**）：回填 7 个来源（合同 / 往来单位 / 报告 / OA / 反馈 / 知识库 / AI 知识库）并**按域原 id 保留**，逐域校验行数一致后删旧表与旧列；`downgrade()` 重建旧表并把行搬回。Windows 上 `contract\uuid` 形态的路径统一归一为 `/`。
+- 新增测试 `backend/tests/test_unified_attachments.py`（复合主键同 id 跨域 / 伪装扩展名拒绝 / 下载响应头 / 软删不删盘 + 回收站恢复 / 彻底删除删盘 / 父单据删除后下载失效 / 拒绝绑定他人附件 / 存储名穿越守卫）。
+
+### Changed
+
+- 合同、往来单位、报告、OA、反馈、知识库、AI 知识库 7 个域的附件读写全部改走统一模块；**端点路径、权限码与出参形状全部不变**，前端无需改动。
+- **删除语义统一**：附件软删**不再立即删盘**（与知识库 `kb_file` 一致），文件由回收站保留期到期 / 彻底删除时清理；恢复后可直接重新下载。
+- 附件下载统一加 `X-Content-Type-Options: nosniff` 与 `Content-Disposition`。
+- `maintenance/service.py`：`_PURGE_TABLES` 以 `sys_attachment` 取代 6 张旧附件表，`_PURGE_UPLOAD_DIRS` 补 `ai` 目录。
+- `alembic/env.py` 显式导入公共附件模型；`scripts/clean_test_prefix_data.py`、`scripts/gen_demo_data.py`、`scripts/phase2_backdate.py` 改用 `sys_attachment`。
+- `tests/conftest.py` 显式删掉残留测试库的 `ai_knowledge.attachment_path/name`（`create_all` 不会给已存在的表删列，NOT NULL 残留列会让种子插入报 1364）。
+
+### Removed
+
+- 6 张旧附件表与对应模型：`ctr_contract_attachment`、`crm_partner_attachment`、`rpt_file`、`oa_attachment`、`fb_attachment`、`kb_file`。
+- `ai_knowledge.attachment_path` / `attachment_name` 两列（附件改落 `sys_attachment`，`domain='ai'` / `owner_type='ai_knowledge'`）。
+
+### Fixed
+
+- 修复 `app/core/signature.py`、`app/modules/visitor/models.py`、`app/modules/maintenance/scheduler.py`、`app/modules/oa/service.py`、`app/modules/portal/service.py`、`app/modules/task/router.py` 及 4 个测试文件里既有的 ruff 违规（`ruff check app tests` 现已全绿）。
+
+### Security
+
+- **伪装扩展名一律拒绝**：此前只有部分域验内容魔数，现全站统一校验（例：`.png` 里塞任意字节 → `10001`）。
+- **存储名守卫**：非 uuid 形态的 `storage_name` 一律按「文件不存在」处理，杜绝目录穿越读取任意文件。
+- **下载不再可嗅探**：统一 `nosniff` + 附件式 `Content-Disposition`，避免上传的 HTML/SVG 在浏览器里被当页面执行。
+
 ## [0.29.0] - 2026-12-13
 
 > 收敛批次第 3 步（营收看板归属）：营收指标服务从 sales 域下沉到 finance 域，状态白名单与归期规则收敛为单一常量并供列表复用。

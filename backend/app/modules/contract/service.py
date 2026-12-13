@@ -267,3 +267,34 @@ def ai_risk_review(
     result = parse_risk_review(raw)
     result["withText"] = bool(text or images)
     return result
+
+
+# ---------------- 统一附件：彻底删除合同时一并清附件（0.30.0） ----------------
+# 旧实现靠 `ctr_contract_attachment.contract_id` 的外键让回收站的 `_purge_children` 级联清理；
+# 统一附件表**不建外键**（多态归属），所以这里显式补一个钩子保持「删合同 → 附件行与磁盘文件一起清」。
+
+
+def _purge_contract_attachments(db: Session, contract_id: int, domain: str = "") -> None:
+    from sqlalchemy import select
+
+    from app.common import attachments as att
+
+    rows = db.scalars(
+        select(att.Attachment).where(
+            att.Attachment.domain == att.DOMAIN_CONTRACT,
+            att.Attachment.owner_type == "contract",
+            att.Attachment.owner_id == contract_id,
+        )
+    ).all()
+    for row in rows:
+        att.unlink_quietly(row)
+        db.delete(row)
+
+
+def register_purge_hooks() -> None:
+    from app.common import recycle
+
+    recycle.register_purge_hook("ctr_contract", _purge_contract_attachments)
+
+
+register_purge_hooks()

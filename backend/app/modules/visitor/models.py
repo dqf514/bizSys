@@ -166,7 +166,10 @@ class VisitorAccessLog(AppendOnlyModel):
     zone_name: Mapped[str] = mapped_column(String(64), default="", comment="区域名称")
     direction: Mapped[str] = mapped_column(String(8), default="", comment="in/out")
     event_type: Mapped[str] = mapped_column(
-        String(32), default="checkin", index=True, comment="checkin/checkout/zone_enter/zone_leave/denied/tailgating/intrusion"
+        String(32),
+        default="checkin",
+        index=True,
+        comment="checkin/checkout/zone_enter/zone_leave/denied/tailgating/intrusion",
     )
     method: Mapped[str] = mapped_column(String(16), default="qrcode", comment="核验方式")
     result: Mapped[str] = mapped_column(String(8), default="pass", index=True, comment="pass/deny")

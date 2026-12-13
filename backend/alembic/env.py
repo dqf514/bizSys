@@ -3,6 +3,9 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
+
+# 全站统一附件表（0.30.0）—— 不在任何模块域下，必须显式导入
+from app.common import attachments as common_attachments  # noqa: F401
 from app.core.config import settings
 from app.core.db import Base
 

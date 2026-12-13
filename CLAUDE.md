@@ -407,6 +407,32 @@ current: User = Depends(get_current_user)              # 仅登录
 - **新增删除动作时**：把 `obj.deleted = 1` 换成 `recycle.soft_delete(db, Model, obj, user=current, module="...", resource="...", restore_fields={...})`（**改名让位**的表要传 `restore_fields`，如用户名改成 `#del{id}`）。
 - 错误码 `30006`–`30009`（`RECYCLE_*`），双侧登记。
 
+### 全站统一附件（0.30.0）
+
+> 此前 7 个域各自实现附件（合同 `ctr_contract_attachment` / 往来单位 `crm_partner_attachment` / 报告 `rpt_file` / OA `oa_attachment` / 反馈 `fb_attachment` / 知识库 `kb_file` / AI 知识库 `ai_knowledge.attachment_path`），校验强度、删除语义、下载响应头、归属鉴权四套口径互不一致。0.30.0 收敛为**一张多态归属表 + 一个公共模块**。
+
+**表 `sys_attachment`**（模型在 `app/common/attachments.py::Attachment`，**不在任何模块域下**，`alembic/env.py` 需显式导入）：
+
+| 列 | 说明 |
+| --- | --- |
+| `domain` + `id` | **复合主键**（物理列序 `PRIMARY KEY (id, domain)` —— MySQL 要求自增列是某个索引的**首列**，把 id 排第二直接 1075）。按域保留存量 id，既有引用零改动 |
+| `owner_type` / `owner_id` | 多态归属：`contract` / `customer` / `report` / `oa_instance` / `feedback` / `kb_document` / `ai_knowledge`；空 = 尚未绑定（先归上传人） |
+| `ref_type` / `ref_id` | 二级引用（反馈回复截图 `feedback_reply`） |
+| `storage_dir` / `storage_name` | `uploads/<storage_dir>/<storage_name>`，`storage_name` 必须是 `<uuid4hex>[.ext]` |
+| 其余 | `file_name` / `ext` / `content_type` / `size` / `sha256` / `category` / `remark` / `sort_no` / `extra`(Text) + 审计四列 + `version` + `deleted` |
+
+**核心口径**：
+
+- **不建外键**：外键会让回收站的 `_purge_children` 反向扫描、把 7 个域绑死在一张表上。「删父即删附件」由各域注册的回收站钩子承担（合同 / 客户 / 文档），**父单据被删后附件下载一律 `10002`**。
+- **校验统一**：扩展名白名单 + **内容魔数**（jpg/png/gif/webp/bmp/pdf/zip/rar/7z 验魔数；OOXML 必须是含 `[Content_Types].xml` 的 ZIP；OLE2 验 8 字节头；txt/md/csv/rtf/wps/et/dps 无签名，**跳过不拒**）。伪装扩展名 → `10001`。
+- **存储名守卫**：非 uuid 形态的 `storage_name` 一律按「文件不存在」处理（`STORAGE_NAME_RE`），杜绝 `../` 穿越。
+- **下载统一**：`FileResponse` + `Content-Disposition` + `X-Content-Type-Options: nosniff`；只有 `INLINE_TYPES` 内的类型允许 `inline=True`。
+- **删除统一**：软删走 `recycle.soft_delete`（`meta={"domain": ...}`）且**不删盘**；文件在回收站彻底删除时由 `PURGE_HOOKS["sys_attachment"]` 清理。`recycle.COMPOSITE_KEY_TABLES` 让复合主键行可恢复 / 可彻底删除。
+- **绑定鉴权**：绑定时拒绝他人上传的附件（`bind` 校验归属），前端不得跨用户引用附件 id。
+- 模块 API：`create` / `save_upload` / `get` / `require` / `list_of` / `map_of` / `bind` / `base_out` / `file_response` / `soft_delete` / `purge_attachment`。
+- 迁移 `nq2b3c4d5e6_unified_attachments.py`（**当前 head**）回填 7 个来源、逐域校验行数一致后删旧表旧列；`downgrade()` 重建旧表并搬回。**端点路径、权限码与出参形状全部未变**，前端零改动。
+- **未纳入（仍是列存路径，勿当成已统一）**：招投标报名 / 投标附件（`procurement/tender_router.py` + `portal/router.py` 的 registrations）、门户 `portal/service.py::save_upload`、用户头像。
+
 ### AI 能力
 
 三层结构：
@@ -446,7 +472,7 @@ current: User = Depends(get_current_user)              # 仅登录
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `np2b3c4d5e6_settlement_amount_caliber.py`（0.28.0 结算金额口径；其前是 `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `nq2b3c4d5e6_unified_attachments.py`（0.30.0 全站统一附件；其前是 `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -496,7 +522,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **B11 新表迁移为手写**（`ne2b3c4d5e6_knowledge_recycle.py`），`alembic/env.py` 现已导入知识库/回收站模型。`sys_recycle_bin` 要登记进 `maintenance/service.py::_PURGE_TABLES`；`kb_link_log` 是只追加的合规留痕，登记进 `RETAINED_AUDIT_TABLES`（**不清空**）。
 - **`ListTable` 不透出 `#cell` 具名槽**（B8）：`ListTable` 内部把 `ResponsiveTable` 的 `cell` 槽翻译成**按列名派发**的具名槽（名字 = `col.slot || col.prop`），所以页面里写 `<template #cell="{ row, col }">` 会被**静默忽略**（既不报错也不渲染）。自定义单元格要用**列名槽**：`<template #planNo="{ row }">…</template>`，或给列加 `slot: 'xxx'` 后用 `#xxx`。`#cell` 只有直接用 `ResponsiveTable` 时才有效。
 - **`/counts` 这类静态路径必须注册在 `/{id}` 之前**（B8）：FastAPI 按**声明顺序**匹配，先声明 `/{id}` 会把 `counts` 当路径参数解析 → 422。设备台账 / 巡检 / 隐患 / 作业申请四个列表都踩过这个坑。
-- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `np2b3c4d5e6_settlement_amount_caliber.py`。
+- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `nq2b3c4d5e6_unified_attachments.py`。
 - **产能看板读 `ast_equipment` 必须能降级**（B7）：`production/capacity_router.py` 用 SAVEPOINT 包裹查询，表未建时回滚到保存点并按「无台账数据」降级，**不要改成直接抛错** —— 否则设备台账批次没上线时整个看板 500。
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。
@@ -519,6 +545,11 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`hr_employee.user_id` 是 1:1，服务端强校验**（0.21.0）：`check_employee_conflicts` 挡住「已被别的档案绑过的账号」（`63016`）与「账号不存在」（`63011`）；候选账号来自 `GET /hr/employees/account-options`（**必须声明在 `/employees/{eid}` 之前**）。绑定 / 解绑写 `hr_employee_link_user` 审计。
 
 - **门户账号列表只有一个端点**（0.25.0）：`partner_user` 一张表装客户自助账号与供应商投标账号，列表统一走 `GET /crm/accounts`（`accountType`=`customer`（默认）/ `supplier` / `all`；权限 `crm:account:list` 或 `procurement:partner:list` **任一**；出参含 `customerName`）。`GET /procurement/partners` 与 `/partners/counts` 已下线 —— **别再新开第二个账号列表**；供应商账号的审核 / 新建 / 编辑 / 重置密码 / 删除仍在 `/procurement/partners`（`procurement:partner:*`）。前端入口是「门户账号」页 `/crm/accounts` 的视图切换（供应商视图复用 `PartnerAccountPanel.vue`），旧深链 `/procurement/partners` → `/crm/accounts?type=supplier`；`PartnerAccounts` 菜单已进 `init_data.py::REMOVED_MENUS`，`procurement:partner:*` 改挂 `CustomerAccounts` 的按钮子项 `pa2-*`（**名字不能沿用 `pa-*`** —— 那些旧行只是软删，种子按 `name` 匹配 `deleted == 0` 的行会撞车）。
+
+- **`sys_attachment` 的物理主键列序必须是 `(id, domain)`**（0.30.0）：MySQL 要求自增列是某个索引的**首列**，把 `id` 写在复合主键第二位会直接报 `1075 Incorrect table definition`。手写迁移里别写 `PrimaryKeyConstraint("domain", "id")`（SQLAlchemy `create_all` 产出的也是 `(id, domain)`）。
+- **统一附件软删不删盘**（0.30.0）：`att.soft_delete()` 只登记回收站（`meta={"domain": ...}`），磁盘文件在**彻底删除**时由 `PURGE_HOOKS["sys_attachment"]` 清理 —— 与合同附件 / 头像「软删即删盘」的历史写法**相反**，别照抄；也因此恢复后附件能直接重新下载。
+- **统一附件不建外键**（0.30.0）：`owner_type/owner_id` 是多态列，回收站的 `_purge_children` 扫不到它 —— 「删父即删附件」必须由各域**显式注册回收站钩子**（合同 / 客户 / 文档已注册），漏注册会留下孤儿附件；同时下载路径要把关父单据是否已删（已删 → `10002`）。
+- **删列不会发生在测试库里**（0.30.0）：`tests/conftest.py` 用 `create_all`，**只建新表、不给已存在的表增删列**。模型删掉某列后，残留测试库里的 `NOT NULL` 老列会让种子插入直接报 `1364 Field ... doesn't have a default value` —— 删列必须在 `conftest.py` 里补一条 `_drop_columns(...)`（`ai_knowledge.attachment_path/name` 就是这么处理的）。
 
 ## 合规基线（B9）
 

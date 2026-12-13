@@ -1,15 +1,14 @@
 """合同路由 /api/v1/contract。"""
 
 import json
-import uuid
 from datetime import datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.common import attachments as att
 from app.common import recycle
 from app.common.audit import record as audit
 from app.common.filters import apply_list_filters
@@ -25,7 +24,7 @@ from app.modules.approval import service as approval_svc
 from app.modules.auth.models import User
 from app.modules.contract import schemas as S
 from app.modules.contract import service as svc
-from app.modules.contract.models import Contract, ContractAttachment
+from app.modules.contract.models import Contract
 from app.modules.finance import metrics
 from app.modules.finance.models import Invoice, Payment, Settlement
 from app.services.excel import export_xlsx_styled, now_filename
@@ -42,6 +41,7 @@ STATUS_CN = {
 }
 
 ATTACHMENT_CATEGORIES = ("econtract", "other")
+OWNER_CONTRACT = "contract"
 
 EXPORT_COLS = [
     {"key": "contractNo", "label": "合同编号", "width": 20},
@@ -71,7 +71,21 @@ def _d(v) -> str:
     return v or ""
 
 
-def _out(c: Contract) -> dict:
+def _att_out(a: att.Attachment) -> dict:
+    return {"id": a.id, "fileName": a.file_name, "size": a.size, "category": a.category or "other"}
+
+
+def _attachments_of(db: Session, cid: int) -> list[att.Attachment]:
+    return att.list_of(db, att.DOMAIN_CONTRACT, owner_type=OWNER_CONTRACT, owner_id=cid)
+
+
+def _outs(db: Session, rows: list[Contract]) -> list[dict]:
+    """列表 / 导出：批量取附件（避免 N+1）。"""
+    by_contract = att.map_of(db, att.DOMAIN_CONTRACT, OWNER_CONTRACT, [c.id for c in rows])
+    return [_out(c, by_contract.get(c.id, [])) for c in rows]
+
+
+def _out(c: Contract, attachments: list[att.Attachment] | None = None) -> dict:
     return {
         "id": c.id,
         "contractNo": c.contract_no or "",
@@ -97,11 +111,7 @@ def _out(c: Contract) -> dict:
         "status": c.status,
         "statusText": STATUS_CN.get(c.status, c.status),
         "flowInstanceId": c.flow_instance_id,
-        "attachments": [
-            {"id": a.id, "fileName": a.file_name, "size": a.size, "category": a.category or "other"}
-            for a in (c.attachments or [])
-            if not a.deleted
-        ],
+        "attachments": [_att_out(a) for a in (attachments or [])],
         "version": c.version,
         "createTime": _t(c.create_time),
         "updateTime": _t(c.update_time),
@@ -175,7 +185,7 @@ def list_contracts(
 ):
     stmt, total = _filtered(db, request, PageParams(page=page, size=size))
     rows = db.scalars(stmt).all()
-    return {"items": [_out(c) for c in rows], "total": total, "page": page, "size": size}
+    return {"items": _outs(db, list(rows)), "total": total, "page": page, "size": size}
 
 
 @router.get("/contracts/counts")
@@ -268,7 +278,7 @@ def get_contract(
     c = db.get(Contract, cid)
     if not c or c.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
-    data = _out(c)
+    data = _out(c, _attachments_of(db, c.id))
     data["timeline"] = approval_svc.timeline(db, "contract", cid)["records"]
     return data
 
@@ -331,7 +341,7 @@ def create_contract(
     db.flush()
     audit(db, user_id=current.id, module="contract", action="contract_create", biz_type="contract", biz_id=c.id)
     db.commit()
-    return _out(c)
+    return _out(c, _attachments_of(db, c.id))
 
 
 @router.put("/contracts/{cid}")
@@ -354,7 +364,7 @@ def update_contract(
     c.update_time = datetime.now()
     audit(db, user_id=current.id, module="contract", action="contract_update", biz_type="contract", biz_id=cid)
     db.commit()
-    return _out(c)
+    return _out(c, _attachments_of(db, c.id))
 
 
 @router.delete("/contracts/{cid}")
@@ -421,7 +431,7 @@ def submit_contract(
         detail={"instanceId": inst.id, "comment": body.comment if body else ""},
     )
     db.commit()
-    return _out(c)
+    return _out(c, _attachments_of(db, c.id))
 
 
 @router.post("/contracts/{cid}/void")
@@ -442,7 +452,7 @@ def void_contract(
     c.update_time = datetime.now()
     audit(db, user_id=current.id, module="contract", action="contract_void", biz_type="contract", biz_id=cid)
     db.commit()
-    return _out(c)
+    return _out(c, _attachments_of(db, c.id))
 
 
 # ---------------- 附件 ----------------
@@ -462,33 +472,21 @@ def upload_attachment(
     svc.check_editable(c)
     if category not in ATTACHMENT_CATEGORIES:
         raise BizException(R.GENERIC_PARAM, f"不支持的附件分类：{category}")
-    filename = file.filename or ""
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext not in settings.upload_ext_set:
-        raise BizException(R.GENERIC_PARAM, f"不支持的文件类型：{ext or '无扩展名'}")
-    data = read_upload_limited(file, max_upload_bytes())
-    if not data:
-        raise BizException(R.GENERIC_PARAM, "文件为空")
-    rel = Path("contract") / f"{uuid.uuid4().hex}"
-    dest = Path(settings.upload_dir) / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
-    a = ContractAttachment(
-        contract_id=cid,
-        file_name=file.filename or "file",
+    a = att.save_upload(
+        db,
+        file,
+        domain=att.DOMAIN_CONTRACT,
+        allowed_ext=settings.upload_ext_set,
+        uploader=current,
+        owner_type=OWNER_CONTRACT,
+        owner_id=cid,
         category=category,
-        size=len(data),
-        content_type=file.content_type or "",
-        path=str(rel),
-        create_by=current.id,
     )
-    db.add(a)
-    db.flush()
     c.update_time = datetime.now()
     audit(db, user_id=current.id, module="contract", action="attachment_upload", biz_type="contract", biz_id=cid,
-          detail={"file": file.filename, "category": category})
+          detail={"file": a.file_name, "category": category})
     db.commit()
-    return {"id": a.id, "fileName": a.file_name, "size": a.size, "category": a.category}
+    return _att_out(a)
 
 
 @router.get("/attachments/{file_id}")
@@ -497,19 +495,12 @@ def download_attachment(
     user: User = Depends(require_perm("contract:list")),
     db: Session = Depends(get_db),
 ):
-    a = db.get(ContractAttachment, file_id)
-    if not a or a.deleted:
-        raise BizException(R.GENERIC_NOT_FOUND)
-    dest = Path(settings.upload_dir) / a.path
-    if not dest.exists():
-        raise BizException(R.GENERIC_NOT_FOUND, "文件已丢失")
-    from urllib.parse import quote
-
-    return Response(
-        dest.read_bytes(),
-        media_type=a.content_type or "application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(a.file_name)}"},
-    )
+    a = att.require(db, att.DOMAIN_CONTRACT, file_id)
+    # 归属校验：附件必须挂在**未删除**的合同上（统一附件不建外键，父单据由这里把关）
+    c = db.get(Contract, a.owner_id) if a.owner_type == OWNER_CONTRACT and a.owner_id else None
+    if not c or c.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND, "附件所属合同不存在")
+    return att.file_response(a)
 
 
 @router.delete("/attachments/{file_id}")
@@ -518,14 +509,12 @@ def delete_attachment(
     current: User = Depends(require_perm("contract:edit")),
     db: Session = Depends(get_db),
 ):
-    a = db.get(ContractAttachment, file_id)
-    if not a or a.deleted:
-        raise BizException(R.GENERIC_NOT_FOUND)
-    c = db.get(Contract, a.contract_id)
+    a = att.require(db, att.DOMAIN_CONTRACT, file_id)
+    c = db.get(Contract, a.owner_id) if a.owner_type == OWNER_CONTRACT and a.owner_id else None
     if not c or c.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     svc.check_editable(c)  # 仅 draft/rejected 合同可删附件
-    recycle.soft_delete(db, ContractAttachment, a, user=current, module="contract", resource="ContractAttachment")
+    att.soft_delete(db, a, user=current, module="contract")
     c.update_time = datetime.now()
     audit(db, user_id=current.id, module="contract", action="attachment_delete", biz_type="contract",
           biz_id=c.id, detail={"fileId": file_id, "file": a.file_name})
@@ -543,9 +532,9 @@ def export_contracts(
     db: Session = Depends(get_db),
 ):
     stmt, _ = _filtered(db, request, SimpleNamespace(page=1, size=100_000))
+    cs = list(db.scalars(stmt).all())
     rows = []
-    for c in db.scalars(stmt).all():
-        item = _out(c)
+    for item, c in zip(_outs(db, cs), cs, strict=True):
         item["status"] = STATUS_CN.get(c.status, c.status)
         rows.append(item)
     payload = export_xlsx_styled(rows, EXPORT_COLS, "contracts")
@@ -612,11 +601,9 @@ def ai_risk_review(
         filename = file.filename
         data = read_upload_limited(file, max_upload_bytes())
     elif attachment_id:
-        a = db.get(ContractAttachment, attachment_id)
-        if not a or a.deleted:
-            raise BizException(R.GENERIC_NOT_FOUND, "附件不存在")
-        dest = Path(settings.upload_dir) / a.path
-        if not dest.exists():
+        a = att.require(db, att.DOMAIN_CONTRACT, attachment_id, message="附件不存在")
+        dest = att.abs_path(a)
+        if not dest.is_file():
             raise BizException(R.GENERIC_NOT_FOUND, "附件文件已丢失")
         filename, data = a.file_name, dest.read_bytes()
 

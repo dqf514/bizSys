@@ -2663,3 +2663,54 @@ Redis 键 `purge_code:{adminId}` / `purge_code_fail:{adminId}` / `purge_code_sen
 - `MENU_TREE` 新增菜单 `menu.emailLogin` / `/admin/email-login` / `admin/EmailLoginSettings` / 图标 `Message`，
   权限码 `admin:email_login:list` + 按钮子项 `admin:email_login:edit`（**一码一菜单**）。
 - 前端 `src/icons.ts` 已登记 `Message` 图标。
+
+## 0.30.0 全站统一附件（`sys_attachment`）
+
+> 7 套各自为政的附件实现（合同 / 往来单位 / 报告 / OA / 反馈 / 知识库 / AI 知识库）收敛为**一张多态归属表 + 一个公共模块**
+> `app/common/attachments.py`。**端点路径、权限码与出参形状全部未变**，前端零改动；变的是校验强度、删除语义、
+> 下载响应头与归属鉴权这四套口径。
+
+### 1. 表结构
+
+`sys_attachment`：复合主键 `(id, domain)`（物理列序 id 在前 —— MySQL 要求自增列是某个索引的首列），
+按域保留存量 id，`oa_instance.data` JSON、`rpt_report.file_id/pdf_file_id`、`kb_document.file_id`、
+`kb_version.file_id`、`crm_customer.license_file_id` 的既有引用零改动。
+
+| 列 | 说明 |
+|---|---|
+| `domain` | `contract` / `partner` / `report` / `oa` / `feedback` / `knowledge` / `ai`（= 主键第二列，也是 uploads 默认子目录） |
+| `owner_type` / `owner_id` | 多态归属：`contract` / `customer` / `report` / `oa_instance` / `feedback` / `kb_document` / `ai_knowledge`；空 = 尚未绑定（先归上传人） |
+| `ref_type` / `ref_id` | 二级引用（反馈回复截图 `feedback_reply`） |
+| `uploader_id` / `uploader_name` | 上传人 |
+| `file_name` / `ext` / `content_type` / `size` / `sha256` | 文件元信息 |
+| `storage_dir` / `storage_name` | `uploads/<storage_dir>/<storage_name>`，`storage_name` 必须是 `<uuid4hex>[.ext]` |
+| `category` / `remark` / `sort_no` / `extra`(Text) | 域内分类 / 说明 / 顺序 / 扩展 JSON |
+| 审计 | `create_time/create_by/update_time/update_by/version/deleted`（镜像 `BaseModel`，**不继承**） |
+
+**不建外键**：外键会让回收站的 `_purge_children` 反向扫描、把 7 个域绑死在一张表上；
+「删父即删附件」由各域注册的回收站钩子承担（合同 / 客户 / 文档）。
+
+### 2. 统一口径
+
+- **校验**：扩展名白名单 + 内容魔数（jpg/png/gif/webp/bmp/pdf/zip/rar/7z 验魔数；OOXML 必须是含
+  `[Content_Types].xml` 的 ZIP；OLE2 验 8 字节头；txt/md/csv/rtf/wps/et/dps 无签名，**跳过不拒**）。
+  伪装扩展名 → `10001`。
+- **存储名守卫**：非 uuid 形态的 `storage_name` 一律按「文件不存在」处理（`10002`），阻断 `../` 穿越。
+- **下载**：`FileResponse` + `Content-Disposition: attachment|inline; filename*=UTF-8''…` +
+  `X-Content-Type-Options: nosniff`；仅 `INLINE_TYPES` 内的类型允许 `inline=True`。
+- **删除**：软删走 `recycle.soft_delete`（`meta={"domain": ...}`）且**不删盘**；彻底删除时由
+  `PURGE_HOOKS["sys_attachment"]` 删盘。`recycle.COMPOSITE_KEY_TABLES` 支持复合主键的恢复 / 彻底删除。
+- **绑定鉴权**：绑定时拒绝他人上传的附件；父单据已删 → 下载 `10002`。
+- **一键清空**：`sys_attachment` 登记进 `maintenance/service.py::_PURGE_TABLES`，`_PURGE_UPLOAD_DIRS` 补 `ai`。
+
+### 3. 迁移
+
+`nq2b3c4d5e6_unified_attachments.py`（**当前 head**，手写）：回填 7 个来源并按域原 id 保留，
+逐域校验行数一致后删除 `ctr_contract_attachment` / `crm_partner_attachment` / `rpt_file` / `oa_attachment` /
+`fb_attachment` / `kb_file` 六张旧表与 `ai_knowledge.attachment_path/name` 两列；
+`downgrade()` 重建旧表并把行搬回（id 不变，引用依然指向同一行）。Windows 路径 `contract\uuid` 归一为 `/`。
+
+### 4. 未纳入
+
+招投标报名 / 投标附件（`procurement/tender_router.py` + `portal/router.py` 的 registrations）、
+门户 `portal/service.py::save_upload`、用户头像 —— 仍是列存路径，**不要当成已统一**。

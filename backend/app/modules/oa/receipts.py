@@ -1,15 +1,13 @@
 """OA 智能票据识别：附件 → AI 草稿，识别结果不自动写回业务数据。"""
 
 import json
-from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from app.core import response as R
-from app.core.config import settings
 from app.core.exceptions import BizException
 from app.modules.auth.models import User
-from app.modules.oa.models import OaAttachment, OaInstance
+from app.modules.oa.models import OaInstance
 from app.services import ai as ai_svc
 from app.services import prompts
 
@@ -38,24 +36,24 @@ def parse_receipt_result(raw: str) -> dict:
 
 
 def recognize_receipt(db: Session, attachment_id: int, user: User, field_hints: list[str] | None = None) -> dict:
+    from app.common import attachments as att
     from app.modules.oa import service as oa_service
 
-    row = db.get(OaAttachment, attachment_id)
-    if not row or row.deleted:
-        raise BizException(R.GENERIC_NOT_FOUND, "票据附件不存在")
-    allowed = row.uploader_id == user.id and row.instance_id is None
-    if row.instance_id:
-        instance = db.get(OaInstance, row.instance_id)
+    row = att.require(db, att.DOMAIN_OA, attachment_id, message="票据附件不存在")
+    bound = row.owner_type == "oa_instance" and row.owner_id
+    allowed = row.uploader_id == user.id and not bound
+    if bound:
+        instance = db.get(OaInstance, row.owner_id)
         allowed = bool(instance and oa_service._can_view(db, instance, user))
     if not allowed:
         raise BizException(R.AUTH_FORBIDDEN, "无权识别该附件", http_status=403)
     if not ai_svc.ai_ready(db):
         raise BizException(R.AI_NOT_CONFIGURED, "AI 未配置，请手工填写或联系管理员")
-    path = Path(settings.upload_dir).resolve() / "oa" / row.storage_name
+    path = att.abs_path(row)
     if not path.is_file():
         raise BizException(R.GENERIC_NOT_FOUND, "票据文件不存在")
     data = path.read_bytes()
-    ext = row.storage_name.rsplit(".", 1)[-1].lower()
+    ext = row.ext or row.file_name.rsplit(".", 1)[-1].lower()
     images = None
     if ext == "pdf":
         content = f"票据 PDF 文本：\n{ai_svc.extract_text(row.file_name, data)}"

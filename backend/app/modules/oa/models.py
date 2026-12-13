@@ -60,19 +60,6 @@ class OaInstance(BaseModel):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
-class OaAttachment(BaseModel):
-    """OA 表单附件：上传时先归属上传人，发起申请后绑定到单据快照。"""
-
-    __tablename__ = "oa_attachment"
-
-    storage_name: Mapped[str] = mapped_column(String(64), unique=True)
-    file_name: Mapped[str] = mapped_column(String(255))
-    content_type: Mapped[str] = mapped_column(String(128), default="application/octet-stream")
-    size: Mapped[int] = mapped_column(BigInteger, default=0)
-    uploader_id: Mapped[int] = mapped_column(BigInteger, index=True)
-    instance_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-
-
 class OaRecordSet(BaseModel):
     """TPCworkflow 控件配置表：列定义 + 公司/个人数据范围。"""
 

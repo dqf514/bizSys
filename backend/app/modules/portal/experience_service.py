@@ -21,7 +21,7 @@ from app.core.redis import get_redis
 from app.modules.finance.models import Invoice, Payment, Settlement
 from app.modules.portal.models import PartnerUser
 from app.modules.portal.selfservice import SCOPE_ENTRUST, SCOPE_VISIT, require_scope
-from app.modules.report.models import Report, ReportFile
+from app.modules.report.models import Report
 from app.modules.task.entrust import STATUS_CN as ENTRUST_STATUS_CN
 from app.modules.task.models import Task, TaskEntrust
 from app.modules.visitor.models import VisitorSampleHandover, VisitorVisit
@@ -292,15 +292,16 @@ def consume_download_code(db: Session, partner: PartnerUser, report_id: int, cod
     return r
 
 
-def report_file(db: Session, r: Report) -> tuple[ReportFile, object]:
-    """取报告文件（优先签章后的 PDF）。"""
+def report_file(db: Session, r: Report) -> tuple[object, object]:
+    """取报告文件（优先签章后的 PDF）。0.30.0：文件实体走全站统一附件表。"""
+    from app.common import attachments as att
     from app.modules.report import service as report_svc
 
     fid = r.pdf_file_id or r.file_id
-    f = db.get(ReportFile, fid) if fid else None
-    if not f or f.deleted:
+    f = report_svc.load_file(db, fid)
+    if f is None:
         raise BizException(R.GENERIC_NOT_FOUND, "文件不存在")
-    dest = report_svc.file_path(f)
+    dest = att.abs_path(f)
     if not dest.exists():
         raise BizException(R.GENERIC_NOT_FOUND, "文件已丢失")
     return f, dest

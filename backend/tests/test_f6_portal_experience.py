@@ -11,7 +11,6 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from pathlib import Path
 
 SUF = uuid.uuid4().hex[:8]
 
@@ -103,25 +102,21 @@ def _mk_settlement(db, task, customer_id: int, amount: str, status="pending"):
 
 
 def _mk_report(db, task, status: str, with_file: bool = False):
-    from app.modules.report.models import Report, ReportFile
+    from app.common import attachments as att
+    from app.modules.report.models import Report
 
     file_id = None
     if with_file:
-        from app.core.config import settings
-
-        rel = f"report/f6_{SUF}_{task.id}.pdf"
-        dest = Path(settings.upload_dir) / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(b"%PDF-1.4 f6 portal test")
-        f = ReportFile(
-            file_name=dest.name,
-            size=dest.stat().st_size,
+        # 0.30.0：报告文件实体走全站统一附件表（domain='report'）
+        row = att.create(
+            db,
+            domain=att.DOMAIN_REPORT,
+            data=b"%PDF-1.4 f6 portal test",
+            file_name=f"f6_{SUF}_{task.id}.pdf",
             content_type="application/pdf",
-            path=rel,
+            category="source",
         )
-        db.add(f)
-        db.flush()
-        file_id = f.id
+        file_id = row.id
     r = Report(
         report_no=f"F6B{SUF}{task.id}{status}",
         task_id=task.id,

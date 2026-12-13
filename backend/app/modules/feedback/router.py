@@ -12,7 +12,7 @@
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.common import recycle
@@ -31,7 +31,6 @@ from app.modules.feedback import schemas as S
 from app.modules.feedback import service as svc
 from app.modules.feedback.models import (
     Feedback,
-    FeedbackAttachment,
     FeedbackRead,
     FeedbackReply,
     FeedbackVote,
@@ -280,22 +279,13 @@ def get_feedback(
     if not svc.can_view_internal(db, user):
         replies = [r for r in replies if not r.is_internal]
     reply_ids = [r.id for r in replies]
-    cond = FeedbackAttachment.feedback_id == fid
-    if reply_ids:
-        cond = or_(cond, FeedbackAttachment.reply_id.in_(reply_ids))
-    attachments = list(
-        db.scalars(
-            select(FeedbackAttachment)
-            .where(FeedbackAttachment.deleted == 0, cond)
-            .order_by(FeedbackAttachment.sort_no, FeedbackAttachment.id)
-        ).all()
-    )
+    attachments = att.attachments_of_feedback(db, fid, reply_ids)
     by_reply: dict[int, list[dict]] = {}
     own: list[dict] = []
     for row in attachments:
         out = att.attachment_out(row)
-        if row.reply_id:
-            by_reply.setdefault(int(row.reply_id), []).append(out)
+        if row.ref_type == att.REF_REPLY and row.ref_id:
+            by_reply.setdefault(int(row.ref_id), []).append(out)
         else:
             own.append(out)
     db.commit()
@@ -459,13 +449,7 @@ def reply_feedback(
         biz_id=fb.id,
         detail={"kind": reply.kind, "statusTo": reply.status_to},
     )
-    reply_atts = list(
-        db.scalars(
-            select(FeedbackAttachment)
-            .where(FeedbackAttachment.reply_id == reply.id, FeedbackAttachment.deleted == 0)
-            .order_by(FeedbackAttachment.sort_no, FeedbackAttachment.id)
-        ).all()
-    )
+    reply_atts = att.attachments_of_reply(db, reply.id)
     db.commit()
     return {
         "reply": _out_reply(reply, [att.attachment_out(a) for a in reply_atts]),

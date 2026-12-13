@@ -43,7 +43,8 @@ def main() -> None:
         if settle_ids:
             soft("fin_settlement_confirm", f"settlement_id IN ({','.join(str(i) for i in settle_ids)})")
         soft("rpt_report", cond("file_name"))
-        soft("rpt_file", cond("file_name"))
+        # 0.30.0：报告文件并入全站统一附件表 sys_attachment（domain='report'）
+        soft("sys_attachment", f"domain='report' AND {cond('file_name')}")
 
         # 用户/角色
         soft("sys_user", f"{cond('username')} OR {cond('name')}")

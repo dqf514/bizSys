@@ -1,15 +1,14 @@
 """报告路由 /api/v1/report：上传 → 签批 → 签章 → 下载/导出。"""
 
+import logging
 from datetime import datetime
 from types import SimpleNamespace
-from urllib.parse import quote
-
-import logging
 
 from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.common import attachments as att
 from app.common.audit import record as audit
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
@@ -20,14 +19,13 @@ from app.core.db import get_db
 from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
-from app.core.upload import max_upload_bytes, read_upload_limited
 from app.modules.approval import registry
 from app.modules.approval import service as approval_svc
 from app.modules.auth.models import User
 from app.modules.hr import authorization as hr_auth
 from app.modules.report import schemas as S
 from app.modules.report import service as svc
-from app.modules.report.models import Report, ReportFile
+from app.modules.report.models import Report
 from app.modules.task.models import Task, TaskItem
 from app.services.excel import export_xlsx_styled, now_filename
 
@@ -235,17 +233,17 @@ def create_report(
         domain=item.dept or None,
         label="编制检测报告",
     )
-    filename = file.filename or ""
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext not in ALLOWED_EXT or ext not in settings.upload_ext_set:
-        raise BizException(R.GENERIC_PARAM, f"不支持的文件类型：{ext or '无扩展名'}（允许 pdf/doc/docx）")
-    data = read_upload_limited(file, max_upload_bytes())
-    if not data:
-        raise BizException(R.GENERIC_PARAM, "文件为空")
-    f = svc.save_file(data, filename, file.content_type or "")
-    f.create_by = current.id
-    db.add(f)
-    db.flush()
+    # 0.30.0：扩展名白名单 + **内容魔数**校验统一走 `app.common.attachments`
+    a = att.save_upload(
+        db,
+        file,
+        domain=att.DOMAIN_REPORT,
+        allowed_ext=ALLOWED_EXT & settings.upload_ext_set,
+        uploader=current,
+        category="source",
+    )
+    filename = a.file_name
+    f = a
     r = Report(
         report_no=item.report_no,
         task_id=task.id,
@@ -259,6 +257,8 @@ def create_report(
     )
     db.add(r)
     db.flush()
+    f.owner_type = svc.OWNER_REPORT
+    f.owner_id = r.id
     svc.sync_item_status(db, item.id, "uploaded")
     audit(db, user_id=current.id, module="report", action="report_create", biz_type="report", biz_id=r.id,
           detail={"reportNo": r.report_no, "file": filename})
@@ -466,17 +466,10 @@ def download_report(
 ):
     r = _load_report(db, rid)
     fid = r.pdf_file_id if pdf and r.pdf_file_id else r.file_id
-    f = db.get(ReportFile, fid)
-    if not f or f.deleted:
+    f = svc.load_file(db, fid)
+    if f is None:
         raise BizException(R.GENERIC_NOT_FOUND, "文件不存在")
-    dest = svc.file_path(f)
-    if not dest.exists():
-        raise BizException(R.GENERIC_NOT_FOUND, "文件已丢失")
-    return Response(
-        dest.read_bytes(),
-        media_type=f.content_type or "application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(f.file_name)}"},
-    )
+    return att.file_response(f)
 
 
 # ---------------- AI 报告摘要 ----------------

@@ -141,8 +141,10 @@ try:
                            WHERE customer_id=:cid"""), {"t": t, "cid": cid})
     ATT_TL = {52: "2026-10-14 10:10", 54: "2026-10-15 11:00"}
     for cid, t in ATT_TL.items():
-        db.execute(text("""UPDATE crm_partner_attachment SET create_time=:t, update_time=:t, create_by=1
-                           WHERE customer_id=:cid"""), {"t": t, "cid": cid})
+        # 0.30.0：往来单位附件并入全站统一附件表 sys_attachment（domain='partner'，owner_type='customer'）
+        db.execute(text("""UPDATE sys_attachment SET create_time=:t, update_time=:t, create_by=1
+                           WHERE domain='partner' AND owner_type='customer' AND owner_id=:cid"""),
+                   {"t": t, "cid": cid})
     print("联系人/附件时间线完成")
 
     # ---------- 8. 审计 / 通知 / 登录日志（今天产生的一律映射） ----------
@@ -281,7 +283,7 @@ try:
         UNION ALL SELECT create_time FROM pur_tender_eval WHERE deleted=0
         UNION ALL SELECT create_time FROM partner_user WHERE deleted=0
         UNION ALL SELECT create_time FROM crm_partner_contact WHERE deleted=0
-        UNION ALL SELECT create_time FROM crm_partner_attachment WHERE deleted=0) t
+        UNION ALL SELECT create_time FROM sys_attachment WHERE deleted=0 AND domain='partner') t
         WHERE HOUR(create_time)<8 OR HOUR(create_time)>=20""")).scalar()
     leftover = db.execute(text("""SELECT COUNT(*) FROM sys_audit_log
                                   WHERE create_time>='2026-10-27' AND (module IN ('portal','procurement')

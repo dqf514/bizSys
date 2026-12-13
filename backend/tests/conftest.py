@@ -382,6 +382,10 @@ _modify_column(
     "DATETIME(3) NULL DEFAULT NULL COMMENT '生效时间（毫秒精度）'",
 )
 
+# 0.30.0 全站统一附件：AI 知识库条目的附件列已下线（附件落 sys_attachment）
+# 老测试库残留的 NOT NULL 列会让种子插入报 1364，必须显式删掉。
+_drop_columns("ai_knowledge", ["attachment_path", "attachment_name"])
+
 from app.seeds import init_data as seed  # noqa: E402
 
 _seed_session = SessionLocal()

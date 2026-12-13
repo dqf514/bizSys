@@ -6,6 +6,7 @@ PDF 转换策略（技术设计「CA 未定前占位」）：
 - 未安装/转换失败 → pdf_file_id=原件并在 remark 标注，流程不阻断。
 """
 
+import io
 import json
 import logging
 import shutil
@@ -19,20 +20,21 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.common import attachments as att
 from app.common.audit import record as audit
 from app.common.events import ApprovalCompleted, ApprovalRejected, ApprovalWithdrawn, subscribe
 from app.core import response as R
 from app.core import signature
-from app.core.config import settings
 from app.core.exceptions import BizException
 from app.modules.auth.models import User
-from app.modules.report.models import Report, ReportFile
+from app.modules.report.models import Report
 from app.modules.task.models import TaskItem
 from app.services import prompts
 
 logger = logging.getLogger("bizsys.report")
 
 CONVERT_TIMEOUT = 120  # soffice 转换超时（秒）
+OWNER_REPORT = "report"  # 统一附件归属类型（`sys_attachment.owner_type`）
 
 # ---- PDF 转换的后台执行器（避免 120s 外部进程跑在审批行锁里） ----
 _defer_scheduler = None
@@ -113,26 +115,47 @@ def sync_item_status(db: Session, task_item_id: int, status: str) -> None:
     item.update_time = datetime.now()
 
 
-def save_file(data: bytes, file_name: str, content_type: str, subdir: str = "report") -> ReportFile:
-    rel = Path(subdir) / uuid.uuid4().hex
-    dest = Path(settings.upload_dir) / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
-    return ReportFile(file_name=file_name, size=len(data), content_type=content_type, path=str(rel))
+def save_file(
+    db: Session,
+    data: bytes,
+    file_name: str,
+    content_type: str,
+    *,
+    uploader: User | None = None,
+    owner_id: int | None = None,
+    category: str = "source",
+) -> att.Attachment:
+    """落盘 + 登记一行统一附件（`domain='report'`），返回已 flush 的行（id 可用）。"""
+    return att.create(
+        db,
+        domain=att.DOMAIN_REPORT,
+        data=data,
+        file_name=file_name,
+        content_type=content_type,
+        uploader=uploader,
+        owner_type=OWNER_REPORT,
+        owner_id=owner_id,
+        category=category,
+    )
 
 
-def file_path(f: ReportFile) -> Path:
-    return Path(settings.upload_dir) / f.path
+def load_file(db: Session, file_id: int | None) -> att.Attachment | None:
+    """按附件 id 取报告文件（未删才返回）。"""
+    return att.get(db, att.DOMAIN_REPORT, file_id) if file_id else None
 
 
-def _is_pdf(f: ReportFile) -> bool:
+def file_path(f: att.Attachment) -> Path:
+    return att.abs_path(f)
+
+
+def _is_pdf(f: att.Attachment) -> bool:
     return f.file_name.lower().endswith(".pdf") or f.content_type == "application/pdf"
 
 
 def convert_to_pdf(db: Session, r: Report, operator_id: int | None = None) -> None:
     """审批通过后自动转 PDF；任何失败都降级为「PDF=原件 + remark 标注」，不阻断流程。"""
-    src = db.get(ReportFile, r.file_id)
-    if not src or src.deleted:
+    src = load_file(db, r.file_id)
+    if src is None:
         return
     if _is_pdf(src):
         r.pdf_file_id = r.file_id
@@ -155,10 +178,15 @@ def convert_to_pdf(db: Session, r: Report, operator_id: int | None = None) -> No
             if not produced.exists() or produced.stat().st_size == 0:
                 raise RuntimeError("soffice 未产出 PDF")
             pdf_name = src_path.stem + ".pdf"
-            f = save_file(produced.read_bytes(), pdf_name, "application/pdf")
-            f.create_by = operator_id
-            db.add(f)
-            db.flush()
+            f = save_file(
+                db,
+                produced.read_bytes(),
+                pdf_name,
+                "application/pdf",
+                uploader=db.get(User, operator_id) if operator_id else None,
+                owner_id=r.id,
+                category="pdf",
+            )
             r.pdf_file_id = f.id
     except Exception as exc:  # noqa: BLE001
         logger.warning("report %s pdf convert failed: %s", r.id, exc)
@@ -188,8 +216,8 @@ def apply_seal_watermark(db: Session, r: Report, operator_name: str) -> bool:
     except ImportError:
         return False
     fid = r.pdf_file_id or r.file_id
-    f = db.get(ReportFile, fid)
-    if not f or f.deleted or not _is_pdf(f):
+    f = load_file(db, fid)
+    if f is None or not _is_pdf(f):
         return False
     path = file_path(f)
     if not path.exists():
@@ -207,23 +235,20 @@ def apply_seal_watermark(db: Session, r: Report, operator_name: str) -> bool:
             border_color="ff0000",
         )
         writer.add_annotation(page_number=len(writer.pages) - 1, annotation=stamp)
-        sealed_rel = Path("report") / f"{uuid.uuid4().hex}"
-        sealed_dest = Path(settings.upload_dir) / sealed_rel
-        sealed_dest.parent.mkdir(parents=True, exist_ok=True)
-        with sealed_dest.open("wb") as fp:
-            writer.write(fp)
-        nf = ReportFile(
-            file_name=f.file_name,
-            size=sealed_dest.stat().st_size,
-            content_type="application/pdf",
-            path=str(sealed_rel),
-            create_by=r.seal_by,
-        )
+        buf = io.BytesIO()
+        writer.write(buf)
         # 写库放 SAVEPOINT：flush 失败只回滚本条新文件登记，不毒化外层业务事务。
         # r.pdf_file_id 在 savepoint 成功后才赋值（回滚时不能指向一个不存在的文件 id）。
         with db.begin_nested():
-            db.add(nf)
-            db.flush()
+            nf = save_file(
+                db,
+                buf.getvalue(),
+                f.file_name,
+                "application/pdf",
+                uploader=db.get(User, r.seal_by) if r.seal_by else None,
+                owner_id=r.id,
+                category="sealed",
+            )
             new_file_id = nf.id
         r.pdf_file_id = new_file_id
         return True
@@ -243,12 +268,11 @@ def compute_content_hash(db: Session, r: Report) -> str:
     """
     file_hash = ""
     fid = r.pdf_file_id or r.file_id
-    if fid:
-        f = db.get(ReportFile, fid)
-        if f and not f.deleted:
-            path = file_path(f)
-            if path.exists():
-                file_hash = signature.sha256_file(str(path))
+    f = load_file(db, fid)
+    if f is not None:
+        path = file_path(f)
+        if path.exists():
+            file_hash = signature.sha256_file(str(path))
     parts = [
         file_hash,
         r.report_no or "",
@@ -306,10 +330,9 @@ def verify_seal(db: Session, r: Report) -> dict:
     content_match = current_hash == (r.seal_content_hash or "")
     fid = r.pdf_file_id or r.file_id
     unavailable = True
-    if fid:
-        f = db.get(ReportFile, fid)
-        if f and not f.deleted and file_path(f).exists():
-            unavailable = False
+    f = load_file(db, fid)
+    if f is not None and file_path(f).exists():
+        unavailable = False
     reason = ""
     if not signature_valid:
         reason = "签章签名与当前单据字段不一致（签名被伪造或单据关键字段被改）"
@@ -570,8 +593,8 @@ def ai_summary(db: Session, r: Report, user: User) -> dict:
         f"工作内容：{(task.content or '')[:500] if task else ''}",
     ]
     text_note = ""
-    f = db.get(ReportFile, r.file_id)
-    if f:
+    f = load_file(db, r.file_id)
+    if f is not None:
         try:
             path = file_path(f)
             if path.exists():
@@ -625,8 +648,8 @@ def _assist_context(db: Session, r: Report) -> str:
         f"已有结论段：{(r.conclusion or '')[:500]}",
     ]
     text_note = ""
-    f = db.get(ReportFile, r.file_id)
-    if f:
+    f = load_file(db, r.file_id)
+    if f is not None:
         try:
             path = file_path(f)
             if path.exists():

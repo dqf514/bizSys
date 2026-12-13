@@ -252,7 +252,7 @@ def test_scan_skips_scrapped_equipment(client, admin_headers):
 
 def test_scan_ignores_utilization_without_metrics(client, admin_headers):
     """窗口内没有任何采集数据 → 不判定利用率与能耗（避免误报）。"""
-    e = _mk_equipment(client, admin_headers, status="running", name=f"无采集_{UUID}")
+    _mk_equipment(client, admin_headers, status="running", name=f"无采集_{UUID}")
     _ok(client.post(f"{BASE}/equipment-alerts/scan", headers=admin_headers))
     alerts = _ok(client.get(f"{BASE}/equipment-alerts", headers=admin_headers, params={"q": f"无采集_{UUID}"}))
     assert alerts["total"] == 0, "无采集数据却报了利用率/能耗预警"

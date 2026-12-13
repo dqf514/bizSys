@@ -36,7 +36,11 @@ class AiUsageLog(BaseModel):
 
 
 class KnowledgeEntry(BaseModel):
-    """AI 知识库条目：标题/分类/正文 + 可选附件；供全局助手与知识库问答检索。"""
+    """AI 知识库条目：标题/分类/正文；供全局助手与知识库问答检索。
+
+    可选附件 0.30.0 起走全站统一附件表 `sys_attachment`
+    （`domain='ai'`，`owner_type='ai_knowledge'`，每条最多一个）。
+    """
 
     __tablename__ = "ai_knowledge"
     __table_args__ = (Index("ix_ai_knowledge_category", "category"),)
@@ -44,5 +48,3 @@ class KnowledgeEntry(BaseModel):
     title: Mapped[str] = mapped_column(String(128), comment="条目标题")
     category: Mapped[str] = mapped_column(String(64), default="", comment="分类（自由文本）")
     content: Mapped[str] = mapped_column(Text, default="", comment="正文")
-    attachment_path: Mapped[str] = mapped_column(String(255), default="", comment="附件相对路径（空=无）")
-    attachment_name: Mapped[str] = mapped_column(String(255), default="", comment="附件原始文件名")

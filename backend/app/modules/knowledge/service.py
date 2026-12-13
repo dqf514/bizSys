@@ -25,9 +25,11 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.common import attachments as att
 from app.core import response as R
 from app.core.config import settings
 from app.core.exceptions import BizException
+from app.modules.auth.models import User
 from app.modules.knowledge.models import (
     PERM_EDIT,
     PERM_LEVELS,
@@ -36,7 +38,6 @@ from app.modules.knowledge.models import (
     PERM_READ,
     Category,
     Document,
-    File,
     Folder,
     LinkLog,
     Permission,
@@ -436,9 +437,13 @@ def delete_folder(db: Session, row: Folder) -> None:
 # ---------------- 文件存取 ----------------
 
 
-def store_file(db: Session, filename: str, data: bytes, user_id: int | None = None) -> File:
-    """落盘 + 登记 `kb_file`（格式 / 大小按系统管理区设置校验）。"""
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+def store_file(db: Session, filename: str, data: bytes, user_id: int | None = None) -> att.Attachment:
+    """落盘 + 登记统一附件（`domain='knowledge'`；格式 / 大小按系统管理区设置校验）。
+
+    0.30.0：`kb_file` 并入全站统一附件表，校验（扩展名白名单 + 内容魔数）、存储名、
+    sha256、删除语义都由 `app.common.attachments` 统一提供。
+    """
+    ext = att.ext_of(att.clean_file_name(filename))
     allowed = allowed_ext(db)
     if ext not in allowed:
         raise _err(
@@ -450,26 +455,26 @@ def store_file(db: Session, filename: str, data: bytes, user_id: int | None = No
     limit = max_mb(db)
     if len(data) > limit * 1024 * 1024:
         raise _err(R.KNOWLEDGE_FILE_TOO_LARGE, f"文件超过大小上限 {limit}MB")
-    rel = Path("knowledge") / f"{uuid.uuid4().hex}{('.' + ext) if ext else ''}"
-    dest = Path(settings.upload_dir) / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
-    row = File(
+    att.verify_content(ext, data, code=R.KNOWLEDGE_FILE_TYPE_UNSUPPORTED)
+    uploader = db.get(User, user_id) if user_id else None
+    return att.create(
+        db,
+        domain=att.DOMAIN_KNOWLEDGE,
+        data=data,
         file_name=filename or "file",
-        ext=ext,
-        size=len(data),
-        path=str(rel).replace("\\", "/"),
         content_type=_guess_content_type(ext),
-        sha256=hashlib.sha256(data).hexdigest(),
-        create_by=user_id,
+        uploader=uploader,
+        category="document",
+        ext=ext,
     )
-    db.add(row)
-    db.flush()
-    return row
 
 
-def file_abs_path(row: File) -> Path:
-    return Path(settings.upload_dir) / row.path
+def load_file(db: Session, file_id: int | None) -> att.Attachment | None:
+    return att.get(db, att.DOMAIN_KNOWLEDGE, file_id) if file_id else None
+
+
+def file_abs_path(row: att.Attachment) -> Path:
+    return att.abs_path(row)
 
 
 def _guess_content_type(ext: str) -> str:
@@ -715,7 +720,7 @@ def create_document(
     title: str,
     space_id: int,
     user: Any,
-    file_row: File | None = None,
+    file_row: att.Attachment | None = None,
     folder_id: int | None = None,
     category_id: int | None = None,
     doc_type: str = "document",
@@ -776,7 +781,7 @@ def create_document(
     return doc
 
 
-def add_version(db: Session, doc: Document, file_row: File, user: Any, comment: str = "") -> Version:
+def add_version(db: Session, doc: Document, file_row: att.Attachment, user: Any, comment: str = "") -> Version:
     no = (doc.current_version or 0) + 1
     ver = Version(
         document_id=doc.id,
@@ -813,8 +818,8 @@ def rollback_version(db: Session, doc: Document, ver: Version, user: Any) -> Ver
     """回滚到历史版本 —— 以历史内容生成新版本（历史不被抹掉）。"""
     if not ver.file_id:
         raise _err(R.KNOWLEDGE_INVALID_STATE, "该版本没有文件，无法回滚")
-    file_row = db.get(File, ver.file_id)
-    if not file_row or file_row.deleted:
+    file_row = load_file(db, ver.file_id)
+    if file_row is None:
         raise _err(R.KNOWLEDGE_INVALID_STATE, "该版本文件已删除，无法回滚")
     return add_version(db, doc, file_row, user=user, comment=f"回滚到 v{ver.version_no}")
 
@@ -822,8 +827,8 @@ def rollback_version(db: Session, doc: Document, ver: Version, user: Any) -> Ver
 def document_preview(db: Session, doc: Document) -> dict:
     """服务端抽取文本，用于在线浏览。"""
     limit = preview_max_chars(db)
-    file_row = db.get(File, doc.file_id) if doc.file_id else None
-    if not file_row:
+    file_row = load_file(db, doc.file_id)
+    if file_row is None:
         return {"kind": "none", "text": "", "message": "该文档没有可预览的正文"}
     ext = (file_row.ext or "").lower()
     if ext in PREVIEW_IMAGE_EXT:
@@ -1326,47 +1331,41 @@ def link_content(db: Session, link: ShareLink) -> list[dict]:
 # ---------------- 彻底删除钩子 ----------------
 
 
-def _drop_file(db: Session, file_row: File) -> None:
-    """删磁盘文件 + 逻辑删 `kb_file` 行。"""
-    path = file_abs_path(file_row)
-    try:
-        if path.exists():
-            path.unlink()
-    except OSError:
-        pass
-    if not file_row.deleted:
-        file_row.deleted = 1
+def _drop_file(db: Session, file_row: att.Attachment) -> None:
+    """删磁盘文件 + 物理删统一附件行（文档被彻底删除时调用，不留悬空回收站条目）。"""
+    att.unlink_quietly(file_row)
+    db.delete(file_row)
 
 
-def _purge_document(db: Session, doc_id: int) -> None:
+def _file_any(db: Session, file_id: int | None) -> att.Attachment | None:
+    """取附件行（**含已软删**）—— 彻底删除时不能因为已软删就漏清磁盘。"""
+    return db.get(att.Attachment, (att.DOMAIN_KNOWLEDGE, int(file_id))) if file_id else None
+
+
+def _purge_document(db: Session, doc_id: int, domain: str = "") -> None:
     """文档被彻底删除时，连同各版本的磁盘文件一起清掉。"""
     doc = db.get(Document, doc_id)
     if doc is None:
         return
     for ver in db.scalars(select(Version).where(Version.document_id == doc_id)).all():
-        if ver.file_id:
-            f = db.get(File, ver.file_id)
-            if f is not None:
-                _drop_file(db, f)
-        ver.deleted = 1
-    if doc.file_id:
-        f = db.get(File, doc.file_id)
+        f = _file_any(db, ver.file_id)
         if f is not None:
             _drop_file(db, f)
-
-
-def _purge_file(db: Session, file_id: int) -> None:
-    f = db.get(File, file_id)
+        ver.deleted = 1
+    f = _file_any(db, doc.file_id)
     if f is not None:
         _drop_file(db, f)
 
 
+
 def register_purge_hooks() -> None:
-    """注册回收站彻底删除钩子（文档 / 文件 → 删磁盘文件）。"""
+    """注册回收站彻底删除钩子（文档 → 连同各版本文件一起删盘 + 删行）。
+
+    统一附件表自己的钩子（`sys_attachment` → 删盘）由 `app.common.attachments` 注册。
+    """
     from app.common import recycle
 
     recycle.register_purge_hook("kb_document", _purge_document)
-    recycle.register_purge_hook("kb_file", _purge_file)
 
 
 register_purge_hooks()

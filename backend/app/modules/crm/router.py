@@ -1,11 +1,8 @@
 """CRM 客户路由 /api/v1/crm。"""
 
 import logging
-import uuid
 from datetime import datetime
-from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile
 from pydantic import ValidationError
@@ -13,6 +10,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.common import attachments as att
 from app.common import recycle
 from app.common.audit import record as audit
 from app.common.filters import apply_list_filters
@@ -27,7 +25,7 @@ from app.core.upload import max_upload_bytes, read_upload_limited
 from app.modules.auth.models import User
 from app.modules.contract.models import Contract
 from app.modules.crm import schemas as S
-from app.modules.crm.models import Customer, PartnerAttachment, PartnerContact
+from app.modules.crm.models import Customer, PartnerContact
 from app.modules.finance.models import Payment, Settlement
 from app.modules.procurement.models import PurchaseContract, PurchaseRequest
 from app.modules.task.models import Task
@@ -611,34 +609,22 @@ def delete_contact(
     return None
 
 
-# ---------------- 附件 ----------------
+# ---------------- 附件（0.30.0 起走全站统一附件表 sys_attachment） ----------------
 
 ATTACHMENT_CATEGORIES = ("license", "qualification", "contract", "other")
-
-# 魔数白名单：防改扩展名伪装（与 settings.upload_ext_set 交集校验）
-_MAGIC = {
-    "pdf": (b"%PDF-",),
-    "jpg": (b"\xff\xd8\xff",),
-    "jpeg": (b"\xff\xd8\xff",),
-    "png": (b"\x89PNG\r\n\x1a\n",),
-    "zip": (b"PK\x03\x04",),
-    "docx": (b"PK\x03\x04",),
-    "xlsx": (b"PK\x03\x04",),
-    "doc": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),
-    "xls": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),
-}
+OWNER_CUSTOMER = "customer"
 
 
-def _attachment_out(a: PartnerAttachment, uploader: str = "") -> dict:
+def _attachment_out(a: att.Attachment) -> dict:
     return {
         "id": a.id,
-        "customerId": a.customer_id,
+        "customerId": a.owner_id,
         "category": a.category,
         "fileName": a.file_name,
         "size": a.size,
         "contentType": a.content_type,
         "remark": a.remark,
-        "uploaderName": uploader,
+        "uploaderName": a.uploader_name,
         "createTime": _t(a.create_time),
     }
 
@@ -651,14 +637,16 @@ def list_attachments(
     db: Session = Depends(get_db),
 ):
     _load_customer(db, cid)
-    stmt = select(PartnerAttachment).where(PartnerAttachment.customer_id == cid, PartnerAttachment.deleted == 0)
-    if category:
-        stmt = stmt.where(PartnerAttachment.category == category)
-    rows = db.scalars(stmt.order_by(PartnerAttachment.id.desc())).all()
-    uids = {a.create_by for a in rows if a.create_by}
-    users = dict(db.execute(select(User.id, User.name).where(User.id.in_(uids))).all()) if uids else {}
+    rows = att.list_of(
+        db,
+        att.DOMAIN_PARTNER,
+        owner_type=OWNER_CUSTOMER,
+        owner_id=cid,
+        category=category or None,
+    )
+    rows = sorted(rows, key=lambda r: r.id, reverse=True)
     return {
-        "items": [_attachment_out(a, users.get(a.create_by, "")) for a in rows],
+        "items": [_attachment_out(a) for a in rows],
         "total": len(rows),
     }
 
@@ -675,36 +663,21 @@ def upload_partner_attachment(
     _load_customer(db, cid)
     if category not in ATTACHMENT_CATEGORIES:
         raise BizException(R.GENERIC_PARAM, f"不支持的附件分类：{category}")
-    filename = file.filename or ""
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext not in settings.upload_ext_set:
-        raise BizException(R.GENERIC_PARAM, f"不支持的文件类型：{ext or '无扩展名'}")
-    data = read_upload_limited(file, max_upload_bytes())
-    if not data:
-        raise BizException(R.GENERIC_PARAM, "文件为空")
-    magic = _MAGIC.get(ext)
-    if magic and not any(data.startswith(m) for m in magic):
-        raise BizException(R.GENERIC_PARAM, "文件内容与扩展名不符")
-    rel = Path("partner") / f"{uuid.uuid4().hex}.{ext}"
-    dest = Path(settings.upload_dir) / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
-    row = PartnerAttachment(
-        customer_id=cid,
+    row = att.save_upload(
+        db,
+        file,
+        domain=att.DOMAIN_PARTNER,
+        allowed_ext=settings.upload_ext_set,
+        uploader=current,
+        owner_type=OWNER_CUSTOMER,
+        owner_id=cid,
         category=category,
-        file_name=filename or "file",
-        size=len(data),
-        content_type=file.content_type or "",
-        path=str(rel),
-        remark=remark[:500],
-        create_by=current.id,
+        remark=remark,
     )
-    db.add(row)
-    db.flush()
     audit(db, user_id=current.id, module="crm", action="partner_attachment_upload", biz_type="customer", biz_id=cid,
-          detail={"fileId": row.id, "file": filename, "category": category})
+          detail={"fileId": row.id, "file": row.file_name, "category": category})
     db.commit()
-    return _attachment_out(row, current.name or current.username)
+    return _attachment_out(row)
 
 
 @router.get("/attachments/{aid}")
@@ -713,17 +686,12 @@ def download_partner_attachment(
     user: User = Depends(require_perm("crm:customer:list")),
     db: Session = Depends(get_db),
 ):
-    a = db.get(PartnerAttachment, aid)
-    if not a or a.deleted:
-        raise BizException(R.GENERIC_NOT_FOUND)
-    dest = Path(settings.upload_dir) / a.path
-    if not dest.exists():
-        raise BizException(R.GENERIC_NOT_FOUND, "文件已丢失")
-    return Response(
-        dest.read_bytes(),
-        media_type=a.content_type or "application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(a.file_name)}"},
-    )
+    a = att.require(db, att.DOMAIN_PARTNER, aid)
+    # 归属校验：附件必须挂在**未删除**的往来单位上（统一附件不建外键，父单据由这里把关）
+    c = db.get(Customer, a.owner_id) if a.owner_type == OWNER_CUSTOMER and a.owner_id else None
+    if not c or c.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND, "附件所属往来单位不存在")
+    return att.file_response(a)
 
 
 @router.delete("/attachments/{aid}")
@@ -732,18 +700,12 @@ def delete_partner_attachment(
     current: User = Depends(require_perm("crm:customer:edit")),
     db: Session = Depends(get_db),
 ):
-    a = db.get(PartnerAttachment, aid)
-    if not a or a.deleted:
-        raise BizException(R.GENERIC_NOT_FOUND)
-    recycle.soft_delete(db, PartnerAttachment, a, user=current, module="crm", resource="PartnerAttachment")
+    a = att.require(db, att.DOMAIN_PARTNER, aid)
+    att.soft_delete(db, a, user=current, module="crm")
     a.update_time = datetime.now()
     audit(db, user_id=current.id, module="crm", action="partner_attachment_delete", biz_type="customer",
-          biz_id=a.customer_id, detail={"fileId": aid, "file": a.file_name})
+          biz_id=a.owner_id, detail={"fileId": aid, "file": a.file_name})
     db.commit()
-    try:
-        (Path(settings.upload_dir) / a.path).unlink(missing_ok=True)
-    except OSError:
-        pass  # 磁盘清理失败不阻断（记录已逻辑删）
     return None
 
 
@@ -798,3 +760,30 @@ def customer_procurement(
             for r in requests
         ],
     }
+
+
+# ---------------- 统一附件：彻底删除往来单位时一并清附件（0.30.0） ----------------
+# 旧实现靠 `crm_partner_attachment.customer_id` 的外键让回收站的 `_purge_children` 级联清理；
+# 统一附件表不建外键（多态归属），这里显式补钩子保持「删客户 → 附件行与磁盘文件一起清」。
+
+
+def _purge_customer_attachments(db: Session, customer_id: int, domain: str = "") -> None:
+    rows = db.scalars(
+        select(att.Attachment).where(
+            att.Attachment.domain == att.DOMAIN_PARTNER,
+            att.Attachment.owner_type == OWNER_CUSTOMER,
+            att.Attachment.owner_id == customer_id,
+        )
+    ).all()
+    for row in rows:
+        att.unlink_quietly(row)
+        db.delete(row)
+
+
+def _register_purge_hooks() -> None:
+    from app.common import recycle
+
+    recycle.register_purge_hook("crm_customer", _purge_customer_attachments)
+
+
+_register_purge_hooks()

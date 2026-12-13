@@ -1,12 +1,11 @@
 """AI 知识库：条目 CRUD / 关键词检索 / AI 问答（无 AI 时降级为关键词搜索展示原文）。"""
 
 import json
-import uuid
-from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.common import attachments as att
 from app.common.pagination import PageParams
 from app.core import response as R
 from app.core.config import settings
@@ -17,17 +16,32 @@ from app.services import ai as ai_svc
 from app.services import prompts
 
 TOP_K = 3
+DOMAIN = att.DOMAIN_AI
+OWNER_ENTRY = "ai_knowledge"
+#: AI 知识库附件沿用 `uploads/knowledge` 目录（与知识库域同一物理目录）
+STORAGE_DIR = "knowledge"
 
 
-def _entry_out(e: KnowledgeEntry, excerpt: str = "") -> dict:
+def attachment_of(db: Session, entry_id: int) -> att.Attachment | None:
+    """条目的附件（每条最多一个，取最新一条未删的）。"""
+    rows = att.list_of(db, DOMAIN, owner_type=OWNER_ENTRY, owner_id=entry_id)
+    return rows[-1] if rows else None
+
+
+def _attachments_of(db: Session, entries: list[KnowledgeEntry]) -> dict[int, att.Attachment]:
+    mapped = att.map_of(db, DOMAIN, OWNER_ENTRY, [e.id for e in entries])
+    return {eid: rows[-1] for eid, rows in mapped.items() if rows}
+
+
+def _entry_out(e: KnowledgeEntry, excerpt: str = "", attachment: att.Attachment | None = None) -> dict:
     return {
         "id": e.id,
         "title": e.title,
         "category": e.category,
         "content": e.content,
         "excerpt": excerpt,
-        "attachmentName": e.attachment_name or "",
-        "hasAttachment": bool(e.attachment_path),
+        "attachmentName": attachment.file_name if attachment else "",
+        "hasAttachment": attachment is not None,
         "createTime": str(e.create_time)[:19] if e.create_time else "",
         "updateTime": str(e.update_time)[:19] if e.update_time else "",
     }
@@ -80,7 +94,8 @@ def _excerpt(e: KnowledgeEntry, keywords: list[str] | None = None, width: int = 
 def search(db: Session, question: str) -> dict:
     """降级搜索（也是问答的检索层）：命中条目 + 摘要。"""
     entries = search_entries(db, question, limit=5)
-    return {"entries": [_entry_out(e, _excerpt(e)) for e in entries]}
+    files = _attachments_of(db, entries)
+    return {"entries": [_entry_out(e, _excerpt(e), files.get(e.id)) for e in entries]}
 
 
 # ---------------- 问答 ----------------
@@ -93,12 +108,13 @@ def ask(db: Session, user: User, question: str) -> dict:
         raise BizException(R.GENERIC_PARAM, "请输入问题")
     entries = search_entries(db, question)
     sources = [{"id": e.id, "title": e.title, "category": e.category} for e in entries]
+    files = _attachments_of(db, entries)
 
     if not ai_svc.feature_enabled(db, "knowledge"):
         return {
             "answer": "",
             "sources": sources,
-            "entries": [_entry_out(e, _excerpt(e)) for e in entries],
+            "entries": [_entry_out(e, _excerpt(e), files.get(e.id)) for e in entries],
             "degraded": True,
         }
 
@@ -122,7 +138,7 @@ def ask(db: Session, user: User, question: str) -> dict:
         return {
             "answer": "",
             "sources": sources,
-            "entries": [_entry_out(e, _excerpt(e)) for e in entries],
+            "entries": [_entry_out(e, _excerpt(e), files.get(e.id)) for e in entries],
             "degraded": True,
         }
     valid_ids = {e.id for e in entries}
@@ -151,7 +167,13 @@ def list_entries(db: Session, page: PageParams, q: str, category: str) -> dict:
         .offset((page.page - 1) * page.size)
         .limit(page.size)
     ).all()
-    return {"items": [_entry_out(e) for e in rows], "total": total, "page": page.page, "size": page.size}
+    files = _attachments_of(db, list(rows))
+    return {
+        "items": [_entry_out(e, "", files.get(e.id)) for e in rows],
+        "total": total,
+        "page": page.page,
+        "size": page.size,
+    }
 
 
 def create_entry(db: Session, body, user: User) -> KnowledgeEntry:
@@ -175,31 +197,31 @@ def update_entry(db: Session, e: KnowledgeEntry, body, user: User) -> KnowledgeE
     return e
 
 
-def save_attachment(db: Session, e: KnowledgeEntry, filename: str, data: bytes) -> None:
-    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext not in settings.upload_ext_set:
-        raise BizException(R.GENERIC_PARAM, f"不支持的文件类型：{ext or '无扩展名'}")
+def save_attachment(
+    db: Session, e: KnowledgeEntry, filename: str, data: bytes, user: User | None = None
+) -> att.Attachment:
+    """替换条目附件（0.30.0：走全站统一附件 —— 扩展名白名单 + 内容魔数 + 回收站软删旧件）。"""
+    name = att.clean_file_name(filename)
+    ext = att.ensure_ext(name, settings.upload_ext_set)
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
     if len(data) > settings.upload_max_mb * 1024 * 1024:
         raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
-    # 旧附件清理
-    if e.attachment_path:
-        old = Path(settings.upload_dir) / e.attachment_path
-        old.unlink(missing_ok=True)
-    rel = Path("knowledge") / f"{uuid.uuid4().hex}"
-    dest = Path(settings.upload_dir) / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
-    e.attachment_path = str(rel)
-    e.attachment_name = filename or "file"
-    db.flush()
-
-
-def attachment_file(e: KnowledgeEntry) -> Path:
-    if not e.attachment_path:
-        raise BizException(R.GENERIC_NOT_FOUND, "该条目无附件")
-    dest = Path(settings.upload_dir) / e.attachment_path
-    if not dest.exists():
-        raise BizException(R.GENERIC_NOT_FOUND, "附件文件已丢失")
-    return dest
+    att.verify_content(ext, data)
+    old = attachment_of(db, e.id)
+    if old is not None:
+        # 旧件进回收站（不删盘），由回收站到期 / 彻底删除时清理
+        att.soft_delete(db, old, user=user, module=DOMAIN)
+    return att.create(
+        db,
+        domain=DOMAIN,
+        data=data,
+        file_name=name or "file",
+        content_type="",
+        uploader=user,
+        storage_dir=STORAGE_DIR,
+        owner_type=OWNER_ENTRY,
+        owner_id=e.id,
+        category="knowledge",
+        ext=ext,
+    )

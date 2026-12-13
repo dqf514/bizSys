@@ -1072,9 +1072,10 @@ class Gen:
                     {"c": base, "u": base + timedelta(days=R.randint(0, 3)),
                      "s": base + timedelta(days=1), "i": rid},
                 )
+                # 0.30.0：报告文件并入全站统一附件表 sys_attachment（domain='report'）
                 conn.execute(
-                    text("UPDATE rpt_file SET create_time=:c, update_time=:c "
-                         "WHERE id IN (SELECT file_id FROM rpt_report WHERE id=:i "
+                    text("UPDATE sys_attachment SET create_time=:c, update_time=:c "
+                         "WHERE domain='report' AND id IN (SELECT file_id FROM rpt_report WHERE id=:i "
                          "UNION SELECT pdf_file_id FROM rpt_report WHERE id=:i)"),
                     {"c": base, "i": rid},
                 )

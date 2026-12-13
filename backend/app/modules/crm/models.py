@@ -96,20 +96,6 @@ class PartnerContact(BaseModel):
     remark: Mapped[str] = mapped_column(String(500), default="")
 
 
-class PartnerAttachment(BaseModel):
-    """往来单位附件（营业执照/资质证明等集中管理，字典 partner_attachment_category）。"""
-
-    __tablename__ = "crm_partner_attachment"
-
-    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("crm_customer.id"), index=True)
-    category: Mapped[str] = mapped_column(String(32), default="other", comment="字典 partner_attachment_category")
-    file_name: Mapped[str] = mapped_column(String(255))
-    size: Mapped[int] = mapped_column(BigInteger, default=0)
-    content_type: Mapped[str] = mapped_column(String(128), default="")
-    path: Mapped[str] = mapped_column(String(255), comment="相对 upload_dir 的路径")
-    remark: Mapped[str] = mapped_column(String(500), default="", comment="说明")
-
-
 class PartnerStaff(BaseModel):
     """客户方人员档案（B2 外来试验人员 / 跟踪支持人员登记备案）。
 

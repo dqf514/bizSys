@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, Up
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.common import attachments as att
 from app.common import recycle
 from app.common.audit import record as audit
 from app.common.pagination import PAGE_MAX, PageParams
@@ -48,7 +49,6 @@ from app.modules.knowledge.models import (
     Space,
     Version,
 )
-from app.modules.knowledge.models import File as KbFile
 from app.modules.knowledge.schemas import (
     CategoryIn,
     DocumentIn,
@@ -619,19 +619,11 @@ def preview_document(
 
 
 def _serve_file(doc: Document, db: Session, as_attachment: bool) -> Response:
-    file_row = db.get(KbFile, doc.file_id) if doc.file_id else None
-    if not file_row:
+    """统一下载响应（`app.common.attachments`：存储名守卫 + nosniff + UTF-8 文件名）。"""
+    file_row = svc.load_file(db, doc.file_id)
+    if file_row is None:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文件不存在")
-    path = svc.file_abs_path(file_row)
-    if not path.exists():
-        raise BizException(R.KNOWLEDGE_NOT_FOUND, "文件已不存在")
-    data = path.read_bytes()
-    headers = {}
-    if as_attachment:
-        from urllib.parse import quote
-
-        headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(file_row.file_name)}"
-    return Response(content=data, media_type=file_row.content_type or "application/octet-stream", headers=headers)
+    return att.file_response(file_row, inline=not as_attachment)
 
 
 @router.get("/documents/{did}/raw")

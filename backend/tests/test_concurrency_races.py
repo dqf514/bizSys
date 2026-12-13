@@ -412,7 +412,7 @@ def test_audit_chain_concurrent_no_fork(client, admin_headers):
         ).all()
         seqs = [int(r[0]) for r in links]
         assert seqs == list(range(seqs[0], seqs[0] + len(seqs))), "chain_seq 不连续（并发写出了空洞）"
-        for prev, cur in zip(links, links[1:]):
+        for prev, cur in zip(links, links[1:], strict=True):
             assert cur[1] == prev[2], (
                 f"链断裂：seq={cur[0]} 的 prev_hash != seq={prev[0]} 的 row_hash"
             )
