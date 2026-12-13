@@ -20,6 +20,13 @@ def _set_tmp_dir(client, headers, d: Path) -> None:
     assert r["code"] == 0, r
 
 
+def _step_up(client, headers, password: str = "Admin@123456") -> dict:
+    """备份下载需二次认证（step-up），先用密码换 step-up token。"""
+    r = client.post("/api/v1/auth/step-up", headers=headers, json={"password": password}).json()
+    assert r["code"] == 0, r
+    return {**headers, "X-Step-Up-Token": r["data"]["stepUpToken"]}
+
+
 def test_settings_read_write(client, admin_headers, tmp_path):
     r = client.get("/api/v1/admin/maintenance/settings", headers=admin_headers).json()
     assert r["code"] == 0
@@ -70,15 +77,19 @@ def test_backup_run_list_download_delete(client, admin_headers, tmp_path):
     assert meta["kind"] == "manual"
     files_name = meta["filesName"]
     assert (tmp_path / files_name).exists()
-    files_resp = client.get(f"/api/v1/admin/maintenance/backups/{name}/files/download", headers=admin_headers)
+    files_resp = client.get(
+        f"/api/v1/admin/maintenance/backups/{name}/files/download", headers=_step_up(client, admin_headers)
+    )
     assert files_resp.status_code == 200 and files_resp.content[:2] == b"\x1f\x8b"
 
     # 列表
     r = client.get("/api/v1/admin/maintenance/backups", headers=admin_headers).json()
     assert any(b["name"] == name for b in r["data"])
 
-    # 下载（gzip 头）
-    resp = client.get(f"/api/v1/admin/maintenance/backups/{name}/download", headers=admin_headers)
+    # 下载（gzip 头；全库转储下载同样需 step-up）
+    resp = client.get(
+        f"/api/v1/admin/maintenance/backups/{name}/download", headers=_step_up(client, admin_headers)
+    )
     assert resp.status_code == 200 and resp.content[:2] == b"\x1f\x8b"
 
     # 目录穿越拦截（不匹配路由或非 0 业务码均可）
@@ -122,21 +133,23 @@ def test_maintenance_perm_guard(client, manager_headers):
     r = client.post(
         "/api/v1/admin/maintenance/purge",
         headers=manager_headers,
-        json={"password": "Test@123456", "confirm": "CLEAR"},
+        json={"password": "Test@123456!", "confirm": "CLEAR"},
     ).json()
     assert r["code"] == 20002
 
 
 def test_purge_rejects_bad_password_and_confirm(client, admin_headers):
+    # B14 起 PurgeIn.email_code 为必填（6 位数字），缺参会直接 422 → 10001，
+    # 必须带上合法格式的确认码才能走到密码/确认词校验分支。
     r = client.post(
         "/api/v1/admin/maintenance/purge",
         headers=admin_headers,
-        json={"password": "wrong-password", "confirm": "CLEAR"},
+        json={"password": "wrong-password", "confirm": "CLEAR", "emailCode": "000000"},
     ).json()
     assert r["code"] == 20004
     r = client.post(
         "/api/v1/admin/maintenance/purge",
         headers=admin_headers,
-        json={"password": "Admin@123456", "confirm": "YES"},
+        json={"password": "Admin@123456", "confirm": "YES", "emailCode": "000000"},
     ).json()
     assert r["code"] == 10001

@@ -114,7 +114,7 @@ def _mk_user(client, headers, **over) -> dict:
     payload = {
         "username": f"u{tag}",
         "name": f"用例用户{tag}",
-        "password": "Test@123456",
+        "password": "Test@123456!",
         "status": "enabled",
     }
     payload.update(over)
@@ -287,6 +287,21 @@ def test_employee_id_encrypted_and_masked(client, admin_headers):
     assert detail["idNo"] == emp["idNo"]
 
     # 明文出口 + 访问留痕
+    # P2 运行时 SoD：调用者是最近修改人（创建即修改）→ 403，自己改的自己不能看明文
+    denied = client.get(f"/api/v1/hr/employees/{emp['id']}/id-no", headers=admin_headers)
+    assert denied.status_code == 403, denied.text
+
+    # 由另一名具备 hr:staff:idno 的人员最近修改后，管理员可走唯一出口查看明文
+    db = SessionLocal()
+    try:
+        row = db.get(HrEmployee, emp["id"])
+        other = db.scalar(select(User).where(User.username == "manager1", User.deleted == 0))
+        assert other
+        row.update_by = other.id
+        db.commit()
+    finally:
+        db.close()
+
     out = _data(client.get(f"/api/v1/hr/employees/{emp['id']}/id-no", headers=admin_headers))
     assert out["idNo"] == plain
     assert out["masked"] == emp["idNo"]
@@ -394,7 +409,7 @@ def test_employment_onboard_flow(client, admin_headers):
         emp["id"],
         createAccount=True,
         username=f"t{tag}",
-        password="Test@123456",
+        password="Test@123456!",
     )
     assert doc["status"] == "draft"
     assert doc["empNo"].startswith("EM")
@@ -491,7 +506,7 @@ def test_employment_resign_revokes_everything(client, admin_headers):
         emp["id"],
         createAccount=True,
         username=f"t{tag}",
-        password="Test@123456",
+        password="Test@123456!",
     )
     _approve_employment(client, admin_headers, doc["id"])
     _data(client.post(f"/api/v1/hr/employments/{doc['id']}/effect", headers=admin_headers))
@@ -645,7 +660,7 @@ def test_delegate_lifecycle(client, admin_headers):
         emp["id"],
         createAccount=True,
         username=f"t{tag}",
-        password="Test@123456",
+        password="Test@123456!",
     )
     _approve_employment(client, admin_headers, doc["id"])
     _data(client.post(f"/api/v1/hr/employments/{doc['id']}/effect", headers=admin_headers))

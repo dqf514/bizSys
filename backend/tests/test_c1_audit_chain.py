@@ -68,14 +68,19 @@ def test_field_level_columns_are_recorded(db):
 
 
 def test_trace_id_and_user_agent_are_captured_from_request(client, admin_headers, db):
-    """请求头里的 trace_id / UA / 客户端 IP 必须自动落审计（不改 280+ 个调用点）。"""
+    """请求头里的 trace_id / UA / 客户端 IP 必须自动落审计（不改 280+ 个调用点）。
+
+    main.py 只接受 `[0-9a-f]{16,32}` 的入站 trace id（防伪造任意串），不匹配则
+    重新生成 —— 这里必须给合法格式，否则落库的是新生成的 id。
+    """
+    trace_id = uuid.uuid4().hex  # 32 位 hex，符合 _TRACE_ID_RE
     client.post(
         "/api/v1/crm/customers",
-        headers={**admin_headers, "X-Trace-Id": "trace-" + UUID, "User-Agent": "ComplianceProbe/1.0"},
+        headers={**admin_headers, "X-Trace-Id": trace_id, "User-Agent": "ComplianceProbe/1.0"},
         json={"name": f"C1客户_{UUID}", "level": "A"},
     )
     row = db.scalars(
-        select(AuditLog).where(AuditLog.trace_id == "trace-" + UUID).order_by(AuditLog.id.desc())
+        select(AuditLog).where(AuditLog.trace_id == trace_id).order_by(AuditLog.id.desc())
     ).first()
     assert row is not None, "trace_id 未自动落库"
     assert row.user_agent == "ComplianceProbe/1.0"

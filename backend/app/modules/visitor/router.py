@@ -104,6 +104,8 @@ def _out_visit(db: Session, v: VisitorVisit) -> dict:
         "checkoutAt": _t(v.checkout_at),
         "status": v.status,
         "statusText": svc.VISIT_STATUS_CN.get(v.status, v.status),
+        # 提交走引擎后回写的流程实例 id（门户/内网提交响应都要能跳审批详情）
+        "flowInstanceId": v.flow_instance_id or 0,
         "requiredLevels": v.required_levels,
         "approvedLevels": v.approved_levels,
         "ndaId": v.nda_id,

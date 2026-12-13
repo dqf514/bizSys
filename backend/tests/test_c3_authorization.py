@@ -42,7 +42,7 @@ def _fresh_user() -> int:
     try:
         u = User(
             username=f"t{uuid.uuid4().hex[:12]}",
-            password_hash=hash_password("Test@123456"),
+            password_hash=hash_password("Test@123456!"),
             name="授权用例用户",
             status="enabled",
         )
@@ -125,7 +125,7 @@ def _new_user(client, admin_headers, role_code: str = "biz_user") -> tuple[str, 
         headers=admin_headers,
         json={
             "username": username,
-            "password": "Test@123456",
+            "password": "Test@123456!",
             "name": f"未授权用户_{username}",
             "status": "enabled",
             "role_ids": [role_id],
@@ -134,7 +134,7 @@ def _new_user(client, admin_headers, role_code: str = "biz_user") -> tuple[str, 
     assert r["code"] == 0, r
     from conftest import _login
 
-    return username, _login(client, username, "Test@123456")
+    return username, _login(client, username, "Test@123456!")
 
 
 def _user_id_of(headers: dict) -> int:

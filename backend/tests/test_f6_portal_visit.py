@@ -191,7 +191,9 @@ def test_portal_visit_submit_creates_flow_and_todo(client, admin_headers):
     assert r["code"] == 0, r
     data = r["data"]
     assert data["status"] == "approving", data
-    assert data["flowInstanceId"], data
+    # P1-46②：门户出参故意不带 flowInstanceId（不暴露内部流程结构）→ 从行上读
+    flow_id = _visit_row(data["id"]).flow_instance_id
+    assert flow_id, data
 
     from sqlalchemy import select
 
@@ -203,7 +205,7 @@ def test_portal_visit_submit_creates_flow_and_todo(client, admin_headers):
         tasks = db.scalars(
             select(ApprovalTask).where(ApprovalTask.status == "pending", ApprovalTask.deleted == 0)
         ).all()
-        mine = [t for t in tasks if t.instance_id == data["flowInstanceId"]]
+        mine = [t for t in tasks if t.instance_id == flow_id]
         assert mine, "没有产生待办"
         assert mine[0].assignee_id == host_id, mine[0].assignee_name
         assert mine[0].node_name == "被访人审批", mine[0].node_name

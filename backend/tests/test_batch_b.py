@@ -18,15 +18,15 @@ def _login(client, username: str, password: str) -> dict:
 
 def _create_user(client, admin_headers, **extra) -> dict:
     suf = uuid.uuid4().hex[:8]
-    payload = {"username": f"pb_{suf}", "password": "Test@123456", "name": f"批次B_{suf}",
+    payload = {"username": f"pb_{suf}", "password": "Test@123456!", "name": f"批次B_{suf}",
                "status": "enabled", "role_ids": []}
     payload.update(extra)
     r = client.post("/api/v1/admin/users", headers=admin_headers, json=payload).json()
     assert r["code"] == 0, r
-    return _login(client, f"pb_{suf}", "Test@123456")
+    return _login(client, f"pb_{suf}", "Test@123456!")
 
 
-def _step_up_headers(client, headers, password="Test@123456") -> dict:
+def _step_up_headers(client, headers, password="Test@123456!") -> dict:
     r = client.post("/api/v1/auth/step-up", headers=headers, json={"password": password}).json()
     assert r["code"] == 0, r
     return {**headers, "X-Step-Up-Token": r["data"]["stepUpToken"]}
@@ -242,7 +242,7 @@ def test_bank_audit_no_full_card(client, admin_headers, db):
 def test_admin_user_org_fields(client, admin_headers):
     suf = uuid.uuid4().hex[:8]
     r = client.post("/api/v1/admin/users", headers=admin_headers, json={
-        "username": f"pb_org_{suf}", "password": "Test@123456", "name": f"批次B组织_{suf}",
+        "username": f"pb_org_{suf}", "password": "Test@123456!", "name": f"批次B组织_{suf}",
         "employeeNo": f"E{suf[:6]}", "hireDate": "2024-03-01", "jobLevel": "P5",
     }).json()
     assert r["code"] == 0, r
@@ -255,6 +255,6 @@ def test_admin_user_org_fields(client, admin_headers):
     }).json()
     assert r["code"] == 0 and r["data"]["jobLevel"] == "P6"
     # 本人档案可见（只读）
-    h = _login(client, f"pb_org_{suf}", "Test@123456")
+    h = _login(client, f"pb_org_{suf}", "Test@123456!")
     d = client.get("/api/v1/auth/profile", headers=h).json()["data"]
     assert d["employeeNo"] == f"E{suf[:6]}" and d["jobLevel"] == "P6" and d["hireDate"] == "2024-03-01"

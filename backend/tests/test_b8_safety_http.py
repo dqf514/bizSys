@@ -360,7 +360,7 @@ def test_hazard_counts_and_overdue(client, admin_headers):
     assert set(counts) >= {"open", "rectifying", "verified", "closed", "all", "overdue"}
     assert counts["overdue"] >= 1
 
-    data = _ok(client.get(f"{BASE}/hazards", headers=admin_headers, params={"level": "high"}))
+    data = _ok(client.get(f"{BASE}/hazards", headers=admin_headers, params={"filters[level]": "high"}))
     assert all(it["level"] == "high" for it in data["items"])
 
 

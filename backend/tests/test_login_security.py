@@ -6,7 +6,7 @@ import uuid
 from conftest import captcha_fields, post_login
 
 
-def _make_user(username: str, password: str = "Test@123456", mobile: str = "", email: str = "") -> None:
+def _make_user(username: str, password: str = "Test@123456!", mobile: str = "", email: str = "") -> None:
     from app.core.db import SessionLocal
     from app.core.security import hash_password
     from app.modules.auth.models import User
@@ -97,9 +97,9 @@ def test_captcha_failure_does_not_lock_account(client):
         bad = {"captchaId": fields["captchaId"], "captchaText": "ZZZZ"}
         client.post(
             "/api/v1/auth/login",
-            json={"username": username, "password": "Test@123456", **bad},
+            json={"username": username, "password": "Test@123456!", **bad},
         )
-    r = post_login(client, username, "Test@123456")
+    r = post_login(client, username, "Test@123456!")
     assert r.json()["code"] == 0
 
 
@@ -109,7 +109,7 @@ def test_captcha_failure_does_not_lock_account(client):
 def test_mfa_toggle_requires_step_up(client):
     username = f"mfa_{uuid.uuid4().hex[:8]}"
     _make_user(username, mobile="13800001234")
-    headers = _login(client, username, "Test@123456")
+    headers = _login(client, username, "Test@123456!")
     r = client.post("/api/v1/auth/mfa/toggle", headers=headers, json={"enabled": True})
     assert r.status_code == 403
     assert r.json()["code"] == 20007
@@ -118,8 +118,8 @@ def test_mfa_toggle_requires_step_up(client):
 def test_mfa_toggle_requires_bound_channel(client):
     username = f"mfa_{uuid.uuid4().hex[:8]}"
     _make_user(username)  # 无手机/邮箱
-    headers = _login(client, username, "Test@123456")
-    token = _step_up_token(client, headers, "Test@123456")
+    headers = _login(client, username, "Test@123456!")
+    token = _step_up_token(client, headers, "Test@123456!")
     r = client.post("/api/v1/auth/mfa/toggle", headers={**headers, "X-Step-Up-Token": token}, json={"enabled": True})
     assert r.json()["code"] == 20014
 
@@ -136,10 +136,10 @@ def _enable_mfa(client, username: str, password: str) -> dict:
 def test_mfa_full_flow(client):
     username = f"mfa_{uuid.uuid4().hex[:8]}"
     _make_user(username, mobile="13800005678", email="mfa_test@example.com")
-    _enable_mfa(client, username, "Test@123456")
+    _enable_mfa(client, username, "Test@123456!")
 
     # 登录：密码通过但不发 token，转入二步验证
-    r = post_login(client, username, "Test@123456").json()
+    r = post_login(client, username, "Test@123456!").json()
     assert r["code"] == 0
     data = r["data"]
     assert data["mfaRequired"] is True
@@ -180,8 +180,8 @@ def test_mfa_full_flow(client):
 def test_mfa_code_five_failures_invalidate(client):
     username = f"mfa_{uuid.uuid4().hex[:8]}"
     _make_user(username, mobile="13800009999")
-    _enable_mfa(client, username, "Test@123456")
-    data = post_login(client, username, "Test@123456").json()["data"]
+    _enable_mfa(client, username, "Test@123456!")
+    data = post_login(client, username, "Test@123456!").json()["data"]
     mfa_token = data["mfaToken"]
     r = client.post("/api/v1/auth/mfa/send", json={"mfaToken": mfa_token, "channel": "sms"}).json()
     assert r["code"] == 0
@@ -196,7 +196,7 @@ def test_mfa_code_five_failures_invalidate(client):
 def test_mfa_disabled_user_unaffected(client):
     username = f"mfa_{uuid.uuid4().hex[:8]}"
     _make_user(username, mobile="13800001111")
-    r = post_login(client, username, "Test@123456").json()
+    r = post_login(client, username, "Test@123456!").json()
     assert r["code"] == 0
     assert "access_token" in r["data"]
     assert r["data"]["user"]["mfaEnabled"] is False
@@ -205,12 +205,12 @@ def test_mfa_disabled_user_unaffected(client):
 def test_mfa_toggle_off_restores_password_only_login(client):
     username = f"mfa_{uuid.uuid4().hex[:8]}"
     _make_user(username, mobile="13800002222")
-    headers = _enable_mfa(client, username, "Test@123456")
-    token = _step_up_token(client, headers, "Test@123456")
+    headers = _enable_mfa(client, username, "Test@123456!")
+    token = _step_up_token(client, headers, "Test@123456!")
     r = client.post("/api/v1/auth/mfa/toggle", headers={**headers, "X-Step-Up-Token": token}, json={"enabled": False})
     assert r.json()["code"] == 0
     assert r.json()["data"]["mfaEnabled"] is False
-    r = post_login(client, username, "Test@123456").json()
+    r = post_login(client, username, "Test@123456!").json()
     assert r["code"] == 0
     assert "access_token" in r["data"]
 
@@ -218,7 +218,7 @@ def test_mfa_toggle_off_restores_password_only_login(client):
 def test_profile_contains_mfa_enabled(client):
     username = f"mfa_{uuid.uuid4().hex[:8]}"
     _make_user(username)
-    headers = _login(client, username, "Test@123456")
+    headers = _login(client, username, "Test@123456!")
     r = client.get("/api/v1/auth/profile", headers=headers).json()
     assert r["data"]["mfaEnabled"] is False
 

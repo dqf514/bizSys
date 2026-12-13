@@ -55,7 +55,7 @@ def _mock_chat(monkeypatch, content: str):
     """mock 网关最内层 HTTP 调用：走完整 gateway_chat（开关/配额/用量日志真实生效）。"""
     from app.services import ai as ai_svc
 
-    def fake(url, api_key, payload, timeout):
+    def fake(url, api_key, payload, timeout, allowlist=None):
         return {
             "choices": [{"message": {"content": content}}],
             "usage": {"prompt_tokens": 12, "completion_tokens": 7},
@@ -160,13 +160,13 @@ def test_quota_exceeded_returns_65003(client, admin_headers, monkeypatch):
     r = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": uname, "password": "Test@123456", "name": "配额测试", "roleIds": [biz_role_id]},
+        json={"username": uname, "password": "Test@123456!", "name": "配额测试", "roleIds": [biz_role_id]},
     ).json()
     assert r["code"] == 0, r
     cap = client.get("/api/v1/auth/captcha").json()["data"]
     login = client.post(
         "/api/v1/auth/login",
-        json={"username": uname, "password": "Test@123456",
+        json={"username": uname, "password": "Test@123456!",
               "captchaId": cap["captchaId"], "captchaText": cap.get("debugText", "")},
     ).json()
     assert login["code"] == 0, login
@@ -324,7 +324,7 @@ def test_task_photo_progress(client, admin_headers, monkeypatch):
     assert r["code"] == 0, r
     assert r["data"]["percent"] == 40 and "风洞" in r["data"]["note"] and r["data"]["imagePath"]
     lst0 = client.get(f"/api/v1/task/tasks/{tid}/progress", headers=admin_headers).json()
-    assert lst0["data"] == [], "AI 草稿不应落库"
+    assert lst0["data"]["items"] == [], "AI 草稿不应落库"
 
     # 人工确认后才落进度日志
     r2 = client.post(
@@ -333,7 +333,7 @@ def test_task_photo_progress(client, admin_headers, monkeypatch):
         json={"percent": 45, "note": "人工修正：45%", "imagePath": r["data"]["imagePath"], "source": "ai"},
     ).json()
     assert r2["code"] == 0, r2
-    lst = client.get(f"/api/v1/task/tasks/{tid}/progress", headers=admin_headers).json()["data"]
+    lst = client.get(f"/api/v1/task/tasks/{tid}/progress", headers=admin_headers).json()["data"]["items"]
     assert len(lst) == 1 and lst[0]["source"] == "ai" and lst[0]["percent"] == 45
     _disable_ai(client, admin_headers)
 
@@ -553,13 +553,13 @@ def test_approval_ai_assist_forbidden_for_outsider(client, admin_headers, monkey
     r = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": uname, "password": "Test@123456", "name": "无关用户", "roleIds": [role["data"]["id"]]},
+        json={"username": uname, "password": "Test@123456!", "name": "无关用户", "roleIds": [role["data"]["id"]]},
     ).json()
     assert r["code"] == 0, r
     cap = client.get("/api/v1/auth/captcha").json()["data"]
     login = client.post(
         "/api/v1/auth/login",
-        json={"username": uname, "password": "Test@123456",
+        json={"username": uname, "password": "Test@123456!",
               "captchaId": cap["captchaId"], "captchaText": cap.get("debugText", "")},
     ).json()
     headers = {"Authorization": f"Bearer {login['data']['access_token']}"}
@@ -932,13 +932,13 @@ def test_nl_query_perm_denied(client, admin_headers, monkeypatch):
     uname = f"pa2_nlq_{suf}"
     r = client.post(
         "/api/v1/admin/users", headers=admin_headers,
-        json={"username": uname, "password": "Test@123456", "name": "问数越权", "roleIds": [role["data"]["id"]]},
+        json={"username": uname, "password": "Test@123456!", "name": "问数越权", "roleIds": [role["data"]["id"]]},
     ).json()
     assert r["code"] == 0, r
     cap = client.get("/api/v1/auth/captcha").json()["data"]
     login = client.post(
         "/api/v1/auth/login",
-        json={"username": uname, "password": "Test@123456",
+        json={"username": uname, "password": "Test@123456!",
               "captchaId": cap["captchaId"], "captchaText": cap.get("debugText", "")},
     ).json()
     headers = {"Authorization": f"Bearer {login['data']['access_token']}"}
@@ -960,13 +960,13 @@ def _no_perm_headers(client, admin_headers, prefix: str):
     uname = f"{prefix}_{suf}"
     r = client.post(
         "/api/v1/admin/users", headers=admin_headers,
-        json={"username": uname, "password": "Test@123456", "name": "越权测试", "roleIds": [role["data"]["id"]]},
+        json={"username": uname, "password": "Test@123456!", "name": "越权测试", "roleIds": [role["data"]["id"]]},
     ).json()
     assert r["code"] == 0, r
     cap = client.get("/api/v1/auth/captcha").json()["data"]
     login = client.post(
         "/api/v1/auth/login",
-        json={"username": uname, "password": "Test@123456",
+        json={"username": uname, "password": "Test@123456!",
               "captchaId": cap["captchaId"], "captchaText": cap.get("debugText", "")},
     ).json()
     assert login["code"] == 0, login
@@ -1078,6 +1078,14 @@ def _pa3_oa_form(client, admin_headers, key, fields=None, flow_id=None) -> int:
 def test_oa_ai_prefill(client, admin_headers, monkeypatch):
     _enable_ai(client, admin_headers)
     fid = _pa3_oa_form(client, admin_headers, _uniq("pa3_pf_"))
+    # 2657cce 起：未绑流程的 OA 表单 apply 被 require_manual 拦（70005）；
+    # 本用例造历史数据用直通，停用 OA 开关（结束恢复）。
+    r0 = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "oa", "enabled": False}]},
+    ).json()
+    assert r0["code"] == 0, r0
     try:
         for data in (
             {"reason": "pa3_历史事由1", "kind": "A", "tags": ["X"]},
@@ -1110,6 +1118,11 @@ def test_oa_ai_prefill(client, admin_headers, monkeypatch):
     finally:
         client.post(f"/api/v1/oa/admin/forms/{fid}/disable", headers=admin_headers)
         _disable_ai(client, admin_headers)
+        client.put(
+            "/api/v1/admin/automation",
+            headers=admin_headers,
+            json={"flows": [{"bizType": "oa", "enabled": True}]},
+        )
 
 
 def test_oa_ai_prefill_no_history(client, admin_headers):

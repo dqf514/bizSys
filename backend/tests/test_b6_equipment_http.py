@@ -147,7 +147,11 @@ def test_metric_create_accumulates_run_hours(client, admin_headers):
     assert len(detail["metrics"]) == 2
 
     data = _ok(
-        client.get(f"{BASE}/equipment-metrics", headers=admin_headers, params={"equipment_id": e["id"]})
+        client.get(
+            f"{BASE}/equipment-metrics",
+            headers=admin_headers,
+            params={"filters[equipment_id]": e["id"]},
+        )
     )
     assert data["total"] == 2
 

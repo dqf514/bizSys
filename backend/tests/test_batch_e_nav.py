@@ -34,7 +34,10 @@ TOP_NAMES = [
 
 
 def _tree(client, admin_headers):
-    return client.get("/api/v1/admin/menus/tree", headers=admin_headers).json()["data"]
+    nodes = client.get("/api/v1/admin/menus/tree", headers=admin_headers).json()["data"]
+    # 顶层按可见口径过滤（Feedback 是 visible=0 的隐藏权限点目录，不该出现在分区结构里）；
+    # 分区 children 保留完整结构（PortalHome/PortalOrders 等门户入口 visible=0 但仍是菜单行）。
+    return [n for n in nodes if n.get("visible", 1)]
 
 
 def _find(nodes, name):

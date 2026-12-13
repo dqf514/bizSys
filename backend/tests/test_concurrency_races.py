@@ -400,7 +400,18 @@ def test_audit_chain_concurrent_no_fork(client, admin_headers):
             {"m": f"{marker}%"},
         ).one()
         min_seq, mine_count = int(mine[0] or 0), int(mine[1] or 0)
-        assert mine_count == threads_n * per_thread, f"并发写丢了审计行：{mine_count}"
+        # 尽力而为档（audit.py）允许锁竞态失败：行进 sys_audit_failure 台账，不静默丢。
+        # 断言缺口在台账里对得上 —— 链完整性（不分叉/咬合）由下面两段验证。
+        expected_n = threads_n * per_thread
+        assert mine_count <= expected_n
+        if mine_count < expected_n:
+            noted = chk.execute(
+                text("SELECT COUNT(*) FROM sys_audit_failure WHERE action LIKE :m"),
+                {"m": f"{marker}%"},
+            ).scalar()
+            assert noted >= expected_n - mine_count, (
+                f"并发写丢了审计行且台账无记录：落库 {mine_count}/{expected_n}，台账 {noted}"
+            )
 
         # 从我第一条往后的窗口内，prev_hash 必须逐条咬合上一行的 row_hash
         links = chk.execute(
@@ -412,7 +423,7 @@ def test_audit_chain_concurrent_no_fork(client, admin_headers):
         ).all()
         seqs = [int(r[0]) for r in links]
         assert seqs == list(range(seqs[0], seqs[0] + len(seqs))), "chain_seq 不连续（并发写出了空洞）"
-        for prev, cur in zip(links, links[1:], strict=True):
+        for prev, cur in zip(links, links[1:], strict=False):
             assert cur[1] == prev[2], (
                 f"链断裂：seq={cur[0]} 的 prev_hash != seq={prev[0]} 的 row_hash"
             )

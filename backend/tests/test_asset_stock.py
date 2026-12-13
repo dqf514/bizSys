@@ -421,9 +421,9 @@ def test_receipt_accept_writes_ledger(client, admin_headers):
     assert rc["orderNo"] == po["orderNo"]
     assert rc["items"][0]["locationCode"] == loc["code"]
 
-    # 来源订单已确认 → 建单即关闭订单
+    # P1-35：建草稿验收单不再关闭采购订单（原实现会让删掉草稿单后订单永久 closed）
     r = client.get(f"{BASE}/purchase-orders/{po['id']}", headers=admin_headers).json()
-    assert r["data"]["status"] == "closed", r
+    assert r["data"]["status"] == "confirmed", r
 
     # 验收（部分合格 → partial）：F5 起走审批，人工直确认是后门被拦截
     r = client.post(f"{BASE}/receipts/{rc['id']}/accept", headers=admin_headers).json()
@@ -704,12 +704,12 @@ def test_asset_stock_requires_permission(client, admin_headers):
     username = f"as_noperm_{_sfx()}"
     db = SessionLocal()
     try:
-        db.add(User(username=username, password_hash=hash_password("Test@123456"), name="as_无权限", status="enabled"))
+        db.add(User(username=username, password_hash=hash_password("Test@123456!"), name="as_无权限", status="enabled"))
         db.commit()
     finally:
         db.close()
 
-    login = post_login(client, username, "Test@123456").json()
+    login = post_login(client, username, "Test@123456!").json()
     assert login["code"] == 0, login
     headers = {"Authorization": f"Bearer {login['data']['access_token']}"}
 

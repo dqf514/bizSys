@@ -121,14 +121,14 @@ def test_automation_permission_required(client, admin_headers):
         headers=admin_headers,
         json={
             "username": username,
-            "password": "Test@123456",
+            "password": "Test@123456!",
             "name": "无自动化权限",
             "status": "enabled",
             "role_ids": [],
         },
     ).json()
     assert r["code"] == 0, r
-    login = post_login(client, username, "Test@123456").json()
+    login = post_login(client, username, "Test@123456!").json()
     assert login["code"] == 0, login
     h = {"Authorization": f"Bearer {login['data']['access_token']}"}
     assert client.get(f"{BASE}/admin/automation", headers=h).status_code == 403

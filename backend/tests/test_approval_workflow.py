@@ -249,7 +249,7 @@ def test_instance_detail_and_contract_options_enforce_access(client, admin_heade
     outsider = User(
         username=f"outsider_{suffix}",
         name="无关用户",
-        password_hash=hash_password("Test@123456"),
+        password_hash=hash_password("Test@123456!"),
         status="enabled",
     )
     contract = Contract(

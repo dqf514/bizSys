@@ -9,7 +9,32 @@
 import uuid
 from datetime import datetime, timedelta
 
+import pytest
+
 UUID = uuid.uuid4().hex[:8]
+
+
+@pytest.fixture(autouse=True)
+def _legacy_visitor_chain(client, admin_headers):
+    """本模块全部走域内遗留审批链（host 层 approve）。
+
+    2657cce 起：只要访客流程总开关启用，遗留链被拦（70005，单一引擎口径）——
+    按上游文档「停用流程后恢复域内审批链」，模块内停用 visitor_visit 开关、
+    结束恢复；本模块无走通用引擎的用例（f6_portal_visit 覆盖那条链）。
+    """
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "visitor_visit", "enabled": False}]},
+    ).json()
+    assert r["code"] == 0, r
+    yield
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "visitor_visit", "enabled": True}]},
+    ).json()
+    assert r["code"] == 0, r
 
 
 def _mk_zone(client, headers, **kw) -> dict:

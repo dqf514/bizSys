@@ -15,7 +15,7 @@ def _mock_dispatch(monkeypatch, routes: list[tuple[str, str]]):
     """按 user 消息关键字分流 mock 网关：routes=[(关键字, 返回内容)]，兜底取最后一条。"""
     from app.services import ai as ai_svc
 
-    def fake(url, api_key, payload, timeout):
+    def fake(url, api_key, payload, timeout, allowlist=None):
         user_msg = ""
         for m in reversed(payload.get("messages") or []):
             if m.get("role") == "user":

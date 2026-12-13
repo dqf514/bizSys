@@ -12,6 +12,7 @@
 import json
 import uuid
 
+import pytest
 from sqlalchemy import select
 
 from app.core.exceptions import BizException
@@ -20,6 +21,28 @@ from app.modules.approval.schemas import DefinitionIn, NodeIn
 from app.modules.auth.models import User
 from app.modules.oa import service as oa_svc
 from app.modules.oa.models import OaForm
+
+
+@pytest.fixture(autouse=True)
+def _oa_flow_for_unbound_forms(client, admin_headers):
+    """本模块全部用「未绑定流程」的表单直调 service 测字段校验（断言 approved 直通）。
+
+    2657cce 起：未绑表单 + OA 总开关启用 → apply 被 require_manual 拦（70005）。
+    按上游文档停用 OA 流程开关（结束恢复）；本模块无走审批用例，不受影响。
+    """
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "oa", "enabled": False}]},
+    ).json()
+    assert r["code"] == 0, r
+    yield
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "oa", "enabled": True}]},
+    ).json()
+    assert r["code"] == 0, r
 
 
 def _users(db):
@@ -223,7 +246,14 @@ def test_empty_scope_visible_to_all(db):
 # ---------------- 节点字段权限掩码 ----------------
 
 
-def test_instance_detail_applies_field_permission_mask(db):
+def test_instance_detail_applies_field_permission_mask(db, client, admin_headers):
+    # 本用例绑流程定义走 engine.start（模块 fixture 为直通用例停用了 OA 开关），需重新启用。
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "oa", "enabled": True}]},
+    ).json()
+    assert r["code"] == 0, r
     """当前待办节点的字段权限：hidden 字段不出现在 schema/数据里，viewonly 只读。"""
     admin, m1, _l1 = _users(db)
     code = "e1_oa_" + uuid.uuid4().hex[:8]

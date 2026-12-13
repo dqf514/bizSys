@@ -86,7 +86,7 @@ def _in_progress_task(client, headers, contract_id: int, name: str) -> int:
 
 
 def _create(client, headers, task_id, work_date=TODAY, hours=2.0, content="测试工时内容", submit=False):
-    return client.post(
+    r = client.post(
         f"{BASE}/timesheets",
         headers=headers,
         json={
@@ -97,6 +97,11 @@ def _create(client, headers, task_id, work_date=TODAY, hours=2.0, content="测�
             "submit": submit,
         },
     ).json()
+    if not submit or r.get("code") != 0:
+        return r
+    # 上游安全加固：create 不再执行 body.submit（hr:timesheet:create 单独就能推进审批的
+    # 越权路径），提交只有 POST /timesheets/{tid}/submit 一个入口。
+    return client.post(f"{BASE}/timesheets/{r['data']['id']}/submit", headers=headers).json()
 
 
 # ---------------- 填报校验 ----------------
@@ -190,10 +195,13 @@ def test_submit_readonly_withdraw_delete(client, admin_headers):
     w = client.post(f"{BASE}/timesheets/{tsid}/withdraw", headers=admin_headers).json()
     assert w["code"] == 0 and w["data"]["status"] == "draft"
     assert client.post(f"{BASE}/timesheets/{tsid}/withdraw", headers=admin_headers).json()["code"] == 63002
+    # 上游安全加固：update 不执行 body.submit（同 create），改完再走 /submit 端点
     u = client.put(
         f"{BASE}/timesheets/{tsid}", headers=admin_headers, json={**body, "hours": 3.5, "submit": True}
     ).json()
-    assert u["code"] == 0 and u["data"]["status"] == "approving" and u["data"]["hours"] == 3.5
+    assert u["code"] == 0 and u["data"]["hours"] == 3.5, u
+    u = client.post(f"{BASE}/timesheets/{tsid}/submit", headers=admin_headers).json()
+    assert u["code"] == 0 and u["data"]["status"] == "approving", u
 
     # 再撤回 → 删除草稿成功 → 同组合可重建（软删不撞唯一键）
     client.post(f"{BASE}/timesheets/{tsid}/withdraw", headers=admin_headers)

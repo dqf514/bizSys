@@ -29,11 +29,11 @@ def _no_perm_user(client, admin_headers) -> dict:
     r = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": f"noperm_{suf}", "password": "Test@123456", "name": "无权限", "status": "enabled",
+        json={"username": f"noperm_{suf}", "password": "Test@123456!", "name": "无权限", "status": "enabled",
               "role_ids": []},
     ).json()
     assert r["code"] == 0, r
-    return _login(client, f"noperm_{suf}", "Test@123456")
+    return _login(client, f"noperm_{suf}", "Test@123456!")
 
 
 def _xlsx_rows(resp) -> list[list]:
@@ -127,6 +127,7 @@ def _make_report(db) -> Report:
         file_id=0,
         status="sealed",
         seal_time=datetime(2026, 1, 10, 9, 0, 0),
+        create_time=datetime(2026, 1, 10, 9, 0, 0),
     )
     db.add(r)
     db.commit()
@@ -134,7 +135,11 @@ def _make_report(db) -> Report:
 
 
 def test_retime_report_flow(client, admin_headers, db):
-    """报告创建/签章时间修正：lookup → 改值 → 字段更新 + sys_audit_log 留痕（原值/新值/原因）。"""
+    """报告创建时间修正：lookup → 改值 → 字段更新 + sys_audit_log 留痕（原值/新值/原因）。
+
+    P1-12 起 `seal_time` 属电子签名绑定内容（REPORT_SEAL_FIELDS），已从可修正字段
+    移除 —— 这里同时断言 lookup 不再暴露它、直接改它被拒。
+    """
     report = _make_report(db)
 
     r = client.get(
@@ -145,20 +150,33 @@ def test_retime_report_flow(client, admin_headers, db):
     assert r["code"] == 0, r
     assert r["data"]["id"] == report.id
     fields = {f["field"]: f for f in r["data"]["fields"]}
-    assert set(fields) == {"create_time", "seal_time"}
-    assert fields["seal_time"]["value"] == "2026-01-10 09:00:00"
+    assert set(fields) == {"create_time"}, fields
 
+    # 签章时间属签名绑定内容 → 禁止修正（P1-12）
     r = client.post(
         "/api/v1/admin/maintenance/retime",
         headers=admin_headers,
         json={"bizType": "report", "id": report.id, "field": "seal_time",
               "value": "2026-01-12 15:30:00", "reason": "签章系统时钟异常，按纸质记录修正"},
     ).json()
+    assert r["code"] != 0 and "禁止修正" in r["message"], r
+    db.expire_all()
+    assert db.get(Report, report.id).seal_time == datetime(2026, 1, 10, 9, 0, 0)
+
+    # 创建时间可修正：改值 + 审计留痕
+    r = client.post(
+        "/api/v1/admin/maintenance/retime",
+        headers=admin_headers,
+        json={"bizType": "report", "id": report.id, "field": "create_time",
+              "value": "2026-01-12 15:30:00", "reason": "登记系统时钟异常，按纸质记录修正"},
+    ).json()
     assert r["code"] == 0, r
     assert r["data"]["value"] == "2026-01-12 15:30:00"
 
+    # 结束前面读操作开启的事务：REPEATABLE READ 下旧快照读不到 retime 的提交
+    db.rollback()
     db.expire_all()
-    assert db.get(Report, report.id).seal_time == datetime(2026, 1, 12, 15, 30, 0)
+    assert db.get(Report, report.id).create_time == datetime(2026, 1, 12, 15, 30, 0)
 
     log = db.scalar(
         select(AuditLog)
@@ -167,36 +185,45 @@ def test_retime_report_flow(client, admin_headers, db):
     )
     assert log is not None
     detail = json.loads(log.detail)
-    assert detail["field"] == "seal_time"
+    assert detail["field"] == "create_time"
     assert detail["old"] == "2026-01-10 09:00:00"
     assert detail["new"] == "2026-01-12 15:30:00"
-    assert detail["reason"] == "签章系统时钟异常，按纸质记录修正"
+    assert detail["reason"] == "登记系统时钟异常，按纸质记录修正"
 
 
 def test_retime_approval_record_and_settlement(client, admin_headers, db):
     """审批记录 at / 结算单 create_time 修正（按 ID / 结算单号检索）。"""
-    inst = ApprovalInstance(biz_type="test", biz_id=0, title="修正测试实例", initiator_id=1, initiator_name="测试")
+    # biz_id 用唯一值：uq_approval_instance_running（running_key 生成列）挡住跨次运行残留
+    inst = ApprovalInstance(
+        biz_type="test",
+        biz_id=int(uuid.uuid4().hex[:12], 16),
+        status="approved",
+        title="修正测试实例",
+        initiator_id=1,
+        initiator_name="测试",
+    )
     db.add(inst)
     db.commit()
     rec = ApprovalRecord(instance_id=inst.id, seq=0, node_name="测试节点", action="agree", operator_id=1,
                          operator_name="测试", at=datetime(2026, 1, 5, 8, 0, 0))
     db.add(rec)
     db.commit()
+    # P1-12 起审批记录时间线整类禁止修正（合规证据），lookup 即拒绝
     r = client.get(
         "/api/v1/admin/maintenance/retime/lookup",
         headers=admin_headers,
         params={"bizType": "approval_record", "key": str(rec.id)},
     ).json()
-    assert r["code"] == 0 and [f["field"] for f in r["data"]["fields"]] == ["at"]
+    assert r["code"] != 0 and "已禁止修正" in r["message"], r
     r = client.post(
         "/api/v1/admin/maintenance/retime",
         headers=admin_headers,
         json={"bizType": "approval_record", "id": rec.id, "field": "at",
               "value": "2026-01-05 10:00:00", "reason": "补录审批时间"},
     ).json()
-    assert r["code"] == 0, r
+    assert r["code"] != 0, r
     db.expire_all()
-    assert db.get(ApprovalRecord, rec.id).at == datetime(2026, 1, 5, 10, 0, 0)
+    assert db.get(ApprovalRecord, rec.id).at == datetime(2026, 1, 5, 8, 0, 0)
 
     # task_id 上有唯一索引（一任务一结算单），测试库跨次运行残留 → 必须用唯一值
     st = Settlement(settlement_no=f"HK-RT-{uuid.uuid4().hex[:8]}",
@@ -217,6 +244,7 @@ def test_retime_approval_record_and_settlement(client, admin_headers, db):
               "value": "2026-01-03 09:00:00", "reason": "补登记"},
     ).json()
     assert r["code"] == 0, r
+    db.rollback()  # 换新快照（REPEATABLE READ），否则读不到 retime 请求的提交
     db.expire_all()
     assert db.get(Settlement, st.id).create_time == datetime(2026, 1, 3, 9, 0, 0)
 

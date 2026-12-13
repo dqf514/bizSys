@@ -453,10 +453,10 @@ def test_procurement_permission_denied(client, admin_headers):
     r = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": username, "password": "Test@123456", "name": "无权限", "status": "enabled"},
+        json={"username": username, "password": "Test@123456!", "name": "无权限", "status": "enabled"},
     ).json()
     assert r["code"] == 0, r
-    headers = _login(client, username, "Test@123456")
+    headers = _login(client, username, "Test@123456!")
     r = client.get("/api/v1/procurement/requests", headers=headers).json()
     assert r["code"] == 20002
     r = client.get("/api/v1/procurement/stock-orders/counts", headers=headers).json()

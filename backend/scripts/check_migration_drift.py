@@ -179,7 +179,7 @@ _COLUMN_PARAM_RE = re.compile(r"column_name\s*=\s*:c", re.I)
 class _FakeConn:
     """按重放状态回答 information_schema 查询，让迁移里的幂等守卫真正生效。"""
 
-    def __init__(self, state: "SchemaState | None" = None) -> None:
+    def __init__(self, state: SchemaState | None = None) -> None:
         self._state = state
 
     def execute(self, sql=None, params=None, *_a, **_k):

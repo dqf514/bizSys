@@ -25,11 +25,11 @@ def _create_user(client, admin_headers, role_ids: list[int]) -> dict:
     r = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": f"pt_{suf}", "password": "Test@123456", "name": "往来详情", "status": "enabled",
+        json={"username": f"pt_{suf}", "password": "Test@123456!", "name": "往来详情", "status": "enabled",
               "role_ids": role_ids},
     ).json()
     assert r["code"] == 0, r
-    return _login(client, f"pt_{suf}", "Test@123456")
+    return _login(client, f"pt_{suf}", "Test@123456!")
 
 
 def _mk_partner(client, headers, partner_type="supplier") -> int:

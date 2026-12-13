@@ -2,9 +2,24 @@
 
 import uuid
 
+import pytest
+
 BASE = "/api/v1/oa"
 FLOWS = "/api/v1/approval/definitions"
 PNG = b"\x89PNG\r\n\x1a\n" + b"test-image"
+
+
+@pytest.fixture(autouse=True)
+def _restore_oa_flow_switch(client, admin_headers):
+    """本文件的 _create_form 按 flow_id 切换 OA 总开关（未绑=关=直通），
+    最后一次调用可能把开关留在停用态 —— 模块结束恢复启用，避免污染后续模块。"""
+    yield
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "oa", "enabled": True}]},
+    ).json()
+    assert r["code"] == 0, r
 
 
 def _uniq(prefix: str) -> str:
@@ -12,6 +27,14 @@ def _uniq(prefix: str) -> str:
 
 
 def _create_form(client, admin_headers, key, fields, flow_id=None):
+    # 2657cce 起：未绑流程的表单 apply 会被 require_manual 拦（70005），须按绑定状态
+    # 切换 OA 总开关（未绑=关=直通；绑=开=走 engine）。
+    response0 = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "oa", "enabled": flow_id is not None}]},
+    ).json()
+    assert response0["code"] == 0, response0
     response = client.post(
         f"{BASE}/admin/forms",
         headers=admin_headers,

@@ -59,7 +59,7 @@ def test_locked_after_five_failures(client):
     assert data["code"] == 20003
 
 
-def _make_user(username: str, password: str = "Test@123456", status: str = "enabled") -> None:
+def _make_user(username: str, password: str = "Test@123456!", status: str = "enabled") -> None:
     from app.core.db import SessionLocal
     from app.core.security import hash_password
     from app.modules.auth.models import User

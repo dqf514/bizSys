@@ -257,11 +257,11 @@ def test_finance_perm_forbidden(client, admin_headers):
     r = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": username, "password": "Test@123456", "name": "无财务权限", "status": "enabled",
+        json={"username": username, "password": "Test@123456!", "name": "无财务权限", "status": "enabled",
               "role_ids": []},
     ).json()
     assert r["code"] == 0, r
-    headers = _login(client, username, "Test@123456")
+    headers = _login(client, username, "Test@123456!")
 
     resp = client.get("/api/v1/finance/settlements", headers=headers)
     assert resp.status_code == 403 and resp.json()["code"] == 20002

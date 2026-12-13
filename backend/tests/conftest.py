@@ -27,6 +27,18 @@ os.environ.setdefault("UPLOAD_DIR", tempfile.mkdtemp(prefix="bizsys_test_uploads
 # 必须强制覆盖：部署 compose 会注入 AUDIT_ANCHOR_DIR 指向生产锚点卷，在容器内
 # 跑测试时 setdefault 拿不到控制权，生产锚点(seq=765) 对上测试链(seq=1..) 必然校验失败。
 os.environ["AUDIT_ANCHOR_DIR"] = tempfile.mkdtemp(prefix="bizsys_test_audit_anchor_")
+# 备份根目录：0.16.0 起 backup_dir() 只接受 BACKUP_ROOT_DIR 之下的目录，而
+# 测试用例把备份目录指到 pytest 的 tmp_path（/tmp/pytest-of-*/...）——
+# 根目录设为 /tmp 才能覆盖这些临时路径，同时仍把生产 /app/backups 挡在外面。
+os.environ["BACKUP_ROOT_DIR"] = "/tmp"
+# Redis 与生产隔离到 db15（同一实例不同 DB）：限流计数 / 验证码 / MFA 码 / 刷新令牌
+# 若与生产共库，整套跑几百次登录会把 auth_login 20/60s 窗口打爆（20015 连环失败），
+# 同时测试也会清掉真实用户的限流计数。
+import re as _re  # noqa: E402
+
+_redis_url = os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
+_head, _sep, _query = _redis_url.partition("?")
+os.environ["REDIS_URL"] = _re.sub(r"/\d+$", "/15", _head) + (_sep + _query if _sep else "")
 
 import pytest  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
@@ -404,6 +416,26 @@ try:
     seed.main()
 finally:
     _seed_session.close()
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limit_windows():
+    """每个用例前清零限流窗口计数（rl:*）。
+
+    整套测试几百次登录共用同一 IP/账号维度，60 秒窗口内必然打爆
+    auth_login 20/60s 上限（20015 连环失败）。MFA 冷却等业务键（mfa_send:*）
+    不受影响；单个用例内部的限流语义（如 test_login_security 的 429）也保留。
+    """
+    from app.core.redis import get_redis
+
+    try:
+        r = get_redis()
+        keys = r.keys("rl:*")
+        if keys:
+            r.delete(*keys)
+    except Exception:  # noqa: BLE001 Redis 不可用时不限流即可，不阻断测试
+        pass
+    yield
 
 
 @pytest.fixture(scope="session")

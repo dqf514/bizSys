@@ -2,9 +2,33 @@
 
 import uuid
 
+import pytest
 from conftest import post_login
 
 BASE = "/api/v1/oa"
+
+
+@pytest.fixture(autouse=True)
+def _oa_flow_for_unbound_forms(client, admin_headers):
+    """本模块全部用「未绑定流程」的表单直测字段行为。
+
+    2657cce 起：表单未绑定流程且 OA 总开关启用时，apply 被 require_manual 拦（70005）。
+    按上游文档「只有停用 OA 流程后才恢复直通」，模块内停用开关、结束恢复；
+    本模块没有任何走审批的用例（无 flow_id / approve），不受停用影响。
+    """
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "oa", "enabled": False}]},
+    ).json()
+    assert r["code"] == 0, r
+    yield
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "oa", "enabled": True}]},
+    ).json()
+    assert r["code"] == 0, r
 
 
 def _uniq(prefix: str) -> str:
@@ -23,11 +47,11 @@ def _no_perm_user(client, admin_headers) -> dict:
     r = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": f"noperm_{suf}", "password": "Test@123456", "name": "无权限", "status": "enabled",
+        json={"username": f"noperm_{suf}", "password": "Test@123456!", "name": "无权限", "status": "enabled",
               "role_ids": []},
     ).json()
     assert r["code"] == 0, r
-    return _login(client, f"noperm_{suf}", "Test@123456")
+    return _login(client, f"noperm_{suf}", "Test@123456!")
 
 
 def _create_form(client, admin_headers, key, fields, publish=True):

@@ -29,7 +29,7 @@ def _capture_chat(monkeypatch):
 
     seen: dict = {}
 
-    def fake(url, api_key, payload, timeout):
+    def fake(url, api_key, payload, timeout, allowlist=None):
         seen["payload"] = payload
         return {
             "choices": [{"message": {"content": json.dumps({"title": "t", "items": []}, ensure_ascii=False)}}],

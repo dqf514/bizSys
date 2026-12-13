@@ -19,11 +19,11 @@ def _create_user(client, admin_headers, role_ids: list[int]) -> dict:
     r = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": f"b5_{suf}", "password": "Test@123456", "name": "批次5", "status": "enabled",
+        json={"username": f"b5_{suf}", "password": "Test@123456!", "name": "批次5", "status": "enabled",
               "role_ids": role_ids},
     ).json()
     assert r["code"] == 0, r
-    return _login(client, f"b5_{suf}", "Test@123456")
+    return _login(client, f"b5_{suf}", "Test@123456!")
 
 
 # ---------------- 分页上限 ----------------
@@ -35,8 +35,8 @@ def test_page_overflow_rejected(client, admin_headers):
         r = client.get(path, headers=admin_headers, params={"page": 10**19, "size": 20})
         assert r.status_code == 422, (path, r.status_code, r.text[:200])
         assert r.json()["code"] == 10001, (path, r.json())
-    # 边界值 10**9 仍合法
-    r = client.get("/api/v1/admin/users", headers=admin_headers, params={"page": 10**9, "size": 1})
+    # 边界值（分页上限 PAGE_MAX=100000）仍合法
+    r = client.get("/api/v1/admin/users", headers=admin_headers, params={"page": 100000, "size": 1})
     assert r.json()["code"] == 0, r.json()
 
 

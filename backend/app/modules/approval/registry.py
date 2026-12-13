@@ -388,10 +388,10 @@ def require_manual(db: Session, biz_type: str) -> None:
     到货验收的 accept）本质是**绕过流程的后门**。流程启用后必须堵死，
     只能通过提交审批走流程；流程停用（开关关闭）时才恢复人工直通。
 
-    **文案区分两种情况**（P2）：旧实现一律提示「已启用审批流程，请提交审批后由流程处理」。
-    但「流程总开关开着、却压根没有配置启用的流程定义」时，这句提示是误导 ——
-    调用方照着做去提交审批，只会拿到 404「未配置启用的流程定义」。此时应明确告诉
-    管理员先去「流程设置」配流程。
+    **无启用的流程定义时放行**：此时没有任何流程可被绕过 —— 堵死只会把
+    「未配置定义」的单据（任务立项、结算单等）整体打死（开箱即用的直通口径，
+    见 test_missing_definition_falls_back_to_pass_through）。真正需要堵的
+    「已配置流程却绕过它」由下面的 definition 分支覆盖。
     """
     if not flow_enabled(db, biz_type):
         return
@@ -402,10 +402,8 @@ def require_manual(db: Session, biz_type: str) -> None:
             R.APPROVAL_INVALID_STATE,
             f"{label}已启用审批流程，不允许人工直通",
         )
-    raise BizException(
-        R.APPROVAL_INVALID_STATE,
-        f"{label}不允许人工直通，请先在「流程设置」中配置审批流程",
-    )
+    # 无定义 → 无可绕过的流程，按直通口径放行
+    return
 
 
 def _doc_title(row: Any, binding: FlowBinding) -> str:

@@ -102,6 +102,18 @@ def _upload(client, headers, item_id: int, name="报告.docx", data=DOCX,
     ).json()
 
 
+def _wait_pdf_ready(client, headers, rid, timeout: float = 10.0):
+    """PDF 转换是后台 job（独立 session，见 report/service::_defer_pdf_convert），轮询等落库。"""
+    import time
+
+    deadline = time.time() + timeout
+    d = client.get(f"/api/v1/report/reports/{rid}", headers=headers).json()["data"]
+    while time.time() < deadline and not d.get("pdfReady"):
+        time.sleep(0.2)
+        d = client.get(f"/api/v1/report/reports/{rid}", headers=headers).json()["data"]
+    return d
+
+
 def _act_on_report(biz_action: str, biz_id: int, comment: str = "ok"):
     """直接走引擎审批/驳回报告当前待办（与财务测试同模式）。"""
     from sqlalchemy import select
@@ -175,7 +187,7 @@ def test_report_full_flow(client, admin_headers):
 
     # 批准 → approved + 自动转 PDF 降级（本机无 soffice：pdf_file_id=原件 + remark 标注）
     _act_on_report("approve", rid)
-    d = client.get(f"/api/v1/report/reports/{rid}", headers=headers).json()["data"]
+    d = _wait_pdf_ready(client, headers, rid)
     assert d["status"] == "approved" and d["pdfReady"]
     assert "未安装转换器" in d["remark"], d["remark"]
     assert _report_status(client, headers, tid, item_id) == "approved"
@@ -256,7 +268,7 @@ def test_report_reject_resubmit_flow(client, admin_headers):
 
     assert client.post(f"/api/v1/report/reports/{rid}/submit", headers=headers, json={}).json()["code"] == 0
     _act_on_report("approve", rid)
-    d = client.get(f"/api/v1/report/reports/{rid}", headers=headers).json()["data"]
+    d = _wait_pdf_ready(client, headers, rid)
     # 原件即 PDF：直接复用，无降级标注
     assert d["status"] == "approved" and d["pdfReady"] and "未安装转换器" not in d["remark"]
     # F5：签章前必须走用章审批

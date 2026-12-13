@@ -97,7 +97,7 @@ def test_restore_reverts_renamed_unique_key(client, admin_headers):
         json={
             "username": username,
             "name": f"临时用户_{SUF}",
-            "password": "Test@123456",
+            "password": "Test@123456!",
             "roleIds": [],
             "status": "enabled",
         },

@@ -8,6 +8,19 @@
 
 ---
 
+## [0.32.1] - 2026-12-13
+
+> 基于 0.32.0 收敛批次之后：测试债清零（186 failed → 0）+ 四处产品缺陷修复；上游 CI 的 Ruff 步骤恢复通过。
+
+### Fixed
+
+- **`require_manual` 无定义分支误杀直通**：流程开关启用但业务**未配置流程定义**时，任务/结算单提交被 70005 拦死（生产未建 task 定义 → 核心提交不可用）。现按「无定义 → 直通」放行（与 `test_missing_definition_falls_back_to_pass_through` 口径一致）；有定义的拦截保留。
+- **OA 改派/终止等端点必 500**：`oa/router.py::_user_or_404` 的 `return u` 被上游误写到下一个函数 `_with_q` 里（不可达死代码 + F821），函数永远返回 `None`。已归位。
+- **「我发起的」未读角标恒为 0**：`approval/service.py::unread_counts` 批量版把水位条件 `or_` 直接 AND 到查询上，**没有水位的实例被整体过滤**（与单条版 `unread_count` 口径不一致）。补 `instance_id.not_in(已水位)` 兜底。
+- **内网访客提交响应缺 `flowInstanceId`**：`_out_visit` 未回传流程实例 id，前端无法跳审批详情（门户侧仍按 P1-46② 不回传）。
+- **测试套件**：186 failed / 574 passed → **776 passed / 0 failed**。覆盖弱口令表、AI mock 签名、流程直通口径、分页/过滤参数格式、P1-12/P1-32①/P1-35/P1-46② 等上游新安全语义对齐、测试库 Redis/备份目录隔离、admin 改密测试恢复口令等。
+- **Ruff 13 处存量违规清零**（`ruff check app tests` 全绿）——上游 CI 自 `d94dca6` 起死于该步骤，pytest / alembic 已 8 天未跑。
+
 ## [0.32.0] - 2026-12-13
 
 > 收敛批次第 5 步（资源引用）：七维分配的资源此前是**纯文本**（前端只提交 `resourceName` / `resourceCode`，`resource_id` 永远是 NULL），授权台账的设备 id 是**手敲数字**。后果有三：排程的「时段独占」按 `(dimension, resource_id)` 占用 → id 为空等于**不占资源**；B9-C3「派『机』要持有覆盖该设备的授权」因没有设备 id 而**形同虚设**；手敲的设备 id 可以指向不存在的设备（fail-closed 口径下永远匹配不上 = 静默失效）。本次按维度拆出类型化引用列并**写入即校验**。

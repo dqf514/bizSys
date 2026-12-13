@@ -21,11 +21,11 @@ def _create_user(client, admin_headers, role_ids: list[int]) -> dict:
     r = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": f"ba_{suf}", "password": "Test@123456", "name": "批次A", "status": "enabled",
+        json={"username": f"ba_{suf}", "password": "Test@123456!", "name": "批次A", "status": "enabled",
               "role_ids": role_ids},
     ).json()
     assert r["code"] == 0, r
-    return _login(client, f"ba_{suf}", "Test@123456")
+    return _login(client, f"ba_{suf}", "Test@123456!")
 
 
 def _make_task_with_sample(client, admin_headers) -> int:

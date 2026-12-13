@@ -268,7 +268,8 @@ def test_asset_depreciation(client, admin_headers):
         json={"period": "2025-02", "method": "straight_line"},
     ).json()
     assert r["code"] == 0, r
-    assert r["data"]["amount"] == 186.83, r
+    # straight_line 修正后每期等额（(原值-残值)/月数，与累计无关），不再几何衰减
+    assert r["data"]["amount"] == 190, r
 
     # 折旧列表按资产过滤
     r = client.get(

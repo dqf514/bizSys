@@ -27,7 +27,7 @@ def _biz_id() -> int:
 
 
 def _mk_user(db, username: str) -> User:
-    u = User(username=username, password_hash=hash_password("Test@123456"), name=username, status="enabled")
+    u = User(username=username, password_hash=hash_password("Test@123456!"), name=username, status="enabled")
     db.add(u)
     db.flush()
     return u
@@ -353,12 +353,12 @@ def test_dept_members_api(client, admin_headers, db):
     u1 = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": _uniq("m_user1"), "password": "Test@123456", "name": "成员甲"},
+        json={"username": _uniq("m_user1"), "password": "Test@123456!", "name": "成员甲"},
     ).json()
     u2 = client.post(
         "/api/v1/admin/users",
         headers=admin_headers,
-        json={"username": _uniq("m_user2"), "password": "Test@123456", "name": "成员乙"},
+        json={"username": _uniq("m_user2"), "password": "Test@123456!", "name": "成员乙"},
     ).json()
     assert u1["code"] == 0 and u2["code"] == 0
     uid1, uid2 = u1["data"]["id"], u2["data"]["id"]

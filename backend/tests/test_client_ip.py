@@ -51,12 +51,13 @@ def test_hops_one_takes_chain_tail(monkeypatch):
     assert cip.client_ip(req) == GATEWAY
 
 
-def test_hops_shorter_chain_clamps_to_leftmost(monkeypatch):
-    """直连容器 nginx（只有一条记录）：跳数超量时取最左一条，仍是真实客户端。"""
+def test_hops_shorter_chain_falls_back_to_peer(monkeypatch):
+    """直连容器 nginx（只有一条记录）：链长 < 跳数 = 没走完代理链，XFF 不可信
+    （攻击者可直连 8080 自带伪造 XFF），必须回落 TCP 对端 —— a714d2c 安全加固。"""
     monkeypatch.setattr(settings, "trusted_proxy_hops", 2)
     monkeypatch.setattr(settings, "trusted_proxy_cidrs", "")
     req = _request({"X-Forwarded-For": CLIENT})
-    assert cip.client_ip(req) == CLIENT
+    assert cip.client_ip(req) == "testclient"
 
 
 def test_cidr_mode_skips_trusted_proxy(monkeypatch):
@@ -67,12 +68,13 @@ def test_cidr_mode_skips_trusted_proxy(monkeypatch):
     assert cip.client_ip(req) == CLIENT
 
 
-def test_cidr_mode_all_private_falls_back_to_leftmost(monkeypatch):
-    """局域网客户端（私网地址）且链上全是受信任网段：取最左一条。"""
+def test_cidr_mode_all_private_falls_back_to_peer(monkeypatch):
+    """局域网客户端（私网地址）且链上全是受信任网段：链首是客户端可控地址，
+    不能回落 entries[0]（伪造点），返回 TCP 对端 —— a714d2c 安全加固。"""
     monkeypatch.setattr(settings, "trusted_proxy_hops", 2)
     monkeypatch.setattr(settings, "trusted_proxy_cidrs", "172.16.0.0/12,192.168.0.0/16")
     req = _request({"X-Forwarded-For": "192.168.1.50"})
-    assert cip.client_ip(req) == "192.168.1.50"
+    assert cip.client_ip(req) == "testclient"
 
 
 def test_fallback_to_real_ip_then_peer(monkeypatch):

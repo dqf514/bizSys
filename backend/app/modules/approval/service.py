@@ -282,7 +282,9 @@ def unread_counts(
     base = [ApprovalRecord.instance_id.in_(ids), ApprovalRecord.deleted == 0, ApprovalRecord.operator_id != user.id]
     stmt = select(ApprovalRecord.instance_id, func.count()).where(*base)
     if conds:
-        stmt = stmt.where(or_(*conds))
+        # 有水位的实例只算水位之后的；**没有水位的实例必须全算** —— 少了 not_in 兜底，
+        # or_ 会把无水位实例的行全部过滤掉（unread 恒 0，与单条版 unread_count 口径不一致）。
+        stmt = stmt.where(or_(*conds, ApprovalRecord.instance_id.not_in(list(watermarked))))
     stmt = stmt.group_by(ApprovalRecord.instance_id)
     counts = {int(iid): int(n) for iid, n in db.execute(stmt).all()}
     return {i.id: counts.get(i.id, 0) for i in insts}

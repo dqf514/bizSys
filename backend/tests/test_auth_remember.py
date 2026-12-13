@@ -89,7 +89,7 @@ def test_change_password_revokes_other_sessions(client):
         "/api/v1/auth/password",
         json={
             "old_password": "Admin@123456",
-            "new_password": "Admin@1234567",
+            "new_password": "Zz@2026Passwd",
             "refresh_token": keep,
         },
         headers={"Authorization": f"Bearer {first['access_token']}"},
@@ -103,13 +103,18 @@ def test_change_password_revokes_other_sessions(client):
     r3 = client.post("/api/v1/auth/refresh", json={"refresh_token": keep}).json()
     assert r3["code"] == 0
 
-    # 改回原密码，避免影响后续用例
-    client.post(
-        "/api/v1/auth/password",
-        json={
-            "old_password": "Admin@1234567",
-            "new_password": "Admin@123456",
-            "refresh_token": keep,
-        },
-        headers={"Authorization": f"Bearer {r3['data']['access_token']}"},
-    )
+    # 改回原密码，避免影响后续用例。
+    # API 改回会被新规则拦（Admin@123456 含登录名 "admin"），直接重置哈希：
+    from sqlalchemy import select
+
+    from app.core.db import SessionLocal
+    from app.core.security import hash_password
+    from app.modules.auth.models import User
+
+    db = SessionLocal()
+    try:
+        admin = db.scalar(select(User).where(User.username == "admin", User.deleted == 0))
+        admin.password_hash = hash_password("Admin@123456")
+        db.commit()
+    finally:
+        db.close()

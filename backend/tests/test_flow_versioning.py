@@ -161,7 +161,8 @@ def test_definition_versioning_flow(client, admin_headers):
     # 实例流转完后再删 → 真删（逻辑删）
     r = client.delete(f"/api/v1/approval/definitions/{v2_id}", headers=admin_headers).json()
     assert r["code"] == 0 and r["data"]["disabled"] is False
-    assert _get_def(v2_id).deleted == 1
+    # P1-32①：唯一键含 deleted 的表软删写 deleted = obj.id（其余表写 1），判定一律 != 0
+    assert _get_def(v2_id).deleted != 0
 
     # 8) 全部版本删除后同 code 新建 → 重新从 v1 起
     r = client.delete(f"/api/v1/approval/definitions/{v1_id}", headers=admin_headers).json()

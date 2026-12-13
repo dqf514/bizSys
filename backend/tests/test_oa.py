@@ -2,6 +2,8 @@
 
 import uuid
 
+import pytest
+
 BASE = "/api/v1/oa"
 APPROVAL = "/api/v1/approval"
 
@@ -11,6 +13,19 @@ def _related(client, headers, tab):
     r = client.get(f"{APPROVAL}/tasks", headers=headers, params={"tab": tab, "bizType": "oa"})
     assert r.status_code == 200, r.text[:200]
     return r.json()["data"]
+
+
+@pytest.fixture(autouse=True)
+def _restore_oa_flow_switch(client, admin_headers):
+    """本文件的 _create_form 按 flow_id 切换 OA 总开关（未绑=关=直通），
+    最后一次调用可能把开关留在停用态 —— 模块结束恢复启用，避免污染后续模块。"""
+    yield
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "oa", "enabled": True}]},
+    ).json()
+    assert r["code"] == 0, r
 
 
 def _uniq(prefix: str) -> str:
@@ -25,6 +40,14 @@ FIELDS = [
 
 
 def _create_form(client, admin_headers, key, fields=FIELDS, flow_id=None, publish=True):
+    # 2657cce 起：表单未绑定流程且 OA 总开关启用时，apply 被 require_manual 拦截（70005）。
+    # 未绑表单要直通，须先停用 OA 流程开关（上游文档给的恢复路径）；绑流程则须启用开关。
+    r0 = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"flows": [{"bizType": "oa", "enabled": flow_id is not None}]},
+    ).json()
+    assert r0["code"] == 0, r0
     r = client.post(
         f"{BASE}/admin/forms",
         headers=admin_headers,
