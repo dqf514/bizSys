@@ -316,6 +316,16 @@ export const ERR = {
   ASSET_EQUIPMENT_NOT_FOUND: 97010,
   // 当前设备预警状态不允许该操作
   ASSET_EQUIPMENT_ALERT_INVALID_STATE: 97011,
+  // 资产运维单据不存在或已删除
+  ASSET_MAINT_NOT_FOUND: 97012,
+  // 当前状态不允许该操作（含被引用禁删）
+  ASSET_MAINT_INVALID_STATE: 97013,
+  // 引用的主数据不存在或处于不可引用状态
+  ASSET_MAINT_REF_INVALID: 97014,
+  // 保养 / 验证前置守卫未通过
+  ASSET_MAINT_GUARD_BLOCKED: 97015,
+  // 唯一键冲突（单号 / 证书号 / 工装号 / 许可号 / 平台号）
+  ASSET_MAINT_DUPLICATE: 97016,
 
   /* ---------- 98xxx 访客与安全 ---------- */
   // 当前访客单据状态不允许该操作
@@ -451,6 +461,18 @@ export const ERR = {
   MES_GUARD_BLOCKED: 69004,
   // 唯一键冲突（单号 / 材料牌号）
   MES_DUPLICATE: 69005,
+
+  /* ---------- 91xxx 模型中心 · 质量体系 ---------- */
+  // 单据不存在或已删除
+  QMS_NOT_FOUND: 91001,
+  // 当前状态不允许该操作（含被引用禁删）
+  QMS_INVALID_STATE: 91002,
+  // 引用的主数据不存在或处于不可引用状态
+  QMS_REF_INVALID: 91003,
+  // 判定 / 验证 / 关闭前置守卫未通过
+  QMS_GUARD_BLOCKED: 91004,
+  // 唯一键冲突（单号 / 文件号 / KPI 编码+期间）
+  QMS_DUPLICATE: 91005,
 
   /* ---------- 66xxx 用户反馈 BBS ---------- */
   // 反馈不存在

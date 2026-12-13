@@ -2,14 +2,15 @@
 
 守卫签名 `(db, obj, user, values) -> 拦截原因 | None`（见 `common/transitions.py`）。
 
-`ast_calibration`（计量校准台账）由 S4 落表，所以这里的校准守卫**必须能降级**：
-表不存在 / 列漂移时按「无校准数据」放行，表落地后自动生效 —— 与
-`production/capacity_router.py` 读 `ast_equipment` 的 SAVEPOINT 降级同口径。
+`ast_calibration`（计量校准台账）由 0.37.0 落表，但校准守卫**仍保留降级**：
+表不存在 / 列漂移时按「无校准数据」放行 —— 与 `production/capacity_router.py`
+读 `ast_equipment` 的 SAVEPOINT 降级同口径。
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date
 from typing import Any
 
 import sqlalchemy as sa
@@ -22,16 +23,24 @@ _JUDGED = ("pass", "fail")
 
 
 def calibration_valid(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
-    """机台的计量已超期则禁止开工 / 复工 / 解冻。"""
+    """机台的计量已超期则禁止开工 / 复工 / 解冻。
+
+    **按 `valid_until < 今天` 读时判定**：`ast_calibration.status` 是台账生命周期
+    （`active` / `void`），**没有 `overdue` 这个值** —— 有效期不落库，出参给 `statusHint`。
+    早先这里查 `status = 'overdue'`，列上永远匹配不到，守卫会静默失效；现改为按有效期判定，
+    并只认 `status='active'` 的台账行（已作废的证书不算超期）。
+    """
     machine = str(getattr(obj, "machine_id", "") or "").strip()
     if not machine or not table_exists(db, "ast_calibration"):
         return None
     try:
         row = db.execute(
             sa.text(
-                "SELECT 1 FROM ast_calibration WHERE asset_no = :m AND status = 'overdue' AND deleted = 0 LIMIT 1"
+                "SELECT 1 FROM ast_calibration "
+                "WHERE asset_no = :m AND status = 'active' AND deleted = 0 "
+                "AND valid_until IS NOT NULL AND valid_until < :today LIMIT 1"
             ),
-            {"m": machine},
+            {"m": machine, "today": date.today()},
         ).first()
     except Exception:  # noqa: BLE001 —— 列漂移 / 表结构未定型时降级放行，不让开工 500
         return None

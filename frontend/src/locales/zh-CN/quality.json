@@ -1,0 +1,304 @@
+{
+  "audit": {
+    "title": "内部审核",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "内审单号 / 审核员 / 受审核方 / 审核范围",
+    "status": {
+      "planned": "已计划",
+      "auditing": "审核中",
+      "reported": "已出报告",
+      "verified": "整改已验证",
+      "closed": "已关闭"
+    },
+    "action": {
+      "start": "开始审核",
+      "report": "出具报告",
+      "verify": "验证整改",
+      "close": "关闭"
+    },
+    "field": {
+      "audit_no": "内审单号",
+      "audit_type": "审核类型",
+      "scope": "审核范围",
+      "audit_date": "审核日期",
+      "auditor": "审核员",
+      "auditee": "受审核方",
+      "findings_count": "发现项数",
+      "nc_count": "不合格项数",
+      "report_path": "审核报告",
+      "remark": "备注"
+    },
+    "option": {
+      "audit_type": {
+        "system": "体系",
+        "process": "过程",
+        "product": "产品",
+        "supplier": "供应商"
+      }
+    }
+  },
+  "capa": {
+    "title": "纠正预防措施",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "CAPA 单号 / 关联 NCR / 项目编号 / 责任人",
+    "panel8d": "8D 报告",
+    "status": {
+      "open": "待处理",
+      "analyzing": "8D 分析中",
+      "implemented": "措施已实施",
+      "verified": "已验证",
+      "closed": "已结案"
+    },
+    "action": {
+      "analyze": "启动 8D 分析",
+      "implement": "措施实施完成",
+      "verify": "验证",
+      "back": "验证不通过退回",
+      "close": "结案"
+    },
+    "field": {
+      "capa_no": "CAPA 单号",
+      "ncr_no": "关联 NCR",
+      "source_type": "来源类型",
+      "project_no": "项目编号",
+      "d1_team": "D1 成立团队",
+      "d2_problem": "D2 问题描述",
+      "d3_containment": "D3 临时围堵",
+      "d4_root_cause": "D4 根因分析",
+      "d5_corrective": "D5 纠正措施",
+      "d6_implement": "D6 实施与验证",
+      "d7_prevent": "D7 预防再发",
+      "d8_closeout": "D8 结案与表彰",
+      "owner": "责任人",
+      "due_date": "完成期限",
+      "verify_result": "验证结论",
+      "verify_date": "验证日期",
+      "remark": "备注"
+    },
+    "option": {
+      "source_type": {
+        "ncr": "不合格品",
+        "audit": "内审",
+        "customer": "客户",
+        "internal": "内部"
+      },
+      "verify_result": {
+        "pass": "通过",
+        "fail": "不通过"
+      }
+    }
+  },
+  "doc": {
+    "title": "受控文件",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "文件编号 / 文件名称 / 归口人",
+    "submitTip": "提交后立即发起审批，审批通过前不得分发。",
+    "status": {
+      "draft": "草稿",
+      "approving": "审批中",
+      "approved": "已批准",
+      "rejected": "已驳回",
+      "void": "已作废"
+    },
+    "action": {
+      "submit": "提交审批",
+      "approve": "批准",
+      "reject": "驳回",
+      "revise": "退回修改",
+      "void": "作废"
+    },
+    "field": {
+      "doc_no": "文件编号",
+      "doc_name": "文件名称",
+      "doc_type": "文件类型",
+      "doc_version": "版本号",
+      "secrecy_level": "保密等级",
+      "owner": "归口人",
+      "approve_date": "批准日期",
+      "effective_date": "生效日期",
+      "expire_date": "到期日期",
+      "review_cycle_days": "评审周期(天)",
+      "file_path": "文件路径",
+      "distribution": "发放范围",
+      "remark": "备注"
+    },
+    "option": {
+      "doc_type": {
+        "manual": "手册",
+        "procedure": "程序",
+        "instruction": "作业指导书",
+        "form": "表单",
+        "record": "记录",
+        "policy": "方针"
+      },
+      "secrecy_level": {
+        "public": "公开",
+        "internal": "内部",
+        "secret": "机密",
+        "top_secret": "高密"
+      }
+    }
+  },
+  "inspection": {
+    "title": "检验单",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "检验单号 / 项目编号 / 零件号 / 来源单号 / 检验人",
+    "status": {
+      "pending": "待检",
+      "inspecting": "检验中",
+      "judged": "已判定"
+    },
+    "action": {
+      "start": "开始检验",
+      "judge": "判定",
+      "reopen": "重新检验"
+    },
+    "field": {
+      "inspection_no": "检验单号",
+      "inspection_type": "检验类型",
+      "project_no": "项目编号",
+      "part_no": "零件号",
+      "revision": "版本号",
+      "source_type": "来源类型",
+      "source_no": "来源单号",
+      "qty": "送检数量",
+      "sample_qty": "抽样数量",
+      "result": "检验结论",
+      "nc_handling": "不合格处置",
+      "inspector": "检验人",
+      "inspect_date": "检验日期",
+      "report_id": "关联报告",
+      "remark": "备注"
+    },
+    "option": {
+      "inspection_type": {
+        "iqc": "来料",
+        "first_article": "首件",
+        "process": "过程",
+        "final": "终检",
+        "cmm": "三坐标"
+      },
+      "source_type": {
+        "work_order": "工单",
+        "outsourcing": "外协",
+        "purchase": "采购",
+        "audit": "内审"
+      },
+      "result": {
+        "pass": "合格",
+        "fail": "不合格"
+      },
+      "nc_handling": {
+        "rework": "返工",
+        "repair": "返修",
+        "concession": "让步接收",
+        "downgrade": "降级使用",
+        "scrap": "报废",
+        "return": "退货"
+      }
+    }
+  },
+  "kpi": {
+    "title": "质量 KPI",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "KPI 编码 / KPI 名称 / 责任人",
+    "status": {
+      "draft": "草稿",
+      "confirmed": "已发布"
+    },
+    "action": {
+      "confirm": "确认发布",
+      "reopen": "退回修订"
+    },
+    "field": {
+      "kpi_code": "KPI 编码",
+      "kpi_name": "KPI 名称",
+      "period": "统计期间",
+      "target": "目标值",
+      "actual": "实际值",
+      "unit": "单位",
+      "owner": "责任人",
+      "remark": "备注"
+    }
+  },
+  "ncr": {
+    "title": "不合格品",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "不合格单号 / 项目编号 / 零件号 / 责任人 / 问题描述",
+    "status": {
+      "open": "待处理",
+      "analyzing": "分析中",
+      "rectified": "已整改",
+      "verified": "已验证",
+      "closed": "已关闭"
+    },
+    "action": {
+      "analyze": "启动分析",
+      "rectify": "完成整改",
+      "verify": "验证",
+      "back": "验证不通过退回",
+      "close": "关闭"
+    },
+    "field": {
+      "ncr_no": "不合格单号",
+      "source_type": "来源类型",
+      "source_no": "来源单号",
+      "project_no": "项目编号",
+      "part_no": "零件号",
+      "severity": "严重度",
+      "description": "问题描述",
+      "containment": "围堵措施",
+      "root_cause": "根因分析",
+      "disposition": "处置方式",
+      "repair_order_no": "返修工单号",
+      "qty": "不合格数量",
+      "responsible": "责任人",
+      "due_date": "整改期限",
+      "verify_result": "验证结论",
+      "remark": "备注"
+    },
+    "option": {
+      "source_type": {
+        "inspection": "检验",
+        "audit": "内审",
+        "customer": "客户",
+        "internal": "内部"
+      },
+      "severity": {
+        "minor": "轻微",
+        "major": "严重",
+        "critical": "致命"
+      },
+      "disposition": {
+        "rework": "返工",
+        "repair": "返修",
+        "concession": "让步接收",
+        "downgrade": "降级使用",
+        "scrap": "报废",
+        "return": "退货"
+      },
+      "verify_result": {
+        "pass": "通过",
+        "fail": "不通过"
+      }
+    }
+  }
+}

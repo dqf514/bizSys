@@ -23,9 +23,9 @@
 | 批次 | 版本 | 迁移 | 内容 |
 | --- | --- | --- | --- |
 | S1 基础层 | `0.34.0` | `nu2b3c4d5e6_mc_master_data` | 统一状态机框架 + 4 张新表 + 15 处扩列 + 种子 + 3 个菜单（**已落地**） |
-| S2 项目核心 | `0.35.0` | `nv2b3c4d5e6_mc_project_core` | 评审 / 进度日志 / 成本归集 / 结项 + 甘特排期 + 审批绑定（**本批**） |
-| S3 数模 + MES | `0.36.0` | `nw2b3c4d5e6_mc_digitalasset_mes` | 数模资产与版本链、CAM 刀路、扫描比对；油泥 / 工单 / 变更 / 增材 / 涂装 / 齐套 / 外协 |
-| S4 质量 + 资产运维 | `0.37.0` | `nx2b3c4d5e6_mc_quality_asset` | 检验 / 受控文件 / NCR / CAPA / 内审 / KPI；保养 / 校准 / 工装 / 许可 / 平台 / 转台 |
+| S2 项目核心 | `0.35.0` | `nv2b3c4d5e6_mc_project_core` | 评审 / 进度日志 / 成本归集 / 结项 + 甘特排期 + 审批绑定（**已落地**） |
+| S3 数模 + MES | `0.36.0` | `nw2b3c4d5e6_mc_digitalasset_mes` | 数模资产与版本链、CAM 刀路、扫描比对；油泥 / 工单 / 变更 / 增材 / 涂装 / 齐套 / 外协（**已落地**） |
+| S4 质量 + 资产运维 | `0.37.0` | `nx2b3c4d5e6_mc_quality_asset` | 检验 / 受控文件 / NCR / CAPA / 内审 / KPI；保养 / 校准 / 工装 / 许可 / 平台 / 转台（**本批**） |
 | S5 EHS + 交付 + 集成 + 门户 | `0.38.0` | `ny2b3c4d5e6_mc_ehs_delivery_portal` | 环境 / 烘箱 / 危化品 / 废弃物 / 能耗 / 销毁；发运；集成桩；门户项目视图 |
 | S6 平台能力 | `0.39.0` | `nz2b3c4d5e6_mc_scan_log` | 调度扫描 + BI / 看板 + 数据质量 + 订阅补齐 |
 
@@ -127,7 +127,7 @@ BI / 数据质量 / 调度扫描端点在 S6 补齐）。
 
 ## 3. S2（0.35.0）已落地
 
-### 3.1 落库（迁移 `nv2b3c4d5e6_mc_project_core`，`down_revision = nu2b3c4d5e6`；0.36.0 起 head 为 `nw2b3c4d5e6`）
+### 3.1 落库（迁移 `nv2b3c4d5e6_mc_project_core`，`down_revision = nu2b3c4d5e6`；0.37.0 起 head 为 `nx2b3c4d5e6`）
 
 | 表 | 说明 |
 | --- | --- |
@@ -189,7 +189,7 @@ BI / 数据质量 / 调度扫描端点在 S6 补齐）。
 
 ## 4. S3（0.36.0）已落地
 
-### 4.1 落库（迁移 `nw2b3c4d5e6_mc_digitalasset_mes`，`down_revision = nv2b3c4d5e6`，**当前 head**）
+### 4.1 落库（迁移 `nw2b3c4d5e6_mc_digitalasset_mes`，`down_revision = nv2b3c4d5e6`；0.37.0 起 head 为 `nx2b3c4d5e6`）
 
 **只建表、不扩列**：数模资产与 CAM 3 张（`das_asset_file` / `das_cam_toolpath` / `das_scan_check`）+
 MES 执行 8 张（`mes_clay_batch` / `mes_clay_material` / `mes_work_order` / `mes_change_request` /
@@ -207,7 +207,7 @@ TEXT 列不给 DEFAULT；唯一键一律含 `deleted`（11 张表全登记 `recy
 状态机由各域 `flows.py` 的显式 `Flow` 提供，状态词表在 `status_canon.py`，联动在 `wiring.py`。
 
 **这不是元数据驱动的台账引擎**：没有运行时建表、没有字段配置表，每类单据的状态机 / 守卫 / 联动 /
-权限码都写在代码里，CI 都能校验 —— 与 §5「不做元数据驱动台账引擎」的裁定一致。
+权限码都写在代码里，CI 都能校验 —— 与 §6「不做元数据驱动台账引擎」的裁定一致。
 配套的四个小工具也只收敛**无业务含义**的部分：
 
 - `modelcenter/fieldspec.py` —— 字段规格与写入校验（未知字段**直接拒**、必填缺失**一次性汇总**、
@@ -265,7 +265,77 @@ GB 级 + 要保留版本链与校验和 → 落 `uploads/digital_asset/`，**软
 断言 16 个开关键）· `tests/test_linkage_idempotent.py`（同一事件发两次不重复建单）·
 `frontend/src/components/ledger/util.test.ts`。
 
-## 5. 后续批次要点（防止走回头路）
+## 5. S4（0.37.0）已落地
+
+### 5.1 落库（迁移 `nx2b3c4d5e6_mc_quality_asset`，`down_revision = nw2b3c4d5e6`，**当前 head**）
+
+**只建表、不扩列**：质量体系 6 张（`qms_inspection` / `qms_controlled_doc` / `qms_nonconformity` /
+`qms_capa` / `qms_internal_audit` / `qms_kpi`）+ 资产运维 6 张（`ast_maint_order` / `ast_calibration` /
+`ast_fixture` / `ast_software_license` / `ast_plate_log` / `ast_turntable_job`）。
+**不建外键**（引用全是字符串软引用，存在性由 `modelcenter/refs.py` 写入时校验）；
+TEXT 列不给 DEFAULT；唯一键一律含 `deleted`（12 张全登记 `recycle.py::DELETED_AS_ID_TABLES`）。
+
+**清空清单只进 11 张**：`qms_controlled_doc` 登记进 `maintenance/service.py::RETAINED_AUDIT_TABLES` 与
+`recycle.py::PURGE_PROTECTED_TABLES`，**不**进 `_PURGE_TABLES` —— 体系文件登记册（现行版本是哪一版、
+谁批准的、发放给谁）是客户审厂与内审要看的证据，「一键清空测试数据」等于把它抹掉。
+它**不发号**（`doc_no` 手填），所以不登记进清空清单**不会**造成单号计数器归零撞唯一键 ——
+这条与「漏登记 `_PURGE_TABLES` 会撞单号」的通用规则不冲突，是刻意的例外。
+完整字段与端点见 [`docs/api-contract.md`](api-contract.md) 的「0.37.0 模型中心质量体系与资产运维（S4）」章节。
+
+### 5.2 受控文件为什么必须走审批引擎（`BINDINGS` 22 → 23）
+
+`mc_controlled_doc` / `mc_controlled_doc_approve` / **`pass_through=False`**：手册、程序、作业指导书是
+体系运行的证据，批准日期与发放范围必须留审批轨迹，**不允许人工直通**（与 `hr_employment` /
+`hr_authorization` / `project_quote` 同理）。`submit` / `approve` / `reject` 三条边 `engine_bound=True`
+（人工 `POST …/transition` 一律 `67007`，`GET …/transitions` 不输出它们），前端渲染的是独立的「提交审批」按钮。
+`on_approved` 钩子**只补空**的 `approve_date` —— 文控员在草稿里已经填了批准日期就不覆盖。
+流程定义**随种子落库**（两级顺序审批），否则 `pass_through=False` 会让功能开箱即不可用。
+
+### 5.3 读时状态：为什么不给校准 / 许可 / 工装加状态列
+
+| 出参 | 阈值 | 说明 |
+| --- | --- | --- |
+| `ast_calibration.statusHint` | `DUE_SOON_DAYS = 30` | `valid` / `due_soon` / `overdue`，按 `valid_until` 现算 |
+| `ast_software_license.statusHint` | 同上 | `active` / `renew_due` / `expired`，按 `expire_date` 现算 |
+| `ast_fixture.lifeRate` / `lifeHint` | `LIFE_NEAR_RATIO = 0.9` | `used / life × 100`（可 >100）；`life_uses <= 0` → `null` |
+
+落库状态列会与「有效期」漂移（改了 `valid_until` 忘了改状态），而且每日扫描才更新就等于当天不生效。
+**库里没有 `status_hint` / `life_rate` / `life_hint` 列**，重复 GET 不写库（`tests/test_status_hint.py`）。
+`ast_calibration.status` 只有 `active` / `void`（台账生命周期），**没有 `overdue`** ——
+S3 的 `mes/guards.py::calibration_valid` 正是查 `status='overdue'` 才成了**永远匹配不到的死守卫**，
+本批改为 `status='active' AND valid_until < 今天`（仍保留「表不存在 / 列漂移时降级放行」）。
+
+### 5.4 守卫与引用分级
+
+7 个守卫（`quality/guards.py` + `asset/guards.py`）：不合格处置必填 · CAPA 未验证通过不可结案（`91004`）·
+保养开始日期不得晚于完成日期 · 工装超过额定使用次数不可验证投用（只能报废）·
+转台作业所用平台不得处于停用状态 · 被转台作业引用的平台 / 被工单引用的工装不允许删除（`97013`）·
+机台计量超期禁开工 / 复工 / 解冻（`69004`）。
+
+`modelcenter/refs.py`：S3 阶段 `fixture` / `doc` 带 `probe=True`（表未落地 → 按纯文本放行），
+本批表已落地 → **去掉 `probe` 变硬引用**（阻断态分别是 `scrapped` / `void`）；
+新增 `work_order`（阻断 `frozen`）/ `plate`（阻断 `disabled`）/ `equipment`（阻断 `scrapped`）/ `ncr`。
+
+### 5.5 联动（16 → 26）与 E09 的幂等
+
+- **E09 检验判定且处置 ∈ {`return` 退货 / `concession` 让步接收 / `scrap` 报废} → 自动生成 NCR**：
+  幂等靠「同来源单号已有 NCR 则跳过」（先查后插），同一判定事件重放不重复建单；
+  处置字典本批补了 `return`（退货）。
+- 外协回厂 → 来料检验草稿：S3 预留的 `register_inspection_draft_builder` 由质量域的
+  `build_inspection_draft` 登记，延后装配在此收口（未登记时降级为只发通知）。
+- 其余为质量与资产运维各单据的状态通知（按岗位 `notify_by_role`；种子只建角色、不建用户）。
+
+### 5.6 前端与测试
+
+- 12 个列表页走 `LedgerPage`；**`LedgerPage.vue` 新增的列 `slot` 透传只对显式声明 `slot` 的列生效**，
+  S3 的 11 个页面渲染行为不变；`options.ts` 的 `label` / `fmt` 把表格里的枚举码渲染成译文。
+- 4 个组件：`CalibDueBadge`（校准 / 许可的读时徽标）· `LifeBar`（工装寿命条）·
+  `DispositionTag`（处置标签）· `Capa8dPanel`（D1–D8 只读面板）。
+- i18n：新增命名空间 `quality.json`（29 → **30**）+ `asset.json` 追加 6 块 + `menu.json` 追加 14 键。
+- 测试：`tests/test_quality.py` · `tests/test_asset_maint.py` · `tests/test_status_hint.py` ·
+  `tests/test_wiring_switches.py`（按 `SUBSCRIPTIONS` 断言 26 个开关键）。
+
+## 6. 后续批次要点（防止走回头路）
 
 - **不做元数据驱动台账引擎**（塑车云脑那 46 张 `e_*` 动态表）：迁移链与
   `scripts/check_migration_drift.py` 看不见动态表、`tests/conftest.py` 的 `create_all` 建不出运行时表、
@@ -276,11 +346,11 @@ GB 级 + 要保留版本链与校验和 → 落 `uploads/digital_asset/`，**软
 - 扩列必须登记 `tests/conftest.py::_ensure_columns` / `_ensure_indexes`（测试库 `create_all`
   不给既有表加列；**删列**要补 `_drop_columns`）。
 - 通知只走 `app/common/notify.py::notify()`；收件人解析走 `modelcenter/recipients.py` ——
-  「谁在这个岗位上」用 `notify_by_role`（S3 的 16 条联动都是这一类），
+  「谁在这个岗位上」用 `notify_by_role`（S3 / S4 的 26 条联动都是这一类），
   「谁有该操作权限」用 `notify_by_perm`（**按权限点反查**，不是「取角色下第一个活跃用户」）。
 - 报价 / 成本 / 费率 / 内部评审永不进门户。
 
-## 6. 已知存量债（本批次不修）
+## 7. 已知存量债（本批次不修）
 
 - `alembic check` 在 0.34.0 之前即为红（存量库与模型的 NOT NULL / 列注释 / 外键 `ondelete` 漂移）；
   本批次**零新增**漂移，静态漂移检查 `scripts/check_migration_drift.py` 全绿。

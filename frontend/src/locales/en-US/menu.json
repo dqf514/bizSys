@@ -127,5 +127,19 @@
   "amJobs": "Additive Manufacturing",
   "coatJobs": "Coating",
   "kittings": "Kitting",
-  "outsourcings": "Outsourcing"
+  "outsourcings": "Outsourcing",
+  "mcQuality": "Quality System",
+  "inspections": "Inspections",
+  "controlledDocs": "Controlled Documents",
+  "nonconformities": "Nonconformities",
+  "capas": "CAPA",
+  "internalAudits": "Internal Audits",
+  "qualityKpis": "Quality KPIs",
+  "assetMaint": "Asset Maintenance",
+  "maintOrders": "Maintenance Orders",
+  "calibrations": "Calibrations",
+  "fixtures": "Fixtures",
+  "softwareLicenses": "Software Licenses",
+  "plateLogs": "Surface Plates",
+  "turntableJobs": "Turntable Jobs"
 }

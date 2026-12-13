@@ -127,5 +127,19 @@
   "amJobs": "增材制造",
   "coatJobs": "涂装",
   "kittings": "齐套检查",
-  "outsourcings": "外协"
+  "outsourcings": "外协",
+  "mcQuality": "质量体系",
+  "inspections": "检验单",
+  "controlledDocs": "受控文件",
+  "nonconformities": "不合格品",
+  "capas": "纠正预防措施",
+  "internalAudits": "内部审核",
+  "qualityKpis": "质量 KPI",
+  "assetMaint": "资产运维",
+  "maintOrders": "保养工单",
+  "calibrations": "计量校准",
+  "fixtures": "工装夹具",
+  "softwareLicenses": "软件许可",
+  "plateLogs": "铸铁平台",
+  "turntableJobs": "转台作业"
 }

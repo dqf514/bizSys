@@ -1,10 +1,10 @@
-"""模型中心的**联动装配**（0.36.0：数模资产与 CAM + MES 执行）。
+"""模型中心的**联动装配**（0.36.0 数模 + MES；0.37.0 质量 + 资产运维）。
 
 `install()` 做两件事：
 
-1. **显式注册两个新域的状态机**（`register_digitalasset_flows` / `register_mes_flows`）——
+1. **显式注册四个新域的状态机**（数模 / MES / 质量 / 资产运维）——
    漏注册不会「悄悄按旧逻辑放行」，而是那些单据的 `…/transition` 端点一律 67004。
-2. **装首批 16 条 `DocumentStatusChanged` 订阅**（E03 / E06 / E07 / E08 + 状态通知）。
+2. **装 26 条 `DocumentStatusChanged` 订阅**（E03 / E06 / E07 / E08 / E09 + 状态通知）。
 
 开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，管理员可在
 「流程与事件开关」面板逐项停用（`settings/automation.py::update_automation` 对
@@ -17,9 +17,10 @@
 （哪个 CNC 操作工、哪个检验员），不是「谁有某个按钮的权限」。0.34.0 的种子只建角色、
 **不建用户**，所以在管理员绑定人员之前这些通知解析为空 —— 这是刻意的（不种子化测试账号）。
 
-工程变更的批准副作用**不在这里**：`registry.apply_result` 发的 `DocumentStatusChanged`
-用的是绑定名 `mc_change_request`，与状态机 `flow.code = mes_change_request` 不是同一个键，
-订阅永远匹配不上 —— 见 `mes/flow_handlers.py::on_change_approved`。
+工程变更 / 受控文件的批准副作用**不在这里**：`registry.apply_result` 发的
+`DocumentStatusChanged` 用的是绑定名（`mc_change_request` / `mc_controlled_doc`），
+与状态机的 `flow.code`（`mes_change_request` / `qms_controlled_doc`）不是同一个键，
+订阅永远匹配不上 —— 见 `mes/flow_handlers.py` 与 `quality/flow_handlers.py`。
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.common.events import DocumentStatusChanged, subscribe, switch_key
+from app.modules.asset.flows import register_asset_maint_flows
+from app.modules.asset.maint_models import Fixture, MaintOrder, PlateLog
 from app.modules.asset.models import Bom, BomLine, Item
 from app.modules.digitalasset.flows import register_digitalasset_flows
 from app.modules.digitalasset.models import AssetFile, CamToolpath, ScanCheck
@@ -50,6 +53,9 @@ from app.modules.mes.models import (
 )
 from app.modules.modelcenter.recipients import notify_by_role
 from app.modules.project.models import Project, ProjectCostLedger
+from app.modules.quality import service as quality_svc
+from app.modules.quality.flows import register_quality_flows
+from app.modules.quality.models import Capa, Inspection, InternalAudit, Nonconformity
 
 logger = logging.getLogger("bizsys.modelcenter.wiring")
 
@@ -73,6 +79,13 @@ LINK_AM_JOBS = "/modelcenter/am-jobs"
 LINK_COAT_JOBS = "/modelcenter/coat-jobs"
 LINK_KITTINGS = "/modelcenter/kittings"
 LINK_OUTSOURCINGS = "/modelcenter/outsourcings"
+LINK_INSPECTIONS = "/modelcenter/inspections"
+LINK_NCR = "/modelcenter/nonconformities"
+LINK_CAPAS = "/modelcenter/capas"
+LINK_AUDITS = "/modelcenter/internal-audits"
+LINK_MAINT_ORDERS = "/asset-maint/maint-orders"
+LINK_FIXTURES = "/asset-maint/fixtures"
+LINK_PLATES = "/asset-maint/plate-logs"
 
 #: 刀路下发后要打首件待判定的工单状态
 FIRST_PIECE_TARGET_STATUSES = ("pending", "in_progress")
@@ -163,7 +176,7 @@ def _write_cost(
     return row
 
 
-# ---------------- 延后装配：检验草稿构造器（S4 落 `qms_inspection` 后由质量域登记） ----------------
+# ---------------- 检验草稿构造器（由质量域登记，0.37.0 起 `qms_inspection` 已落表） ----------------
 
 InspectionDraftBuilder = Callable[[Session, Any, DocumentStatusChanged], None]
 
@@ -173,8 +186,8 @@ _inspection_draft_builder: InspectionDraftBuilder | None = None
 def register_inspection_draft_builder(fn: InspectionDraftBuilder | None) -> None:
     """登记「外协回厂 → 生成来料检验草稿」的构造器。
 
-    `qms_inspection` 由 S4（质量域）落表，S3 阶段这张表还不存在、schema 也不归本域所有，
-    所以**不在这里手写 INSERT**（那会在 S4 改列时静默写坏）。未登记时降级为「只发通知」，
+    构造器归**质量域**所有（`quality/service.py::build_inspection_draft`）—— `qms_inspection`
+    的 schema 不归本模块，写在这里等于在 S4 改列时静默写坏。未登记时降级为「只发通知」，
     与 `project/autodocs.py`「未登记构造器 → pending 而非 500」同口径。
     """
     global _inspection_draft_builder
@@ -559,9 +572,179 @@ def _on_outsourcing_accepted(event: DocumentStatusChanged) -> None:
     )
 
 
+# ---------------- 质量体系（0.37.0） ----------------
+
+
+def _on_inspection_judged(event: DocumentStatusChanged) -> None:
+    """检验判定 → 按处置方式生成 NCR（E09）+ 通知质量岗。
+
+    **critical**：生成 NCR 是写库动作，失败必须回滚这次判定 ——
+    「判了不合格却没留下不合格单」比判错更糟。
+    """
+    if event.biz_type != "qms_inspection" or event.to_status != "judged" or event.db is None:
+        return
+    db = event.db
+    row = _load(db, Inspection, event)
+    if row is None:
+        return
+
+    ncr = quality_svc.build_ncr_from_inspection(db, row, event)
+    content = f"零件 {row.part_no or '未填'} 检验结论：{row.result or '未填'}"
+    if ncr is not None:
+        content += f"，已按处置「{row.nc_handling}」自动生成不合格单 {ncr.ncr_no}"
+    _notify(db, ROLE_QC, event, f"检验单 {row.inspection_no} 已判定", content, LINK_INSPECTIONS)
+
+
+def _on_ncr_rectified(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "qms_nonconformity" or event.to_status != "rectified" or event.db is None:
+        return
+    row = _load(event.db, Nonconformity, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_QC,
+        event,
+        f"不合格单 {row.ncr_no} 已整改",
+        f"处置方式：{row.disposition or '未填'}，请验证整改效果。",
+        LINK_NCR,
+    )
+
+
+def _on_ncr_closed(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "qms_nonconformity" or event.to_status != "closed" or event.db is None:
+        return
+    row = _load(event.db, Nonconformity, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_PM,
+        event,
+        f"不合格单 {row.ncr_no} 已关闭",
+        f"项目 {row.project_no or '未指定'} 的不合格项已验证关闭。",
+        LINK_NCR,
+    )
+
+
+def _on_capa_implemented(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "qms_capa" or event.to_status != "implemented" or event.db is None:
+        return
+    row = _load(event.db, Capa, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_QC,
+        event,
+        f"CAPA {row.capa_no} 措施已实施",
+        "请验证措施有效性；验证通过前不得结案。",
+        LINK_CAPAS,
+    )
+
+
+def _on_capa_closed(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "qms_capa" or event.to_status != "closed" or event.db is None:
+        return
+    row = _load(event.db, Capa, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_PM,
+        event,
+        f"CAPA {row.capa_no} 已结案",
+        f"关联不合格单 {row.ncr_no or '无'}，8D 已闭环。",
+        LINK_CAPAS,
+    )
+
+
+def _on_audit_closed(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "qms_internal_audit" or event.to_status != "closed" or event.db is None:
+        return
+    row = _load(event.db, InternalAudit, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_QC,
+        event,
+        f"内审 {row.audit_no} 已关闭",
+        f"受审核方 {row.auditee or '未填'}，发现项 {row.findings_count} / 不合格项 {row.nc_count}。",
+        LINK_AUDITS,
+    )
+
+
+# ---------------- 资产运维（0.37.0） ----------------
+
+
+def _on_maint_order_done(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "ast_maint_order" or event.to_status != "done" or event.db is None:
+        return
+    row = _load(event.db, MaintOrder, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_EQUIPMENT,
+        event,
+        f"保养工单 {row.order_no} 已完成",
+        f"设备 {row.equipment_no or '未填'} 已完成保养/维修，请复核记录。",
+        LINK_MAINT_ORDERS,
+    )
+
+
+def _on_maint_order_delayed(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "ast_maint_order" or event.to_status != "delayed" or event.db is None:
+        return
+    row = _load(event.db, MaintOrder, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_EQUIPMENT,
+        event,
+        f"保养工单 {row.order_no} 已延迟",
+        f"设备 {row.equipment_no or '未填'}：{row.delay_reason or '未填延迟原因'}",
+        LINK_MAINT_ORDERS,
+    )
+
+
+def _on_fixture_scrapped(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "ast_fixture" or event.to_status != "scrapped" or event.db is None:
+        return
+    row = _load(event.db, Fixture, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_CNC,
+        event,
+        f"工装 {row.fixture_no} 已报废",
+        "引用该工装的刀路与在制工单请复核，必要时改用替代工装。",
+        LINK_FIXTURES,
+    )
+
+
+def _on_plate_disabled(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "ast_plate_log" or event.to_status != "disabled" or event.db is None:
+        return
+    row = _load(event.db, PlateLog, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_CNC,
+        event,
+        f"铸铁平台 {row.plate_no} 已停用",
+        "停用平台不得安排转台作业，请改用检定合格的平台。",
+        LINK_PLATES,
+    )
+
+
 # ---------------- 订阅清单（唯一来源） ----------------
 
-#: `(处理器, biz_type, to_status, critical)` —— `test_wiring_switches` 按这张表断言 16 个开关键
+#: `(处理器, biz_type, to_status, critical)` —— `test_wiring_switches` 按这张表断言开关键
 SUBSCRIPTIONS: tuple[tuple[Callable[[DocumentStatusChanged], None], str, str, bool], ...] = (
     (_on_asset_frozen, "das_asset_file", "frozen", False),
     (_on_asset_void, "das_asset_file", "void", False),
@@ -579,6 +762,18 @@ SUBSCRIPTIONS: tuple[tuple[Callable[[DocumentStatusChanged], None], str, str, bo
     (_on_kitting_ready, "mes_kitting", "ready", True),
     (_on_outsourcing_returned, "mes_outsourcing", "returned", False),
     (_on_outsourcing_accepted, "mes_outsourcing", "accepted", True),
+    # 0.37.0 质量体系
+    (_on_inspection_judged, "qms_inspection", "judged", True),
+    (_on_ncr_rectified, "qms_nonconformity", "rectified", False),
+    (_on_ncr_closed, "qms_nonconformity", "closed", False),
+    (_on_capa_implemented, "qms_capa", "implemented", False),
+    (_on_capa_closed, "qms_capa", "closed", False),
+    (_on_audit_closed, "qms_internal_audit", "closed", False),
+    # 0.37.0 资产运维
+    (_on_maint_order_done, "ast_maint_order", "done", False),
+    (_on_maint_order_delayed, "ast_maint_order", "delayed", False),
+    (_on_fixture_scrapped, "ast_fixture", "scrapped", False),
+    (_on_plate_disabled, "ast_plate_log", "disabled", False),
 )
 
 _installed = False
@@ -602,6 +797,11 @@ def install() -> None:
 
     register_digitalasset_flows()
     register_mes_flows()
+    register_quality_flows()
+    register_asset_maint_flows()
+
+    # 检验草稿构造器归质量域所有（幂等登记，重复 install 不重复写）
+    register_inspection_draft_builder(quality_svc.build_inspection_draft)
 
     for fn, biz_type, to_status, critical in SUBSCRIPTIONS:
         subscribe(

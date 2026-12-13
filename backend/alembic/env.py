@@ -15,6 +15,7 @@ from app.modules.aicenter import models as aicenter_models  # noqa: F401
 from app.modules.approval import models as approval_models  # noqa: F401
 from app.modules.asset import models as asset_models  # noqa: F401
 from app.modules.asset import equipment_models  # noqa: F401
+from app.modules.asset import maint_models as asset_maint_models  # noqa: F401
 from app.modules.auth import models as auth_models  # noqa: F401
 from app.modules.contract import models as contract_models  # noqa: F401
 from app.modules.crm import models as crm_models  # noqa: F401
@@ -30,6 +31,7 @@ from app.modules.portal import models as portal_models  # noqa: F401
 from app.modules.procurement import models as procurement_models  # noqa: F401
 from app.modules.production import models as production_models  # noqa: F401
 from app.modules.project import models as project_models  # noqa: F401
+from app.modules.quality import models as quality_models  # noqa: F401
 from app.modules.recycle import models as recycle_models  # noqa: F401
 from app.modules.report import models as report_models  # noqa: F401
 from app.modules.safety import models as safety_models  # noqa: F401

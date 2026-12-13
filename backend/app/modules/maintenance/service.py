@@ -46,6 +46,14 @@ from app.modules.asset.equipment_models import (
     EquipmentAlert,
     EquipmentMetric,
 )
+from app.modules.asset.maint_models import (
+    Calibration,
+    Fixture,
+    MaintOrder,
+    PlateLog,
+    SoftwareLicense,
+    TurntableJob,
+)
 from app.modules.asset.models import (
     Bom,
     BomLine,
@@ -153,6 +161,14 @@ from app.modules.project.models import (
     ProjectTaskProgressLog,
     RateCard,
 )
+from app.modules.quality.models import (
+    Capa,
+    ControlledDoc,
+    Inspection,
+    InternalAudit,
+    Nonconformity,
+    QualityKpi,
+)
 from app.modules.recycle.models import RecycleBin
 from app.modules.report.models import Report
 from app.modules.safety.models import SafetyHazard, SafetyInspection, SafetyInspectionPlan
@@ -252,6 +268,21 @@ _PURGE_TABLES = [
     ChangeRequest,
     ClayBatch,
     ClayMaterial,
+    # 模型中心（0.37.0）：质量体系 + 资产运维（11 张，表间只有软引用、无外键，
+    # 顺序不受约束；但 QC/IQC/MT/TT/NCR/CAPA/IA 单号计数器 sys_number_seq 会一起归零，
+    # 漏登记会让下次取号撞唯一键）。
+    # **qms_controlled_doc 不参与清空** —— 体系文件台账是客户审厂的证据，见 RETAINED_AUDIT_TABLES。
+    Inspection,
+    Nonconformity,
+    Capa,
+    InternalAudit,
+    QualityKpi,
+    MaintOrder,
+    Calibration,
+    Fixture,
+    SoftwareLicense,
+    PlateLog,
+    TurntableJob,
     # 任务扩展（B5）：工序流转 / 七维分配 / 全过程追溯
     TaskTrace,
     TaskAssignment,
@@ -372,6 +403,11 @@ RETAINED_AUDIT_TABLES = (
     ApprovalInstance,  # approval_instance —— 审批实例（含表单快照）
     ApprovalRecord,  # approval_record —— 审批时间线（与实例成对保留：record 有指向 instance 的外键）
     RecycleBin,  # sys_recycle_bin —— 保留期内的回收站条目（清空会绕过 180 天闸门）
+    # qms_controlled_doc —— 受控文件台账（手册/程序/作业指导书的编号、版本、批准日期、发放范围）。
+    # 它是体系运行的证据而非测试数据：客户审厂与内审都要看「现行版本是哪一版、谁批准的」，
+    # 清空等于把体系文件登记册抹掉。**注意它不发号**（doc_no 手填），不登记进 _PURGE_TABLES
+    # 不会造成单号计数器归零撞唯一键。
+    ControlledDoc,
 )
 
 # uploads 下属于业务数据的子目录（branding 等品牌文件保留）

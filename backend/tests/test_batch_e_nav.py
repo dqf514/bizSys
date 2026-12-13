@@ -2,7 +2,7 @@
 
 断言迁移脚本 migrate_nav_zones 幂等修复脏状态：
 - 顶层恰好为 工作台 + 七个业务分区 + 系统管理，无重复无残留；
-- 各分区子项 parent/sort 归一（业务中心 报告→项目；生产资源 设备→排程→样品与物料→采购→产能；
+- 各分区子项 parent/sort 归一（业务中心 报告→项目；生产资源 设备→排程→样品与物料→采购→产能→资产运维；
   流程与办公 流程待办与消息中心）；
 - 同名重复目录去重、异名同 path 残留归位；
 - 连续执行两次结果一致。
@@ -115,7 +115,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     finance = _find(tree, "Finance")
     assert _children(finance) == ["FinanceSettlements", "FinanceInvoices", "FinancePayments"]
 
-    # 生产资源：设备→排程→样品与物料→采购→产能；样品与物料 内 样品 + 物料
+    # 生产资源：设备→排程→样品与物料→采购→产能→资产运维（0.37.0）；样品与物料 内 样品 + 物料
     res = _find(tree, "Resources")
     assert _children(res) == [
         "Equipment",
@@ -123,6 +123,15 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "AssetsSamples",
         "Procurement",
         "ProductionCapacity",
+        "AssetMaint",
+    ]
+    assert _children(_find(tree, "AssetMaint")) == [
+        "MaintOrders",
+        "Calibrations",
+        "Fixtures",
+        "SoftwareLicenses",
+        "PlateLogs",
+        "TurntableJobs",
     ]
     samples_dir = _find(tree, "AssetsSamples")
     # 「物料台账」（Materials）已下线：与库存物料（InventoryItems）是同一张表的两个页面，
@@ -199,8 +208,9 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     assert _children(_find(tree, "System")) == ["SysOrg", "SysData", "OaAdmin", "SysOps", "AiCenter"]
 
     # 模型中心（0.36.0）：数模资产与 CAM（3 叶子）+ MES 执行（8 叶子）
+    # 0.37.0：追加质量体系（6 叶子）
     mc = _find(tree, "ModelCenter")
-    assert _children(mc) == ["McDigitalAsset", "McMes"]
+    assert _children(mc) == ["McDigitalAsset", "McMes", "McQuality"]
     assert _children(_find(tree, "McDigitalAsset")) == ["AssetFiles", "CamToolpaths", "ScanChecks"]
     assert _children(_find(tree, "McMes")) == [
         "ClayBatches",
@@ -211,6 +221,14 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "CoatJobs",
         "Kittings",
         "Outsourcings",
+    ]
+    assert _children(_find(tree, "McQuality")) == [
+        "Inspections",
+        "ControlledDocs",
+        "Nonconformities",
+        "Capas",
+        "InternalAudits",
+        "QualityKpis",
     ]
 
     # 脏状态修复：异名同 path 残留被改名归位（path 相同只会留一个 Customers）

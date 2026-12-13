@@ -136,7 +136,7 @@ current: User = Depends(get_current_user)              # 仅登录
 
 ### 流程注册表与事件开关（F5，全流程驱动）
 
-- `app/modules/approval/registry.py` — **流程注册表**（`FlowBinding` 冻结 dataclass + **21** 条 `BINDINGS`）：把每类单据登记为 `bizType` / 流程定义 code / 可发起状态 / 审批中·通过·驳回·撤回四个状态口径 / 发起权限 / 通过后钩子。核心 API：`submit_flow()`（发起审批）、`apply_result()`（回写状态）、`require_manual()`（人工直通守卫，流程启用时抛 70005）、`flow_enabled()`（读流程总开关）、`switch_key()`、`bindings_out()`、`capabilities_out()`。
+- `app/modules/approval/registry.py` — **流程注册表**（`FlowBinding` 冻结 dataclass + **23** 条 `BINDINGS`）：把每类单据登记为 `bizType` / 流程定义 code / 可发起状态 / 审批中·通过·驳回·撤回四个状态口径 / 发起权限 / 通过后钩子。核心 API：`submit_flow()`（发起审批）、`apply_result()`（回写状态）、`require_manual()`（人工直通守卫，流程启用时抛 70005）、`flow_enabled()`（读流程总开关）、`switch_key()`、`bindings_out()`、`capabilities_out()`。
 - **未配置启用的流程定义 → 按人工审核口径直通**（`passThrough` + `passThroughStatus`），不产生审批实例；**流程总开关关闭 → 禁止提交审批（70006），同时恢复人工直通后门**。
 - `app/modules/approval/wiring.py::install()` — 显式装配订阅（幂等），在 `main.py` 调用；不再依赖各域 service 模块级 `subscribe()` 的隐式导入。
 - `app/modules/settings/automation.py` — 「流程与事件开关」面板数据：流程总开关 `flow.<bizType>.enabled` 与事件触发开关 `event.trigger.<事件>.<处理器>` 都落 `sys_config`，写入即生效。端点 `GET/PUT /admin/automation`（`admin:automation:list` / `admin:automation:edit`）。
@@ -590,7 +590,7 @@ current: User = Depends(get_current_user)              # 仅登录
   `project/components/ReviewItemTable.vue`；深链 `/project/reviews/:id` `/project/closures/:id`。
   **只有结项是审批单据**（页脚「保存草稿 + 提交审批」），评审 / 成本只有「保存」。
 
-**0.36.0 数模资产与 MES 执行**（迁移 `nw2b3c4d5e6_mc_digitalasset_mes`，`down_revision = nv2b3c4d5e6`，**当前 head**；**只建表、不扩列**）：
+**0.36.0 数模资产与 MES 执行**（迁移 `nw2b3c4d5e6_mc_digitalasset_mes`，`down_revision = nv2b3c4d5e6`；0.37.0 起 head 为 `nx2b3c4d5e6`；**只建表、不扩列**）：
 
 - 新域 2 个、四件套齐全：`app/modules/digitalasset/`（`das_asset_file` / `das_cam_toolpath` / `das_scan_check`）与
   `app/modules/mes/`（`mes_clay_batch` / `mes_clay_material` / `mes_work_order` / `mes_change_request` /
@@ -633,10 +633,45 @@ current: User = Depends(get_current_user)              # 仅登录
   i18n 新增 `digitalasset.json` / `mes.json`（**域名即根** → 运行时键 `mes.workOrder.action.start`，与 `Edge.label_key` 对齐），
   命名空间 27 → **29**。
 
+**0.37.0 质量体系与资产运维**（迁移 `nx2b3c4d5e6_mc_quality_asset`，`down_revision = nw2b3c4d5e6`，**当前 head**；**只建表、不扩列**）：
+
+- 新域 `app/modules/quality/`（`qms_inspection` / `qms_controlled_doc` / `qms_nonconformity` / `qms_capa` /
+  `qms_internal_audit` / `qms_kpi`，prefix `/quality`）+ 资产运维 `app/modules/asset/{maint_models,maint_router,maint_service}.py`
+  （`ast_maint_order` / `ast_calibration` / `ast_fixture` / `ast_software_license` / `ast_plate_log` / `ast_turntable_job`，
+  **asset 域第 5 个同前缀 router**，prefix `/asset`）。12 条状态机在各自 `flows.py`；**入参不走 Pydantic schema** ——
+  台账字段规格（`GET {path}/meta` 下发）由 `modelcenter/fieldspec.py` 统一校验，与 0.36.0 同口径。
+  **不新建组织 / 公司 / 权限表**：人员取 `sys_user`、设备取 `ast_equipment`、供应公司取 `crm_customer`。
+- **12 张表里 11 张进 `_PURGE_TABLES`**，`qms_controlled_doc` **刻意不清空** —— 体系文件登记册（现行版本 / 谁批准 / 发放范围）
+  是客户审厂与内审的证据，登记进 `RETAINED_AUDIT_TABLES` 与 `recycle.py::PURGE_PROTECTED_TABLES`。
+  它**不发号**（`doc_no` 手填），不登记进清空清单不会造成单号计数器归零撞唯一键。12 张全进 `DELETED_AS_ID_TABLES`。
+- **读时状态（库里没有列）**：校准 `statusHint` ∈ `valid`/`due_soon`/`overdue`、软件许可 `statusHint` ∈
+  `active`/`renew_due`/`expired`（30 天阈值，`maint_service._due_hint`）、工装 `lifeRate`（百分比，可 >100；
+  `life_uses <= 0` → `null`）+ `lifeHint` ∈ `ok`/`near_limit`/`over_limit`。**别给这三张表加状态列** ——
+  `ast_calibration.status` 只有 `active`/`void`（台账生命周期），超期是算出来的（`tests/test_status_hint.py` 守这条）。
+- `registry.py::BINDINGS` 22 → **23**：`mc_controlled_doc`（`mc_controlled_doc_approve`，`pass_through=False`，
+  `submit_perm=quality:doc:submit`，`submit_from=("draft",)`），流程定义**随种子落库**；
+  `submit`/`approve`/`reject` 三条边 `engine_bound=True`（人工流转一律 `67007`），
+  `on_approved` 只**补空**的批准日期、不覆盖文控员已填的值。
+- **联动 16 → 26**（`modelcenter/wiring.py::SUBSCRIPTIONS`）：E09 检验判定且处置 ∈ {退货 / 让步接收 / 报废} →
+  **自动生成 NCR**（幂等）· 外协回厂 → 来料检验草稿（`register_inspection_draft_builder` 由质量域登记，
+  0.36.0 的延后装配在此收口）· 各单据状态通知。
+- **7 个守卫**：不合格处置必填 · CAPA 未验证通过不可结案（`91004`）· 保养开始日期不得晚于完成日期 ·
+  工装超额定使用次数不可验证投用（只能报废）· 转台作业所用平台不得停用 · 被引用的平台 / 工装禁删（`97013`）·
+  机台计量超期禁开工 / 复工 / 解冻（`69004`）。
+- `modelcenter/refs.py`：`fixture` / `doc` **去掉 `probe`**（表已落地 → 硬引用，阻断 `scrapped` / `void`），
+  新增 `work_order`（阻断 `frozen`）/ `plate`（阻断 `disabled`）/ `equipment`（阻断 `scrapped`）/ `ncr`。
+- 错误码 `91001`–`91005`（质量）/ `97012`–`97016`（资产运维），双侧登记。
+- 前端：`api/quality.ts` + `api/asset.ts` 追加 6 个客户端 · 12 个列表页 ·
+  `asset/components/{CalibDueBadge,LifeBar}.vue` · `quality/components/{DispositionTag,Capa8dPanel}.vue`（8D 只读）；
+  **`LedgerPage.vue` 的列 `slot` 透传只对显式声明 `slot` 的列生效**（既有页面行为不变）；
+  `options.ts` 的 `label` / `fmt` 把表格里的枚举码渲染成译文；i18n 新增 `quality.json`（命名空间 29 → **30**）+
+  `asset.json` 追加 6 块 + `menu.json` 追加 14 键。
+- 菜单：`ModelCenter → McQuality`（6 叶子）与「生产资源 → `AssetMaint`」（6 叶子），**本批已跑 `migrate_nav_zones.py`**。
+
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nw2b3c4d5e6_mc_digitalasset_mes.py`（0.36.0 模型中心数模与 MES；其前是 `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `nx2b3c4d5e6_mc_quality_asset.py`（0.37.0 模型中心质量与资产运维；其前是 `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -686,7 +721,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **B11 新表迁移为手写**（`ne2b3c4d5e6_knowledge_recycle.py`），`alembic/env.py` 现已导入知识库/回收站模型。`sys_recycle_bin` 要登记进 `maintenance/service.py::_PURGE_TABLES`；`kb_link_log` 是只追加的合规留痕，登记进 `RETAINED_AUDIT_TABLES`（**不清空**）。
 - **`ListTable` 不透出 `#cell` 具名槽**（B8）：`ListTable` 内部把 `ResponsiveTable` 的 `cell` 槽翻译成**按列名派发**的具名槽（名字 = `col.slot || col.prop`），所以页面里写 `<template #cell="{ row, col }">` 会被**静默忽略**（既不报错也不渲染）。自定义单元格要用**列名槽**：`<template #planNo="{ row }">…</template>`，或给列加 `slot: 'xxx'` 后用 `#xxx`。`#cell` 只有直接用 `ResponsiveTable` 时才有效。
 - **`/counts` 这类静态路径必须注册在 `/{id}` 之前**（B8）：FastAPI 按**声明顺序**匹配，先声明 `/{id}` 会把 `counts` 当路径参数解析 → 422。设备台账 / 巡检 / 隐患 / 作业申请四个列表都踩过这个坑。
-- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `nt2b3c4d5e6_drop_partner_staff_visitor_id.py`。
+- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`（**早已不是 head**，当前 head 见上一条）。
 - **产能看板读 `ast_equipment` 必须能降级**（B7）：`production/capacity_router.py` 用 SAVEPOINT 包裹查询，表未建时回滚到保存点并按「无台账数据」降级，**不要改成直接抛错** —— 否则设备台账批次没上线时整个看板 500。
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。
@@ -895,7 +930,7 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
   - **画布/流程图**：LogicFlow 画布窄屏不可用（需横向拖拽且隐藏容器 `fitView` 会失效）—— 用「点击展开」折叠，展开时才懒初始化、折叠时销毁。
   - **签字**：触屏签名用 `components/common/SignaturePad.vue`（canvas Pointer Events），不要用 textarea 代替。
   - **安全区**：全站固定元素（底部 Dock、吸底操作条）必须加 `env(safe-area-inset-bottom)`。
-- **草稿 / 提交审批（凡走审批流程的单据表单一律如此）**：只要单据进入审批引擎（见 `app/modules/approval/registry.py::BINDINGS` 的 21 类），填报弹窗/详情页的页脚必须是**两个按钮**：左「`common.action.saveDraft`（保存草稿）」→ 只落库不发起流程；右「`common.action.submitApproval`（提交审批）」primary → 落库后**立即**调 `POST …/submit` 发起审批。参考实现：`ContractEdit` / `TaskEdit`（`saveDraft` + `saveAndSubmit`）、`QuotationEdit` / `TimesheetFill` / `PaymentCreateDialog` / `ReceiptList` / `DisposalList` / `ProjectList` / `PurchaseRequestList` / `PurchaseContractList`（`save(submit = false)` 两分支）。
+- **草稿 / 提交审批（凡走审批流程的单据表单一律如此）**：只要单据进入审批引擎（见 `app/modules/approval/registry.py::BINDINGS` 的 23 类），填报弹窗/详情页的页脚必须是**两个按钮**：左「`common.action.saveDraft`（保存草稿）」→ 只落库不发起流程；右「`common.action.submitApproval`（提交审批）」primary → 落库后**立即**调 `POST …/submit` 发起审批。参考实现：`ContractEdit` / `TaskEdit`（`saveDraft` + `saveAndSubmit`）、`QuotationEdit` / `TimesheetFill` / `PaymentCreateDialog` / `ReceiptList` / `DisposalList` / `ProjectList` / `PurchaseRequestList` / `PurchaseContractList`（`save(submit = false)` 两分支）。
   - **例外**：后端**没有草稿态**的单据（结算单 `settlement`、开票申请 `invoice`、报告用章 `report_seal`、访客登记 `visitor`）只有**一个** primary 按钮，文案必须是「提交审批」，**不得**写成含糊的「提交」或「保存」；结算单这类要在表单上方加 `el-alert` 说明"提交后立即发起审批"（`finance.settlement.submitTip`）。
   - 「提交审批」按钮按权限点隐藏（`v-permission="'<域>:<资源>:submit'"`），`v-permission` 支持**数组**表示"任一满足"（`['hr:timesheet:submit','hr:timesheet:create']`）。
   - **新增单据类型时**：先在 `registry.py::BINDINGS` 登记 `submit_from`（必须含 `draft`），再照上面加两个按钮；流程总开关关掉时只显示「保存草稿」（用 `useFlowCapability().flowEnabled(bizType)` 判断）。

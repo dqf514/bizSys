@@ -84,6 +84,19 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
         "mes_coat_job",  # (coat_job_no, deleted)
         "mes_kitting",  # (kitting_no, deleted)
         "mes_outsourcing",  # (order_no, deleted)
+        # 模型中心 0.37.0：质量体系 + 资产运维（12 张，唯一键均含 deleted）
+        "qms_inspection",  # (inspection_no, deleted)
+        "qms_controlled_doc",  # (doc_no, deleted)
+        "qms_nonconformity",  # (ncr_no, deleted)
+        "qms_capa",  # (capa_no, deleted)
+        "qms_internal_audit",  # (audit_no, deleted)
+        "qms_kpi",  # (kpi_code, period, deleted)
+        "ast_maint_order",  # (order_no, deleted)
+        "ast_calibration",  # (calib_no, deleted)
+        "ast_fixture",  # (fixture_no, deleted)
+        "ast_software_license",  # (license_no, deleted)
+        "ast_plate_log",  # (plate_no, deleted)
+        "ast_turntable_job",  # (job_no, deleted)
     }
 )
 
@@ -96,6 +109,10 @@ PURGE_PROTECTED_TABLES: frozenset[str] = frozenset(
         "vis_access_log",
         "vis_nda",
         "kb_link_log",
+        # 模型中心 0.37.0：受控文件台账是体系文件（手册/程序/作业指导书）的发放与批准记录，
+        # 客户审厂要看 —— 登记在这里是为了**日后有人给它加子表外键时**，
+        # 回收站级联清理不会顺手把证据清掉（今天本表没有子表，这一条是前瞻闸门）
+        "qms_controlled_doc",
     }
 )
 

@@ -154,6 +154,7 @@ from app.modules.approval.router import router as approval_router  # noqa: E402
 from app.modules.asset.bom_router import router as asset_bom_router  # noqa: E402  BOM 物料清单（B4）
 from app.modules.asset.equipment_router import equipment_router  # noqa: E402  设备台账/能耗/预警（B6）
 from app.modules.asset.finance_router import router as asset_finance_router  # noqa: E402
+from app.modules.asset.maint_router import maint_router  # noqa: E402  资产运维六台账（0.37.0）
 from app.modules.asset.router import router as asset_router  # noqa: E402
 from app.modules.auth.router import router as auth_router  # noqa: E402
 from app.modules.auth.wecom import router as wecom_router  # noqa: E402
@@ -189,6 +190,7 @@ from app.modules.project.quote_router import router as project_quote_router  # n
 from app.modules.project.review_router import router as project_review_router  # noqa: E402  评审/意见（0.35.0）
 from app.modules.project.router import router as project_router  # noqa: E402  项目与甘特（B5）
 from app.modules.project.wbs_router import router as project_wbs_router  # noqa: E402  套用模板/进度/自动单据（0.35.0）
+from app.modules.quality.router import router as quality_router  # noqa: E402  质量体系（0.37.0）
 from app.modules.recycle.router import router as recycle_router  # noqa: E402  全站回收站（B11）
 from app.modules.report.router import router as report_router  # noqa: E402
 from app.modules.safety.router import router as safety_router  # noqa: E402  安全巡检管理（B8）
@@ -251,6 +253,8 @@ app.include_router(feedback_router, prefix="/api/v1")
 app.include_router(modelcenter_router, prefix="/api/v1")
 app.include_router(digitalasset_router, prefix="/api/v1")
 app.include_router(mes_router, prefix="/api/v1")
+app.include_router(quality_router, prefix="/api/v1")
+app.include_router(maint_router, prefix="/api/v1")
 
 # F5：流程与事件订阅的**显式装配**。
 # 以前各域在 service.py 模块级 subscribe()，靠上面那些 noqa import 才会生效 ——

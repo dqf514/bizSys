@@ -133,11 +133,10 @@
     "viewAlert": "Alert Analysis"
   },
   "po": {
-    "title": "Purchase Orders",
+    "title": "Title",
     "create": "New Purchase Order",
     "edit": "Edit Purchase Order",
     "orderNo": "Order No",
-    "title": "Title",
     "supplier": "Supplier",
     "contract": "Purchase contract",
     "contractPlaceholder": "Pick an approved purchase contract (optional)",
@@ -428,8 +427,7 @@
     "asParent": "BOMs as Parent",
     "asChild": "Referenced by BOMs",
     "noBom": "No BOM reference"
-  }
-,
+  },
   "equipment": {
     "keyword": "Keyword",
     "title": "Equipment Ledger",
@@ -555,6 +553,242 @@
       "scanDone": "Scan finished: {created} created, {skipped} skipped",
       "registerSuccess": "Recorded successfully",
       "handleSuccess": "Handled successfully"
+    }
+  },
+  "calibration": {
+    "title": "Calibrations",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Certificate no / asset no / asset name / agency",
+    "status": {
+      "active": "Active",
+      "void": "Void"
+    },
+    "action": {
+      "void": "Void",
+      "restore": "Restore"
+    },
+    "field": {
+      "calib_no": "Certificate no",
+      "asset_no": "Asset no",
+      "asset_name": "Asset name",
+      "calib_type": "Calibration type",
+      "agency": "Agency",
+      "calib_date": "Calibration date",
+      "valid_until": "Valid until",
+      "cycle_days": "Cycle (days)",
+      "result": "Result",
+      "file_path": "File path",
+      "remark": "Remark",
+      "status_hint": "Validity"
+    },
+    "option": {
+      "calib_type": {
+        "internal": "Internal",
+        "external": "External"
+      },
+      "result": {
+        "pass": "Pass",
+        "adjust": "Adjusted",
+        "fail": "Fail"
+      }
+    },
+    "hint": {
+      "valid": "Valid",
+      "due_soon": "Due soon",
+      "overdue": "Overdue"
+    }
+  },
+  "fixture": {
+    "title": "Fixtures",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Fixture no / name / part no / workshop / location",
+    "status": {
+      "in_use": "In use",
+      "maintenance": "Maintenance",
+      "scrapped": "Scrapped"
+    },
+    "action": {
+      "maintain": "Send to maintenance",
+      "verify": "Verify",
+      "scrap": "Scrap"
+    },
+    "field": {
+      "fixture_no": "Fixture no",
+      "fixture_name": "Fixture name",
+      "fixture_type": "Fixture type",
+      "part_no": "Part no",
+      "workshop": "Workshop",
+      "location": "Location",
+      "life_uses": "Rated uses",
+      "used_count": "Used count",
+      "last_verify_date": "Last verification",
+      "next_verify_date": "Next verification",
+      "remark": "Remark",
+      "life_rate": "Life usage",
+      "life_hint": "Life status"
+    },
+    "option": {
+      "fixture_type": {
+        "jig": "Jig",
+        "fixture": "Fixture",
+        "gauge": "Gauge",
+        "template": "Template",
+        "other": "Other"
+      }
+    },
+    "hint": {
+      "ok": "OK",
+      "near_limit": "Near limit",
+      "over_limit": "Over limit",
+      "unlimited": "Unlimited"
+    }
+  },
+  "maintOrder": {
+    "title": "Maintenance Orders",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Order no / equipment no / maintainer / content",
+    "status": {
+      "pending": "Pending",
+      "in_progress": "In progress",
+      "done": "Done",
+      "delayed": "Delayed"
+    },
+    "action": {
+      "start": "Start",
+      "complete": "Complete",
+      "delay": "Delay",
+      "resume": "Resume"
+    },
+    "field": {
+      "order_no": "Order no",
+      "equipment_no": "Equipment no",
+      "order_type": "Order type",
+      "plan_date": "Planned date",
+      "start_date": "Start date",
+      "end_date": "End date",
+      "maintainer": "Maintainer",
+      "content": "Content",
+      "result": "Result",
+      "cost": "Cost",
+      "delay_reason": "Delay reason",
+      "remark": "Remark"
+    },
+    "option": {
+      "order_type": {
+        "maintain": "Maintenance",
+        "repair": "Repair",
+        "overhaul": "Overhaul"
+      }
+    }
+  },
+  "plateLog": {
+    "title": "Surface Plates",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Plate no / name / workshop / location",
+    "status": {
+      "in_use": "In use",
+      "verified": "Verified",
+      "disabled": "Disabled"
+    },
+    "action": {
+      "verify": "Verify",
+      "disable": "Disable",
+      "enable": "Enable"
+    },
+    "field": {
+      "plate_no": "Plate no",
+      "plate_name": "Plate name",
+      "spec": "Spec",
+      "workshop": "Workshop",
+      "location": "Location",
+      "precision_grade": "Precision grade",
+      "verify_date": "Last verification",
+      "next_verify_date": "Next verification",
+      "remark": "Remark"
+    }
+  },
+  "softwareLicense": {
+    "title": "Software Licenses",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "License no / software / vendor / owner",
+    "status": {
+      "active": "Active",
+      "void": "Void"
+    },
+    "action": {
+      "void": "Void",
+      "restore": "Restore"
+    },
+    "field": {
+      "license_no": "License no",
+      "software_name": "Software name",
+      "sw_version": "Version",
+      "vendor": "Vendor",
+      "license_type": "License type",
+      "seats": "Seats",
+      "purchase_date": "Purchase date",
+      "expire_date": "Expiry date",
+      "cost": "Cost",
+      "owner": "Owner",
+      "equipment_no": "Equipment no",
+      "remark": "Remark",
+      "status_hint": "Expiry status"
+    },
+    "option": {
+      "license_type": {
+        "perpetual": "Perpetual",
+        "subscription": "Subscription",
+        "trial": "Trial"
+      }
+    },
+    "hint": {
+      "active": "Active",
+      "renew_due": "Renewal due",
+      "expired": "Expired"
+    }
+  },
+  "turntableJob": {
+    "title": "Turntable Jobs",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Job no / project / part / work order / plate / operator",
+    "status": {
+      "pending": "Pending",
+      "in_progress": "In progress",
+      "done": "Done"
+    },
+    "action": {
+      "start": "Start",
+      "complete": "Complete"
+    },
+    "field": {
+      "job_no": "Job no",
+      "project_no": "Project no",
+      "part_no": "Part no",
+      "work_order_no": "Work order no",
+      "plate_no": "Plate no",
+      "job_date": "Job date",
+      "angle": "Angle (°)",
+      "operator": "Operator",
+      "duration_hours": "Duration (h)",
+      "remark": "Remark"
     }
   }
 }

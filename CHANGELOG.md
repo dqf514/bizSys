@@ -8,6 +8,44 @@
 
 ---
 
+## [0.37.0] - 2026-12-14
+
+> 模型中心（塑车云脑功能规格在 bizSys 内**原生重建**）第 4 批 / 共 6 批：**质量体系 + 资产运维**。
+> 12 张新表 · 12 条状态机 · 10 条新事件联动 · 10 个新错误码 · 1 条新流程绑定 · 12 个前端列表页 + 4 个组件 + 1 个新 i18n 命名空间。
+> 架构与六批节奏见 [`docs/model-center-architecture.md`](docs/model-center-architecture.md)。
+
+### Added
+
+- **12 张新表**（迁移 `nx2b3c4d5e6_mc_quality_asset.py`，**当前 head**，`down_revision = nw2b3c4d5e6_mc_digitalasset_mes`，手写，**只建表不扩列**）：
+  - 质量体系：`qms_inspection` · `qms_controlled_doc` · `qms_nonconformity` · `qms_capa` · `qms_internal_audit` · `qms_kpi`；
+  - 资产运维：`ast_maint_order` · `ast_calibration` · `ast_fixture` · `ast_software_license` · `ast_plate_log` · `ast_turntable_job`。
+  - 12 张全部登记进 `recycle.py::DELETED_AS_ID_TABLES`（唯一键均含 `deleted`）；**11 张**登记进 `maintenance/service.py::_PURGE_TABLES`（`qms_controlled_doc` **刻意不清空** —— 体系文件登记册是客户审厂与内审的证据，登记进 `RETAINED_AUDIT_TABLES` 与 `recycle.PURGE_PROTECTED_TABLES`；它不发号，不进清空清单不会造成单号计数器归零撞唯一键）。**不建外键**（引用全是字符串软引用，存在性由 `modelcenter/refs.py` 写入时校验）；TEXT 列不给 DEFAULT。
+- **两个新域**：`app/modules/quality/`（`models` / `service` / `router` + `flows.py` / `guards.py` / `flow_handlers.py`，prefix `/quality`，表前缀 `qms_`）与资产运维（`app/modules/asset/{maint_models,maint_router,maint_service}.py` —— asset 域**第 5 个同前缀 router**，prefix `/asset`）；12 条状态机在各自 `flows.py`。**入参不走 Pydantic schema**：台账字段规格（`GET {path}/meta` 下发）由 `modelcenter/fieldspec.py` 统一校验（未知字段直接拒、必填缺失一次性汇总、`select` 白名单），与 S3 的数模 / MES 同口径。`main.py` 各挂一个 router 到 `/api/v1`。**不新建组织 / 公司 / 权限表**：人员取 `sys_user`、设备取 `ast_equipment`、供应公司取 `crm_customer`。
+- **12 类台账走台账九件套**（`modelcenter/ledger.py::register_routes`）：列表 / `counts` / `meta` / 导出 / 增删改查 / `transitions` / `transition`。**这只是 HTTP 装配** —— 业务规则（取号 / 唯一键 / 引用校验 / 删除保护）由各域 `service.py` 的显式函数提供。
+- **读时状态（不落库）**：校准出参 `statusHint` ∈ `valid` / `due_soon` / `overdue`、软件许可 `statusHint` ∈ `active` / `renew_due` / `expired`（30 天阈值，`maint_service._due_hint`）、工装 `lifeRate`（百分比，可 >100；`life_uses <= 0` → `null`）+ `lifeHint` ∈ `ok` / `near_limit` / `over_limit`。**库里没有 `status_hint` / `life_rate` / `life_hint` 列** —— 重复 GET 不写库（`tests/test_status_hint.py`）。
+- **1 条新 `FlowBinding`**（`approval/registry.py::BINDINGS` 22 → **23**）：`mc_controlled_doc`（`mc_controlled_doc_approve`，`pass_through=False`，`submit_perm=quality:doc:submit`，`submit_from=("draft",)`）；流程定义**随种子落库**（两级顺序审批），否则功能开箱即不可用。`submit` / `approve` / `reject` 三条边 `engine_bound=True`（人工流转一律 `67007`）；`on_approved` 只**补空**的批准日期、不覆盖文控员已填的值。
+- **10 条新事件联动**（`modelcenter/wiring.py` 16 → **26**）：E09 检验判定且处置 ∈ {退货 / 让步接收 / 报废} → **自动生成 NCR**（幂等）· 外协回厂 → 来料检验草稿（构造器由质量域登记，S3 阶段的占位收口）· 质量与资产运维各单据的状态通知。开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`。
+- **7 个守卫**把「文案承诺了但实现没做」的校验真正落地：不合格处置必填（`91004`）· CAPA 未验证通过不可结案（`91004`）· 保养开始日期不得晚于完成日期 · 工装超过额定使用次数不可验证投用（只能报废）· 转台作业所用平台不得处于停用状态 · 被转台作业引用的平台 / 被工单引用的工装不允许删除（`97013`）· 机台计量超期禁止开工 / 复工 / 解冻（`69004`）。
+- 新错误码 `91001`–`91005`（质量）/ `97012`–`97016`（资产运维），`app/core/response.py` 与 `frontend/src/api/types.ts` 双侧登记。
+- 种子：菜单 `ModelCenter → McQuality`（6 个叶子：`Inspections` `ControlledDocs` `Nonconformities` `Capas` `InternalAudits` `QualityKpis`）与「生产资源 → `AssetMaint`」（6 个叶子：`MaintOrders` `Calibrations` `Fixtures` `SoftwareLicenses` `PlateLogs` `TurntableJobs`）+ 每资源 6 个基础码与全部边级码；处置字典补 `return`（退货，E09 三个触发处置之一）；`migrate_nav_zones.py` 已跑。
+- **前端**：`api/quality.ts`（6 个台账客户端 + 受控文件提交审批）· `api/asset.ts` 追加 6 个资产运维客户端 · 12 个列表页（`modules/quality/pages/*` 6 个 + `modules/asset/pages/*` 6 个）· 4 个组件（`asset/components/{CalibDueBadge,LifeBar}.vue`、`quality/components/{DispositionTag,Capa8dPanel}.vue` —— 8D 面板只读）· `components/ledger/LedgerPage.vue` 新增**列 `slot` 透传**（只对显式声明 `slot` 的列生效，既有 11 个页面行为不变）· `components/ledger/options.ts` 新增 `label` / `fmt`（表格里的枚举码渲染成译文，不再显示裸英文码）；i18n 新增 `quality.json`（命名空间 29 → **30**）+ `asset.json` 追加 6 块 + `menu.json` 追加 14 键。
+- 新增测试：`tests/test_quality.py` · `tests/test_asset_maint.py` · `tests/test_status_hint.py`（4 个读时状态只读不落库 + 校准超期拦截工单开工）。
+- 文档：`docs/api-contract.md`（0.37.0 章节）· `docs/model-center-architecture.md`（S4 章节）· `CLAUDE.md`（0.37.0 小节）。
+
+### Changed
+
+- `modelcenter/refs.py`：`fixture` / `doc` 去掉 `probe`（表已落地 → 变硬引用，阻断状态分别是 `scrapped` / `void`）；新增 `work_order`（阻断 `frozen`）/ `plate`（阻断 `disabled`）/ `equipment`（阻断 `scrapped`）/ `ncr` 四类硬引用。
+- `modelcenter/status_canon.py::STATE_LABELS` 登记 12 条新状态机的中文标签（状态值一律英文码，`tests/test_status_canon.py` 机械校验）。
+
+### Fixed
+
+- **台账导出 500（影响 S3 + S4 全部 23 类台账）**：导出用 `PageParams(page=1, size=100_000)`，而 `size` 被 `le=200` 收紧，构造时即抛 `ValidationError` → 改用 `SimpleNamespace(page=1, size=100_000)`（`apply_list_filters` 只读这两个属性，与 `asset/router.py` 导出同口径）。
+- **台账导出 500（中文文件名）**：`Content-Disposition: attachment; filename="检验单.xlsx"` —— HTTP 头只能放 latin-1，starlette `init_headers` 抛 `UnicodeEncodeError`；改走仓库口径 `filename*=UTF-8''` **并 percent-encode**（前端 `parseContentDisposition` 会 `decodeURIComponent` 还原成中文）。
+- **机台校准守卫此前是死代码**：`mes/guards.py::calibration_valid` 查 `status = 'overdue'`，而 `ast_calibration.status` 只有 `active` / `void`（超期是读时状态），列上永远匹配不到 → 守卫静默失效。现改为 `status='active' AND valid_until < 今天`，并保留「表不存在 / 列漂移时降级放行」。
+- `asset.po.title` 在 zh-CN 语言包里重复出现两次（JSON 后者覆盖前者），去重后行为不变。
+- **`tests/test_zz_purge.py` 的保留集断言未随 S4 更新**：`qms_controlled_doc` 登记进 `RETAINED_AUDIT_TABLES` 后，「保留集必须恰好是这 9 张」的两处断言（出参 + 服务端常量）必然失败 → 保留集改为 10 张，并把该表的清空前后行数一并纳入逐张校验。
+- **备份用例在 Windows 上必然失败**：`tests/conftest.py` 把 `BACKUP_ROOT_DIR` 硬编码成 `/tmp`（Windows 上被解析成 `C:\tmp`），而 pytest 的 `tmp_path` 落在 `%TEMP%` 下 → `backup_dir()` 判定越界、`test_backup_run_list_download_delete` / `test_backup_retention` 报 `10005`。改为 `tempfile.gettempdir()`（Linux 上仍是 `/tmp` / `$TMPDIR`，与 pytest 临时根一致，CI 行为不变）。
+
 ## [0.36.0] - 2026-12-14
 
 > 模型中心（塑车云脑功能规格在 bizSys 内**原生重建**）第 3 批 / 共 6 批：**数模资产与 CAM + MES 执行**。

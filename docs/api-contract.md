@@ -3311,3 +3311,161 @@ POST   {path}/{rid}/transition    人工流转（body `TransitionIn{action, valu
 
 `tests/test_digitalasset.py` · `tests/test_mes.py` · `tests/test_wiring_switches.py`（按 `SUBSCRIPTIONS` 断言 16 个开关键）·
 `tests/test_linkage_idempotent.py`（同一事件发两次不重复建单）· `frontend/src/components/ledger/util.test.ts`。
+
+---
+
+## 0.37.0 模型中心质量体系与资产运维（S4）
+
+### 1. 落库（迁移 `nx2b3c4d5e6_mc_quality_asset`，**当前 head**，`down_revision = nw2b3c4d5e6_mc_digitalasset_mes`，手写）
+
+12 张新表，**只建表、不扩列**；**不建外键**（引用全是字符串软引用，存在性由 `modelcenter/refs.py` 写入时校验）；
+TEXT 列不给 DEFAULT；唯一键一律含 `deleted`。
+
+| 表 | 单号 / 编码 | 唯一键 | 说明 |
+| --- | --- | --- | --- |
+| `qms_inspection` | `QC`（`inspection_type=iqc` 时 `IQC`，自动取号） | `(inspection_no, deleted)` | 检验单：来料 / 首件 / 过程 / 终检 / 三坐标；`report_id` 软引用 `rpt_report` |
+| `qms_controlled_doc` | `doc_no` **手填** | `(doc_no, deleted)` | 受控文件：手册 / 程序 / 作业指导书 / 表单 / 记录 / 方针 + 保密等级 + 生效 / 到期日 + 发放范围 |
+| `qms_nonconformity` | `NCR`（自动） | `(ncr_no, deleted)` | 不合格品：严重度 / 围堵 / 根因 / 处置 / 整改期限 / 验证结论 |
+| `qms_capa` | `CAPA`（自动） | `(capa_no, deleted)` | 纠正预防措施：D1–D8 八段 + 验证 |
+| `qms_internal_audit` | `IA`（自动） | `(audit_no, deleted)` | 内部审核：类型 / 范围 / 审核员 / 受审核方 / 发现项 / 不合格项 |
+| `qms_kpi` | `kpi_code` **手填** | `(kpi_code, period, deleted)` | 质量 KPI：目标 / 实际 / 单位 / 责任人 |
+| `ast_maint_order` | `MT`（自动） | `(order_no, deleted)` | 保养工单：保养 / 维修 / 大修 + 计划 / 开始 / 完成日期 + 费用 + 延迟原因 |
+| `ast_calibration` | `calib_no` **手填**（证书号） | `(calib_no, deleted)` | 计量校准：受校器具 / 校准方式 / 机构 / 有效期至 / 周期 / 结论 |
+| `ast_fixture` | `fixture_no` **手填** | `(fixture_no, deleted)` | 工装夹具：类型 / 适用零件 / 额定使用次数 / 已用次数 / 上次·下次验证 |
+| `ast_software_license` | `license_no` **手填** | `(license_no, deleted)` | 软件许可：永久 / 订阅 / 试用 + 席位 + 到期日 + 绑定设备 |
+| `ast_plate_log` | `plate_no` **手填** | `(plate_no, deleted)` | 铸铁平台：规格 / 精度等级 / 上次·下次检定 |
+| `ast_turntable_job` | `TT`（自动） | `(job_no, deleted)` | 转台作业：项目 / 零件 / 关联工单 / 所用平台 / 转角 / 占用工时 |
+
+登记口径：12 张全进 `recycle.py::DELETED_AS_ID_TABLES`；**11 张**进 `maintenance/service.py::_PURGE_TABLES`
+（`qms_controlled_doc` **刻意不清空** —— 体系文件登记册是客户审厂与内审的证据，进 `RETAINED_AUDIT_TABLES` 与
+`recycle.PURGE_PROTECTED_TABLES`；它不发号，不进清空清单不会造成单号计数器归零撞唯一键）。
+
+### 2. 端点：12 类单据的「台账九件套」
+
+全部由 `modelcenter/ledger.py::register_routes(router, lg)` 装配（与 0.36.0 同一处），**静态路径声明在 `/{rid}` 之前**：
+
+```
+GET    {path}                       列表（q / filters / range / sort / 分页）
+GET    {path}/counts                状态页签计数（含 all）
+GET    {path}/meta                  {flow, states, options, fields} —— 字段规格 + 枚举选项
+POST   {path}/export                按**当前查询串**导出 xlsx
+POST   {path}                       新建（201）
+GET    {path}/{rid}                 详情
+PUT    {path}/{rid}                 编辑
+DELETE {path}/{rid}                 软删（走回收站；先查 locked_states，再 guard_delete）
+GET    {path}/{rid}/transitions     可走的边（权限 → 缺 need 必填 → guard）
+POST   {path}/{rid}/transition      流转（校验边 → 权限 → need → guard → 写状态 → publish）
+```
+
+| 域 | path | 权限前缀 | 锁定态（不可改 / 不可删） |
+| --- | --- | --- | --- |
+| quality | `/quality/inspections` | `quality:inspection` | `judged` |
+| quality | `/quality/controlled-docs` | `quality:doc` | `approving` / `approved` / `void` |
+| quality | `/quality/nonconformities` | `quality:ncr` | `closed` |
+| quality | `/quality/capas` | `quality:capa` | `closed` |
+| quality | `/quality/internal-audits` | `quality:audit` | `closed` |
+| quality | `/quality/kpis` | `quality:kpi` | `confirmed` |
+| asset | `/asset/maint-orders` | `asset:maintOrder` | `done` |
+| asset | `/asset/calibrations` | `asset:calibration` | `void` |
+| asset | `/asset/fixtures` | `asset:fixture` | `scrapped` |
+| asset | `/asset/software-licenses` | `asset:softwareLicense` | `void` |
+| asset | `/asset/plate-logs` | `asset:plateLog` | `disabled` |
+| asset | `/asset/turntable-jobs` | `asset:turntableJob` | `done` |
+
+额外端点：`POST /quality/controlled-docs/{rid}/submit`（`quality:doc:submit`）→ `registry.submit_flow`，
+**不允许人工直通**（`pass_through=False`）。
+
+### 3. 读时状态（库里没有列）
+
+| 出参 | 取值 | 口径 |
+| --- | --- | --- |
+| `ast_calibration.statusHint` | `valid` / `due_soon` / `overdue` | 按 `valid_until` 现算，**30 天内** → `due_soon`（`DUE_SOON_DAYS = 30`） |
+| `ast_software_license.statusHint` | `active` / `renew_due` / `expired` | 同上，按 `expire_date` |
+| `ast_fixture.lifeRate` | `0`–`100+` 或 `null` | `used_count / life_uses × 100`；**`life_uses <= 0` → `null`**（不限次数） |
+| `ast_fixture.lifeHint` | `ok` / `near_limit` / `over_limit` | `used >= life × 0.9` → `near_limit`（`LIFE_NEAR_RATIO = 0.9`） |
+
+`ast_calibration.status` 只有 `active` / `void`（台账生命周期），**没有 `overdue`** —— 超期是读时算出来的，
+重复 GET 不写库（`tests/test_status_hint.py::test_repeated_gets_do_not_write`）。
+
+### 4. 受控文件接审批引擎
+
+`registry.py::BINDINGS` 22 → **23**：`biz_type=mc_controlled_doc` / `definition_code=mc_controlled_doc_approve` /
+`submit_from=("draft",)` / `approving_status=approving` / `approved_status=approved` /
+`rejected_status=rejected` / `withdrawn_status=draft` / **`pass_through=False`** /
+`on_approved=quality.flow_handlers:on_doc_approved`（**只补空**的 `approve_date`，不覆盖文控员已填的值）/
+`on_rejected=quality.flow_handlers:on_doc_rejected`。
+流程定义**随种子落库**（两级顺序审批），否则功能开箱即不可用。
+`submit` / `approve` / `reject` 三条边 `engine_bound=True`：人工 `POST …/transition` 报 `67007`、
+`GET …/transitions` 不输出它们；前端是独立的「提交审批」按钮。
+
+### 5. 状态机（12 条，全部英文码 + `status_canon` 中文标签）
+
+- 检验 `pending → inspecting → judged`（`start` / `judge` 需 `result` / `reopen`）
+- 受控文件 `draft → approving → approved / rejected → draft`（三条 engine-bound）+ `approved → void`
+- 不合格品 `open → analyzing → rectified → verified → closed`（`rectify` 需 `disposition`、`verify` 需 `verify_result`、`back` 退回分析）
+- CAPA `open → analyzing → implemented → verified → closed`（`verify` 需 `verify_result`；**未验证通过不可结案**）
+- 内审 `planned → auditing → reported → verified → closed`
+- KPI `draft ⇄ confirmed`
+- 保养工单 `pending → in_progress → done`（`complete` 需 `end_date`）+ `delay`（需 `delay_reason`）/ `resume`
+- 校准 `active ⇄ void`
+- 工装 `in_use → maintenance → in_use`（`verify`）+ `→ scrapped`（两条边）
+- 软件许可 `active ⇄ void`
+- 铸铁平台 `in_use → verified → in_use`（`verify`）+ `disable` / `enable`
+- 转台作业 `pending → in_progress → done`
+
+### 6. 事件联动（16 → 26，`modelcenter/wiring.py`）
+
+新增 10 条，开关键仍统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`：
+
+- **E09 检验判定且处置 ∈ {`return` 退货 / `concession` 让步接收 / `scrap` 报废} → 自动生成 NCR**（幂等：同来源单号已有 NCR 则跳过）；
+- 外协回厂 → 来料检验草稿（`register_inspection_draft_builder` 由质量域的 `build_inspection_draft` 登记，0.36.0 的延后装配在此收口）；
+- 质量与资产运维各单据的**状态通知**（按岗位 `notify_by_role` 反查；种子只建角色、不建用户，管理员绑定人员前解析为空 —— 刻意）。
+
+**写库 = critical（失败回滚业务事务）、纯通知 = 非 critical**（`publish` 已对非 critical 做 SAVEPOINT 隔离，不要手写 SAVEPOINT）。
+
+### 7. 新错误码（双侧已登记）
+
+| 码 | 常量 | 含义 |
+| --- | --- | --- |
+| `91001` | `QMS_NOT_FOUND` | 质量单据不存在或已删除 |
+| `91002` | `QMS_INVALID_STATE` | 当前状态不允许该操作（含被引用禁删） |
+| `91003` | `QMS_REF_INVALID` | 引用的主数据不存在或处于不可引用状态 |
+| `91004` | `QMS_GUARD_BLOCKED` | 判定 / 验证 / 关闭前置守卫未通过 |
+| `91005` | `QMS_DUPLICATE` | 唯一键冲突（单号 / 文件号 / KPI 编码+期间） |
+| `97012` | `ASSET_MAINT_NOT_FOUND` | 资产运维单据不存在或已删除 |
+| `97013` | `ASSET_MAINT_INVALID_STATE` | 当前状态不允许该操作（含被引用禁删） |
+| `97014` | `ASSET_MAINT_REF_INVALID` | 引用的主数据不存在或处于不可引用状态 |
+| `97015` | `ASSET_MAINT_GUARD_BLOCKED` | 保养 / 验证前置守卫未通过 |
+| `97016` | `ASSET_MAINT_DUPLICATE` | 唯一键冲突（单号 / 证书号 / 工装号 / 许可号 / 平台号） |
+
+### 8. 菜单与权限
+
+- `ModelCenter`（`menu.modelCenter`）→ `McQuality`（`menu.mcQuality`）→ 6 个叶子：
+  `menu.inspections` `menu.controlledDocs` `menu.nonconformities` `menu.capas` `menu.internalAudits` `menu.qualityKpis`
+  （路径 `/modelcenter/inspections|controlled-docs|nonconformities|capas|internal-audits|quality-kpis`，componentKey `quality/<Name>`）。
+- 「生产资源」→ `AssetMaint`（`menu.assetMaint`）→ 6 个叶子：
+  `menu.maintOrders` `menu.calibrations` `menu.fixtures` `menu.softwareLicenses` `menu.plateLogs` `menu.turntableJobs`
+  （路径 `/asset-maint/*`，componentKey `asset/<Name>`）。
+- 每个资源 6 个基础码 `:list :create :edit :delete :export :transition` + 边级码
+  （`quality:inspection:{start,judge}` · `quality:doc:{submit,approve,reject,revise,void}` ·
+  `quality:ncr:{analyze,rectify,verify,close}` · `quality:capa:{analyze,implement,verify,close}` ·
+  `quality:audit:{start,report,verify,close}` · `quality:kpi:confirm` · `asset:maintOrder:{start,complete,delay}` ·
+  `asset:calibration:void` · `asset:fixture:{maintain,verify,scrap}` · `asset:softwareLicense:void` ·
+  `asset:plateLog:{verify,disable}` · `asset:turntableJob:{start,complete}`）。
+  **一个权限码只能挂一个菜单**（`perm_to_id`）。**本批已跑 `scripts/migrate_nav_zones.py`**。
+
+### 9. 前端
+
+- `src/api/quality.ts`（6 个 `createLedgerApi` + `submitControlledDoc`）· `src/api/asset.ts` 追加 6 个资产运维客户端。
+- 页面：`modules/quality/pages/{InspectionList,ControlledDocList,NonconformityList,CapaList,InternalAuditList,QualityKpiList}.vue` ·
+  `modules/asset/pages/{MaintOrderList,CalibrationList,FixtureList,SoftwareLicenseList,PlateLogList,TurntableJobList}.vue`。
+- 组件：`modules/asset/components/{CalibDueBadge,LifeBar}.vue` · `modules/quality/components/{DispositionTag,Capa8dPanel}.vue`（8D 只读面板）。
+- `components/ledger/LedgerPage.vue` 新增**列 `slot` 透传**：只对**显式声明 `slot`** 的列生效，既有 11 个页面行为不变；
+  `components/ledger/options.ts` 新增 `label(col, code)` / `fmt(prop)`，把表格里的枚举码渲染成译文。
+- i18n：新增命名空间 `quality.json`（**域名即根** → 运行时键 `quality.inspection.action.judge`，
+  与后端 `Edge.label_key` 对齐），命名空间 29 → **30**；`asset.json` 追加 6 块；`menu.json` 追加 14 键。
+
+### 10. 测试
+
+`tests/test_quality.py` · `tests/test_asset_maint.py` · `tests/test_status_hint.py`
+（4 个读时状态**只读不落库** + 校准超期拦截工单开工）· `tests/test_wiring_switches.py`（按 `SUBSCRIPTIONS` 断言 26 个开关键）。

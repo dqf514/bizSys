@@ -174,6 +174,12 @@ ASSET_BOM_NOT_FOUND = 97009
 # 设备台账 / 预警 / 能耗（B6 CSV 67-69）
 ASSET_EQUIPMENT_NOT_FOUND = 97010
 ASSET_EQUIPMENT_ALERT_INVALID_STATE = 97011
+# 模型中心 · 资产运维台账（0.37.0，`app/modules/asset/maint_router.py`）
+ASSET_MAINT_NOT_FOUND = 97012  # 台账单据不存在或已删除
+ASSET_MAINT_INVALID_STATE = 97013  # 当前状态不允许该操作（含被引用禁删）
+ASSET_MAINT_REF_INVALID = 97014  # 引用的主数据不存在或处于不可引用状态
+ASSET_MAINT_GUARD_BLOCKED = 97015  # 保养 / 验证前置守卫未通过
+ASSET_MAINT_DUPLICATE = 97016  # 唯一键冲突（单号 / 证书号 / 工装号 / 许可号 / 平台号）
 
 # 98xxx 访客与安全（B3）
 VISITOR_INVALID_STATE = 98001
@@ -257,6 +263,13 @@ MES_INVALID_STATE = 69002  # 当前状态不允许该操作（含被引用禁删
 MES_REF_INVALID = 69003  # 引用的主数据不存在或处于不可引用状态
 MES_GUARD_BLOCKED = 69004  # 开工 / 完工 / 校验前置守卫未通过
 MES_DUPLICATE = 69005  # 唯一键冲突（单号 / 材料牌号）
+
+# 91xxx 模型中心 · 质量体系（0.37.0，`app/modules/quality/`）
+QMS_NOT_FOUND = 91001  # 单据不存在或已删除
+QMS_INVALID_STATE = 91002  # 当前状态不允许该操作（含被引用禁删）
+QMS_REF_INVALID = 91003  # 引用的主数据不存在或处于不可引用状态
+QMS_GUARD_BLOCKED = 91004  # 判定 / 验证 / 关闭前置守卫未通过
+QMS_DUPLICATE = 91005  # 唯一键冲突（单号 / 文件号 / KPI 编码+期间）
 
 # 94xxx 知识库与文档中心（企业文档共享）
 KNOWLEDGE_NOT_FOUND = 94001
@@ -405,6 +418,11 @@ DEFAULT_MESSAGES: dict[int, str] = {
     ASSET_BOM_NOT_FOUND: "BOM 不存在",
     ASSET_EQUIPMENT_NOT_FOUND: "设备台账不存在",
     ASSET_EQUIPMENT_ALERT_INVALID_STATE: "当前设备预警状态不允许该操作",
+    ASSET_MAINT_NOT_FOUND: "资产运维单据不存在或已删除",
+    ASSET_MAINT_INVALID_STATE: "当前状态不允许该操作",
+    ASSET_MAINT_REF_INVALID: "引用的主数据不存在或不可引用",
+    ASSET_MAINT_GUARD_BLOCKED: "前置条件未满足，无法执行",
+    ASSET_MAINT_DUPLICATE: "单据编号或编码已存在",
     VISITOR_INVALID_STATE: "当前访客单据状态不允许该操作",
     VISITOR_NOT_FOUND: "访客记录不存在",
     VISITOR_ZONE_NOT_FOUND: "区域不存在或已停用",
@@ -469,6 +487,11 @@ DEFAULT_MESSAGES: dict[int, str] = {
     MES_REF_INVALID: "引用的主数据不存在或不可引用",
     MES_GUARD_BLOCKED: "前置条件未满足，无法执行",
     MES_DUPLICATE: "单据编号已存在",
+    QMS_NOT_FOUND: "质量单据不存在或已删除",
+    QMS_INVALID_STATE: "当前状态不允许该操作",
+    QMS_REF_INVALID: "引用的主数据不存在或不可引用",
+    QMS_GUARD_BLOCKED: "前置条件未满足，无法执行",
+    QMS_DUPLICATE: "单据编号或编码已存在",
     KNOWLEDGE_NOT_FOUND: "文档/目录不存在",
     KNOWLEDGE_PERMISSION_DENIED: "没有该文档的操作权限",
     KNOWLEDGE_FILE_TYPE_UNSUPPORTED: "不支持该文件格式",

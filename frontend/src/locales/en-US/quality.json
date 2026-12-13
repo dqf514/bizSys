@@ -1,0 +1,304 @@
+{
+  "audit": {
+    "title": "Internal Audits",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Audit no / auditor / auditee / scope",
+    "status": {
+      "planned": "Planned",
+      "auditing": "Auditing",
+      "reported": "Reported",
+      "verified": "Verified",
+      "closed": "Closed"
+    },
+    "action": {
+      "start": "Start",
+      "report": "Report",
+      "verify": "Verify",
+      "close": "Close"
+    },
+    "field": {
+      "audit_no": "Audit no",
+      "audit_type": "Audit type",
+      "scope": "Scope",
+      "audit_date": "Audit date",
+      "auditor": "Auditor",
+      "auditee": "Auditee",
+      "findings_count": "Findings",
+      "nc_count": "NC count",
+      "report_path": "Audit report",
+      "remark": "Remark"
+    },
+    "option": {
+      "audit_type": {
+        "system": "Management system",
+        "process": "In-process",
+        "product": "Product",
+        "supplier": "Supplier"
+      }
+    }
+  },
+  "capa": {
+    "title": "CAPA",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "CAPA no / NCR no / project / owner",
+    "panel8d": "8D Report",
+    "status": {
+      "open": "Open",
+      "analyzing": "Analyzing",
+      "implemented": "Implemented",
+      "verified": "Verified",
+      "closed": "Closed"
+    },
+    "action": {
+      "analyze": "Analyze",
+      "implement": "Implement",
+      "verify": "Verify",
+      "back": "Back",
+      "close": "Close"
+    },
+    "field": {
+      "capa_no": "CAPA no",
+      "ncr_no": "NCR no",
+      "source_type": "Source type",
+      "project_no": "Project no",
+      "d1_team": "D1 Team",
+      "d2_problem": "D2 Problem",
+      "d3_containment": "D3 Containment",
+      "d4_root_cause": "D4 Root cause",
+      "d5_corrective": "D5 Corrective actions",
+      "d6_implement": "D6 Implementation & verification",
+      "d7_prevent": "D7 Prevent recurrence",
+      "d8_closeout": "D8 Close-out",
+      "owner": "Owner",
+      "due_date": "Due date",
+      "verify_result": "Verification result",
+      "verify_date": "Last verification",
+      "remark": "Remark"
+    },
+    "option": {
+      "source_type": {
+        "ncr": "NCR",
+        "audit": "Internal audit",
+        "customer": "Customer",
+        "internal": "Internal"
+      },
+      "verify_result": {
+        "pass": "Pass",
+        "fail": "Fail"
+      }
+    }
+  },
+  "doc": {
+    "title": "Controlled Documents",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Doc no / doc name / owner",
+    "submitTip": "Submitting starts the approval flow; no distribution before approval.",
+    "status": {
+      "draft": "Draft",
+      "approving": "Approving",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "void": "Void"
+    },
+    "action": {
+      "submit": "Submit",
+      "approve": "Approve",
+      "reject": "Reject",
+      "revise": "Revise",
+      "void": "Void"
+    },
+    "field": {
+      "doc_no": "Doc no",
+      "doc_name": "Doc name",
+      "doc_type": "Doc type",
+      "doc_version": "Version",
+      "secrecy_level": "Secrecy level",
+      "owner": "Owner",
+      "approve_date": "Approval date",
+      "effective_date": "Effective date",
+      "expire_date": "Expiry date",
+      "review_cycle_days": "Review cycle (days)",
+      "file_path": "File path",
+      "distribution": "Distribution",
+      "remark": "Remark"
+    },
+    "option": {
+      "doc_type": {
+        "manual": "Manual",
+        "procedure": "Procedure",
+        "instruction": "Work instruction",
+        "form": "Form",
+        "record": "Record",
+        "policy": "Policy"
+      },
+      "secrecy_level": {
+        "public": "Public",
+        "internal": "Internal",
+        "secret": "Confidential",
+        "top_secret": "Top secret"
+      }
+    }
+  },
+  "inspection": {
+    "title": "Inspection Orders",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Inspection no / project / part / source no / inspector",
+    "status": {
+      "pending": "Pending",
+      "inspecting": "In progress",
+      "judged": "Judged"
+    },
+    "action": {
+      "start": "Start",
+      "judge": "Judge",
+      "reopen": "Reopen"
+    },
+    "field": {
+      "inspection_no": "Inspection no",
+      "inspection_type": "Inspection type",
+      "project_no": "Project no",
+      "part_no": "Part no",
+      "revision": "Revision",
+      "source_type": "Source type",
+      "source_no": "Source no",
+      "qty": "Quantity",
+      "sample_qty": "Sample qty",
+      "result": "Result",
+      "nc_handling": "NC disposition",
+      "inspector": "Inspector",
+      "inspect_date": "Inspection date",
+      "report_id": "Linked report",
+      "remark": "Remark"
+    },
+    "option": {
+      "inspection_type": {
+        "iqc": "Incoming",
+        "first_article": "First article",
+        "process": "In-process",
+        "final": "Final",
+        "cmm": "CMM"
+      },
+      "source_type": {
+        "work_order": "Work order",
+        "outsourcing": "Outsourcing",
+        "purchase": "Purchase",
+        "audit": "Internal audit"
+      },
+      "result": {
+        "pass": "Pass",
+        "fail": "Fail"
+      },
+      "nc_handling": {
+        "rework": "Rework",
+        "repair": "Repair",
+        "concession": "Concession",
+        "downgrade": "Downgrade",
+        "scrap": "Scrap",
+        "return": "Return"
+      }
+    }
+  },
+  "kpi": {
+    "title": "Quality KPIs",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "KPI code / KPI name / owner",
+    "status": {
+      "draft": "Draft",
+      "confirmed": "Published"
+    },
+    "action": {
+      "confirm": "Publish",
+      "reopen": "Reopen"
+    },
+    "field": {
+      "kpi_code": "KPI code",
+      "kpi_name": "KPI name",
+      "period": "Period",
+      "target": "Target",
+      "actual": "Actual",
+      "unit": "Unit",
+      "owner": "Owner",
+      "remark": "Remark"
+    }
+  },
+  "ncr": {
+    "title": "Nonconformities",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "NCR no / project / part / responsible / description",
+    "status": {
+      "open": "Open",
+      "analyzing": "Analyzing",
+      "rectified": "Rectified",
+      "verified": "Verified",
+      "closed": "Closed"
+    },
+    "action": {
+      "analyze": "Analyze",
+      "rectify": "Rectify",
+      "verify": "Verify",
+      "back": "Back",
+      "close": "Close"
+    },
+    "field": {
+      "ncr_no": "NCR no",
+      "source_type": "Source type",
+      "source_no": "Source no",
+      "project_no": "Project no",
+      "part_no": "Part no",
+      "severity": "Severity",
+      "description": "Description",
+      "containment": "Containment",
+      "root_cause": "Root cause",
+      "disposition": "Disposition",
+      "repair_order_no": "Repair order no",
+      "qty": "Quantity",
+      "responsible": "Responsible",
+      "due_date": "Due date",
+      "verify_result": "Verification result",
+      "remark": "Remark"
+    },
+    "option": {
+      "source_type": {
+        "inspection": "Inspection",
+        "audit": "Internal audit",
+        "customer": "Customer",
+        "internal": "Internal"
+      },
+      "severity": {
+        "minor": "Minor",
+        "major": "Major",
+        "critical": "Critical"
+      },
+      "disposition": {
+        "rework": "Rework",
+        "repair": "Repair",
+        "concession": "Concession",
+        "downgrade": "Downgrade",
+        "scrap": "Scrap",
+        "return": "Return"
+      },
+      "verify_result": {
+        "pass": "Pass",
+        "fail": "Fail"
+      }
+    }
+  }
+}

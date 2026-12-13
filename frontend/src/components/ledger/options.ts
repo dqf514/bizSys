@@ -21,5 +21,23 @@ export function useLedgerOptions(ns: string) {
     })
   }
 
-  return { opts }
+  /** 枚举码 → 译文（键缺失时回落成码本身，空值回落成 `-`） */
+  function label(col: string, code: unknown): string {
+    const c = typeof code === 'string' ? code : String(code ?? '')
+    if (!c) return '-'
+    const key = `${ns}.option.${col}.${c}`
+    return te(key) ? t(key) : c
+  }
+
+  /**
+   * 造一个 `ListColumn.formatter` —— 表格里的枚举列渲染成译文而不是裸英文码。
+   *
+   * `prop` 传 camelCase（出参形态），内部按列名找 i18n 键。
+   */
+  function fmt(prop: string): (row: Record<string, unknown>) => string {
+    const col = prop.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+    return (row) => label(col, row[prop])
+  }
+
+  return { opts, label, fmt }
 }

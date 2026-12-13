@@ -1,4 +1,5 @@
 import { request, download, toQuery } from './http'
+import { createLedgerApi } from './ledger'
 import type {
   AssetBom,
   AssetBomExplode,
@@ -899,3 +900,18 @@ export function getEquipmentBoard(params: { from?: string; to?: string }) {
     params: toQuery(params as Record<string, unknown>),
   })
 }
+
+/* ---------- 资产运维（模型中心 0.37.0，六类台账） ---------- */
+
+/** 保养 / 维修工单（`ast_maint_order`） */
+export const maintOrderApi = createLedgerApi('/asset/maint-orders', 'maint-orders')
+/** 计量校准（`ast_calibration`；`statusHint` 读时算，库里不落） */
+export const calibrationApi = createLedgerApi('/asset/calibrations', 'calibrations')
+/** 工装夹具（`ast_fixture`；`lifeRate` / `lifeHint` 读时算） */
+export const fixtureApi = createLedgerApi('/asset/fixtures', 'fixtures')
+/** 软件许可（`ast_software_license`；`statusHint` 读时算） */
+export const softwareLicenseApi = createLedgerApi('/asset/software-licenses', 'software-licenses')
+/** 铸铁平台（`ast_plate_log`） */
+export const plateLogApi = createLedgerApi('/asset/plate-logs', 'plate-logs')
+/** 转台作业（`ast_turntable_job`） */
+export const turntableJobApi = createLedgerApi('/asset/turntable-jobs', 'turntable-jobs')

@@ -33,7 +33,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from sqlalchemy import func, select
@@ -200,7 +202,11 @@ def register_routes(router: APIRouter, lg: Ledger) -> None:
         db: Session = Depends(get_db),
     ):
         """按**当前查询串**导出（筛选条件走 query，不走请求体 —— 放请求体会被静默忽略）。"""
-        stmt, _total = _stmt(db, lg, request.query_params, PageParams(page=1, size=100_000))
+        # 导出要的是「当前筛选下的全部行」，不能用 `PageParams`：它的 `size` 被 `le=200`
+        # 收紧了（防 OFFSET 溢出 / 大页 DoS），传 100_000 会在构造时就抛 ValidationError → 500。
+        # `apply_list_filters` 只读 `.page` / `.size` 两个属性，不做校验 —— 与 `asset/router.py`
+        # 的导出同口径（`SimpleNamespace(page=1, size=100_000)`）。
+        stmt, _total = _stmt(db, lg, request.query_params, SimpleNamespace(page=1, size=100_000))
         rows = list(db.scalars(stmt).all())
         payload = export_xlsx_styled([lg.out(r) for r in rows], list(lg.export_cols), lg.export_name)
         audit(
@@ -213,10 +219,16 @@ def register_routes(router: APIRouter, lg: Ledger) -> None:
             trace_id=_trace(request),
         )
         db.commit()
+        # `export_name` 是中文（"检验单" / "保养工单" …）—— HTTP 头只能放 latin-1，
+        # 直接写进 `filename="…"` 会在 starlette `init_headers` 抛 UnicodeEncodeError → 500。
+        # 走仓库口径 `filename*=UTF-8''` **并 percent-encode**（`now_filename` 不编码；
+        # 前端 `parseContentDisposition` 会 `decodeURIComponent` 还原成中文）。
         return Response(
             payload,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f'attachment; filename="{now_filename(lg.export_name, "xlsx")}"'},
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(now_filename(lg.export_name, 'xlsx'))}"
+            },
         )
 
     @router.post(path, status_code=201, name=f"{lg.audit_prefix}_create")

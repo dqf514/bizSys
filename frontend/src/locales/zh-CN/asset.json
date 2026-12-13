@@ -133,11 +133,10 @@
     "viewAlert": "预警分析"
   },
   "po": {
-    "title": "采购订单",
+    "title": "订单标题",
     "create": "新建采购订单",
     "edit": "编辑采购订单",
     "orderNo": "订单编号",
-    "title": "订单标题",
     "supplier": "供应公司",
     "contract": "采购合同",
     "contractPlaceholder": "选择已通过的采购合同，可留空",
@@ -428,8 +427,7 @@
     "asParent": "作为父件的清单",
     "asChild": "被引用的清单",
     "noBom": "暂无 BOM 关联"
-  }
-,
+  },
   "equipment": {
     "keyword": "关键词",
     "title": "设备台账",
@@ -555,6 +553,242 @@
       "scanDone": "扫描完成：新增 {created} 条，跳过 {skipped} 条",
       "registerSuccess": "登记成功",
       "handleSuccess": "处理成功"
+    }
+  },
+  "calibration": {
+    "title": "计量校准",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "证书号 / 器具编号 / 器具名称 / 校准机构",
+    "status": {
+      "active": "在用",
+      "void": "已作废"
+    },
+    "action": {
+      "void": "作废",
+      "restore": "恢复"
+    },
+    "field": {
+      "calib_no": "校准证书号",
+      "asset_no": "受校器具编号",
+      "asset_name": "受校器具名称",
+      "calib_type": "校准方式",
+      "agency": "校准机构",
+      "calib_date": "校准日期",
+      "valid_until": "有效期至",
+      "cycle_days": "校准周期(天)",
+      "result": "校准结论",
+      "file_path": "证书文件",
+      "remark": "备注",
+      "status_hint": "有效期"
+    },
+    "option": {
+      "calib_type": {
+        "internal": "内部校准",
+        "external": "外部校准"
+      },
+      "result": {
+        "pass": "合格",
+        "adjust": "调整后合格",
+        "fail": "不合格"
+      }
+    },
+    "hint": {
+      "valid": "有效",
+      "due_soon": "即将到期",
+      "overdue": "已超期"
+    }
+  },
+  "fixture": {
+    "title": "工装夹具",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "工装编号 / 名称 / 零件号 / 车间 / 存放位置",
+    "status": {
+      "in_use": "在用",
+      "maintenance": "送修/送检",
+      "scrapped": "已报废"
+    },
+    "action": {
+      "maintain": "送修 / 送检",
+      "verify": "验证合格投用",
+      "scrap": "报废"
+    },
+    "field": {
+      "fixture_no": "工装编号",
+      "fixture_name": "工装名称",
+      "fixture_type": "工装类型",
+      "part_no": "适用零件号",
+      "workshop": "所属车间",
+      "location": "存放位置",
+      "life_uses": "额定使用次数",
+      "used_count": "已用次数",
+      "last_verify_date": "上次验证日期",
+      "next_verify_date": "下次验证日期",
+      "remark": "备注",
+      "life_rate": "寿命占用",
+      "life_hint": "寿命状态"
+    },
+    "option": {
+      "fixture_type": {
+        "jig": "夹具",
+        "fixture": "工装",
+        "gauge": "检具",
+        "template": "样板",
+        "other": "其他"
+      }
+    },
+    "hint": {
+      "ok": "正常",
+      "near_limit": "接近额定",
+      "over_limit": "超额定",
+      "unlimited": "不限次数"
+    }
+  },
+  "maintOrder": {
+    "title": "保养工单",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "保养单号 / 设备编号 / 保养人 / 内容",
+    "status": {
+      "pending": "待开始",
+      "in_progress": "进行中",
+      "done": "已完成",
+      "delayed": "已延迟"
+    },
+    "action": {
+      "start": "开始保养",
+      "complete": "完成",
+      "delay": "标记延迟",
+      "resume": "恢复执行"
+    },
+    "field": {
+      "order_no": "保养单号",
+      "equipment_no": "设备编号",
+      "order_type": "工单类型",
+      "plan_date": "计划日期",
+      "start_date": "开始日期",
+      "end_date": "完成日期",
+      "maintainer": "保养人",
+      "content": "保养/维修内容",
+      "result": "完成情况",
+      "cost": "费用",
+      "delay_reason": "延迟原因",
+      "remark": "备注"
+    },
+    "option": {
+      "order_type": {
+        "maintain": "保养",
+        "repair": "维修",
+        "overhaul": "大修"
+      }
+    }
+  },
+  "plateLog": {
+    "title": "铸铁平台",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "平台编号 / 名称 / 车间 / 安装位置",
+    "status": {
+      "in_use": "在用",
+      "verified": "检定合格",
+      "disabled": "停用"
+    },
+    "action": {
+      "verify": "检定合格",
+      "disable": "停用",
+      "enable": "恢复投用"
+    },
+    "field": {
+      "plate_no": "平台编号",
+      "plate_name": "平台名称",
+      "spec": "规格尺寸",
+      "workshop": "所属车间",
+      "location": "安装位置",
+      "precision_grade": "精度等级",
+      "verify_date": "上次检定日期",
+      "next_verify_date": "下次检定日期",
+      "remark": "备注"
+    }
+  },
+  "softwareLicense": {
+    "title": "软件许可",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "许可编号 / 软件名称 / 供应商 / 责任人",
+    "status": {
+      "active": "在用",
+      "void": "已作废"
+    },
+    "action": {
+      "void": "作废",
+      "restore": "恢复"
+    },
+    "field": {
+      "license_no": "许可编号",
+      "software_name": "软件名称",
+      "sw_version": "软件版本号",
+      "vendor": "供应商",
+      "license_type": "许可类型",
+      "seats": "授权席位数",
+      "purchase_date": "采购日期",
+      "expire_date": "到期日期",
+      "cost": "费用",
+      "owner": "责任人",
+      "equipment_no": "绑定设备",
+      "remark": "备注",
+      "status_hint": "到期状态"
+    },
+    "option": {
+      "license_type": {
+        "perpetual": "永久",
+        "subscription": "订阅",
+        "trial": "试用"
+      }
+    },
+    "hint": {
+      "active": "有效",
+      "renew_due": "即将续期",
+      "expired": "已过期"
+    }
+  },
+  "turntableJob": {
+    "title": "转台作业",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "作业单号 / 项目编号 / 零件号 / 工单号 / 平台 / 操作人",
+    "status": {
+      "pending": "待作业",
+      "in_progress": "作业中",
+      "done": "已完成"
+    },
+    "action": {
+      "start": "开始作业",
+      "complete": "完成"
+    },
+    "field": {
+      "job_no": "作业单号",
+      "project_no": "项目编号",
+      "part_no": "零件号",
+      "work_order_no": "关联工单号",
+      "plate_no": "所用平台",
+      "job_date": "作业日期",
+      "angle": "转角(度)",
+      "operator": "操作人",
+      "duration_hours": "占用工时",
+      "remark": "备注"
     }
   }
 }

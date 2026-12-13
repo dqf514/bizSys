@@ -21,12 +21,13 @@ from app.modules.crm.models import Customer
 from app.modules.hr.models import HrAuthorizationEvent
 from app.modules.knowledge.models import LinkLog as KnowledgeLinkLog
 from app.modules.maintenance.service import RETAINED_AUDIT_TABLES
+from app.modules.quality.models import ControlledDoc
 from app.modules.recycle.models import RecycleBin
 from app.modules.visitor.models import VisitorAccessLog, VisitorNda
 
 UUID = uuid.uuid4().hex[:8]
 
-#: 合规证据表必须**恰好**是这 9 张 —— 少一张就等于给「一个 admin 账号 + 密码 + CLEAR
+#: 合规证据表必须**恰好**是这 10 张 —— 少一张就等于给「一个 admin 账号 + 密码 + CLEAR
 #: 销毁证据」开了口子（这正是审计评审的高频不符合项）。
 EXPECTED_RETAINED = {
     "sys_audit_log",  # 审计追踪 + 哈希链
@@ -38,6 +39,7 @@ EXPECTED_RETAINED = {
     "approval_instance",  # 审批实例（含表单快照）
     "approval_record",  # 审批时间线（谁在何时同意了什么）
     "sys_recycle_bin",  # 保留期内的回收站条目（清空会绕过 180 天闸门）
+    "qms_controlled_doc",  # 受控文件登记册（0.37.0；体系文件是审厂证据，不发号故不清空）
 }
 
 
@@ -187,6 +189,7 @@ def test_purge_clears_test_data(client, admin_headers, tmp_path, monkeypatch):
             "approval_instance": _count(ApprovalInstance),
             "approval_record": _count(ApprovalRecord),
             "sys_recycle_bin": _count(RecycleBin),
+            "qms_controlled_doc": _count(ControlledDoc),
         }
 
         # 执行清空（B14：密码 + 确认词 + 邮箱确认码）
@@ -204,7 +207,7 @@ def test_purge_clears_test_data(client, admin_headers, tmp_path, monkeypatch):
         backup_meta = r["data"]["backup"]
         assert backup_meta.get("sha256"), f"备份 meta 缺 sha256：{backup_meta}"
 
-        # ---- 合规证据表：必须是且仅是这 9 张，且一行不少 ----
+        # ---- 合规证据表：必须是且仅是这 10 张，且一行不少 ----
         assert set(r["data"]["retainedAuditTables"]) == EXPECTED_RETAINED, (
             "合规证据保留集变了 —— 少一张就是「admin + 密码 + CLEAR 能销毁证据」的口子，"
             f"多一张说明清空范围被意外收窄。实际：{sorted(r['data']['retainedAuditTables'])}"
@@ -243,6 +246,7 @@ def test_purge_clears_test_data(client, admin_headers, tmp_path, monkeypatch):
                 "approval_instance": _count(ApprovalInstance),
                 "approval_record": _count(ApprovalRecord),
                 "sys_recycle_bin": _count(RecycleBin),
+                "qms_controlled_doc": _count(ControlledDoc),
             }[table]
             assert after >= before, f"合规证据表 {table} 被清空了：{before} → {after}"
 

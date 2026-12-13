@@ -516,6 +516,17 @@ const dialogTitle = computed(() => {
  */
 const docNoSlot = computed(() => props.docNoProp || 'docNo')
 
+/**
+ * 声明了 `slot` 的列：把页面侧的自定义单元格透传给 `ListTable`。
+ *
+ * 只有**显式写了 `slot`** 的列才转发 —— 没写的列不生成任何模板，渲染行为与 0.36.0 完全一致
+ * （`ListTable` 内部对未提供的具名槽回落成纯文本）。读时状态（`statusHint` / `lifeRate`）
+ * 这类要渲染成徽标 / 进度条的列才需要它。
+ */
+const slotColumns = computed(() =>
+  props.columns.filter((c) => !!c.slot).map((c) => ({ slot: c.slot as string, prop: c.prop })),
+)
+
 /** 页面侧（行内额外动作，如数模上传 / 下载）用：刷新列表、重拉弹窗里的单据 */
 defineExpose({
   refresh: () => list.refresh(),
@@ -580,6 +591,10 @@ defineExpose({
           <el-tag size="small" effect="light" round :type="statusTag(String(row.status))">
             {{ statusLabel(String(row.status), String(row.statusText || row.status)) }}
           </el-tag>
+        </template>
+        <!-- 页面侧自定义单元格（只对显式声明 `slot` 的列生效） -->
+        <template v-for="c in slotColumns" :key="c.slot" #[c.slot]="{ row }">
+          <slot :name="c.slot" :row="row" />
         </template>
         <template #extraColumns>
           <el-table-column

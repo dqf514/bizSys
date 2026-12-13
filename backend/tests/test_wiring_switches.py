@@ -1,10 +1,10 @@
-"""模型中心的联动装配与事件开关（0.36.0）。
+"""模型中心的联动装配与事件开关（0.36.0 数模 + MES；0.37.0 质量 + 资产运维）。
 
-- `modelcenter/wiring.py::install()` **幂等**（状态机 + 16 条订阅只装一次）；
-- 16 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
+- `modelcenter/wiring.py::install()` **幂等**（状态机 + 26 条订阅只装一次）；
+- 26 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
   全部落在 `events.registered_switches()` 白名单里（设置面板能列出、白名单外 key 被拒）；
-- 写库的 4 条联动是 `critical=True`（失败回滚业务事务），纯通知是非 critical；
-- 11 类单据的**边级权限码 + 基础六码**都必须在 `sys_menu` 里登记 —— 漏登记会让前端
+- 写库的 5 条联动是 `critical=True`（失败回滚业务事务），纯通知是非 critical；
+- 23 类单据的**边级权限码 + 基础六码**都必须在 `sys_menu` 里登记 —— 漏登记会让前端
   `TransitionBar` 全置灰，且没有任何角色能拿到被漏掉的权限点。
 """
 
@@ -19,7 +19,7 @@ from app.core.db import SessionLocal
 from app.modules.admin.models import Menu
 from app.modules.modelcenter import wiring
 
-#: 11 类单据的权限码前缀（`modelcenter/ledger.py` 里 `Ledger.perm_prefix`）
+#: 23 类单据的权限码前缀（`modelcenter/ledger.py` 里 `Ledger.perm_prefix`）
 PERM_PREFIXES = (
     "digitalasset:assetFile",
     "digitalasset:toolpath",
@@ -32,6 +32,18 @@ PERM_PREFIXES = (
     "mes:coatJob",
     "mes:kitting",
     "mes:outsourcing",
+    "quality:inspection",
+    "quality:doc",
+    "quality:ncr",
+    "quality:capa",
+    "quality:audit",
+    "quality:kpi",
+    "asset:maintOrder",
+    "asset:calibration",
+    "asset:fixture",
+    "asset:softwareLicense",
+    "asset:plateLog",
+    "asset:turntableJob",
 )
 
 
@@ -66,14 +78,27 @@ def test_flows_are_registered():
         "mes_coat_job",
         "mes_kitting",
         "mes_outsourcing",
+        # 0.37.0
+        "qms_inspection",
+        "qms_controlled_doc",
+        "qms_nonconformity",
+        "qms_capa",
+        "qms_internal_audit",
+        "qms_kpi",
+        "ast_maint_order",
+        "ast_calibration",
+        "ast_fixture",
+        "ast_software_license",
+        "ast_plate_log",
+        "ast_turntable_job",
     } <= codes
 
 
 def test_switch_keys_are_registered_and_whitelisted(client, admin_headers):
     wiring.install()
     keys = wiring.switch_keys()
-    assert len(keys) == 16
-    assert len(set(keys)) == 16
+    assert len(keys) == 26
+    assert len(set(keys)) == 26
     assert all(k.startswith("event.trigger.DocumentStatusChanged.mc.") for k in keys)
 
     registered = events.registered_switches()
@@ -81,7 +106,7 @@ def test_switch_keys_are_registered_and_whitelisted(client, admin_headers):
 
     critical = {i["key"] for i in registered if i["critical"]}
     expected_critical = {wiring.switch_of(bt, st) for _, bt, st, c in wiring.SUBSCRIPTIONS if c}
-    assert len(expected_critical) == 4
+    assert len(expected_critical) == 5
     assert expected_critical <= critical
 
     # 设置面板与白名单同源：能列出就能配
@@ -123,7 +148,7 @@ def test_flow_permissions_are_registered_in_menu():
     edge_missing = [
         e.perm
         for f in registered_flows()
-        if f.code.startswith(("das_", "mes_"))
+        if f.code.startswith(("das_", "mes_", "qms_", "ast_"))
         for e in f.edges
         if e.perm and e.perm not in perms
     ]

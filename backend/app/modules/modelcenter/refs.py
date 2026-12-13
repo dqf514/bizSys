@@ -3,7 +3,7 @@
 规格来源把「引用」分成三类，这里统一成两种：
 
 - **硬引用**（`RefKind`）：目标必须存在且不在阻断状态（项目 / 零件 / 数模资产 / 供应商 /
-  人员 / 排程方案 / 刀具 / 油泥批次 / 工装 / 受控文件）。
+  人员 / 排程方案 / 刀具 / 油泥批次 / 工单 / 工装 / 受控文件 / 平台 / 设备 / 不合格单）。
 - **软引用**（`check_soft_ref`）：只校验长度 ≤ 60 且无首尾空格（机台 / 工位 / 工艺路线号 …）。
   这类字段在规格里本就是「手敲文本」，本仓**不**把它们升级成外键。
 
@@ -11,9 +11,9 @@
 「一键清空」的删除顺序绑死（`ast_equipment` 在 `_PURGE_TABLES` 里排在 `task_assignment` 之前
 就是先例）。存在性一律由**写入时校验**保证。
 
-**降级**：`probe=True` 的引用指向后续批次才落地的表（工装 / 受控文件）—— 表不存在时按
-「纯文本」放行，表落地后自动变成硬引用，与 `production/capacity_router.py` 的 SAVEPOINT
-降级同口径（不因为另一批次的表没上线而 500）。
+**降级**：`probe=True` 的引用指向后续批次才落地的表 —— 表不存在时按「纯文本」放行，
+表落地后自动变成硬引用，与 `production/capacity_router.py` 的 SAVEPOINT 降级同口径
+（不因为另一批次的表没上线而 500）。0.37.0 起工装 / 受控文件已落地，不再需要 `probe`。
 """
 
 from __future__ import annotations
@@ -70,9 +70,13 @@ KINDS: dict[str, RefKind] = {
     "plan": RefKind("plan", "排程方案", "prd_plan", "plan_no"),
     "tool": RefKind("tool", "刀具", "ast_tool", "tool_no", blocked=("scrapped",)),
     "clay_batch": RefKind("clay_batch", "油泥批次", "mes_clay_batch", "clay_batch_no", blocked=("frozen",)),
-    # 后续批次才落地的表：S4（工装 / 受控文件）
-    "fixture": RefKind("fixture", "工装", "ast_fixture", "fixture_no", blocked=("scrapped",), probe=True),
-    "doc": RefKind("doc", "受控文件", "qms_controlled_doc", "doc_no", blocked=("void",), probe=True),
+    "work_order": RefKind("work_order", "工单", "mes_work_order", "work_order_no", blocked=("frozen",)),
+    # 0.37.0 落地的表（S4）：工装 / 受控文件 / 平台 / 设备 / 不合格单
+    "fixture": RefKind("fixture", "工装", "ast_fixture", "fixture_no", blocked=("scrapped",)),
+    "doc": RefKind("doc", "受控文件", "qms_controlled_doc", "doc_no", blocked=("void",)),
+    "plate": RefKind("plate", "铸铁平台", "ast_plate_log", "plate_no", blocked=("disabled",)),
+    "equipment": RefKind("equipment", "设备", "ast_equipment", "equipment_no", blocked=("scrapped",)),
+    "ncr": RefKind("ncr", "不合格单", "qms_nonconformity", "ncr_no"),
 }
 
 

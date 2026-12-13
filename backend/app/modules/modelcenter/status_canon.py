@@ -121,6 +121,74 @@ STATE_LABELS: dict[str, dict[str, str]] = {
         "returned": "已回厂",
         "accepted": "已验收",
     },
+    # ---------- 0.37.0 质量体系（quality/flows.py） ----------
+    "qms_inspection": {
+        "pending": "待检",
+        "inspecting": "检验中",
+        "judged": "已判定",
+    },
+    "qms_controlled_doc": {
+        "draft": "草稿",
+        "approving": "审批中",
+        "approved": "已批准",
+        "rejected": "已驳回",
+        "void": "已作废",
+    },
+    "qms_nonconformity": {
+        "open": "待处理",
+        "analyzing": "分析中",
+        "rectified": "已整改",
+        "verified": "已验证",
+        "closed": "已关闭",
+    },
+    "qms_capa": {
+        "open": "待处理",
+        "analyzing": "8D 分析中",
+        "implemented": "措施已实施",
+        "verified": "已验证",
+        "closed": "已结案",
+    },
+    "qms_internal_audit": {
+        "planned": "已计划",
+        "auditing": "审核中",
+        "reported": "已出报告",
+        "verified": "整改已验证",
+        "closed": "已关闭",
+    },
+    "qms_kpi": {
+        "draft": "草稿",
+        "confirmed": "已发布",
+    },
+    # ---------- 0.37.0 资产运维（asset/flows.py） ----------
+    "ast_maint_order": {
+        "pending": "待开始",
+        "in_progress": "进行中",
+        "done": "已完成",
+        "delayed": "已延迟",
+    },
+    "ast_calibration": {
+        "active": "在用",
+        "void": "已作废",
+    },
+    "ast_fixture": {
+        "in_use": "在用",
+        "maintenance": "送修/送检",
+        "scrapped": "已报废",
+    },
+    "ast_software_license": {
+        "active": "在用",
+        "void": "已作废",
+    },
+    "ast_plate_log": {
+        "in_use": "在用",
+        "verified": "检定合格",
+        "disabled": "停用",
+    },
+    "ast_turntable_job": {
+        "pending": "待作业",
+        "in_progress": "作业中",
+        "done": "已完成",
+    },
 }
 
 

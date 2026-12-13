@@ -28,9 +28,11 @@ os.environ.setdefault("UPLOAD_DIR", tempfile.mkdtemp(prefix="bizsys_test_uploads
 # 跑测试时 setdefault 拿不到控制权，生产锚点(seq=765) 对上测试链(seq=1..) 必然校验失败。
 os.environ["AUDIT_ANCHOR_DIR"] = tempfile.mkdtemp(prefix="bizsys_test_audit_anchor_")
 # 备份根目录：0.16.0 起 backup_dir() 只接受 BACKUP_ROOT_DIR 之下的目录，而
-# 测试用例把备份目录指到 pytest 的 tmp_path（/tmp/pytest-of-*/...）——
-# 根目录设为 /tmp 才能覆盖这些临时路径，同时仍把生产 /app/backups 挡在外面。
-os.environ["BACKUP_ROOT_DIR"] = "/tmp"
+# 测试用例把备份目录指到 pytest 的 tmp_path（<临时根>/pytest-of-*/...）——
+# 根目录必须与 pytest 的临时根一致才能覆盖这些路径，同时仍把生产 /app/backups 挡在外面。
+# 用 tempfile.gettempdir() 而不是硬编码 "/tmp"：Linux 上它就是 /tmp（或 $TMPDIR），
+# Windows 上 pytest 的 tmp_path 落在 %TEMP% 下，硬编码 /tmp 会被解析成 C:\tmp 而越界。
+os.environ["BACKUP_ROOT_DIR"] = tempfile.gettempdir()
 # Redis 与生产隔离到 db15（同一实例不同 DB）：限流计数 / 验证码 / MFA 码 / 刷新令牌
 # 若与生产共库，整套跑几百次登录会把 auth_login 20/60s 窗口打爆（20015 连环失败），
 # 同时测试也会清掉真实用户的限流计数。

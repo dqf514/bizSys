@@ -394,6 +394,25 @@ BINDINGS: list[FlowBinding] = [
         note="工程变更（ECR/ECO）不允许人工直通 —— 变更影响在制工单与已发刀路，"
         "必须留下审批轨迹；批准后由 on_approved 给同项目在制工单打异常标记",
     ),
+    # ===== 模型中心（0.37.0）：受控文件 =====
+    FlowBinding(
+        biz_type="mc_controlled_doc",
+        label="受控文件",
+        model_path="app.modules.quality.models:ControlledDoc",
+        definition_code="mc_controlled_doc_approve",
+        submit_from=("draft",),
+        approving_status="approving",
+        approved_status="approved",
+        rejected_status="rejected",
+        withdrawn_status="draft",
+        pass_through=False,
+        on_approved="app.modules.quality.flow_handlers:on_doc_approved",
+        on_rejected="app.modules.quality.flow_handlers:on_doc_rejected",
+        submit_perm="quality:doc:submit",
+        doc_no_field="doc_no",
+        note="受控文件（手册/程序/作业指导书）不允许人工直通 —— 体系文件是审核与客户审厂的证据，"
+        "批准日期与发放范围必须留下审批轨迹；批准后由 on_approved 补批准日期（只补空、不覆盖）",
+    ),
 ]
 
 _bindings: dict[str, FlowBinding] = {b.biz_type: b for b in BINDINGS}
