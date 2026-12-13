@@ -9,9 +9,9 @@
 **发运签收在 0.38.0（S5）** 才落表。如果把门禁写死成 `if`，S2 只能加一个
 「手工勾选已发运」这种假字段 —— 那是把「没数据」伪装成「有数据」。
 
-所以：门禁由**数据所属批次注册**，本模块只持有注册表与统一出参形状，
-S5 落地 `prj_shipment` 后调 `register_gate("shipment_signed", ...)` 即可，
-结项端点与前端一行都不用改。未注册的门禁**不出现**在出参里（没有数据 ≠ 已通过）。
+所以：门禁由**数据所属批次注册**，本模块只持有注册表与统一出参形状。
+0.38.0 起 `prj_shipment` 已落地，本文件内置三道门禁（`wbs_done` / `review_closed` /
+`shipment_signed`）；**未注册的门禁不出现**在出参里（没有数据 ≠ 已通过）。
 
 出参形状（`evaluate_gates`）::
 
@@ -26,7 +26,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.modules.project.models import ProjectReview, ProjectReviewItem, ProjectTask
+from app.modules.project.models import ProjectReview, ProjectReviewItem, ProjectShipment, ProjectTask
 
 #: 门禁签名：`(db, project) -> {"code", "label", "passed", "detail"}`
 GateFn = Callable[[Session, Any], dict]
@@ -131,8 +131,41 @@ def _gate_review_closed(db: Session, project: Any) -> dict:
     return {"label": "评审意见闭环", "passed": passed, "detail": detail}
 
 
+def _gate_shipment_signed(db: Session, project: Any) -> dict:
+    """发运签收：项目下至少一张**已签收**的发运单（没有发运单 = 未通过）。
+
+    0.38.0（S5）`prj_shipment` 落地后登记；在此之前这道门禁**不出现在出参里**
+    （未注册 ≠ 已通过，见模块 docstring）。
+    """
+    total = int(
+        db.scalar(
+            select(func.count())
+            .select_from(ProjectShipment)
+            .where(ProjectShipment.project_id == project.id, ProjectShipment.deleted == 0)
+        )
+        or 0
+    )
+    if total == 0:
+        return {"label": "发运已签收", "passed": False, "detail": "项目下没有发运单"}
+    signed = int(
+        db.scalar(
+            select(func.count())
+            .select_from(ProjectShipment)
+            .where(ProjectShipment.project_id == project.id, ProjectShipment.deleted == 0)
+            .where(ProjectShipment.status == "signed")
+        )
+        or 0
+    )
+    return {
+        "label": "发运已签收",
+        "passed": signed > 0,
+        "detail": f"已签收 {signed} / {total} 张" if signed else f"{total} 张发运单均未签收",
+    }
+
+
 register_gate("wbs_done", _gate_wbs_done)
 register_gate("review_closed", _gate_review_closed)
+register_gate("shipment_signed", _gate_shipment_signed)
 
 
 __all__ = [

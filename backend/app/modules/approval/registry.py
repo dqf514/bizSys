@@ -413,6 +413,26 @@ BINDINGS: list[FlowBinding] = [
         note="受控文件（手册/程序/作业指导书）不允许人工直通 —— 体系文件是审核与客户审厂的证据，"
         "批准日期与发放范围必须留下审批轨迹；批准后由 on_approved 补批准日期（只补空、不覆盖）",
     ),
+    # ===== 模型中心（0.38.0）：数据与样件销毁 =====
+    FlowBinding(
+        biz_type="mc_destroy_record",
+        label="数据与样件销毁",
+        model_path="app.modules.ehs.models:DestroyRecord",
+        definition_code="mc_destroy_approve",
+        submit_from=("draft",),
+        approving_status="approving",
+        approved_status="approved",
+        rejected_status="rejected",
+        withdrawn_status="draft",
+        pass_through=False,
+        on_approved="app.modules.ehs.flow_handlers:on_destroy_approved",
+        on_rejected="app.modules.ehs.flow_handlers:on_destroy_rejected",
+        submit_perm="ehs:destroy:submit",
+        doc_no_field="destroy_no",
+        note="销毁是不可逆动作，不允许人工直通 —— 未配置流程定义时提交直接报错；"
+        "批准只是许可，实际销毁必须走人工边「执行销毁」（带「必须有见证人」守卫），"
+        "驳回后先走「退回修改」回 draft 再重新提交",
+    ),
 ]
 
 _bindings: dict[str, FlowBinding] = {b.biz_type: b for b in BINDINGS}

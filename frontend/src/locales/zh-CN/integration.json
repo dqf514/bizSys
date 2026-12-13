@@ -1,0 +1,66 @@
+{
+  "link": {
+    "title": "集成连接",
+    "create": "新建连接",
+    "edit": "编辑连接",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "连接键 / 名称 / 系统 / 端点",
+    "editTip": "连接键是任务表里的软引用键，创建后不可修改；请原样保留。",
+    "adapterReady": "已接通",
+    "adapterNotReady": "未接通",
+    "status": {
+      "active": "启用",
+      "disabled": "停用"
+    },
+    "direction": {
+      "inbound": "入站",
+      "outbound": "出站",
+      "bidirectional": "双向"
+    },
+    "field": {
+      "link_key": "连接键",
+      "name": "名称",
+      "system": "对接系统",
+      "direction": "方向",
+      "endpoint": "端点",
+      "adapter_ready": "适配器",
+      "last_sync_at": "最近同步",
+      "remark": "备注"
+    }
+  },
+  "job": {
+    "title": "集成任务",
+    "create": "登记任务",
+    "detail": "任务详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "连接键 / 业务类型 / 业务单号 / 发起人 / 错误信息",
+    "createTip": "登记后任务进入排队态，执行只发生在「重试」里；适配器未接通时重试必然失败，失败原因会留痕。",
+    "retry": "重试",
+    "stub": "桩执行",
+    "stubConfirm": "桩执行会把任务显式标记为成功（结果里带 stub 标记），仅用于联调。确认继续？",
+    "status": {
+      "queued": "排队中",
+      "running": "执行中",
+      "done": "已完成",
+      "failed": "失败"
+    },
+    "direction": {
+      "inbound": "入站",
+      "outbound": "出站",
+      "bidirectional": "双向"
+    },
+    "field": {
+      "link_key": "连接键",
+      "direction": "方向",
+      "biz_type": "业务类型",
+      "biz_no": "业务单号",
+      "payload": "报文",
+      "max_attempts": "最大尝试次数",
+      "attempt": "尝试次数",
+      "last_error": "最近错误",
+      "result": "执行结果",
+      "requested_by": "发起人",
+      "finished_at": "完成时间"
+    }
+  }
+}

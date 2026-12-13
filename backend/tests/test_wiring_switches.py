@@ -1,10 +1,10 @@
-"""模型中心的联动装配与事件开关（0.36.0 数模 + MES；0.37.0 质量 + 资产运维）。
+"""模型中心的联动装配与事件开关（0.36.0 数模 + MES；0.37.0 质量 + 资产运维；0.38.0 EHS + 发运）。
 
-- `modelcenter/wiring.py::install()` **幂等**（状态机 + 26 条订阅只装一次）；
-- 26 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
+- `modelcenter/wiring.py::install()` **幂等**（状态机 + 29 条订阅只装一次）；
+- 29 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
   全部落在 `events.registered_switches()` 白名单里（设置面板能列出、白名单外 key 被拒）；
 - 写库的 5 条联动是 `critical=True`（失败回滚业务事务），纯通知是非 critical；
-- 23 类单据的**边级权限码 + 基础六码**都必须在 `sys_menu` 里登记 —— 漏登记会让前端
+- 30 类单据的**边级权限码 + 基础六码**都必须在 `sys_menu` 里登记 —— 漏登记会让前端
   `TransitionBar` 全置灰，且没有任何角色能拿到被漏掉的权限点。
 """
 
@@ -19,7 +19,7 @@ from app.core.db import SessionLocal
 from app.modules.admin.models import Menu
 from app.modules.modelcenter import wiring
 
-#: 23 类单据的权限码前缀（`modelcenter/ledger.py` 里 `Ledger.perm_prefix`）
+#: 30 类单据的权限码前缀（`modelcenter/ledger.py` 里 `Ledger.perm_prefix`）
 PERM_PREFIXES = (
     "digitalasset:assetFile",
     "digitalasset:toolpath",
@@ -44,6 +44,14 @@ PERM_PREFIXES = (
     "asset:softwareLicense",
     "asset:plateLog",
     "asset:turntableJob",
+    # 0.38.0 EHS + 交付
+    "ehs:env",
+    "ehs:oven",
+    "ehs:chemical",
+    "ehs:waste",
+    "ehs:energy",
+    "ehs:destroy",
+    "project:shipment",
 )
 
 
@@ -91,14 +99,22 @@ def test_flows_are_registered():
         "ast_software_license",
         "ast_plate_log",
         "ast_turntable_job",
+        # 0.38.0
+        "prj_shipment",
+        "ehs_env_record",
+        "ehs_oven_record",
+        "ehs_chemical",
+        "ehs_waste_record",
+        "ehs_energy_record",
+        "ehs_destroy_record",
     } <= codes
 
 
 def test_switch_keys_are_registered_and_whitelisted(client, admin_headers):
     wiring.install()
     keys = wiring.switch_keys()
-    assert len(keys) == 26
-    assert len(set(keys)) == 26
+    assert len(keys) == 29
+    assert len(set(keys)) == 29
     assert all(k.startswith("event.trigger.DocumentStatusChanged.mc.") for k in keys)
 
     registered = events.registered_switches()
@@ -148,7 +164,7 @@ def test_flow_permissions_are_registered_in_menu():
     edge_missing = [
         e.perm
         for f in registered_flows()
-        if f.code.startswith(("das_", "mes_", "qms_", "ast_"))
+        if f.code.startswith(("das_", "mes_", "qms_", "ast_", "ehs_", "prj_shipment"))
         for e in f.edges
         if e.perm and e.perm not in perms
     ]

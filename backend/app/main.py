@@ -162,6 +162,7 @@ from app.modules.contract.router import router as contract_router  # noqa: E402
 from app.modules.crm.router import router as crm_router  # noqa: E402
 from app.modules.crm.selfservice_router import router as crm_self_router  # noqa: E402  客户自助体系（B2）
 from app.modules.digitalasset.router import router as digitalasset_router  # noqa: E402  数模资产与 CAM（0.36.0）
+from app.modules.ehs.router import router as ehs_router  # noqa: E402  EHS 环境/危化/能耗/销毁（0.38.0）
 from app.modules.feedback.router import router as feedback_router  # noqa: E402  用户反馈 BBS（B13）
 from app.modules.finance.revenue_router import router as revenue_router  # noqa: E402  营收看板（B7）
 from app.modules.finance.router import router as finance_router  # noqa: E402
@@ -171,6 +172,7 @@ from app.modules.hr.employment_router import router as hr_employment_router  # n
 from app.modules.hr.org_router import router as hr_org_router  # noqa: E402  组织架构/岗位（B10-1）
 from app.modules.hr.router import router as hr_router  # noqa: E402
 from app.modules.integration import notifier as _todo_notifier  # noqa: E402,F401 通知通道（F5 订阅见 wiring）
+from app.modules.integration.router import router as integration_router  # noqa: E402  集成适配（0.38.0）
 from app.modules.knowledge.router import router as knowledge_router  # noqa: E402  知识与文档中心（B11）
 from app.modules.maintenance.router import router as maintenance_router  # noqa: E402
 from app.modules.mes.router import router as mes_router  # noqa: E402  MES 执行（0.36.0）
@@ -189,6 +191,7 @@ from app.modules.project.cost_router import router as project_cost_router  # noq
 from app.modules.project.quote_router import router as project_quote_router  # noqa: E402  报价/费率卡/模板（0.34.0）
 from app.modules.project.review_router import router as project_review_router  # noqa: E402  评审/意见（0.35.0）
 from app.modules.project.router import router as project_router  # noqa: E402  项目与甘特（B5）
+from app.modules.project.shipment_router import router as project_shipment_router  # noqa: E402  项目发运（0.38.0）
 from app.modules.project.wbs_router import router as project_wbs_router  # noqa: E402  套用模板/进度/自动单据（0.35.0）
 from app.modules.quality.router import router as quality_router  # noqa: E402  质量体系（0.37.0）
 from app.modules.recycle.router import router as recycle_router  # noqa: E402  全站回收站（B11）
@@ -255,6 +258,9 @@ app.include_router(digitalasset_router, prefix="/api/v1")
 app.include_router(mes_router, prefix="/api/v1")
 app.include_router(quality_router, prefix="/api/v1")
 app.include_router(maint_router, prefix="/api/v1")
+app.include_router(ehs_router, prefix="/api/v1")
+app.include_router(project_shipment_router, prefix="/api/v1")
+app.include_router(integration_router, prefix="/api/v1")
 
 # F5：流程与事件订阅的**显式装配**。
 # 以前各域在 service.py 模块级 subscribe()，靠上面那些 noqa import 才会生效 ——

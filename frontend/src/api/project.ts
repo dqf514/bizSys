@@ -1,4 +1,5 @@
 import { request, download, toQuery } from './http'
+import { createLedgerApi } from './ledger'
 import type {
   ApplyTemplateStats,
   AutoDocResult,
@@ -454,3 +455,13 @@ export function transitionClosure(id: number, action: string, values: Record<str
     data: { action, values },
   })
 }
+
+/* ---------- 项目发运（模型中心 0.38.0） ---------- */
+
+/**
+ * 发运单台账（`prj_shipment`）—— 九件套客户端。
+ *
+ * 状态机 `pending → shipped → signed` / `void` **不接审批引擎**，人工流转即可；
+ * 结项门禁 `shipment_signed` 读这张表。
+ */
+export const shipmentApi = createLedgerApi('/project/shipments', 'shipments')

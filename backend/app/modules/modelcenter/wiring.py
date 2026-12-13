@@ -1,10 +1,14 @@
-"""模型中心的**联动装配**（0.36.0 数模 + MES；0.37.0 质量 + 资产运维）。
+"""模型中心的**联动装配**（0.36.0 数模 + MES；0.37.0 质量 + 资产运维；0.38.0 EHS + 交付）。
 
-`install()` 做两件事：
+`install()` 做三件事：
 
-1. **显式注册四个新域的状态机**（数模 / MES / 质量 / 资产运维）——
+1. **显式注册五个新域的状态机**（数模 / MES / 质量 / 资产运维 / EHS）——
    漏注册不会「悄悄按旧逻辑放行」，而是那些单据的 `…/transition` 端点一律 67004。
-2. **装 26 条 `DocumentStatusChanged` 订阅**（E03 / E06 / E07 / E08 / E09 + 状态通知）。
+   （项目域的状态机由 `approval/wiring.py::install()` 调 `register_project_flows()` 注册，
+   0.38.0 的 `prj_shipment` 也在那里。）
+2. **装 29 条 `DocumentStatusChanged` 订阅**（E03 / E06 / E07 / E08 / E09 + 状态通知）。
+3. **登记 `shipment` 自动单据构造器**（`project/autodocs.py` 的第一个构造器：
+   WBS 行声明 `auto_docs=shipment` 时自动建发运单草稿）。
 
 开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，管理员可在
 「流程与事件开关」面板逐项停用（`settings/automation.py::update_automation` 对
@@ -17,10 +21,11 @@
 （哪个 CNC 操作工、哪个检验员），不是「谁有某个按钮的权限」。0.34.0 的种子只建角色、
 **不建用户**，所以在管理员绑定人员之前这些通知解析为空 —— 这是刻意的（不种子化测试账号）。
 
-工程变更 / 受控文件的批准副作用**不在这里**：`registry.apply_result` 发的
-`DocumentStatusChanged` 用的是绑定名（`mc_change_request` / `mc_controlled_doc`），
-与状态机的 `flow.code`（`mes_change_request` / `qms_controlled_doc`）不是同一个键，
-订阅永远匹配不上 —— 见 `mes/flow_handlers.py` 与 `quality/flow_handlers.py`。
+工程变更 / 受控文件 / **销毁单**的批准副作用**不在这里**：`registry.apply_result` 发的
+`DocumentStatusChanged` 用的是绑定名（`mc_change_request` / `mc_controlled_doc` /
+`mc_destroy_record`），与状态机的 `flow.code`（`mes_change_request` /
+`qms_controlled_doc` / `ehs_destroy_record`）不是同一个键，订阅永远匹配不上 ——
+见 `mes/flow_handlers.py`、`quality/flow_handlers.py` 与 `ehs/flow_handlers.py`。
 """
 
 from __future__ import annotations
@@ -40,6 +45,8 @@ from app.modules.asset.maint_models import Fixture, MaintOrder, PlateLog
 from app.modules.asset.models import Bom, BomLine, Item
 from app.modules.digitalasset.flows import register_digitalasset_flows
 from app.modules.digitalasset.models import AssetFile, CamToolpath, ScanCheck
+from app.modules.ehs.flows import register_ehs_flows
+from app.modules.ehs.models import DestroyRecord, WasteRecord
 from app.modules.mes import service as mes_svc
 from app.modules.mes.flows import register_mes_flows
 from app.modules.mes.models import (
@@ -52,7 +59,9 @@ from app.modules.mes.models import (
     WorkOrder,
 )
 from app.modules.modelcenter.recipients import notify_by_role
-from app.modules.project.models import Project, ProjectCostLedger
+from app.modules.project import shipment_service as shipment_svc
+from app.modules.project.autodocs import register_builder
+from app.modules.project.models import Project, ProjectCostLedger, ProjectShipment
 from app.modules.quality import service as quality_svc
 from app.modules.quality.flows import register_quality_flows
 from app.modules.quality.models import Capa, Inspection, InternalAudit, Nonconformity
@@ -86,6 +95,9 @@ LINK_AUDITS = "/modelcenter/internal-audits"
 LINK_MAINT_ORDERS = "/asset-maint/maint-orders"
 LINK_FIXTURES = "/asset-maint/fixtures"
 LINK_PLATES = "/asset-maint/plate-logs"
+LINK_SHIPMENTS = "/modelcenter/shipments"
+LINK_WASTE = "/modelcenter/waste-records"
+LINK_DESTROY = "/modelcenter/destroy-records"
 
 #: 刀路下发后要打首件待判定的工单状态
 FIRST_PIECE_TARGET_STATUSES = ("pending", "in_progress")
@@ -742,6 +754,70 @@ def _on_plate_disabled(event: DocumentStatusChanged) -> None:
     )
 
 
+# ---------------- 交付与 EHS（0.38.0） ----------------
+
+
+def _on_shipment_signed(event: DocumentStatusChanged) -> None:
+    """发运签收 → 通知项目经理：结项门禁「发运已签收」就此满足。
+
+    **不自动结项** —— 结项要走 `prj_closure` 的审批（`mc_project_closure`，`pass_through=False`），
+    这里只是让 PM 知道「可以提了」。非 critical：通知失败不该把客户的签收动作回滚掉。
+    """
+    if event.biz_type != "prj_shipment" or event.to_status != "signed" or event.db is None:
+        return
+    row = _load(event.db, ProjectShipment, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_PM,
+        event,
+        f"发运单 {row.shipment_no} 已签收",
+        f"项目 {row.project_no} 的发运单已由「{row.signer or '客户'}」签收，可以准备结项资料了。",
+        LINK_SHIPMENTS,
+    )
+
+
+def _on_waste_disposed(event: DocumentStatusChanged) -> None:
+    """废弃物处置 → 通知仓库岗核对暂存间台账（危废去向是合规留痕）。"""
+    if event.biz_type != "ehs_waste_record" or event.to_status != "disposed" or event.db is None:
+        return
+    row = _load(event.db, WasteRecord, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_WAREHOUSE,
+        event,
+        f"废弃物 {row.waste_no} 已处置",
+        f"暂存位置「{row.storage_location or '未填'}」的 {row.qty or 0} {row.unit or ''} "
+        f"已按「{row.dispose_method or '未填'}」处置，请核对暂存间台账。",
+        LINK_WASTE,
+    )
+
+
+def _on_destroy_executed(event: DocumentStatusChanged) -> None:
+    """销毁执行完成 → 通知质量岗归档留痕。
+
+    销毁单是**不可逆动作**，批准 / 驳回走审批引擎钩子（`ehs/flow_handlers.py`），
+    真正执行是人工边（带「必须有见证人」守卫）；执行完成后这里只做归档提醒。
+    """
+    if event.biz_type != "ehs_destroy_record" or event.to_status != "destroyed" or event.db is None:
+        return
+    row = _load(event.db, DestroyRecord, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_QC,
+        event,
+        f"销毁单 {row.destroy_no} 已执行",
+        f"销毁对象「{row.object_ref or '未填'}」已由 {row.executor or '未填'} 执行、"
+        f"见证人 {row.witness or '未填'}，请归档销毁留痕。",
+        LINK_DESTROY,
+    )
+
+
 # ---------------- 订阅清单（唯一来源） ----------------
 
 #: `(处理器, biz_type, to_status, critical)` —— `test_wiring_switches` 按这张表断言开关键
@@ -774,6 +850,10 @@ SUBSCRIPTIONS: tuple[tuple[Callable[[DocumentStatusChanged], None], str, str, bo
     (_on_maint_order_delayed, "ast_maint_order", "delayed", False),
     (_on_fixture_scrapped, "ast_fixture", "scrapped", False),
     (_on_plate_disabled, "ast_plate_log", "disabled", False),
+    # 0.38.0 交付与 EHS（全部非 critical：通知类联动不该回滚业务动作）
+    (_on_shipment_signed, "prj_shipment", "signed", False),
+    (_on_waste_disposed, "ehs_waste_record", "disposed", False),
+    (_on_destroy_executed, "ehs_destroy_record", "destroyed", False),
 )
 
 _installed = False
@@ -790,7 +870,10 @@ def switch_keys() -> list[str]:
 
 
 def install() -> None:
-    """注册状态机 + 装订阅（幂等）。由 `approval/wiring.py::install()` 显式调用。"""
+    """注册状态机 + 装订阅 + 登记自动单据构造器（幂等）。
+
+    由 `approval/wiring.py::install()` 显式调用。
+    """
     global _installed
     if _installed:
         return
@@ -799,9 +882,14 @@ def install() -> None:
     register_mes_flows()
     register_quality_flows()
     register_asset_maint_flows()
+    register_ehs_flows()
 
     # 检验草稿构造器归质量域所有（幂等登记，重复 install 不重复写）
     register_inspection_draft_builder(quality_svc.build_inspection_draft)
+
+    # 自动单据构造器（0.38.0 起第一个）：WBS 行声明 `auto_docs=shipment` → 建发运单草稿。
+    # 构造器归**项目域**所有（`project/shipment_service.py`），本模块只负责装配。
+    register_builder("shipment", exists=shipment_svc.shipment_exists, build=shipment_svc.build_shipment)
 
     for fn, biz_type, to_status, critical in SUBSCRIPTIONS:
         subscribe(

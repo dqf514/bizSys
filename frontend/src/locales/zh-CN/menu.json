@@ -141,5 +141,21 @@
   "fixtures": "工装夹具",
   "softwareLicenses": "软件许可",
   "plateLogs": "铸铁平台",
-  "turntableJobs": "转台作业"
+  "turntableJobs": "转台作业",
+  "mcEhs": "EHS 管理",
+  "envRecords": "环境监测",
+  "ovenRecords": "烘箱记录",
+  "chemicals": "危化品台账",
+  "wasteRecords": "废弃物记录",
+  "energyRecords": "能耗记录",
+  "destroyRecords": "销毁单",
+  "mcDelivery": "交付发运",
+  "shipments": "项目发运",
+  "mcIntegration": "系统集成",
+  "intgLinks": "集成连接",
+  "intgJobs": "集成任务",
+  "portalMcProjects": "我的项目",
+  "portalMcProjectDetail": "项目进度",
+  "portalMcMilestones": "项目里程碑",
+  "portalMcShipments": "发运单"
 }

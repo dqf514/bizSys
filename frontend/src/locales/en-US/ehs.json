@@ -1,0 +1,262 @@
+{
+  "env": {
+    "title": "Environment Records",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Point code / zone / recorder",
+    "status": {
+      "pending": "Pending",
+      "confirmed": "Confirmed"
+    },
+    "action": {
+      "confirm": "Confirm",
+      "reopen": "Reopen"
+    },
+    "field": {
+      "point_code": "Point Code",
+      "zone": "Zone",
+      "zone_level": "Zone Level",
+      "record_date": "Record Date",
+      "shift": "Shift",
+      "temperature": "Temperature (℃)",
+      "humidity": "Humidity (%)",
+      "pressure": "Pressure (kPa)",
+      "dust": "Dust (mg/m³)",
+      "noise": "Noise (dB)",
+      "illuminance": "Illuminance (lx)",
+      "result": "Result",
+      "recorder": "Recorder",
+      "remark": "Remark"
+    },
+    "option": {
+      "zone_level": {
+        "green": "Green",
+        "yellow": "Yellow",
+        "red": "Red",
+        "white": "White"
+      },
+      "shift": {
+        "day": "Day",
+        "night": "Night"
+      },
+      "result": {
+        "normal": "Normal",
+        "abnormal": "Abnormal"
+      }
+    }
+  },
+  "oven": {
+    "title": "Oven Records",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Record no / oven no / project no / part no / operator",
+    "status": {
+      "pending": "Pending",
+      "confirmed": "Confirmed"
+    },
+    "action": {
+      "confirm": "Confirm",
+      "reopen": "Reopen"
+    },
+    "field": {
+      "oven_record_no": "Record No",
+      "oven_no": "Oven No",
+      "project_no": "Project No",
+      "part_no": "Part No",
+      "bake_date": "Bake Date",
+      "temperature": "Temperature (℃)",
+      "duration_hours": "Duration (h)",
+      "curve": "Temperature Curve",
+      "operator": "Operator",
+      "result": "Result",
+      "remark": "Remark"
+    },
+    "option": {
+      "result": {
+        "pass": "Pass",
+        "fail": "Fail"
+      }
+    }
+  },
+  "chemical": {
+    "title": "Hazardous Chemicals",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Code / name / CAS no / storage location / owner",
+    "status": {
+      "normal": "Normal",
+      "disabled": "Disabled"
+    },
+    "action": {
+      "disable": "Disable",
+      "enable": "Enable"
+    },
+    "hint": {
+      "low": "Below safety stock"
+    },
+    "field": {
+      "chemical_code": "Chemical Code",
+      "name": "Name",
+      "cas_no": "CAS No",
+      "category": "Category",
+      "spec": "Specification",
+      "unit": "Unit",
+      "storage_location": "Storage Location",
+      "stock_qty": "Stock Qty",
+      "safety_stock": "Safety Stock",
+      "msds_path": "MSDS File",
+      "expire_date": "Expiry Date",
+      "owner": "Owner",
+      "status_hint": "Alert",
+      "remark": "Remark"
+    },
+    "option": {
+      "category": {
+        "flammable": "Flammable",
+        "corrosive": "Corrosive",
+        "toxic": "Toxic",
+        "oxidizer": "Oxidizer",
+        "explosive": "Explosive"
+      }
+    }
+  },
+  "waste": {
+    "title": "Waste Records",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Waste no / source / project no / storage location / disposer",
+    "status": {
+      "recorded": "Recorded",
+      "stored": "In Temporary Storage",
+      "disposed": "Disposed"
+    },
+    "action": {
+      "store": "Move to Storage",
+      "dispose": "Dispose"
+    },
+    "field": {
+      "waste_no": "Waste No",
+      "waste_type": "Waste Type",
+      "source": "Source",
+      "project_no": "Project No",
+      "qty": "Qty",
+      "unit": "Unit",
+      "storage_location": "Storage Location",
+      "dispose_method": "Disposal Method",
+      "dispose_date": "Disposal Date",
+      "disposer": "Disposer",
+      "remark": "Remark"
+    },
+    "option": {
+      "waste_type": {
+        "clay": "Clay",
+        "paint": "Paint Residue",
+        "solvent": "Waste Solvent",
+        "dust": "Dust"
+      },
+      "dispose_method": {
+        "outsourced": "Outsourced",
+        "incineration": "Incineration",
+        "recycle": "Recycle",
+        "neutralize": "Neutralize"
+      }
+    }
+  },
+  "energy": {
+    "title": "Energy Records",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Energy no / project no / equipment no / meter no / recorder",
+    "status": {
+      "pending": "Pending",
+      "confirmed": "Confirmed"
+    },
+    "action": {
+      "confirm": "Confirm",
+      "reopen": "Reopen"
+    },
+    "field": {
+      "energy_no": "Energy No",
+      "energy_scope": "Energy Type",
+      "project_no": "Project No",
+      "equipment_no": "Equipment No",
+      "period": "Period",
+      "record_date": "Record Date",
+      "amount": "Amount",
+      "unit": "Unit",
+      "meter_no": "Meter No",
+      "recorder": "Recorder",
+      "remark": "Remark"
+    },
+    "option": {
+      "energy_scope": {
+        "electricity": "Electricity",
+        "water": "Water",
+        "gas": "Gas",
+        "compressed_air": "Compressed Air"
+      }
+    }
+  },
+  "destroy": {
+    "title": "Destruction Records",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Record no / object / project no / witness / executor / reason",
+    "submitTip": "Submitting starts the approval flow; destruction may only be executed after approval and requires a witness.",
+    "status": {
+      "draft": "Draft",
+      "approving": "Approving",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "destroyed": "Destroyed"
+    },
+    "action": {
+      "submit": "Submit for Approval",
+      "approve": "Approve",
+      "reject": "Reject",
+      "revise": "Return for Revision",
+      "execute": "Execute Destruction"
+    },
+    "field": {
+      "destroy_no": "Record No",
+      "object_type": "Object Type",
+      "object_ref": "Object",
+      "project_no": "Project No",
+      "reason": "Reason",
+      "method": "Method",
+      "qty": "Qty",
+      "witness": "Witness",
+      "executor": "Executor",
+      "destroy_date": "Destruction Date",
+      "reject_reason": "Reject Reason",
+      "remark": "Remark"
+    },
+    "option": {
+      "object_type": {
+        "data_asset": "Digital Asset",
+        "prototype": "Prototype",
+        "part": "Part",
+        "document": "Document"
+      },
+      "method": {
+        "shred": "Shred",
+        "demagnetize": "Demagnetize",
+        "incinerate": "Incinerate",
+        "crush": "Crush",
+        "other": "Other"
+      }
+    }
+  }
+}

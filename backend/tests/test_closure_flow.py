@@ -3,6 +3,7 @@
 口径：
 
 - 结项**不允许人工直通**：先过门禁（`project/gates.py`，未通过报 99119），再发起审批实例；
+- 0.38.0 起门禁是**三道**：`wbs_done` / `review_closed` / **`shipment_signed`**（没有发运单 = 未通过）；
 - 提交 / 批准 / 驳回三条边是 **engine-bound**，人工流转端点一律 67007；
 - 一个项目同时只有一张生效结项单（唯一键 `(project_id, deleted)`，软删后可重建）；
 - 归档时落**成本快照**（台账后续再变也不影响已归档的单据）并把项目推进到 `closed`
@@ -71,6 +72,37 @@ def _mk_closure(client, headers, pid: int, **extra) -> dict:
     return r["data"]
 
 
+def _sign_shipment(client, headers, pid: int) -> dict:
+    """建一张发运单并走完「发运 → 客户签收」。
+
+    0.38.0 起结项门禁是三道，其中 `shipment_signed` 要的是**已签收**的发运单
+    （没有发运单 = 未通过）。发运不接审批引擎，人工流转即可。
+    """
+    r = client.post(
+        "/api/v1/project/shipments",
+        headers=headers,
+        json={"projectId": pid, "planDate": "2026-03-25", "carrier": "测试物流"},
+    ).json()
+    assert r["code"] == 0, r
+    ship = r["data"]
+    assert ship["status"] == "pending"
+
+    r = client.post(
+        f"/api/v1/project/shipments/{ship['id']}/transition",
+        headers=headers,
+        json={"action": "ship", "values": {"shipDate": "2026-03-26"}},
+    ).json()
+    assert r["code"] == 0 and r["data"]["status"] == "shipped", r
+
+    r = client.post(
+        f"/api/v1/project/shipments/{ship['id']}/transition",
+        headers=headers,
+        json={"action": "sign", "values": {"signDate": "2026-03-28", "signer": "客户签收人"}},
+    ).json()
+    assert r["code"] == 0 and r["data"]["status"] == "signed", r
+    return r["data"]
+
+
 def _reject_instance(biz_type: str, biz_id: int, comment: str) -> None:
     from app.core.db import SessionLocal
     from app.modules.approval import service as approval
@@ -98,12 +130,12 @@ def test_gates_report_wbs_and_review_status(client, admin_headers):
     r = client.get(f"/api/v1/project/closures/gates?projectId={project['id']}", headers=admin_headers).json()
     assert r["code"] == 0, r
     assert r["data"]["passed"] is False
-    assert r["data"]["blocked"] == ["wbs_done"]  # 没有 WBS 行 = **未通过**，不是「空即通过」
+    # 没有 WBS 行 = **未通过**，不是「空即通过」；发运门禁（0.38.0）同理：没有发运单 = 未通过
+    assert set(r["data"]["blocked"]) == {"wbs_done", "shipment_signed"}
     by_code = {g["code"]: g for g in r["data"]["items"]}
     assert by_code["wbs_done"]["passed"] is False
     assert by_code["review_closed"]["passed"] is True  # 没有评审 = 闭环
-    # 未注册的门禁（发运签收 S5 才落地）不出现在出参里
-    assert "shipment_signed" not in by_code
+    assert by_code["shipment_signed"]["passed"] is False
 
     _apply_template(client, admin_headers, project["id"])
     r = client.get(f"/api/v1/project/closures/gates?projectId={project['id']}", headers=admin_headers).json()
@@ -143,15 +175,21 @@ def test_review_open_blocks_closure_gate(client, admin_headers, db):
     review = r["data"]
 
     r = client.get(f"/api/v1/project/closures/gates?projectId={project['id']}", headers=admin_headers).json()
-    assert r["data"]["blocked"] == ["review_closed"]
+    assert set(r["data"]["blocked"]) == {"review_closed", "shipment_signed"}
 
-    # 关闭评审轮次后门禁放行
+    # 关闭评审轮次后只剩发运门禁
     r = client.post(
         f"/api/v1/project/reviews/{review['id']}/transition",
         headers=admin_headers,
         json={"action": "close"},
     ).json()
     assert r["code"] == 0, r
+    r = client.get(f"/api/v1/project/closures/gates?projectId={project['id']}", headers=admin_headers).json()
+    assert r["data"]["passed"] is False
+    assert r["data"]["blocked"] == ["shipment_signed"]
+
+    # 发运单签收后三道门禁全过
+    _sign_shipment(client, admin_headers, project["id"])
     r = client.get(f"/api/v1/project/closures/gates?projectId={project['id']}", headers=admin_headers).json()
     assert r["data"]["passed"] is True
     assert r["data"]["blocked"] == []
@@ -237,6 +275,7 @@ def test_closure_full_flow_archives_and_closes_project(client, admin_headers, db
     project = _mk_project(client, admin_headers, status="executing")
     _apply_template(client, admin_headers, project["id"])
     _finish_all_wbs(client, admin_headers, db, project["id"])
+    _sign_shipment(client, admin_headers, project["id"])
 
     # 归档前先有一笔人工成本 → 快照里能看到
     r = client.post(
@@ -252,7 +291,7 @@ def test_closure_full_flow_archives_and_closes_project(client, admin_headers, db
     assert r["code"] == 0, r
     assert r["data"]["status"] == "approving"
     assert r["data"]["flowInstanceId"]
-    assert {g["code"] for g in r["data"]["gates"]} == {"wbs_done", "review_closed"}
+    assert {g["code"] for g in r["data"]["gates"]} == {"wbs_done", "review_closed", "shipment_signed"}
 
     # 审批中 = 证据，不允许改 / 删
     r = client.put(
@@ -301,6 +340,7 @@ def test_closure_rejected_returns_to_docs_ready(client, admin_headers, db):
     project = _mk_project(client, admin_headers)
     _apply_template(client, admin_headers, project["id"])
     _finish_all_wbs(client, admin_headers, db, project["id"])
+    _sign_shipment(client, admin_headers, project["id"])
     closure = _mk_closure(client, admin_headers, project["id"])
 
     r = client.post(f"/api/v1/project/closures/{closure['id']}/submit", headers=admin_headers).json()

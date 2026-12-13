@@ -79,6 +79,7 @@ from app.modules.auth.models import User, UserBankAccount, UserEmergencyContact
 from app.modules.contract.models import Contract
 from app.modules.crm.models import Customer, PartnerContact, PartnerStaff
 from app.modules.digitalasset.models import AssetFile, CamToolpath, ScanCheck
+from app.modules.ehs.models import Chemical, DestroyRecord, EnergyRecord, EnvRecord, OvenRecord, WasteRecord
 from app.modules.feedback.models import Feedback, FeedbackRead, FeedbackReply, FeedbackVote
 from app.modules.finance.models import (
     Invoice,
@@ -99,6 +100,7 @@ from app.modules.hr.models import (
     HrPosition,
     HrTimesheet,
 )
+from app.modules.integration.models import IntgJob, IntgLink
 from app.modules.knowledge.models import (
     Category as KnowledgeCategory,
 )
@@ -157,6 +159,7 @@ from app.modules.project.models import (
     ProjectQuote,
     ProjectReview,
     ProjectReviewItem,
+    ProjectShipment,
     ProjectTask,
     ProjectTaskProgressLog,
     RateCard,
@@ -253,6 +256,8 @@ _PURGE_TABLES = [
     ProjectTaskProgressLog,
     ProjectCostLedger,
     ProjectClosure,
+    # 模型中心（0.38.0）：发运单对 prj_project 有外键，必须排在 Project 之前
+    ProjectShipment,
     ProjectTask,
     Project,
     # 模型中心（0.36.0）：数模资产与 CAM + MES 执行（11 张，表间只有软引用、无外键，
@@ -283,6 +288,16 @@ _PURGE_TABLES = [
     SoftwareLicense,
     PlateLog,
     TurntableJob,
+    # 模型中心（0.38.0）：EHS + 集成（表间只有软引用、无外键，顺序不受约束；
+    # OV / WR / ER / DS 单号计数器 sys_number_seq 会一起归零，漏登记会让下次取号撞唯一键）。
+    # **ehs_destroy_record 不参与清空** —— 销毁留痕是合规证据，见 RETAINED_AUDIT_TABLES。
+    EnvRecord,
+    OvenRecord,
+    Chemical,
+    WasteRecord,
+    EnergyRecord,
+    IntgJob,
+    IntgLink,
     # 任务扩展（B5）：工序流转 / 七维分配 / 全过程追溯
     TaskTrace,
     TaskAssignment,
@@ -408,6 +423,11 @@ RETAINED_AUDIT_TABLES = (
     # 清空等于把体系文件登记册抹掉。**注意它不发号**（doc_no 手填），不登记进 _PURGE_TABLES
     # 不会造成单号计数器归零撞唯一键。
     ControlledDoc,
+    # ehs_destroy_record —— 数据与样件销毁单（销毁了什么、谁执行、谁见证）。
+    # 与受控文件同口径：这是「不可逆动作已经发生」的证据，清空等于抹掉销毁记录。
+    # **注意它发号**（DS 单号）—— 不登记进 _PURGE_TABLES 意味着计数器不会归零，
+    # 而 `next_unique_no` 取号会逐号试探跳过已占用号，所以保留行不会让下次取号撞键。
+    DestroyRecord,
 )
 
 # uploads 下属于业务数据的子目录（branding 等品牌文件保留）

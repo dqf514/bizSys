@@ -156,9 +156,15 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
 
     # 销售中心 / 经营与协同 / 行政人事
     assert _children(_find(tree, "SalesSystem")) == ["Quotations", "QuoteTemplates", "SalesRevenue"]
+    # 0.38.0：门户「我的项目 / 项目进度 / 里程碑 / 发运」四个菜单行在 HIDDEN_MENUS
+    # （visible=0，只承载权限点；门户权限走 partner_user.perm_scope）
     assert _children(_find(tree, "Collaboration")) == [
         "PortalHome",
         "PortalOrders",
+        "PortalMcProjects",
+        "PortalMcProjectDetail",
+        "PortalMcMilestones",
+        "PortalMcShipments",
         "EntrustList",
         "CustomerAccounts",
         "PartnerStaff",
@@ -208,9 +214,16 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     assert _children(_find(tree, "System")) == ["SysOrg", "SysData", "OaAdmin", "SysOps", "AiCenter"]
 
     # 模型中心（0.36.0）：数模资产与 CAM（3 叶子）+ MES 执行（8 叶子）
-    # 0.37.0：追加质量体系（6 叶子）
+    # 0.37.0：追加质量体系（6 叶子）；0.38.0：追加 EHS（6 叶子）/ 交付发运（1 叶子）/ 系统集成（2 叶子）
     mc = _find(tree, "ModelCenter")
-    assert _children(mc) == ["McDigitalAsset", "McMes", "McQuality"]
+    assert _children(mc) == [
+        "McDigitalAsset",
+        "McMes",
+        "McQuality",
+        "McEhs",
+        "McDelivery",
+        "McIntegration",
+    ]
     assert _children(_find(tree, "McDigitalAsset")) == ["AssetFiles", "CamToolpaths", "ScanChecks"]
     assert _children(_find(tree, "McMes")) == [
         "ClayBatches",
@@ -230,6 +243,16 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "InternalAudits",
         "QualityKpis",
     ]
+    assert _children(_find(tree, "McEhs")) == [
+        "EnvRecords",
+        "OvenRecords",
+        "Chemicals",
+        "WasteRecords",
+        "EnergyRecords",
+        "DestroyRecords",
+    ]
+    assert _children(_find(tree, "McDelivery")) == ["Shipments"]
+    assert _children(_find(tree, "McIntegration")) == ["IntgLinks", "IntgJobs"]
 
     # 脏状态修复：异名同 path 残留被改名归位（path 相同只会留一个 Customers）
     db = SessionLocal()

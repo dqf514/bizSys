@@ -310,5 +310,45 @@
     "operator": "操作人",
     "time": "时间",
     "empty": "暂无进度记录"
+  },
+  "shipment": {
+    "title": "项目发运",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "发运单号 / 项目编号 / 客户名称 / 承运商 / 运单号 / 签收人",
+    "status": {
+      "pending": "待发运",
+      "shipped": "已发运",
+      "signed": "已签收",
+      "void": "已作废"
+    },
+    "action": {
+      "ship": "发运",
+      "sign": "客户签收",
+      "void": "作废"
+    },
+    "field": {
+      "shipment_no": "发运单号",
+      "project_id": "项目",
+      "project_no": "项目编号",
+      "wbs_code": "WBS 编码",
+      "customer_id": "客户",
+      "customer_name": "客户名称",
+      "plan_date": "计划发运日",
+      "ship_date": "实际发运日",
+      "carrier": "承运商",
+      "tracking_no": "运单号",
+      "address": "收货地址",
+      "contact": "收货联系人",
+      "contact_phone": "联系电话",
+      "qty": "数量",
+      "weight": "重量(kg)",
+      "package_count": "件数",
+      "sign_date": "签收日期",
+      "signer": "签收人",
+      "remark": "备注"
+    }
   }
 }

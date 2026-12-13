@@ -141,5 +141,21 @@
   "fixtures": "Fixtures",
   "softwareLicenses": "Software Licenses",
   "plateLogs": "Surface Plates",
-  "turntableJobs": "Turntable Jobs"
+  "turntableJobs": "Turntable Jobs",
+  "mcEhs": "EHS Management",
+  "envRecords": "Environment Records",
+  "ovenRecords": "Oven Records",
+  "chemicals": "Hazardous Chemicals",
+  "wasteRecords": "Waste Records",
+  "energyRecords": "Energy Records",
+  "destroyRecords": "Destruction Records",
+  "mcDelivery": "Delivery",
+  "shipments": "Project Shipments",
+  "mcIntegration": "System Integration",
+  "intgLinks": "Integration Links",
+  "intgJobs": "Integration Jobs",
+  "portalMcProjects": "My Projects",
+  "portalMcProjectDetail": "Project Progress",
+  "portalMcMilestones": "Project Milestones",
+  "portalMcShipments": "Shipments"
 }

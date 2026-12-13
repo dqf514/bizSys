@@ -189,7 +189,56 @@
       "home": "Home",
       "tender": "Tenders",
       "visit": "Visits",
-      "my": "Mine"
+      "my": "Mine",
+      "project": "Projects",
+      "shipment": "Shipments"
+    },
+    "mc": {
+      "project": {
+        "title": "My Projects",
+        "detail": "Project Progress",
+        "navTitle": "My Projects",
+        "count": "{n} projects in total",
+        "projectNo": "Project No: ",
+        "progress": "Progress",
+        "startDate": "Start: ",
+        "endDate": "End: ",
+        "currentRevision": "Current revision: "
+      },
+      "projectStatus": {
+        "draft": "Draft",
+        "planning": "Planning",
+        "executing": "Executing",
+        "accepting": "Accepting",
+        "closed": "Closed",
+        "cancelled": "Cancelled"
+      },
+      "milestone": {
+        "title": "Milestones"
+      },
+      "milestoneStatus": {
+        "pending": "Not started",
+        "doing": "In progress",
+        "done": "Done",
+        "delayed": "Delayed"
+      },
+      "shipment": {
+        "title": "Shipments",
+        "navTitle": "Shipments",
+        "count": "{n} shipments in total",
+        "projectNo": "Project No",
+        "planDate": "Planned Date",
+        "shipDate": "Ship Date",
+        "carrier": "Carrier",
+        "trackingNo": "Tracking No",
+        "qty": "Qty",
+        "weight": "Weight (kg)",
+        "packageCount": "Package Count",
+        "address": "Delivery Address",
+        "contact": "Contact",
+        "signDate": "Sign Date",
+        "signer": "Signer"
+      }
     },
     "footer": {
       "phone": "Tel"

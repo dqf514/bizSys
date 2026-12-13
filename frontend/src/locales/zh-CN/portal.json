@@ -189,7 +189,56 @@
       "home": "首页",
       "tender": "招标",
       "visit": "访客",
-      "my": "我的"
+      "my": "我的",
+      "project": "项目",
+      "shipment": "发运"
+    },
+    "mc": {
+      "project": {
+        "title": "我的项目",
+        "detail": "项目进度",
+        "navTitle": "我的项目",
+        "count": "共 {n} 个项目",
+        "projectNo": "项目编号：",
+        "progress": "进度",
+        "startDate": "开始：",
+        "endDate": "结束：",
+        "currentRevision": "当前版次："
+      },
+      "projectStatus": {
+        "draft": "立项",
+        "planning": "策划中",
+        "executing": "执行中",
+        "accepting": "验收中",
+        "closed": "已结项",
+        "cancelled": "已取消"
+      },
+      "milestone": {
+        "title": "里程碑"
+      },
+      "milestoneStatus": {
+        "pending": "未开始",
+        "doing": "进行中",
+        "done": "已完成",
+        "delayed": "已延期"
+      },
+      "shipment": {
+        "title": "发运单",
+        "navTitle": "发运单",
+        "count": "共 {n} 单",
+        "projectNo": "项目编号",
+        "planDate": "计划发运日",
+        "shipDate": "实际发运日",
+        "carrier": "承运商",
+        "trackingNo": "运单号",
+        "qty": "数量",
+        "weight": "重量(kg)",
+        "packageCount": "件数",
+        "address": "收货地址",
+        "contact": "收货联系人",
+        "signDate": "签收日期",
+        "signer": "签收人"
+      }
     },
     "footer": {
       "phone": "电话"

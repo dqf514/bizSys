@@ -6,6 +6,7 @@
 0.34.0 只有项目报价；0.35.0 起补评审 / 结项，并把报价的提交 / 批准 / 驳回三条边
 **交给审批引擎驱动**（`engine_bound=True`）：人工流转端点会直接报 67007，
 `GET …/transitions` 也不再输出它们（前端按钮由「提交审批」+ 审批中心承载）。
+0.38.0 补项目发运（`SHIPMENT_FLOW`，**不接审批引擎** —— 签收即闭环）。
 """
 
 from __future__ import annotations
@@ -172,6 +173,50 @@ CLOSURE_FLOW = Flow(
 )
 
 
+#: 项目发运（模型中心 0.38.0）：pending → shipped → signed；pending → void。
+#:
+#: **不接审批引擎** —— 发运是对客户的交付动作，签收即闭环；需要审批的是它之后的
+#: 项目结项（`prj_closure`，其门禁 `shipment_signed` 就是读本表）。
+SHIPMENT_FLOW = Flow(
+    code="prj_shipment",
+    model="ProjectShipment",
+    label="项目发运",
+    field="status",
+    states=("pending", "shipped", "signed", "void"),
+    doc_no_field="shipment_no",
+    edges=(
+        Edge(
+            src="pending",
+            dst="shipped",
+            action="ship",
+            label="发运",
+            label_key="project.shipment.action.ship",
+            perm="project:shipment:ship",
+            need=("ship_date",),
+            need_labels={"ship_date": "实际发运日期"},
+        ),
+        Edge(
+            src="shipped",
+            dst="signed",
+            action="sign",
+            label="客户签收",
+            label_key="project.shipment.action.sign",
+            perm="project:shipment:sign",
+            need=("sign_date", "signer"),
+            need_labels={"sign_date": "签收日期", "signer": "签收人"},
+        ),
+        Edge(
+            src="pending",
+            dst="void",
+            action="void",
+            label="作废",
+            label_key="project.shipment.action.void",
+            perm="project:shipment:void",
+        ),
+    ),
+)
+
+
 def register_project_flows() -> None:
     """注册本域状态机（幂等）。由 `approval/wiring.py::install()` 调用。"""
-    register_flows(QUOTE_FLOW, REVIEW_FLOW, CLOSURE_FLOW)
+    register_flows(QUOTE_FLOW, REVIEW_FLOW, CLOSURE_FLOW, SHIPMENT_FLOW)

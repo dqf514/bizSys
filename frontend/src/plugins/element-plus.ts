@@ -45,6 +45,7 @@ import {
   ElPagination,
   ElPopconfirm,
   ElPopover,
+  ElProgress,
   ElRadio,
   ElRadioButton,
   ElRadioGroup,
@@ -104,6 +105,7 @@ import 'element-plus/es/components/option/style/css'
 import 'element-plus/es/components/pagination/style/css'
 import 'element-plus/es/components/popconfirm/style/css'
 import 'element-plus/es/components/popover/style/css'
+import 'element-plus/es/components/progress/style/css'
 import 'element-plus/es/components/radio/style/css'
 import 'element-plus/es/components/radio-button/style/css'
 import 'element-plus/es/components/radio-group/style/css'
@@ -167,6 +169,7 @@ const components: Component[] = [
   ElPagination,
   ElPopconfirm,
   ElPopover,
+  ElProgress,
   ElRadio,
   ElRadioButton,
   ElRadioGroup,

@@ -310,5 +310,45 @@
     "operator": "Operator",
     "time": "Time",
     "empty": "No progress record yet"
+  },
+  "shipment": {
+    "title": "Project Shipments",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Shipment no / project no / customer / carrier / tracking no / signer",
+    "status": {
+      "pending": "Pending",
+      "shipped": "Shipped",
+      "signed": "Signed",
+      "void": "Void"
+    },
+    "action": {
+      "ship": "Ship",
+      "sign": "Sign",
+      "void": "Void"
+    },
+    "field": {
+      "shipment_no": "Shipment No",
+      "project_id": "Project",
+      "project_no": "Project No",
+      "wbs_code": "WBS Code",
+      "customer_id": "Customer",
+      "customer_name": "Customer Name",
+      "plan_date": "Planned Date",
+      "ship_date": "Ship Date",
+      "carrier": "Carrier",
+      "tracking_no": "Tracking No",
+      "address": "Delivery Address",
+      "contact": "Contact",
+      "contact_phone": "Contact Phone",
+      "qty": "Qty",
+      "weight": "Weight (kg)",
+      "package_count": "Package Count",
+      "sign_date": "Sign Date",
+      "signer": "Signer",
+      "remark": "Remark"
+    }
   }
 }

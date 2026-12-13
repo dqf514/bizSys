@@ -25,6 +25,7 @@ from app.modules.approval.graph import build_process_graph, dumps_graph
 from app.modules.approval.models import ApprovalDefinition, ApprovalNode
 from app.modules.auth.models import User
 from app.modules.hr.models import HrAuthorization, HrAuthorizationEvent
+from app.modules.integration.models import IntgLink
 from app.services.numbering import next_no
 
 # (title_key, name, path, component_key, icon, permission, children)
@@ -33,7 +34,17 @@ from app.services.numbering import next_no
 # PortalHome / PortalOrders：**外部门户**入口 —— 门户是与内网隔离的第二套外壳
 #   （独立认证 partner_user / typ=portal_access），内网人员点进去只会跳到门户登录页，
 #   体验很差。内网导航不再展示这两个入口，门户用户仍可凭链接直接访问 /portal。
-HIDDEN_MENUS = {"PortalHome", "PortalOrders", "Feedback"}
+HIDDEN_MENUS = {
+    "PortalHome",
+    "PortalOrders",
+    "Feedback",
+    # 模型中心 0.38.0：门户项目进度四页（/portal/mc/*）—— 门户 shell 内的页面，
+    # 内网导航不展示；门户权限走 `partner_user.perm_scope`（`project`），菜单行只承载权限点。
+    "PortalMcProjects",
+    "PortalMcProjectDetail",
+    "PortalMcMilestones",
+    "PortalMcShipments",
+}
 # Feedback（B13 用户反馈 BBS）：**导航入口在前端硬编码**（左下角固定按钮 + extraRoutes），
 # 菜单树里只留一个隐藏目录承载 4 个开发者权限点 —— 隐藏菜单不产生前端路由，权限点照常生效。
 
@@ -858,6 +869,45 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 "portal:order:create",
                 [],
             ),
+            # 门户 · 模型中心项目进度（0.38.0）：客户只看得到自己的项目 / 里程碑 / 发运。
+            # 与 PortalHome / PortalOrders 同口径 —— 隐藏菜单（见 HIDDEN_MENUS），
+            # 门户权限走 `partner_user.perm_scope`（`project`），不走 sys_menu。
+            (
+                "menu.portalMcProjects",
+                "PortalMcProjects",
+                "/portal/mc/projects",
+                "",
+                "User",
+                "portal:mc:project:list",
+                [],
+            ),
+            (
+                "menu.portalMcProjectDetail",
+                "PortalMcProjectDetail",
+                "/portal/mc/projects/:id",
+                "",
+                "User",
+                "portal:mc:project:view",
+                [],
+            ),
+            (
+                "menu.portalMcMilestones",
+                "PortalMcMilestones",
+                "/portal/mc/milestones",
+                "",
+                "Flag",
+                "portal:mc:milestone:list",
+                [],
+            ),
+            (
+                "menu.portalMcShipments",
+                "PortalMcShipments",
+                "/portal/mc/shipments",
+                "",
+                "Box",
+                "portal:mc:shipment:list",
+                [],
+            ),
             (
                 # 在线任务委托（B2）：委托单受理与派发
                 "menu.entrustList",
@@ -1583,6 +1633,188 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "qms-kpi-export", "", "", "", "quality:kpi:export", []),
                             (None, "qms-kpi-transition", "", "", "", "quality:kpi:transition", []),
                             (None, "qms-kpi-confirm", "", "", "", "quality:kpi:confirm", []),
+                        ],
+                    ),
+                ],
+            ),
+            # —— 模型中心（0.38.0）：EHS 环境 / 危化 / 能耗 / 销毁 ——
+            # 销毁单的提交 / 批准 / 驳回三条边 engine-bound（人工流转 67007），权限码照登记
+            # —— 审批人按权限点解析；「执行销毁」是人工边（带「必须有见证人」守卫）。
+            (
+                "menu.mcEhs",
+                "McEhs",
+                "",
+                "",
+                "Warning",
+                "",
+                [
+                    (
+                        "menu.envRecords",
+                        "EnvRecords",
+                        "/modelcenter/env-records",
+                        "ehs/EnvRecordList",
+                        "Monitor",
+                        "ehs:env:list",
+                        [
+                            (None, "ehs-env-create", "", "", "", "ehs:env:create", []),
+                            (None, "ehs-env-edit", "", "", "", "ehs:env:edit", []),
+                            (None, "ehs-env-delete", "", "", "", "ehs:env:delete", []),
+                            (None, "ehs-env-export", "", "", "", "ehs:env:export", []),
+                            (None, "ehs-env-transition", "", "", "", "ehs:env:transition", []),
+                            (None, "ehs-env-confirm", "", "", "", "ehs:env:confirm", []),
+                        ],
+                    ),
+                    (
+                        "menu.ovenRecords",
+                        "OvenRecords",
+                        "/modelcenter/oven-records",
+                        "ehs/OvenRecordList",
+                        "Sunny",
+                        "ehs:oven:list",
+                        [
+                            (None, "ehs-oven-create", "", "", "", "ehs:oven:create", []),
+                            (None, "ehs-oven-edit", "", "", "", "ehs:oven:edit", []),
+                            (None, "ehs-oven-delete", "", "", "", "ehs:oven:delete", []),
+                            (None, "ehs-oven-export", "", "", "", "ehs:oven:export", []),
+                            (None, "ehs-oven-transition", "", "", "", "ehs:oven:transition", []),
+                            (None, "ehs-oven-confirm", "", "", "", "ehs:oven:confirm", []),
+                        ],
+                    ),
+                    (
+                        "menu.chemicals",
+                        "Chemicals",
+                        "/modelcenter/chemicals",
+                        "ehs/ChemicalList",
+                        "FirstAidKit",
+                        "ehs:chemical:list",
+                        [
+                            (None, "ehs-chem-create", "", "", "", "ehs:chemical:create", []),
+                            (None, "ehs-chem-edit", "", "", "", "ehs:chemical:edit", []),
+                            (None, "ehs-chem-delete", "", "", "", "ehs:chemical:delete", []),
+                            (None, "ehs-chem-export", "", "", "", "ehs:chemical:export", []),
+                            (None, "ehs-chem-transition", "", "", "", "ehs:chemical:transition", []),
+                            (None, "ehs-chem-disable", "", "", "", "ehs:chemical:disable", []),
+                        ],
+                    ),
+                    (
+                        "menu.wasteRecords",
+                        "WasteRecords",
+                        "/modelcenter/waste-records",
+                        "ehs/WasteRecordList",
+                        "Delete",
+                        "ehs:waste:list",
+                        [
+                            (None, "ehs-waste-create", "", "", "", "ehs:waste:create", []),
+                            (None, "ehs-waste-edit", "", "", "", "ehs:waste:edit", []),
+                            (None, "ehs-waste-delete", "", "", "", "ehs:waste:delete", []),
+                            (None, "ehs-waste-export", "", "", "", "ehs:waste:export", []),
+                            (None, "ehs-waste-transition", "", "", "", "ehs:waste:transition", []),
+                            (None, "ehs-waste-store", "", "", "", "ehs:waste:store", []),
+                            (None, "ehs-waste-dispose", "", "", "", "ehs:waste:dispose", []),
+                        ],
+                    ),
+                    (
+                        "menu.energyRecords",
+                        "EnergyRecords",
+                        "/modelcenter/energy-records",
+                        "ehs/EnergyRecordList",
+                        "DataLine",
+                        "ehs:energy:list",
+                        [
+                            (None, "ehs-energy-create", "", "", "", "ehs:energy:create", []),
+                            (None, "ehs-energy-edit", "", "", "", "ehs:energy:edit", []),
+                            (None, "ehs-energy-delete", "", "", "", "ehs:energy:delete", []),
+                            (None, "ehs-energy-export", "", "", "", "ehs:energy:export", []),
+                            (None, "ehs-energy-transition", "", "", "", "ehs:energy:transition", []),
+                            (None, "ehs-energy-confirm", "", "", "", "ehs:energy:confirm", []),
+                        ],
+                    ),
+                    (
+                        "menu.destroyRecords",
+                        "DestroyRecords",
+                        "/modelcenter/destroy-records",
+                        "ehs/DestroyRecordList",
+                        "TurnOff",
+                        "ehs:destroy:list",
+                        [
+                            (None, "ehs-destroy-create", "", "", "", "ehs:destroy:create", []),
+                            (None, "ehs-destroy-edit", "", "", "", "ehs:destroy:edit", []),
+                            (None, "ehs-destroy-delete", "", "", "", "ehs:destroy:delete", []),
+                            (None, "ehs-destroy-export", "", "", "", "ehs:destroy:export", []),
+                            (None, "ehs-destroy-transition", "", "", "", "ehs:destroy:transition", []),
+                            (None, "ehs-destroy-submit", "", "", "", "ehs:destroy:submit", []),
+                            (None, "ehs-destroy-approve", "", "", "", "ehs:destroy:approve", []),
+                            (None, "ehs-destroy-reject", "", "", "", "ehs:destroy:reject", []),
+                            (None, "ehs-destroy-revise", "", "", "", "ehs:destroy:revise", []),
+                            (None, "ehs-destroy-execute", "", "", "", "ehs:destroy:execute", []),
+                        ],
+                    ),
+                ],
+            ),
+            # —— 模型中心（0.38.0）：交付（项目发运）——
+            # 发运**不接审批引擎**（签收即闭环）；结项门禁 `shipment_signed` 读这张表。
+            (
+                "menu.mcDelivery",
+                "McDelivery",
+                "",
+                "",
+                "Box",
+                "",
+                [
+                    (
+                        "menu.shipments",
+                        "Shipments",
+                        "/modelcenter/shipments",
+                        "project/ShipmentList",
+                        "Box",
+                        "project:shipment:list",
+                        [
+                            (None, "prj-ship-create", "", "", "", "project:shipment:create", []),
+                            (None, "prj-ship-edit", "", "", "", "project:shipment:edit", []),
+                            (None, "prj-ship-delete", "", "", "", "project:shipment:delete", []),
+                            (None, "prj-ship-export", "", "", "", "project:shipment:export", []),
+                            (None, "prj-ship-transition", "", "", "", "project:shipment:transition", []),
+                            (None, "prj-ship-ship", "", "", "", "project:shipment:ship", []),
+                            (None, "prj-ship-sign", "", "", "", "project:shipment:sign", []),
+                            (None, "prj-ship-void", "", "", "", "project:shipment:void", []),
+                        ],
+                    ),
+                ],
+            ),
+            # —— 模型中心（0.38.0）：集成适配（本期只留桩，不真实对接）——
+            # `intg_link` 是连接配置（默认 disabled）、`intg_job` 是推送留痕（**无删除端点**）。
+            (
+                "menu.mcIntegration",
+                "McIntegration",
+                "",
+                "",
+                "Connection",
+                "",
+                [
+                    (
+                        "menu.intgLinks",
+                        "IntgLinks",
+                        "/modelcenter/intg-links",
+                        "integration/LinkList",
+                        "Link",
+                        "integration:link:list",
+                        [
+                            (None, "intg-link-create", "", "", "", "integration:link:create", []),
+                            (None, "intg-link-edit", "", "", "", "integration:link:edit", []),
+                            (None, "intg-link-delete", "", "", "", "integration:link:delete", []),
+                        ],
+                    ),
+                    (
+                        "menu.intgJobs",
+                        "IntgJobs",
+                        "/modelcenter/intg-jobs",
+                        "integration/IntegrationList",
+                        "Operation",
+                        "integration:job:list",
+                        [
+                            (None, "intg-job-create", "", "", "", "integration:job:create", []),
+                            (None, "intg-job-retry", "", "", "", "integration:job:retry", []),
+                            (None, "intg-job-stub", "", "", "", "integration:job:stub", []),
                         ],
                     ),
                 ],
@@ -2718,6 +2950,7 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
         "all",
         ("workbench:view", "hr:timesheet:list", "hr:timesheet:create", "hr:timesheet:submit"),
         # 0.36.0：质检员要看扫描比对 / 工单 / 油泥材料 / 涂装 / 外协的检验口径
+        # 0.38.0：EHS 记录与销毁留痕（合规证据）也归质检/合规岗
         (
             "quality:",
             "digitalasset:scan:",
@@ -2726,6 +2959,7 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
             "mes:coatJob:",
             "mes:outsourcing:",
             "mes:changeRequest:",
+            "ehs:",
         ),
     ),
     (
@@ -2734,6 +2968,7 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
         "dept",
         ("workbench:view",),
         # 0.36.0：油泥材料台账（回收率 / 复检）也归仓管
+        # 0.38.0：危化品台账与废弃物暂存/处置也归仓管
         (
             "asset:item:",
             "asset:receipt:",
@@ -2741,6 +2976,8 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
             "mes:kitting:",
             "mes:outsourcing:",
             "mes:clayMaterial:",
+            "ehs:chemical:",
+            "ehs:waste:",
         ),
     ),
     (
@@ -2759,6 +2996,10 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
             "asset:turntableJob:",
             # 0.36.0：设备管理员参与工程变更（机台 / 工装影响面）
             "mes:changeRequest:",
+            # 0.38.0：环境监测 / 烘箱 / 能耗三条记录台账归设备口
+            "ehs:env:",
+            "ehs:oven:",
+            "ehs:energy:",
         ),
     ),
     (
@@ -3541,6 +3782,16 @@ def _seed_flows(db: Session) -> None:
         remark="默认两级顺序审批；通过后由 on_approved 补批准日期（只补空、不覆盖）",
         nodes=((1, "部门负责人审批", "manager1"), (2, "分管领导审批", "leader1")),
     )
+    # 模型中心（0.38.0）：数据与样件销毁 —— 同样是 pass_through=False，定义必须随种子落库。
+    # 销毁不可逆：批准只是许可，实际销毁走人工边「执行销毁」（守卫要求必须有见证人）。
+    _seed_flow(
+        db,
+        code="mc_destroy_approve",
+        name="数据与样件销毁审批",
+        biz_type="mc_destroy_record",
+        remark="默认两级顺序审批；批准后由人工边「执行销毁」落地（必须有见证人）",
+        nodes=((1, "部门负责人审批", "manager1"), (2, "分管领导审批", "leader1")),
+    )
 
 
 def _declared_usernames(entry) -> list[str]:
@@ -4058,6 +4309,74 @@ def _seed_authorizations(db: Session) -> None:
         )
 
 
+#: 集成适配连接（模型中心 0.38.0）—— **默认全部 disabled**：本期只留桩，不真实对接。
+#: 只有 `wecom` / `wtcs` 在 `integration/adapters.py::ADAPTERS` 里有占位适配器；
+#: 其余四个是规划中的连接，重试时会明确报「未登记的连接」（90001），不会假装成功。
+SEED_LINKS: tuple[dict, ...] = (
+    {
+        "link_key": "wecom",
+        "name": "企业微信",
+        "system": "wecom",
+        "direction": "outbound",
+        "endpoint": "预留：应用消息 / 待办推送",
+        "remark": "审批待办与通知外发（占位适配器已登记）",
+    },
+    {
+        "link_key": "email",
+        "name": "邮件网关",
+        "system": "smtp",
+        "direction": "outbound",
+        "endpoint": "预留：SMTP 邮件发送",
+        "remark": "真实邮件通道是 settings/notify.py::send_email，本连接只登记不接管",
+    },
+    {
+        "link_key": "wtcs",
+        "name": "WTCS 试验管理",
+        "system": "wtcs",
+        "direction": "bidirectional",
+        "endpoint": "预留：任务推送 / 状态回写",
+        "remark": "试验任务与结果回传（占位适配器已登记）",
+    },
+    {
+        "link_key": "erp",
+        "name": "ERP",
+        "system": "erp",
+        "direction": "bidirectional",
+        "endpoint": "预留：物料 / 结算同步",
+        "remark": "规划中，适配器未实现",
+    },
+    {
+        "link_key": "plm",
+        "name": "PLM",
+        "system": "plm",
+        "direction": "inbound",
+        "endpoint": "预留：数模与版本链同步",
+        "remark": "规划中，适配器未实现",
+    },
+    {
+        "link_key": "mes",
+        "name": "车间 MES",
+        "system": "mes",
+        "direction": "bidirectional",
+        "endpoint": "预留：工单 / 报工同步",
+        "remark": "规划中，适配器未实现（与本仓 mes 域无关，指外部车间系统）",
+    },
+)
+
+
+def _seed_intg_links(db: Session) -> int:
+    """集成连接配置（幂等：按 `link_key` 查重，**不覆盖**管理员改过的 status / endpoint）。"""
+    created = 0
+    for item in SEED_LINKS:
+        exists = db.scalar(select(IntgLink.id).where(IntgLink.link_key == item["link_key"], IntgLink.deleted == 0))
+        if exists:
+            continue
+        db.add(IntgLink(status="disabled", **item))
+        created += 1
+    db.commit()
+    return created
+
+
 def main() -> None:
     from app.core.config import settings as _settings  # noqa: PLC0415
 
@@ -4072,6 +4391,7 @@ def main() -> None:
         _seed_depts(db)
         _seed_org_memberships(db)
         _seed_flows(db)
+        intg_links = _seed_intg_links(db)
         _seed_oa_forms(db)
         _seed_quote_templates(db)
         _seed_knowledge(db)
@@ -4116,7 +4436,7 @@ def main() -> None:
             f"seed ok: menus={len(perm_to_id)} perms, dicts={len(DICTS)}, rules={len(NUMBER_RULES)}, "
             f"wecom_org={wc_summary}, wecom_templates={wt_summary}, "
             f"equipment={eq_summary}, safety={sf_summary}, work_apply={wa_summary}, "
-            f"process_templates={pt_summary}"
+            f"process_templates={pt_summary}, intg_links={intg_links}"
         )
     except Exception:
         db.rollback()

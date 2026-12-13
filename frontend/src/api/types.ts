@@ -292,6 +292,8 @@ export const ERR = {
   PORTAL_ACCOUNT_HAS_RECORDS: 96007,
   // 当前账号没有该操作权限范围
   PORTAL_SCOPE_DENIED: 96008,
+  // 当前账号未开通「项目进度」权限范围
+  PORTAL_PROJECT_SCOPE_DENIED: 96009,
 
   /* ---------- 97xxx 资产与库存 ---------- */
   // 当前资产/库存单据状态不允许该操作
@@ -421,6 +423,12 @@ export const ERR = {
   PROJECT_CLOSURE_INVALID_STATE: 99120,
   // 套用工艺模板的数据不合法
   PROJECT_TEMPLATE_APPLY_INVALID: 99121,
+  // 发运单不存在或已删除
+  PROJECT_SHIPMENT_NOT_FOUND: 99122,
+  // 当前发运单状态不允许该操作
+  PROJECT_SHIPMENT_INVALID_STATE: 99123,
+  // 发运单号已存在
+  PROJECT_SHIPMENT_DUPLICATE: 99124,
 
   /* ---------- 67xxx 模型中心统一状态机 ---------- */
   // 当前状态不允许该流转
@@ -473,6 +481,24 @@ export const ERR = {
   QMS_GUARD_BLOCKED: 91004,
   // 唯一键冲突（单号 / 文件号 / KPI 编码+期间）
   QMS_DUPLICATE: 91005,
+
+  /* ---------- 92xxx 模型中心 · EHS ---------- */
+  // 单据不存在或已删除
+  EHS_NOT_FOUND: 92001,
+  // 当前状态不允许该操作
+  EHS_INVALID_STATE: 92002,
+  // 引用的主数据不存在或处于不可引用状态
+  EHS_REF_INVALID: 92003,
+  // 执行销毁等前置守卫未通过（如未登记见证人）
+  EHS_GUARD_BLOCKED: 92004,
+  // 唯一键冲突（单号 / 点位+日期+班次 / 危化品编码）
+  EHS_DUPLICATE: 92005,
+
+  /* ---------- 93xxx 模型中心 · 集成适配 ---------- */
+  // 连接 / 任务不存在或已删除
+  INTG_NOT_FOUND: 93001,
+  // 当前状态不允许该操作（任务已结束不可重试 / 连接已停用）
+  INTG_INVALID_STATE: 93002,
 
   /* ---------- 66xxx 用户反馈 BBS ---------- */
   // 反馈不存在
@@ -5177,4 +5203,103 @@ export interface LedgerRow {
   createTime: string
   updateTime: string
   [key: string]: unknown
+}
+
+/* ---------------- 集成适配（模型中心 0.38.0） ---------------- */
+
+/** 集成连接配置（`intg_link`） */
+export interface IntgLink {
+  id: number
+  linkKey: string
+  name: string
+  system: string
+  direction: string
+  endpoint: string
+  status: string
+  /** 适配器是否已接通 —— 本期全部 `false`（预留接口），前端据此显示「未接通」 */
+  adapterReady: boolean
+  lastSyncAt: string
+  remark: string
+  version: number
+  createTime: string
+  updateTime: string
+}
+
+/** 集成执行任务（`intg_job`）—— 对外推送的留痕，**没有删除端点** */
+export interface IntgJob {
+  id: number
+  linkKey: string
+  direction: string
+  bizType: string
+  bizNo: string
+  payload: string
+  status: string
+  attempt: number
+  maxAttempts: number
+  lastError: string
+  result: string
+  requestedBy: string
+  finishedAt: string
+  createTime: string
+  updateTime: string
+}
+
+/* ---------------- 门户「项目进度」（模型中心 0.38.0） ---------------- */
+
+/** 门户端不分页的列表信封 */
+export interface PortalList<T> {
+  items: T[]
+  total: number
+}
+
+/**
+ * 门户可见的项目（**进度口径白名单**）。
+ *
+ * 出参只有这 8 个键 —— 报价 / 工时 / 成本 / 费率 / 内部评审 / 客户供应商主数据
+ * 一律不下发；项目状态**不给中文标签**（`prj_project` 没注册状态机，标签在前端 i18n）。
+ */
+export interface PortalMcProject {
+  id: number
+  projectNo: string
+  name: string
+  status: string
+  progress: number
+  startDate: string
+  endDate: string
+  currentRevision: string
+}
+
+/** 门户可见的里程碑（**只回门禁行** `milestone != 0`，不暴露完整 WBS） */
+export interface PortalMcMilestone {
+  id: number
+  wbsCode: string
+  name: string
+  phase: string
+  startDate: string
+  endDate: string
+  actualDate: string
+  progress: number
+  status: string
+}
+
+/** 门户可见的发运单（已作废的不下发） */
+export interface PortalMcShipment {
+  id: number
+  shipmentNo: string
+  projectId: number
+  projectNo: string
+  planDate: string
+  shipDate: string
+  carrier: string
+  trackingNo: string
+  address: string
+  contact: string
+  contactPhone: string
+  qty: number | null
+  weight: number | null
+  packageCount: number | null
+  signDate: string
+  signer: string
+  status: string
+  statusText: string
 }

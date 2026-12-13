@@ -19,8 +19,23 @@ export function toSnake(key: string): string {
 
 /** 状态码 → `el-tag` 的类型（只管颜色语义，文案一律走 i18n / 后端标签） */
 export function statusTag(status: string): 'success' | 'warning' | 'info' | 'danger' {
-  if (['void', 'rejected', 'disabled', 'shortage'].includes(status)) return 'danger'
-  if (['done', 'confirmed', 'released', 'accepted', 'ready', 'approved', 'effective'].includes(status)) {
+  if (['void', 'rejected', 'disabled', 'shortage', 'failed'].includes(status)) return 'danger'
+  if (
+    [
+      'done',
+      'confirmed',
+      'released',
+      'accepted',
+      'ready',
+      'approved',
+      'effective',
+      // EHS（0.38.0）：已处置 / 已销毁 / 台账正常 / 发运已签收
+      'disposed',
+      'destroyed',
+      'normal',
+      'signed',
+    ].includes(status)
+  ) {
     return 'success'
   }
   if (
@@ -39,6 +54,12 @@ export function statusTag(status: string): 'success' | 'warning' | 'info' | 'dan
       'baking',
       'verified',
       'in_use',
+      // EHS / 交付 / 集成（0.38.0）：待确认、待发运、已发运、已产生、已入暂存间、执行中
+      'pending',
+      'shipped',
+      'recorded',
+      'stored',
+      'running',
     ].includes(status)
   ) {
     return 'warning'

@@ -1,0 +1,262 @@
+{
+  "env": {
+    "title": "环境监测记录",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "监测点位 / 区域 / 记录人",
+    "status": {
+      "pending": "待确认",
+      "confirmed": "已确认"
+    },
+    "action": {
+      "confirm": "确认记录",
+      "reopen": "退回补录"
+    },
+    "field": {
+      "point_code": "监测点位",
+      "zone": "区域",
+      "zone_level": "区域等级",
+      "record_date": "记录日期",
+      "shift": "班次",
+      "temperature": "温度(℃)",
+      "humidity": "湿度(%)",
+      "pressure": "气压(kPa)",
+      "dust": "粉尘(mg/m³)",
+      "noise": "噪声(dB)",
+      "illuminance": "照度(lx)",
+      "result": "结论",
+      "recorder": "记录人",
+      "remark": "备注"
+    },
+    "option": {
+      "zone_level": {
+        "green": "绿区",
+        "yellow": "黄区",
+        "red": "红区",
+        "white": "白区"
+      },
+      "shift": {
+        "day": "白班",
+        "night": "夜班"
+      },
+      "result": {
+        "normal": "正常",
+        "abnormal": "异常"
+      }
+    }
+  },
+  "oven": {
+    "title": "烘箱记录",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "烘箱记录号 / 烘箱编号 / 项目编号 / 零件号 / 操作人",
+    "status": {
+      "pending": "待确认",
+      "confirmed": "已确认"
+    },
+    "action": {
+      "confirm": "确认记录",
+      "reopen": "退回补录"
+    },
+    "field": {
+      "oven_record_no": "烘箱记录号",
+      "oven_no": "烘箱编号",
+      "project_no": "项目编号",
+      "part_no": "零件号",
+      "bake_date": "烘烤日期",
+      "temperature": "温度(℃)",
+      "duration_hours": "时长(小时)",
+      "curve": "温度曲线",
+      "operator": "操作人",
+      "result": "结论",
+      "remark": "备注"
+    },
+    "option": {
+      "result": {
+        "pass": "合格",
+        "fail": "不合格"
+      }
+    }
+  },
+  "chemical": {
+    "title": "危化品台账",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "危化品编码 / 名称 / CAS 号 / 存放位置 / 责任人",
+    "status": {
+      "normal": "正常",
+      "disabled": "停用"
+    },
+    "action": {
+      "disable": "停用",
+      "enable": "恢复启用"
+    },
+    "hint": {
+      "low": "低于安全库存"
+    },
+    "field": {
+      "chemical_code": "危化品编码",
+      "name": "名称",
+      "cas_no": "CAS 号",
+      "category": "类别",
+      "spec": "规格",
+      "unit": "单位",
+      "storage_location": "存放位置",
+      "stock_qty": "现存数量",
+      "safety_stock": "安全库存",
+      "msds_path": "MSDS 文件",
+      "expire_date": "有效期至",
+      "owner": "责任人",
+      "status_hint": "预警",
+      "remark": "备注"
+    },
+    "option": {
+      "category": {
+        "flammable": "易燃",
+        "corrosive": "腐蚀",
+        "toxic": "有毒",
+        "oxidizer": "氧化剂",
+        "explosive": "易爆"
+      }
+    }
+  },
+  "waste": {
+    "title": "废弃物记录",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "废弃物单号 / 来源 / 项目编号 / 存放位置 / 处置人",
+    "status": {
+      "recorded": "已产生",
+      "stored": "已暂存",
+      "disposed": "已处置"
+    },
+    "action": {
+      "store": "入暂存间",
+      "dispose": "处置"
+    },
+    "field": {
+      "waste_no": "废弃物单号",
+      "waste_type": "废弃物类别",
+      "source": "来源",
+      "project_no": "项目编号",
+      "qty": "数量",
+      "unit": "单位",
+      "storage_location": "存放位置",
+      "dispose_method": "处置方式",
+      "dispose_date": "处置日期",
+      "disposer": "处置人",
+      "remark": "备注"
+    },
+    "option": {
+      "waste_type": {
+        "clay": "油泥",
+        "paint": "漆渣",
+        "solvent": "废溶剂",
+        "dust": "粉尘"
+      },
+      "dispose_method": {
+        "outsourced": "委外处置",
+        "incineration": "焚烧",
+        "recycle": "回收",
+        "neutralize": "中和"
+      }
+    }
+  },
+  "energy": {
+    "title": "能耗记录",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "能耗单号 / 项目编号 / 设备编号 / 表计编号 / 记录人",
+    "status": {
+      "pending": "待确认",
+      "confirmed": "已确认"
+    },
+    "action": {
+      "confirm": "确认记录",
+      "reopen": "退回补录"
+    },
+    "field": {
+      "energy_no": "能耗单号",
+      "energy_scope": "能源类别",
+      "project_no": "项目编号",
+      "equipment_no": "设备编号",
+      "period": "统计期间",
+      "record_date": "记录日期",
+      "amount": "用量",
+      "unit": "单位",
+      "meter_no": "表计编号",
+      "recorder": "记录人",
+      "remark": "备注"
+    },
+    "option": {
+      "energy_scope": {
+        "electricity": "电",
+        "water": "水",
+        "gas": "燃气",
+        "compressed_air": "压缩空气"
+      }
+    }
+  },
+  "destroy": {
+    "title": "销毁单",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "销毁单号 / 销毁对象 / 项目编号 / 见证人 / 执行人 / 销毁原因",
+    "submitTip": "提交后立即发起审批；审批通过后方可执行销毁，执行时必须有见证人。",
+    "status": {
+      "draft": "草稿",
+      "approving": "审批中",
+      "approved": "已批准",
+      "rejected": "已驳回",
+      "destroyed": "已销毁"
+    },
+    "action": {
+      "submit": "提交审批",
+      "approve": "批准",
+      "reject": "驳回",
+      "revise": "退回修改",
+      "execute": "执行销毁"
+    },
+    "field": {
+      "destroy_no": "销毁单号",
+      "object_type": "销毁对象类型",
+      "object_ref": "销毁对象",
+      "project_no": "项目编号",
+      "reason": "销毁原因",
+      "method": "销毁方式",
+      "qty": "数量",
+      "witness": "见证人",
+      "executor": "执行人",
+      "destroy_date": "销毁日期",
+      "reject_reason": "驳回原因",
+      "remark": "备注"
+    },
+    "option": {
+      "object_type": {
+        "data_asset": "数模数据",
+        "prototype": "样件",
+        "part": "零件",
+        "document": "文件"
+      },
+      "method": {
+        "shred": "粉碎",
+        "demagnetize": "消磁",
+        "incinerate": "焚烧",
+        "crush": "碾压",
+        "other": "其他"
+      }
+    }
+  }
+}

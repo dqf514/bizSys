@@ -395,6 +395,25 @@ const router = createRouter({
           component: () => import('@/modules/portal/pages/PortalHandovers.vue'),
           meta: { tabless: true, titleKey: 'portal.portal.handovers.title' },
         },
+        // 模型中心（0.38.0）：客户只看得到本单位自己的项目 / 里程碑 / 发运
+        {
+          path: 'mc/projects',
+          name: 'PortalMcProjects',
+          component: () => import('@/modules/portal/pages/McProjectList.vue'),
+          meta: { tabless: true, titleKey: 'portal.portal.mc.project.title' },
+        },
+        {
+          path: 'mc/projects/:id',
+          name: 'PortalMcProjectDetail',
+          component: () => import('@/modules/portal/pages/McProjectDetail.vue'),
+          meta: { tabless: true, titleKey: 'portal.portal.mc.project.detail' },
+        },
+        {
+          path: 'mc/shipments',
+          name: 'PortalMcShipments',
+          component: () => import('@/modules/portal/pages/McShipmentList.vue'),
+          meta: { tabless: true, titleKey: 'portal.portal.mc.shipment.title' },
+        },
       ],
     },
     {

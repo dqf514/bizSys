@@ -54,6 +54,13 @@ STATE_LABELS: dict[str, dict[str, str]] = {
         "approving": "审批中",
         "archived": "已归档",
     },
+    # 项目发运（0.38.0）：pending → shipped → signed；pending → void（**不接审批引擎**）
+    "prj_shipment": {
+        "pending": "待发运",
+        "shipped": "已发运",
+        "signed": "已签收",
+        "void": "已作废",
+    },
     # ---------- 0.36.0 数模资产与 CAM（digitalasset/flows.py） ----------
     "das_asset_file": {
         "draft": "草稿",
@@ -188,6 +195,38 @@ STATE_LABELS: dict[str, dict[str, str]] = {
         "pending": "待作业",
         "in_progress": "作业中",
         "done": "已完成",
+    },
+    # ---------- 0.38.0 EHS（ehs/flows.py） ----------
+    # 环境 / 烘箱 / 能耗三条是「确认」二元机：现场补录后由 EHS 岗确认即可。
+    "ehs_env_record": {
+        "pending": "待确认",
+        "confirmed": "已确认",
+    },
+    "ehs_oven_record": {
+        "pending": "待确认",
+        "confirmed": "已确认",
+    },
+    # 危化品只有 normal / disabled：低库存是读时算出来的 `statusHint`，**不进状态机**。
+    "ehs_chemical": {
+        "normal": "正常",
+        "disabled": "停用",
+    },
+    "ehs_waste_record": {
+        "recorded": "已产生",
+        "stored": "已暂存",
+        "disposed": "已处置",
+    },
+    "ehs_energy_record": {
+        "pending": "待确认",
+        "confirmed": "已确认",
+    },
+    # 销毁单接审批引擎：submit / approve / reject 三条边 engine_bound=True。
+    "ehs_destroy_record": {
+        "draft": "草稿",
+        "approving": "审批中",
+        "approved": "已批准",
+        "rejected": "已驳回",
+        "destroyed": "已销毁",
     },
 }
 

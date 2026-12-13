@@ -1,0 +1,66 @@
+{
+  "link": {
+    "title": "Integration Links",
+    "create": "New Link",
+    "edit": "Edit Link",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Link key / name / system / endpoint",
+    "editTip": "The link key is a soft reference used by jobs and cannot be changed after creation; keep it as is.",
+    "adapterReady": "Connected",
+    "adapterNotReady": "Not connected",
+    "status": {
+      "active": "Active",
+      "disabled": "Disabled"
+    },
+    "direction": {
+      "inbound": "Inbound",
+      "outbound": "Outbound",
+      "bidirectional": "Bidirectional"
+    },
+    "field": {
+      "link_key": "Link Key",
+      "name": "Name",
+      "system": "System",
+      "direction": "Direction",
+      "endpoint": "Endpoint",
+      "adapter_ready": "Adapter",
+      "last_sync_at": "Last Sync",
+      "remark": "Remark"
+    }
+  },
+  "job": {
+    "title": "Integration Jobs",
+    "create": "Register Job",
+    "detail": "Job Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Link key / biz type / biz no / requester / error",
+    "createTip": "A registered job stays queued; execution only happens on retry. When the adapter is not connected, retry always fails and the error is recorded.",
+    "retry": "Retry",
+    "stub": "Stub Run",
+    "stubConfirm": "A stub run marks the job as done explicitly (the result carries a stub flag) and is for integration testing only. Continue?",
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "done": "Done",
+      "failed": "Failed"
+    },
+    "direction": {
+      "inbound": "Inbound",
+      "outbound": "Outbound",
+      "bidirectional": "Bidirectional"
+    },
+    "field": {
+      "link_key": "Link Key",
+      "direction": "Direction",
+      "biz_type": "Biz Type",
+      "biz_no": "Biz No",
+      "payload": "Payload",
+      "max_attempts": "Max Attempts",
+      "attempt": "Attempts",
+      "last_error": "Last Error",
+      "result": "Result",
+      "requested_by": "Requested By",
+      "finished_at": "Finished At"
+    }
+  }
+}

@@ -19,7 +19,9 @@ from app.core import response as R
 from app.core.exceptions import BizException
 from app.modules.contract.models import Contract
 from app.modules.crm.models import Customer, PartnerStaff
+from app.modules.modelcenter.status_canon import label_of
 from app.modules.portal.models import PartnerUser
+from app.modules.project.models import Project, ProjectShipment, ProjectTask
 from app.modules.task import entrust as entrust_svc
 from app.modules.task.models import TaskEntrust
 
@@ -27,6 +29,7 @@ SCOPE_TENDER = "tender"
 SCOPE_ENTRUST = "entrust"
 SCOPE_STAFF = "staff"
 SCOPE_VISIT = "visit"  # F6：访客预约（门户提交来访申请）
+SCOPE_PROJECT = "project"  # 模型中心 0.38.0：客户查看自己的项目进度 / 里程碑 / 发运
 
 
 def has_scope(p: PartnerUser, scope: str) -> bool:
@@ -36,6 +39,16 @@ def has_scope(p: PartnerUser, scope: str) -> bool:
 def require_scope(p: PartnerUser, scope: str) -> None:
     if not has_scope(p, scope):
         raise BizException(R.PORTAL_SCOPE_DENIED, f"当前账号未开通「{scope}」权限范围")
+
+
+def require_project_scope(p: PartnerUser) -> None:
+    """项目进度范围守卫（模型中心 0.38.0）。
+
+    与通用 `require_scope` 分开：越权码用 `96009`（门户 project 专属），
+    让「没开通项目进度」在日志里与「没开通委托 / 备案」可区分。
+    """
+    if not has_scope(p, SCOPE_PROJECT):
+        raise BizException(R.PORTAL_PROJECT_SCOPE_DENIED)
 
 
 def require_customer(p: PartnerUser) -> int:
@@ -333,3 +346,126 @@ def set_account_status(db: Session, p: PartnerUser, status: str) -> PartnerUser:
     p.update_time = datetime.now()
     db.flush()
     return p
+
+
+# ---------------- 项目进度 / 里程碑 / 发运（模型中心 0.38.0） ----------------
+#
+# 口径：**只看本单位自己的项目**（`prj_project.customer_id == partner.customer_id`）。
+# 门户**永不暴露**：报价 / 工时 / 成本 / 费率卡 / 内部评审 / 客户与供应商主数据 /
+# `mes_*` / `ehs_*` —— 下面四个出参是白名单，不是「整行去掉几个字段」。
+# 项目状态**不下发中文标签**（`prj_project` 没有注册状态机，中文只做标签，标签在前端 i18n），
+# 发运单状态走 `label_of("prj_shipment", …)`（已注册状态机，单一词表）。
+
+
+def _d(v) -> str:
+    return v.strftime("%Y-%m-%d") if v else ""
+
+
+def _project_out(p: Project) -> dict:
+    return {
+        "id": p.id,
+        "projectNo": p.project_no,
+        "name": p.name,
+        "status": p.status,
+        "progress": int(p.progress or 0),
+        "startDate": _d(p.start_date),
+        "endDate": _d(p.end_date),
+        "currentRevision": p.current_revision or "",
+    }
+
+
+def _milestone_out(t: ProjectTask) -> dict:
+    return {
+        "id": t.id,
+        "wbsCode": t.wbs_code or "",
+        "name": t.task_name or "",
+        "phase": t.phase or "",
+        "startDate": _d(t.start_date),
+        "endDate": _d(t.end_date),
+        "actualDate": _d(t.actual_date),
+        "progress": int(t.progress or 0),
+        "status": t.status,
+    }
+
+
+def _shipment_out(s: ProjectShipment) -> dict:
+    return {
+        "id": s.id,
+        "shipmentNo": s.shipment_no,
+        "projectId": s.project_id,
+        "projectNo": s.project_no or "",
+        "planDate": _d(s.plan_date),
+        "shipDate": _d(s.ship_date),
+        "carrier": s.carrier or "",
+        "trackingNo": s.tracking_no or "",
+        "address": s.address or "",
+        "contact": s.contact or "",
+        "contactPhone": s.contact_phone or "",
+        "qty": float(s.qty) if s.qty is not None else None,
+        "weight": float(s.weight) if s.weight is not None else None,
+        "packageCount": s.package_count,
+        "signDate": _d(s.sign_date),
+        "signer": s.signer or "",
+        "status": s.status,
+        "statusText": label_of("prj_shipment", s.status),
+    }
+
+
+def _load_my_project(db: Session, partner: PartnerUser, project_id: int) -> Project:
+    """加载**本单位**的项目；别人的项目一律按越权处理（不泄露「存在但无权」之外的任何字段）。"""
+    require_project_scope(partner)
+    customer_id = require_customer(partner)
+    p = db.get(Project, project_id)
+    if not p or p.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    if p.customer_id != customer_id:
+        raise BizException(R.PORTAL_PROJECT_SCOPE_DENIED, "无权查看该项目的进度")
+    return p
+
+
+def my_projects(db: Session, partner: PartnerUser) -> list[dict]:
+    """本单位自己的项目列表（进度口径，不含任何金额 / 工时 / 成本字段）。"""
+    require_project_scope(partner)
+    customer_id = require_customer(partner)
+    rows = db.scalars(
+        select(Project)
+        .where(Project.customer_id == customer_id, Project.deleted == 0)
+        .order_by(Project.id.desc())
+    ).all()
+    return [_project_out(p) for p in rows]
+
+
+def my_project(db: Session, partner: PartnerUser, project_id: int) -> dict:
+    return _project_out(_load_my_project(db, partner, project_id))
+
+
+def my_project_milestones(db: Session, partner: PartnerUser, project_id: int) -> list[dict]:
+    """项目里程碑（`prj_project_task.milestone != 0` 的门禁行）—— **不暴露完整 WBS**。"""
+    p = _load_my_project(db, partner, project_id)
+    rows = db.scalars(
+        select(ProjectTask)
+        .where(ProjectTask.project_id == p.id, ProjectTask.deleted == 0, ProjectTask.milestone != 0)
+        .order_by(ProjectTask.seq, ProjectTask.id)
+    ).all()
+    return [_milestone_out(t) for t in rows]
+
+
+def my_shipments(db: Session, partner: PartnerUser, project_id: int | None = None) -> list[dict]:
+    """本单位的发运单（按**项目归属**过滤，不信 `prj_shipment.customer_id` 冗余列；
+    已作废的单据不下发）。"""
+    require_project_scope(partner)
+    customer_id = require_customer(partner)
+    stmt = (
+        select(ProjectShipment)
+        .join(Project, Project.id == ProjectShipment.project_id)
+        .where(
+            Project.customer_id == customer_id,
+            Project.deleted == 0,
+            ProjectShipment.deleted == 0,
+            ProjectShipment.status != "void",
+        )
+    )
+    if project_id:
+        stmt = stmt.where(ProjectShipment.project_id == _load_my_project(db, partner, project_id).id)
+    rows = db.scalars(stmt.order_by(ProjectShipment.id.desc())).all()
+    return [_shipment_out(s) for s in rows]

@@ -633,7 +633,7 @@ current: User = Depends(get_current_user)              # 仅登录
   i18n 新增 `digitalasset.json` / `mes.json`（**域名即根** → 运行时键 `mes.workOrder.action.start`，与 `Edge.label_key` 对齐），
   命名空间 27 → **29**。
 
-**0.37.0 质量体系与资产运维**（迁移 `nx2b3c4d5e6_mc_quality_asset`，`down_revision = nw2b3c4d5e6`，**当前 head**；**只建表、不扩列**）：
+**0.37.0 质量体系与资产运维**（迁移 `nx2b3c4d5e6_mc_quality_asset`，`down_revision = nw2b3c4d5e6`；0.38.0 起 head 为 `ny2b3c4d5e6`；**只建表、不扩列**）：
 
 - 新域 `app/modules/quality/`（`qms_inspection` / `qms_controlled_doc` / `qms_nonconformity` / `qms_capa` /
   `qms_internal_audit` / `qms_kpi`，prefix `/quality`）+ 资产运维 `app/modules/asset/{maint_models,maint_router,maint_service}.py`
@@ -668,10 +668,56 @@ current: User = Depends(get_current_user)              # 仅登录
   `asset.json` 追加 6 块 + `menu.json` 追加 14 键。
 - 菜单：`ModelCenter → McQuality`（6 叶子）与「生产资源 → `AssetMaint`」（6 叶子），**本批已跑 `migrate_nav_zones.py`**。
 
+**0.38.0 EHS / 交付发运 / 系统集成 / 门户项目进度**（迁移 `ny2b3c4d5e6_mc_ehs_delivery_portal`，`down_revision = nx2b3c4d5e6`，**当前 head**；**只建表、不扩列**）：
+
+- 新域 `app/modules/ehs/`（prefix `/ehs`，`ehs_env_record` / `ehs_oven_record` / `ehs_chemical` /
+  `ehs_waste_record` / `ehs_energy_record` / `ehs_destroy_record`；文件 `__init__ models service router flows guards flow_handlers`，
+  **没有 `schemas.py`** —— 入参走 `modelcenter/fieldspec.py`，与 0.37.0 质量域同口径）；
+  交付 `project/{shipment_router,shipment_service}.py`（`prj_shipment`，prefix `/project` 同前缀分文件）；
+  集成 `app/modules/integration/` 本批新增 `{models,schemas,router}.py`（`intg_link` / `intg_job`，
+  prefix `/integration`；`__init__` / `adapters` / `notifier` 是既有文件，**不加 `service.py`** —— 保持该域既有例外）。
+  6 + 1 类台账走 `modelcenter/ledger.py` 九件套。
+- **9 张表里 8 张进 `_PURGE_TABLES`**，`ehs_destroy_record` **刻意不清空**（登记 `RETAINED_AUDIT_TABLES` +
+  `recycle.PURGE_PROTECTED_TABLES`）—— 销毁留痕是合规证据；它发 `DS` 单号但取号走 `next_unique_no` 逐号试探，
+  保留行不会撞唯一键。`ProjectShipment` **必须排在 `Project` 之前**（它对 `prj_project` 有**真外键**，其余 8 张不建外键）。
+  `intg_job` 进 `PURGE_PROTECTED_TABLES` 但**不**登记 `DELETED_AS_ID_TABLES`（无业务唯一键，失败后可重试多次）。
+- **销毁单走审批引擎**：`registry.py::BINDINGS` 23 → **24**（`mc_destroy_record` / `mc_destroy_approve`，
+  **`pass_through=False`** —— 销毁不可逆）。`submit`/`approve`/`reject` 三条边 `engine_bound=True`（人工流转一律 `67007`）；
+  **批准只是许可** —— 实际销毁是人工边 `execute`，带 `ehs/guards.py::witness_required` 守卫：
+  **只读已落库的 `witness`**（不在 `need` 里，请求里偷带不落库、不算数），缺则 `92004`。
+  驳回后走人工边「退回修改」回 `draft` 再重新提交。流程定义**随种子落库**。
+- **危化品低库存不给状态列**：`ehs_chemical.status` 只有 `normal` / `disabled`，低库存是读时算出来的 `statusHint='low'`
+  （现存 < 安全库存），库里**没有** `status_hint` 列 —— 与 0.37.0 校准 / 许可 / 工装同一口径。
+- **第三道结项门禁**：`project/gates.py` 现内置 `wbs_done` / `review_closed` / **`shipment_signed`**
+  （项目下至少一张 `signed` 发运单；**没有发运单 = 未通过**）。发运 `pending → shipped → signed`（+`void`），
+  **不接审批引擎**（对客户的交付动作，签收由客户 / 现场回填）；自动单据构造器
+  `register_builder("shipment", …)` 在 `wiring.install()` 里登记。
+- **集成本期只留桩**：适配器全部未启用（`adapterReady=false`）、连接默认 `disabled`、登记任务恒 `queued`，
+  执行只发生在 `POST /integration/jobs/{jid}/retry`（仅 `failed`/`queued` 且 `attempt < maxAttempts`，**失败也留痕**：先 commit 再抛）；
+  **任务没有 DELETE**（对外推送的留痕，失败原因本身要保留）；`POST /integration/jobs/{jid}/stub` 结果永远带 `{"stub": true}`。
+  种子 `_seed_intg_links` 按 `link_key` 幂等，**不覆盖**管理员改过的 `status` / `endpoint`。
+- **门户只给「进度」、不给「经营」**：`portal/deps.py::require_partner_scope("project")`，4 个端点
+  `GET /portal/mc/projects` · `/mc/projects/{pid}` · `/mc/projects/{pid}/milestones` · `/mc/shipments?projectId=`，
+  一律按 `partner_user.customer_id` 过滤；无 `project` 范围或跨客户一律 **`96009`**。出参**白名单**：
+  项目（进度 / 起止 / 当前版次，**状态不下发中文标签**）· 里程碑（**只回 `milestone != 0` 的门禁行**）· 发运单（排除 `void`）。
+  **报价 / 工时 / 成本 / 费率 / 内部评审 / 客户与供应商主数据 / `mes_*` / `ehs_*` 永不下发**；
+  门户列表信封是 `{items, total}`（无 page/size）→ 门户页面**不用** `ListTable` / `useListPage`。
+  4 个菜单行在 `init_data.py::HIDDEN_MENUS`（只承载权限点）。
+- **联动 26 → 29**（全部**非 critical** —— 通知失败不该回滚已发生的业务动作）：发运签收 → 提醒 PM 可提结项 ·
+  废弃物处置 → 通知 · 销毁执行 → 通知。
+- 错误码 `92001`–`92005`（EHS）/ `93001`–`93002`（集成）/ `99122`–`99124`（发运）/ `96009`（门户 `project` 范围），双侧登记。
+- 前端：`api/ehs.ts` · `api/integration.ts` · `api/project.ts` 追加 `shipmentApi` · `api/portal.ts` 追加 4 个 mc 函数 ·
+  9 个内部列表页 + 3 个门户页（`portal/pages/{McProjectList,McProjectDetail,McShipmentList}.vue` + `hasScope('project')` 导航）；
+  i18n 新增 `ehs.json` / `integration.json`（命名空间 30 → **32**）+ `project.json` 的 `shipment` 块 +
+  `portal.json` 的 `mc` 块 + `menu.json` 追加 16 键。**状态 / 动作译文必须与后端 `Edge.label` / `STATE_LABELS` 逐字一致** ——
+  `TransitionBar` 优先用前端 `labelKey`，两份真相会让按钮文案与后端口径不一致。
+- 菜单：`ModelCenter → McEhs`（6 叶子）· `McDelivery → Shipments` · `McIntegration → IntgLinks / IntgJobs`，
+  **本批已跑 `migrate_nav_zones.py`**。
+
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nx2b3c4d5e6_mc_quality_asset.py`（0.37.0 模型中心质量与资产运维；其前是 `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `ny2b3c4d5e6_mc_ehs_delivery_portal.py`（0.38.0 模型中心 EHS / 交付 / 集成 / 门户；其前是 `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。

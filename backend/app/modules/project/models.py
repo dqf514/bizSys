@@ -355,3 +355,48 @@ class ProjectClosure(BaseModel):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="归档时间")
     archived_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     archived_by_name: Mapped[str] = mapped_column(String(64), default="")
+
+
+class ProjectShipment(BaseModel):
+    """项目发运单（模型中心 0.38.0）。
+
+    状态机 `pending → shipped → signed`（另有 `pending → void` 作废），
+    见 `project/flows.py::SHIPMENT_FLOW`。**不接审批引擎** —— 发运是对客户的交付动作，
+    签收即闭环；真正需要审批的是它之后的项目结项（`prj_closure`）。
+
+    三个下游依赖：
+
+    - 结项门禁 `project/gates.py::shipment_signed`（项目下至少一张已签收的发运单）；
+    - 自动单据 `project/autodocs.py` 的 `shipment` 构造器（按 `(project_id, wbs_code)` 幂等）;
+    - 门户 `GET /portal/mc/shipments`（客户只看得到自己的发运单）。
+
+    `wbs_code` 只用于自动单据幂等判重，人工建单时可空。
+    """
+
+    __tablename__ = "prj_shipment"
+    __table_args__ = (UniqueConstraint("shipment_no", "deleted", name="uq_prj_shipment_no"),)
+
+    shipment_no: Mapped[str] = mapped_column(String(32), index=True, comment="发运单号 FY-…")
+    project_id: Mapped[int] = mapped_column(ForeignKey("prj_project.id"), index=True, comment="所属项目")
+    project_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="项目编号冗余")
+    wbs_code: Mapped[str] = mapped_column(String(32), default="", index=True, comment="归属 WBS 编码（自动单据幂等用）")
+    customer_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="客户 id（门户过滤用）"
+    )
+    customer_name: Mapped[str] = mapped_column(String(128), default="", comment="客户名称冗余")
+    plan_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="计划发运日期")
+    ship_date: Mapped[date | None] = mapped_column(
+        Date, nullable=True, index=True, comment="实际发运日期（发运时必填）"
+    )
+    carrier: Mapped[str] = mapped_column(String(64), default="", comment="承运商")
+    tracking_no: Mapped[str] = mapped_column(String(64), default="", comment="运单号")
+    address: Mapped[str] = mapped_column(String(255), default="", comment="收货地址")
+    contact: Mapped[str] = mapped_column(String(64), default="", comment="收货联系人")
+    contact_phone: Mapped[str] = mapped_column(String(32), default="", comment="联系电话")
+    qty: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True, comment="数量")
+    weight: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True, comment="重量(kg)")
+    package_count: Mapped[int | None] = mapped_column(Integer, nullable=True, comment="件数")
+    sign_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="签收日期（签收时必填）")
+    signer: Mapped[str] = mapped_column(String(64), default="", comment="签收人（签收时必填）")
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True, comment="见 SHIPMENT_FLOW")
+    remark: Mapped[str] = mapped_column(String(500), default="")

@@ -97,6 +97,16 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
         "ast_software_license",  # (license_no, deleted)
         "ast_plate_log",  # (plate_no, deleted)
         "ast_turntable_job",  # (job_no, deleted)
+        # 模型中心 0.38.0：EHS + 交付 + 集成（8 张，唯一键均含 deleted；
+        # `intg_job` 无业务唯一键，**刻意不登记**）
+        "ehs_env_record",  # (point_code, record_date, shift, deleted)
+        "ehs_oven_record",  # (oven_record_no, deleted)
+        "ehs_chemical",  # (chemical_code, deleted)
+        "ehs_waste_record",  # (waste_no, deleted)
+        "ehs_energy_record",  # (energy_no, deleted)
+        "ehs_destroy_record",  # (destroy_no, deleted)
+        "prj_shipment",  # (shipment_no, deleted)
+        "intg_link",  # (link_key, deleted)
     }
 )
 
@@ -113,6 +123,11 @@ PURGE_PROTECTED_TABLES: frozenset[str] = frozenset(
         # 客户审厂要看 —— 登记在这里是为了**日后有人给它加子表外键时**，
         # 回收站级联清理不会顺手把证据清掉（今天本表没有子表，这一条是前瞻闸门）
         "qms_controlled_doc",
+        # 模型中心 0.38.0：销毁单是「谁在什么时候销毁了什么、谁见证的」—— 合规证据，
+        # 与受控文件同口径（同时进 maintenance.RETAINED_AUDIT_TABLES，一键清空也不碰）
+        "ehs_destroy_record",
+        # 集成执行任务是对外推送的留痕（失败原因本身就是要留的东西），且**没有删除端点**
+        "intg_job",
     }
 )
 

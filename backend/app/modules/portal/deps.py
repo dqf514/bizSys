@@ -37,6 +37,25 @@ def get_current_partner(
     return partner
 
 
+def require_partner_scope(scope: str, *, code: int = R.PORTAL_SCOPE_DENIED):
+    """门户权限范围守卫（**依赖工厂**，模型中心 0.38.0）。
+
+    `partner_user.perm_scope` 是逗号分隔的范围清单（`tender` / `entrust` / `staff` / `visit` /
+    `project`）。本工厂把它变成路由上的依赖：范围不匹配直接抛 `code`（默认 `96008`；
+    项目进度用 `96009`，让「没开通项目进度」在日志里与其它范围可区分）。
+
+    刻意**不 import `selfservice`**：依赖模块保持零业务依赖，避免 `deps → selfservice → task`
+    的导入链在门户鉴权路径上摊开（范围判定就一行，不值得为它引一整个业务模块）。
+    """
+
+    def _dep(partner: PartnerUser = Depends(get_current_partner)) -> PartnerUser:
+        if scope not in (partner.perm_scope or "").split(","):
+            raise BizException(code, f"当前账号未开通「{scope}」权限范围")
+        return partner
+
+    return _dep
+
+
 def get_optional_partner(
     authorization: str | None = Header(None),
     db: Session = Depends(get_db),

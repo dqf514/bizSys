@@ -160,6 +160,8 @@ TENDER_NOT_AWARDED = 96006
 PORTAL_ACCOUNT_HAS_RECORDS = 96007
 # 客户自助账号权限范围（B2）
 PORTAL_SCOPE_DENIED = 96008
+# 门户「项目进度」权限范围（模型中心 0.38.0）：账号未开通 `project` 范围
+PORTAL_PROJECT_SCOPE_DENIED = 96009
 
 # 97xxx 资产与库存（仓储/库存/资产财务）
 ASSET_INVALID_STATE = 97001
@@ -240,6 +242,10 @@ PROJECT_CLOSURE_NOT_FOUND = 99118
 PROJECT_CLOSURE_GATE_BLOCKED = 99119  # 结项门禁未通过（WBS 未完成 / 评审意见未闭环 / 发运未签收）
 PROJECT_CLOSURE_INVALID_STATE = 99120
 PROJECT_TEMPLATE_APPLY_INVALID = 99121  # 套用工艺模板的数据不合法
+# 模型中心（0.38.0）：项目发运
+PROJECT_SHIPMENT_NOT_FOUND = 99122  # 发运单不存在或已删除
+PROJECT_SHIPMENT_INVALID_STATE = 99123  # 当前发运单状态不允许该操作
+PROJECT_SHIPMENT_DUPLICATE = 99124  # 发运单号已存在
 
 # 67xxx 模型中心统一状态机（`app/common/transitions.py`）
 MC_TRANSITION_NOT_ALLOWED = 67001  # 当前状态没有这条边
@@ -270,6 +276,17 @@ QMS_INVALID_STATE = 91002  # 当前状态不允许该操作（含被引用禁删
 QMS_REF_INVALID = 91003  # 引用的主数据不存在或处于不可引用状态
 QMS_GUARD_BLOCKED = 91004  # 判定 / 验证 / 关闭前置守卫未通过
 QMS_DUPLICATE = 91005  # 唯一键冲突（单号 / 文件号 / KPI 编码+期间）
+
+# 92xxx 模型中心 · EHS（0.38.0，`app/modules/ehs/`）
+EHS_NOT_FOUND = 92001  # 单据不存在或已删除
+EHS_INVALID_STATE = 92002  # 当前状态不允许该操作
+EHS_REF_INVALID = 92003  # 引用的主数据不存在或处于不可引用状态
+EHS_GUARD_BLOCKED = 92004  # 执行销毁等前置守卫未通过（如未登记见证人）
+EHS_DUPLICATE = 92005  # 唯一键冲突（单号 / 点位+日期+班次 / 危化品编码）
+
+# 93xxx 模型中心 · 集成适配（0.38.0，`app/modules/integration/`）
+INTG_NOT_FOUND = 93001  # 连接 / 任务不存在或已删除
+INTG_INVALID_STATE = 93002  # 当前状态不允许该操作（任务已结束不可重试 / 连接已停用）
 
 # 94xxx 知识库与文档中心（企业文档共享）
 KNOWLEDGE_NOT_FOUND = 94001
@@ -407,6 +424,7 @@ DEFAULT_MESSAGES: dict[int, str] = {
     TENDER_NOT_AWARDED: "项目尚未定标",
     PORTAL_ACCOUNT_HAS_RECORDS: "该账号已有报名/投标记录，不能删除，可改为停用",
     PORTAL_SCOPE_DENIED: "当前账号没有该操作权限范围",
+    PORTAL_PROJECT_SCOPE_DENIED: "当前账号未开通「项目进度」权限范围",
     ASSET_INVALID_STATE: "当前资产/库存单据状态不允许该操作",
     ASSET_ITEM_NOT_FOUND: "存货/资产不存在",
     ASSET_STOCK_NOT_ENOUGH: "出库数量超过可用库存",
@@ -470,6 +488,9 @@ DEFAULT_MESSAGES: dict[int, str] = {
     PROJECT_CLOSURE_GATE_BLOCKED: "结项门禁未通过",
     PROJECT_CLOSURE_INVALID_STATE: "当前结项状态不允许该操作",
     PROJECT_TEMPLATE_APPLY_INVALID: "套用工艺模板的数据不合法",
+    PROJECT_SHIPMENT_NOT_FOUND: "发运单不存在或已删除",
+    PROJECT_SHIPMENT_INVALID_STATE: "当前发运单状态不允许该操作",
+    PROJECT_SHIPMENT_DUPLICATE: "发运单号已存在",
     MC_TRANSITION_NOT_ALLOWED: "当前状态不允许该流转",
     MC_TRANSITION_NEED_FIELDS: "缺少流转必填字段",
     MC_TRANSITION_GUARD_BLOCKED: "前置条件未满足，无法流转",
@@ -492,6 +513,13 @@ DEFAULT_MESSAGES: dict[int, str] = {
     QMS_REF_INVALID: "引用的主数据不存在或不可引用",
     QMS_GUARD_BLOCKED: "前置条件未满足，无法执行",
     QMS_DUPLICATE: "单据编号或编码已存在",
+    EHS_NOT_FOUND: "EHS 单据不存在或已删除",
+    EHS_INVALID_STATE: "当前状态不允许该操作",
+    EHS_REF_INVALID: "引用的主数据不存在或不可引用",
+    EHS_GUARD_BLOCKED: "前置条件未满足，无法执行",
+    EHS_DUPLICATE: "单据编号或编码已存在",
+    INTG_NOT_FOUND: "集成连接或任务不存在",
+    INTG_INVALID_STATE: "当前状态不允许该操作",
     KNOWLEDGE_NOT_FOUND: "文档/目录不存在",
     KNOWLEDGE_PERMISSION_DENIED: "没有该文档的操作权限",
     KNOWLEDGE_FILE_TYPE_UNSUPPORTED: "不支持该文件格式",

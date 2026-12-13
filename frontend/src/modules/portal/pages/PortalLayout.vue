@@ -43,6 +43,11 @@ const navItems = computed(() => {
     if (hasScope('staff')) {
       items.push({ to: '/portal/staff', labelKey: 'portal.portal.staff.navTitle' })
     }
+    // 模型中心（0.38.0）：项目进度与发运只对带 `project` 范围的合作方开放
+    if (hasScope('project')) {
+      items.push({ to: '/portal/mc/projects', labelKey: 'portal.portal.mc.project.navTitle' })
+      items.push({ to: '/portal/mc/shipments', labelKey: 'portal.portal.mc.shipment.navTitle' })
+    }
   }
   return items
 })

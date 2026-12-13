@@ -14,7 +14,7 @@ from app.core.db import get_db
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.portal import service as svc
-from app.modules.portal.deps import get_current_partner, get_optional_partner
+from app.modules.portal.deps import get_current_partner, get_optional_partner, require_partner_scope
 from app.modules.portal.models import PartnerUser
 from app.modules.portal.schemas import (
     PortalAccountUpdateIn,
@@ -37,6 +37,18 @@ from app.modules.portal.selfservice import (
     my_entrusts as self_my_entrusts,
 )
 from app.modules.portal.selfservice import (
+    my_project as self_my_project,
+)
+from app.modules.portal.selfservice import (
+    my_project_milestones as self_my_project_milestones,
+)
+from app.modules.portal.selfservice import (
+    my_projects as self_my_projects,
+)
+from app.modules.portal.selfservice import (
+    my_shipments as self_my_shipments,
+)
+from app.modules.portal.selfservice import (
     my_staff as self_my_staff,
 )
 from app.modules.portal.selfservice import (
@@ -45,6 +57,9 @@ from app.modules.portal.selfservice import (
 from app.modules.task import schemas as task_schemas
 
 router = APIRouter(prefix="/portal", tags=["portal"], route_class=EnvelopeRoute)
+
+#: 项目进度范围（模型中心 0.38.0）：未开通 `project` 范围一律 `96009`。
+require_project_scope = require_partner_scope("project", code=R.PORTAL_PROJECT_SCOPE_DENIED)
 
 
 @router.post("/auth/register", status_code=201)
@@ -314,3 +329,52 @@ def register_staff(
 ):
     """外来试验人员 / 跟踪支持人员自助登记备案（客户经理审核后生效）。"""
     return self_register_staff(db, partner, body)
+
+
+# ---------------- 项目进度（模型中心 0.38.0） ----------------
+#
+# 客户只看得到**本单位自己的**项目 / 里程碑 / 发运；报价、工时、成本、费率、内部评审、
+# 客户与供应商主数据、`mes_*` / `ehs_*` 一律不下发（出参白名单见 `selfservice.py`）。
+# 门户 token（aud=portal）打内部端点仍然 401 —— 双向隔离不因本组端点削弱。
+
+
+@router.get("/mc/projects")
+def mc_my_projects(
+    partner: PartnerUser = Depends(require_project_scope),
+    db: Session = Depends(get_db),
+):
+    """本单位的项目列表（进度口径，无金额 / 工时 / 成本）。"""
+    items = self_my_projects(db, partner)
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/mc/projects/{pid}")
+def mc_my_project(
+    pid: int,
+    partner: PartnerUser = Depends(require_project_scope),
+    db: Session = Depends(get_db),
+):
+    """本单位某个项目的进度（别人的项目一律 `96009`）。"""
+    return self_my_project(db, partner, pid)
+
+
+@router.get("/mc/projects/{pid}/milestones")
+def mc_my_project_milestones(
+    pid: int,
+    partner: PartnerUser = Depends(require_project_scope),
+    db: Session = Depends(get_db),
+):
+    """项目里程碑（门禁行），不暴露完整 WBS。"""
+    items = self_my_project_milestones(db, partner, pid)
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/mc/shipments")
+def mc_my_shipments(
+    projectId: int | None = Query(None, description="按项目过滤（必须是本单位的项目）"),
+    partner: PartnerUser = Depends(require_project_scope),
+    db: Session = Depends(get_db),
+):
+    """本单位的发运单（已作废的不下发）。"""
+    items = self_my_shipments(db, partner, projectId)
+    return {"items": items, "total": len(items)}

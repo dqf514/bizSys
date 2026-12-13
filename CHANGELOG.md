@@ -8,6 +8,41 @@
 
 ---
 
+## [0.38.0] - 2026-12-14
+
+> 模型中心（塑车云脑功能规格在 bizSys 内**原生重建**）第 5 批 / 共 6 批：**EHS + 交付发运 + 系统集成 + 门户项目进度**。
+> 9 张新表 · 7 条状态机 · 3 条新事件联动 · 11 个新错误码 · 1 条新流程绑定 · 1 道新结项门禁 · 9 个内部列表页 + 3 个门户页 + 2 个新 i18n 命名空间。
+> 架构与六批节奏见 [`docs/model-center-architecture.md`](docs/model-center-architecture.md)。
+
+### Added
+
+- **9 张新表**（迁移 `ny2b3c4d5e6_mc_ehs_delivery_portal.py`，**当前 head**，`down_revision = nx2b3c4d5e6_mc_quality_asset`，手写，**只建表不扩列**）：
+  - EHS：`ehs_env_record`（**不发号**，点位码手填；唯一键 `(point_code, record_date, shift, deleted)`）· `ehs_oven_record`（`OV` 单号）· `ehs_chemical`（**不发号**，编码手填）· `ehs_waste_record`（`WR`）· `ehs_energy_record`（`ER`）· `ehs_destroy_record`（`DS`，**接审批引擎**）；
+  - 交付：`prj_shipment`（`FY` 单号）—— 本表**有真外键**（`project_id → prj_project.id`，与 `prj_project_task` 同口径），所以「一键清空」清单里必须排在 `Project` **之前**；
+  - 集成：`intg_link`（`link_key` 手填、**不发号**，本期默认 `disabled`）· `intg_job`（**无业务唯一键**：同一推送失败后可重试多次）。
+  - 8 张登记进 `recycle.py::DELETED_AS_ID_TABLES`（`intg_job` 没有唯一键，**刻意不登记**）；`ehs_destroy_record` / `intg_job` 登记进 `recycle.PURGE_PROTECTED_TABLES`；`ehs_destroy_record` 同时进 `maintenance.RETAINED_AUDIT_TABLES`（**不清空** —— 销毁留痕是合规证据；它发 `DS` 单号，取号走 `next_unique_no` 逐号试探，保留行不会让下次取号撞键），其余 8 张进 `_PURGE_TABLES`。除 `prj_shipment.project_id` 外**不建外键**（引用全是字符串软引用，存在性由 `modelcenter/refs.py` / `ehs/service.py` 写入时校验）；TEXT 列不给 DEFAULT。
+- **新域 `app/modules/ehs/`**（`models` / `service` / `router` + `flows.py` / `guards.py` / `flow_handlers.py`，prefix `/ehs`，表前缀 `ehs_`；**没有 `schemas.py`** —— 入参走 `modelcenter/fieldspec.py`，与 S4 质量域同口径）：6 类台账走台账九件套（`modelcenter/ledger.py::register_routes`）。状态机 6 条：环境 / 烘箱 / 能耗 `pending ⇄ confirmed`、危化品 `normal ⇄ disabled`、废弃物 `recorded → stored → disposed`（`store` 必填存放位置、`dispose` 必填处置方式与处置日期）、销毁 `draft → approving → approved / rejected → destroyed`。危化品低库存是**读时** `statusHint='low'`（库里不落这个态）。
+- **数据与样件销毁走审批引擎**（超规格增强，已拍板）：`approval/registry.py::BINDINGS` 23 → **24** 新增 `mc_destroy_record`（`mc_destroy_approve`，**`pass_through=False`** —— 销毁不可逆，不允许人工直通，未配流程定义时提交直接报错）。`submit` / `approve` / `reject` 三条边 `engine_bound=True`（人工流转一律 `67007`，`GET …/transitions` 也不输出它们）；**批准只是许可** —— 实际销毁必须走人工边「执行销毁」，带「**必须先在单据里登记见证人**」守卫（只看已落库的行，请求里偷带 `witness` 不算数，`92004`）；驳回后先「退回修改」回 `draft` 再重新提交。`POST /ehs/destroy-records/{rid}/submit` 声明在 `register_routes` **之前**（静态路径 vs 路径参数）。
+- **项目发运**（`project/shipment_router.py` + `project/shipment_service.py`，prefix `/project` 的同前缀分文件）：`pending → shipped → signed`，另有 `void`；`ship` 必填实际发运日、`sign` 必填签收日与签收人；**不接审批引擎**（发运是对客户的交付动作，签收由客户 / 现场回填）。同时登记进 `project/autodocs.py` 的构造器注册表与**第三道结项门禁 `shipment_signed`**（项目下至少一张已签收发运单；没有发运单 = 未通过）—— `GET /project/closures/gates` 与结项提交的前置校验零改动。
+- **系统集成**（`app/modules/integration/` 本批新增 `{models,schemas,router}.py`，沿用既有 `adapters.py::ADAPTERS` —— **不加 `service.py`**，保持该域既有例外）：连接配置（`link_key` 创建后不可改，编辑必须原样回传并带 `version` 乐观锁）与执行任务（**没有删除端点** —— 任务是对外推送的留痕，失败原因本身就是要留的东西）。本期**不真正对接**：适配器全部未启用（出参 `adapterReady=false`），连接默认 `disabled`；登记任务恒为 `queued`，执行只发生在 `POST /integration/jobs/{jid}/retry`（仅 `failed` / `queued` 且 `attempt < maxAttempts`，**失败也留痕**：先 commit 再抛）；`POST /integration/jobs/{jid}/stub` 是联调期的人工出口（显式标 `done`，结果里永远带 `{"stub": true}`，假成功可查）。种子 `_seed_intg_links` 按 `link_key` 幂等、**不覆盖**管理员改过的状态与端点。
+- **门户「项目进度」**（`portal/deps.py::require_partner_scope` + `portal/router.py` + `portal/selfservice.py`）：`GET /portal/mc/projects` · `/mc/projects/{pid}` · `/mc/projects/{pid}/milestones` · `/mc/shipments?projectId=`，一律按 `partner_user.customer_id` 过滤；账号 `perm_scope` 不含 `project`、或访问别人的项目一律 `96009`。出参是**白名单**（项目号 / 名称 / 状态 / 进度 / 起止 / 当前版次；里程碑**只回门禁行**，完整 WBS 不暴露；发运单**排除已作废**），**报价 / 工时 / 成本 / 费率 / 内部评审 / 客户与供应商主数据 / `mes_*` / `ehs_*` 永不下发**；门户列表信封是 `{items, total}`（门户侧不分页）。4 个菜单行在 `HIDDEN_MENUS`（只承载权限点，门户权限走 `partner_user.perm_scope`）。
+- **3 条新事件联动**（`modelcenter/wiring.py` 26 → **29**，全部**非 critical** —— 通知类联动不该回滚业务动作）：发运签收 → 提醒 PM 可以提结项 · 废弃物处置 → 通知 · 销毁执行 → 通知。
+- 新错误码 `92001`–`92005`（EHS）/ `93001`–`93002`（集成）/ `99122`–`99124`（发运）/ `96009`（门户 `project` 范围），`app/core/response.py` 与 `frontend/src/api/types.ts` 双侧登记。
+- 种子：菜单 `ModelCenter → McEhs`（6 叶子：`EnvRecords` `OvenRecords` `Chemicals` `WasteRecords` `EnergyRecords` `DestroyRecords`）· `McDelivery → Shipments` · `McIntegration → IntgLinks / IntgJobs` + 每资源基础码与全部边级码；`migrate_nav_zones.py` 已跑。
+- **前端**：`api/ehs.ts`（6 个台账客户端 + 销毁提交审批）· `api/integration.ts`（手写，连接 / 任务）· `api/project.ts` 追加 `shipmentApi` · `api/portal.ts` 追加 4 个 mc 函数 · 9 个内部列表页（`modules/ehs/pages/*` 6 个 + `modules/project/pages/ShipmentList.vue` + `modules/integration/pages/{LinkList,IntegrationList}.vue`）· 3 个门户页（`modules/portal/pages/{McProjectList,McProjectDetail,McShipmentList}.vue`）+ `/portal` 子路由与 `hasScope('project')` 导航（桌面顶栏 + 移动 Dock）；i18n 新增 `ehs.json` / `integration.json`（命名空间 30 → **32**）+ `project.json` 的 `shipment` 块 + `portal.json` 的 `mc` 块 + `menu.json` 16 键。
+- 新增测试：`tests/test_ehs.py` · `tests/test_integration.py` · `tests/test_destroy_flow.py` · `tests/test_portal_scope.py`。
+- 文档：`docs/api-contract.md`（0.38.0 章节）· `docs/model-center-architecture.md`（S5 章节）· `CLAUDE.md`（0.38.0 小节）。
+
+### Changed
+
+- `modelcenter/status_canon.py::STATE_LABELS` 登记 7 条新状态机的中文标签（状态值一律英文码，`tests/test_status_canon.py` 机械校验）；前端 i18n 的状态 / 动作文案与后端 `Edge.label` / `STATE_LABELS` 对齐，不留第二份口径。
+- `project/gates.py` 由「只持有注册表」改为**内置三道门禁**（`wbs_done` / `review_closed` / `shipment_signed`）—— S2 刻意没把发运门禁写成「手工勾选已发运」那种假字段，`prj_shipment` 落地后由数据所属批次注册。
+- `components/ledger/util.ts::statusTag` 与 `components/common/StatusTag.vue` 扩色：`failed` 归 danger；`disposed` / `destroyed` / `normal` / `signed` 归 success；`pending` / `shipped` / `recorded` / `stored` / `running` 归 warning。既有 `util.test.ts` 断言全部保留（`draft` / `ordered` / `''` 仍 `info`）。
+
+### Fixed
+
+- **`ElProgress` 没有在 `src/plugins/element-plus.ts` 按需注册**（组件数组与样式 import 两处都缺），而 `asset/components/LifeBar.vue` 与 `PortalProgress.vue` 已经在用 `<el-progress>` → 补齐三处注册。
+
 ## [0.37.0] - 2026-12-14
 
 > 模型中心（塑车云脑功能规格在 bizSys 内**原生重建**）第 4 批 / 共 6 批：**质量体系 + 资产运维**。

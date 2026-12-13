@@ -9,6 +9,10 @@ import type {
   PortalEntrust,
   PortalHandover,
   PortalHostOption,
+  PortalList,
+  PortalMcMilestone,
+  PortalMcProject,
+  PortalMcShipment,
   PortalPartner,
   PortalProgress,
   PortalRegistration,
@@ -273,4 +277,38 @@ export function portalBilling() {
 /** 样品 / 样车交接单 */
 export function portalHandovers() {
   return portalRequest<{ items: PortalHandover[] }>({ url: '/handovers', method: 'get' })
+}
+
+/* ---------------- 项目进度（模型中心 0.38.0） ----------------
+ *
+ * 客户只看得到**本单位自己的**项目 / 里程碑 / 发运；出参是白名单（进度口径），
+ * 报价、工时、成本、费率、内部评审、客户与供应商主数据一律不下发。
+ * 四个端点都要求 `perm_scope` 含 `project`，否则报 `96009`。
+ */
+
+/** 本单位的项目列表 */
+export function portalMcProjects() {
+  return portalRequest<PortalList<PortalMcProject>>({ url: '/mc/projects', method: 'get' })
+}
+
+/** 本单位某个项目的进度（别人的项目一律 `96009`） */
+export function portalMcProject(id: number) {
+  return portalRequest<PortalMcProject>({ url: `/mc/projects/${id}`, method: 'get' })
+}
+
+/** 项目里程碑（**只回门禁行**，不暴露完整 WBS） */
+export function portalMcMilestones(id: number) {
+  return portalRequest<PortalList<PortalMcMilestone>>({
+    url: `/mc/projects/${id}/milestones`,
+    method: 'get',
+  })
+}
+
+/** 本单位的发运单（已作废的不下发）；`projectId` 可选，且必须是本单位的项目 */
+export function portalMcShipments(projectId?: number) {
+  return portalRequest<PortalList<PortalMcShipment>>({
+    url: '/mc/shipments',
+    method: 'get',
+    params: projectId ? { projectId } : undefined,
+  })
 }

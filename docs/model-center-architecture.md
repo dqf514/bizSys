@@ -127,7 +127,7 @@ BI / 数据质量 / 调度扫描端点在 S6 补齐）。
 
 ## 3. S2（0.35.0）已落地
 
-### 3.1 落库（迁移 `nv2b3c4d5e6_mc_project_core`，`down_revision = nu2b3c4d5e6`；0.37.0 起 head 为 `nx2b3c4d5e6`）
+### 3.1 落库（迁移 `nv2b3c4d5e6_mc_project_core`，`down_revision = nu2b3c4d5e6`；0.38.0 起 head 为 `ny2b3c4d5e6`）
 
 | 表 | 说明 |
 | --- | --- |
@@ -189,7 +189,7 @@ BI / 数据质量 / 调度扫描端点在 S6 补齐）。
 
 ## 4. S3（0.36.0）已落地
 
-### 4.1 落库（迁移 `nw2b3c4d5e6_mc_digitalasset_mes`，`down_revision = nv2b3c4d5e6`；0.37.0 起 head 为 `nx2b3c4d5e6`）
+### 4.1 落库（迁移 `nw2b3c4d5e6_mc_digitalasset_mes`，`down_revision = nv2b3c4d5e6`；0.38.0 起 head 为 `ny2b3c4d5e6`）
 
 **只建表、不扩列**：数模资产与 CAM 3 张（`das_asset_file` / `das_cam_toolpath` / `das_scan_check`）+
 MES 执行 8 张（`mes_clay_batch` / `mes_clay_material` / `mes_work_order` / `mes_change_request` /
@@ -267,7 +267,7 @@ GB 级 + 要保留版本链与校验和 → 落 `uploads/digital_asset/`，**软
 
 ## 5. S4（0.37.0）已落地
 
-### 5.1 落库（迁移 `nx2b3c4d5e6_mc_quality_asset`，`down_revision = nw2b3c4d5e6`，**当前 head**）
+### 5.1 落库（迁移 `nx2b3c4d5e6_mc_quality_asset`，`down_revision = nw2b3c4d5e6`；0.38.0 起 head 为 `ny2b3c4d5e6`）
 
 **只建表、不扩列**：质量体系 6 张（`qms_inspection` / `qms_controlled_doc` / `qms_nonconformity` /
 `qms_capa` / `qms_internal_audit` / `qms_kpi`）+ 资产运维 6 张（`ast_maint_order` / `ast_calibration` /
@@ -335,7 +335,79 @@ S3 的 `mes/guards.py::calibration_valid` 正是查 `status='overdue'` 才成了
 - 测试：`tests/test_quality.py` · `tests/test_asset_maint.py` · `tests/test_status_hint.py` ·
   `tests/test_wiring_switches.py`（按 `SUBSCRIPTIONS` 断言 26 个开关键）。
 
-## 6. 后续批次要点（防止走回头路）
+## 6. S5（0.38.0）已落地
+
+### 6.1 落库（迁移 `ny2b3c4d5e6_mc_ehs_delivery_portal`，`down_revision = nx2b3c4d5e6`，**当前 head**）
+
+**只建表、不扩列**：EHS 6 张（`ehs_env_record` / `ehs_oven_record` / `ehs_chemical` / `ehs_waste_record` /
+`ehs_energy_record` / `ehs_destroy_record`）+ 交付 1 张（`prj_shipment`）+ 集成 2 张（`intg_link` / `intg_job`）。
+除 `prj_shipment.project_id → prj_project.id` 外**不建外键**；TEXT 列不给 DEFAULT；唯一键一律含 `deleted`。
+
+**`prj_shipment` 是全批唯一带真外键的表** → 「一键清空」清单里 `ProjectShipment` 必须排在 `Project` **之前**，
+否则删除顺序直接报外键约束错误。
+
+**`ehs_destroy_record` 刻意不清空**（进 `RETAINED_AUDIT_TABLES` + `PURGE_PROTECTED_TABLES`）：
+销毁留痕是合规证据。它发 `DS` 单号，但取号走 `next_unique_no` 逐号试探，
+保留行**不会**让下次取号撞唯一键 —— 与「漏登记 `_PURGE_TABLES` 会撞单号」的通用规则不冲突，是刻意的例外。
+`intg_job` 同样进 `PURGE_PROTECTED_TABLES`（对外推送的留痕），但**没有业务唯一键**，
+所以**不**登记 `DELETED_AS_ID_TABLES`（同一个业务单号失败后可重试多次）。
+完整字段与端点见 [`docs/api-contract.md`](api-contract.md) 的「0.38.0 …（S5）」章节。
+
+### 6.2 销毁单为什么必须走审批引擎（`BINDINGS` 23 → 24）
+
+`mc_destroy_record` / `mc_destroy_approve` / **`pass_through=False`**：数据与样件销毁**不可逆**，
+销毁对象、原因、方式、见证人必须留审批轨迹，不允许人工直通（与 `hr_employment` / `hr_authorization` /
+`project_quote` / `mc_controlled_doc` 同理）。流程定义**随种子落库**，否则 `pass_through=False` 会让功能开箱即不可用。
+
+**批准只是许可，不是执行**：`submit` / `approve` / `reject` 三条边 `engine_bound=True`（人工流转一律 `67007`），
+真正执行是人工边 `execute`，带 `ehs/guards.py::witness_required` 守卫 ——
+**守卫只读已落库的 `witness`**，请求里偷带 `witness` 不落库、不算数（`92004`）。
+把见证人放进 `need` 会让它变成「点按钮时顺手填一个」，那就不是见证了。
+
+### 6.3 危化品低库存为什么不给状态
+
+`ehs_chemical.status` 只有 `normal` / `disabled`，低库存是读时算出来的 `statusHint='low'`
+（现存数量 < 安全库存），**库里没有 `status_hint` 列** —— 与 S4 的校准 / 许可 / 工装同一口径：
+落库状态列会与「数量」漂移（改了库存忘了改状态），每日扫描才更新等于当天不生效。
+
+### 6.4 发运门禁为什么是 S5 才注册
+
+S2 的结项门禁是**注册表**（`project/gates.py::register_gate`），当时内置只有 `wbs_done` / `review_closed` ——
+`prj_shipment` 还没落地，写成「手工勾选已发运」那种假字段等于第二份真相。
+S5 表落地后注册第三道 `shipment_signed`（项目下至少一张 `signed` 发运单；**没有发运单 = 未通过**），
+`GET /project/closures/gates` 与结项提交的前置校验零改动 —— 这正是「可注册设计」的收益。
+
+发运**不接审批引擎**：它是对客户的交付动作，签收由客户 / 现场回填，不是内部审批单据。
+
+### 6.5 集成域本期只留桩
+
+适配器全部未启用（出参 `adapterReady=false`），连接默认 `disabled`，登记任务恒 `queued`，
+执行只发生在 `POST /integration/jobs/{jid}/retry`。**任务没有 DELETE** —— 任务是对外推送的留痕，
+失败原因本身就是要保留的东西；`retry` **失败也留痕**（先 commit 再抛）。
+`POST /integration/jobs/{jid}/stub` 是联调期的人工出口，结果里永远带 `{"stub": true}`（假成功可查）。
+`integration/` **不加 `service.py`**，保持该域既有例外口径。
+
+### 6.6 门户只给「进度」，不给「经营」
+
+4 个端点全部按 `partner_user.customer_id` 过滤，`perm_scope` 不含 `project` 或跨客户一律 `96009`。
+出参是**白名单**：项目（进度 / 起止 / 当前版次）、里程碑（**只回 `milestone != 0` 的门禁行**，完整 WBS 不暴露）、
+发运单（排除已作废）。**报价 / 工时 / 成本 / 费率 / 内部评审 / 客户与供应商主数据 / `mes_*` / `ehs_*` 永不下发**。
+门户列表信封是 `{items, total}`（门户侧不分页），所以门户页面**不用** `ListTable` / `useListPage`。
+
+### 6.7 联动（26 → 29）与前端
+
+- 新增 3 条**全部非 critical**：发运签收 → 提醒 PM 可提结项 · 废弃物处置 → 通知 · 销毁执行 → 通知。
+  通知类联动失败**不该回滚已经发生的业务动作**（`publish` 已对非 critical 做 SAVEPOINT 隔离）。
+- 前端 9 个内部列表页 + 3 个门户页；i18n 新增 `ehs.json` / `integration.json`（30 → **32**）+
+  `project.json` 的 `shipment` 块 + `portal.json` 的 `mc` 块 + `menu.json` 16 键。
+  **状态 / 动作译文与后端 `Edge.label` / `STATE_LABELS` 逐字一致** ——
+  `TransitionBar` 优先用前端 `labelKey`，两份真相会让按钮文案与后端口径不一致。
+- 补 `ElProgress` 在 `plugins/element-plus.ts` 的按需注册（组件数组 + 样式 import 两处都缺，
+  而 `LifeBar.vue` / `PortalProgress.vue` 已在用）。
+- 测试：`tests/test_ehs.py` · `tests/test_integration.py` · `tests/test_destroy_flow.py` ·
+  `tests/test_portal_scope.py` · `tests/test_wiring_switches.py`（29 个开关键）。
+
+## 7. 后续批次要点（防止走回头路）
 
 - **不做元数据驱动台账引擎**（塑车云脑那 46 张 `e_*` 动态表）：迁移链与
   `scripts/check_migration_drift.py` 看不见动态表、`tests/conftest.py` 的 `create_all` 建不出运行时表、
@@ -350,7 +422,7 @@ S3 的 `mes/guards.py::calibration_valid` 正是查 `status='overdue'` 才成了
   「谁有该操作权限」用 `notify_by_perm`（**按权限点反查**，不是「取角色下第一个活跃用户」）。
 - 报价 / 成本 / 费率 / 内部评审永不进门户。
 
-## 7. 已知存量债（本批次不修）
+## 8. 已知存量债（本批次不修）
 
 - `alembic check` 在 0.34.0 之前即为红（存量库与模型的 NOT NULL / 列注释 / 外键 `ondelete` 漂移）；
   本批次**零新增**漂移，静态漂移检查 `scripts/check_migration_drift.py` 全绿。

@@ -28,6 +28,15 @@ const items = computed<DockItem[]>(() => {
     if (props.scopes.includes('visit')) {
       list.push({ to: '/portal/visits', labelKey: 'portal.portal.dock.visit', icon: 'Position' })
     }
+    // 模型中心（0.38.0）：项目进度 / 发运
+    if (props.scopes.includes('project')) {
+      list.push({ to: '/portal/mc/projects', labelKey: 'portal.portal.dock.project', icon: 'Box' })
+      list.push({
+        to: '/portal/mc/shipments',
+        labelKey: 'portal.portal.dock.shipment',
+        icon: 'Promotion',
+      })
+    }
     list.push({ to: '/portal/my', labelKey: 'portal.portal.dock.my', icon: 'User' })
   }
   return list

@@ -25,6 +25,7 @@ const typeMap: Record<string, string> = {
   paid: 'success',
   settled: 'success',
   confirmed: 'success',
+  failed: 'danger',
   active: 'success',
   suspended: 'warning',
   expired: 'info',
