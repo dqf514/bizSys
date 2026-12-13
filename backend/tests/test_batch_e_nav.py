@@ -215,6 +215,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
 
     # 模型中心（0.36.0）：数模资产与 CAM（3 叶子）+ MES 执行（8 叶子）
     # 0.37.0：追加质量体系（6 叶子）；0.38.0：追加 EHS（6 叶子）/ 交付发运（1 叶子）/ 系统集成（2 叶子）
+    # 0.39.0：追加平台能力（BI / 看板 / 数据质量，5 叶子）
     mc = _find(tree, "ModelCenter")
     assert _children(mc) == [
         "McDigitalAsset",
@@ -223,6 +224,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "McEhs",
         "McDelivery",
         "McIntegration",
+        "McAnalytics",
     ]
     assert _children(_find(tree, "McDigitalAsset")) == ["AssetFiles", "CamToolpaths", "ScanChecks"]
     assert _children(_find(tree, "McMes")) == [
@@ -253,6 +255,13 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     ]
     assert _children(_find(tree, "McDelivery")) == ["Shipments"]
     assert _children(_find(tree, "McIntegration")) == ["IntgLinks", "IntgJobs"]
+    assert _children(_find(tree, "McAnalytics")) == [
+        "BiSummary",
+        "LifecycleView",
+        "QualityView",
+        "ResourceCostView",
+        "QcCenter",
+    ]
 
     # 脏状态修复：异名同 path 残留被改名归位（path 相同只会留一个 Customers）
     db = SessionLocal()

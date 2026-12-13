@@ -53,6 +53,13 @@ describe('i18n messages wired by namespace', () => {
       'integration.link.status.disabled',
       'integration.job.stubConfirm',
       'project.shipment.status.signed',
+      'modelcenter.bi.title',
+      'modelcenter.cost.recalcConfirm',
+      'modelcenter.lifecycle.gatesBlocked',
+      'modelcenter.quality.kpi.title',
+      'modelcenter.resource.energy.title',
+      'modelcenter.qc.scan.action',
+      'modelcenter.qc.severity.critical',
     ]
     for (const key of samples) {
       expect(resolved(key), `${key} => ${resolved(key)}`).not.toBe(key)
@@ -87,8 +94,8 @@ describe('i18n messages wired by namespace', () => {
     const zh = await loadLocaleMessages('zh-CN')
     const en = await loadLocaleMessages('en-US')
     expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort())
-    // 命名空间来自文件名，32 个域一个不少（新增域时同步这里）
-    expect(Object.keys(zh)).toHaveLength(32)
+    // 命名空间来自文件名，33 个域一个不少（新增域时同步这里）
+    expect(Object.keys(zh)).toHaveLength(33)
     expect(zh.common).toBeTypeOf('object')
     expect(zh.menu).toBeTypeOf('object')
   })

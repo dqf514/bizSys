@@ -1,7 +1,8 @@
-"""模型中心的联动装配与事件开关（0.36.0 数模 + MES；0.37.0 质量 + 资产运维；0.38.0 EHS + 发运）。
+"""模型中心的联动装配与事件开关（0.36.0 数模 + MES；0.37.0 质量 + 资产运维；0.38.0 EHS + 发运；
+0.39.0 平台能力）。
 
-- `modelcenter/wiring.py::install()` **幂等**（状态机 + 29 条订阅只装一次）；
-- 29 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
+- `modelcenter/wiring.py::install()` **幂等**（状态机 + 32 条订阅只装一次）；
+- 32 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
   全部落在 `events.registered_switches()` 白名单里（设置面板能列出、白名单外 key 被拒）；
 - 写库的 5 条联动是 `critical=True`（失败回滚业务事务），纯通知是非 critical；
 - 30 类单据的**边级权限码 + 基础六码**都必须在 `sys_menu` 里登记 —— 漏登记会让前端
@@ -113,9 +114,16 @@ def test_flows_are_registered():
 def test_switch_keys_are_registered_and_whitelisted(client, admin_headers):
     wiring.install()
     keys = wiring.switch_keys()
-    assert len(keys) == 29
-    assert len(set(keys)) == 29
+    assert len(keys) == 32
+    assert len(set(keys)) == 32
     assert all(k.startswith("event.trigger.DocumentStatusChanged.mc.") for k in keys)
+
+    # 0.39.0 补的三条平台能力联动（全部非 critical：纯通知）
+    assert {
+        wiring.switch_of("prj_shipment", "shipped"),
+        wiring.switch_of("ehs_chemical", "disabled"),
+        wiring.switch_of("project", "closed"),
+    } <= set(keys)
 
     registered = events.registered_switches()
     assert set(keys) <= {i["key"] for i in registered}
@@ -169,3 +177,20 @@ def test_flow_permissions_are_registered_in_menu():
         if e.perm and e.perm not in perms
     ]
     assert not edge_missing, edge_missing
+
+    # 0.39.0 平台能力：BI / 看板 / 数据质量 6 个权限点 + 成本重算必须在菜单上登记，
+    # 否则 `modelcenter/router.py` 的 13 个端点一个都授权不出去。
+    platform_missing = [
+        p
+        for p in (
+            "modelcenter:bi:view",
+            "modelcenter:view:lifecycle",
+            "modelcenter:view:quality",
+            "modelcenter:view:resourceCost",
+            "modelcenter:qc:view",
+            "modelcenter:qc:scan",
+            "project:cost:recalc",
+        )
+        if p not in perms
+    ]
+    assert not platform_missing, platform_missing

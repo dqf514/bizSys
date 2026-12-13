@@ -24,6 +24,7 @@ from app.modules.auth.models import User
 from app.modules.contract.models import Contract
 from app.modules.project import schemas as S
 from app.modules.project import service as svc
+from app.modules.project.flows import PROJECT_STATUS_LABELS, TASK_STATUS_LABELS
 from app.modules.project.models import Project, ProjectTask
 from app.modules.task.models import Task
 from app.services.excel import export_xlsx_styled, now_filename
@@ -31,28 +32,14 @@ from app.services.numbering import next_no
 
 router = APIRouter(prefix="/project", tags=["project"], route_class=EnvelopeRoute)
 
-STATUS_CN = {
-    "draft": "立项中",
-    "approving": "立项审批中",
-    "rejected": "立项已驳回",
-    "planning": "策划中",
-    "executing": "执行中",
-    "accepting": "验收中",
-    "closed": "已结项",
-    "cancelled": "已取消",
-}
+STATUS_CN = PROJECT_STATUS_LABELS
 
 # 立项阶段（由审批流程驱动，不允许手工改状态）
 FLOW_STATUSES = {"draft", "approving", "rejected"}
 # 策划之后的项目生命周期状态（可手工推进）
 LIFECYCLE_STATUSES = {"planning", "executing", "accepting", "closed", "cancelled"}
 
-TASK_STATUS_CN = {
-    "pending": "未开始",
-    "doing": "进行中",
-    "done": "已完成",
-    "delayed": "已延期",
-}
+TASK_STATUS_CN = TASK_STATUS_LABELS
 
 EXPORT_COLS = [
     {"key": "projectNo", "label": "项目编号", "width": 18},

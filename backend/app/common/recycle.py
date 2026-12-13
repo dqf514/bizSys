@@ -128,6 +128,10 @@ PURGE_PROTECTED_TABLES: frozenset[str] = frozenset(
         "ehs_destroy_record",
         # 集成执行任务是对外推送的留痕（失败原因本身就是要留的东西），且**没有删除端点**
         "intg_job",
+        # 模型中心 0.39.0：调度扫描发现记录（只追加，没有「已处理」列、更没有删除端点）——
+        # 「什么时候发现过什么风险」本身就是证据，与审计日志同口径
+        # （同时进 maintenance.RETAINED_AUDIT_TABLES，一键清空也不碰）
+        "mc_scan_log",
     }
 )
 

@@ -25,9 +25,9 @@
 | S1 基础层 | `0.34.0` | `nu2b3c4d5e6_mc_master_data` | 统一状态机框架 + 4 张新表 + 15 处扩列 + 种子 + 3 个菜单（**已落地**） |
 | S2 项目核心 | `0.35.0` | `nv2b3c4d5e6_mc_project_core` | 评审 / 进度日志 / 成本归集 / 结项 + 甘特排期 + 审批绑定（**已落地**） |
 | S3 数模 + MES | `0.36.0` | `nw2b3c4d5e6_mc_digitalasset_mes` | 数模资产与版本链、CAM 刀路、扫描比对；油泥 / 工单 / 变更 / 增材 / 涂装 / 齐套 / 外协（**已落地**） |
-| S4 质量 + 资产运维 | `0.37.0` | `nx2b3c4d5e6_mc_quality_asset` | 检验 / 受控文件 / NCR / CAPA / 内审 / KPI；保养 / 校准 / 工装 / 许可 / 平台 / 转台（**本批**） |
-| S5 EHS + 交付 + 集成 + 门户 | `0.38.0` | `ny2b3c4d5e6_mc_ehs_delivery_portal` | 环境 / 烘箱 / 危化品 / 废弃物 / 能耗 / 销毁；发运；集成桩；门户项目视图 |
-| S6 平台能力 | `0.39.0` | `nz2b3c4d5e6_mc_scan_log` | 调度扫描 + BI / 看板 + 数据质量 + 订阅补齐 |
+| S4 质量 + 资产运维 | `0.37.0` | `nx2b3c4d5e6_mc_quality_asset` | 检验 / 受控文件 / NCR / CAPA / 内审 / KPI；保养 / 校准 / 工装 / 许可 / 平台 / 转台（**已落地**） |
+| S5 EHS + 交付 + 集成 + 门户 | `0.38.0` | `ny2b3c4d5e6_mc_ehs_delivery_portal` | 环境 / 烘箱 / 危化品 / 废弃物 / 能耗 / 销毁；发运；集成桩；门户项目视图（**已落地**） |
+| S6 平台能力 | `0.39.0` | `nz2b3c4d5e6_mc_scan_log` | 调度扫描 + BI / 看板 + 数据质量 + 订阅补齐（**已落地，六批收官**） |
 
 ## 2. S1（0.34.0）已落地
 
@@ -407,7 +407,95 @@ S5 表落地后注册第三道 `shipment_signed`（项目下至少一张 `signed
 - 测试：`tests/test_ehs.py` · `tests/test_integration.py` · `tests/test_destroy_flow.py` ·
   `tests/test_portal_scope.py` · `tests/test_wiring_switches.py`（29 个开关键）。
 
-## 7. 后续批次要点（防止走回头路）
+## 7. S6（0.39.0）已落地
+
+### 7.1 落库（迁移 `nz2b3c4d5e6_mc_scan_log`，`down_revision = ny2b3c4d5e6`，**当前 head**）
+
+**只建一张表、不扩列**：`mc_scan_log` —— 每日调度扫描的发现记录。
+
+- 继承 `AppendOnlyModel`（无 `deleted` / `version` / `update_*`），接口层**没有任何改删端点**：
+  「哪天发现过什么逾期」本身就是证据，与 `sys_audit_log` 同口径。
+- **幂等靠唯一键 `(kind, ref_no, due_date)`** —— 同一单据同一到期日扫多少次只留一行；
+  续期 / 改期后 `due_date` 变了 = 一条新发现。
+- **不建外键**：`ref_table` / `ref_no` / `ref_id` 是跨域软引用（源表分属 asset / quality 域），
+  加外键会把「一键清空」与回收站彻底删除的顺序绑死。
+- 登记进 `recycle.PURGE_PROTECTED_TABLES` **与** `maintenance.RETAINED_AUDIT_TABLES`
+  （**不进 `_PURGE_TABLES`**）；它**不发号**（`ref_no` 记的是被扫单据的号），保留行不会让计数器归零撞唯一键。
+- `detail` 用 `Text` 且 `nullable=True`（MySQL 的 TEXT 列不能带 DEFAULT）。
+
+### 7.2 六类扫描与「现算风险」是两套口径
+
+`modelcenter/scan.py`：
+
+| 口径 | 函数 | 回答什么 |
+| --- | --- | --- |
+| 扫描留痕 | `run_scan` | 「今天**新发现**了什么」→ 写 `mc_scan_log` + 发通知 |
+| 当前风险 | `live_counts` | 「**现在**还有多少风险」→ 现算，不落库（BI 与数据质量共用同一套谓词） |
+
+- 六类：`calibration_due` 校准到期 · `license_due` 许可到期 · `loan_overdue` 借出逾期 ·
+  `maint_delayed` 保养延迟 · `capa_overdue` CAPA 逾期 · `doc_due` 文件到期；临期窗口 `WARN_DAYS = 30`。
+- 差别示例：保养工单的 `maint_delayed` 在**留痕**里只算「还没标记 `delayed`」的，
+  而 `live_counts` 把**已经标记**的也算进去（否则标记完风险就消失了）。
+- 扫描顺带把计划日期已过的保养工单标记 `delayed`，并补一条兜底原因
+  （人工 `delay` 边必填理由，扫描不能留空）。
+- 收件人按 `KIND_ROLES` 用 `modelcenter/recipients.py` **按权限码反查**后走 `notify()`。
+
+### 7.3 调度器（`modelcenter/scheduler.py`）
+
+cron 08:00、APScheduler + Redis 日锁，形态照抄 `maintenance/scheduler.py`：
+
+1. **Redis 不可用 → fail-closed 拒绝执行**（日锁是「多副本只跑一份」的唯一保证）；
+   单实例开发态复用既有 `BACKUP_ALLOW_NO_LOCK` 放行，**不另造同义开关**。
+2. **失败释放锁**（TTL 24h，不释放就当天不再重试）。
+3. **失败必须告警**：`logger.critical` + 独立 session 写一条 `sys_audit_log`
+   （扫描事务回滚不影响告警留痕）。
+4. `start()` 吞异常 —— **调度器失败不影响主服务**；`main.py` lifespan 用 `try / finally`
+   「先启后停」（停的时候先停模型中心、再停备份）。
+5. 手动触发 `POST /modelcenter/qc/scan` **不抢日锁**（那是「当天已自动跑过」的语义），
+   但同 `(kind, ref_no, due_date)` 不会写两行。
+
+### 7.4 13 个平台端点（`modelcenter/router.py`，prefix `/modelcenter`）
+
+本 router **没有任何 `/{id}` 路径参数**，所以不存在「`/counts` 被 `/{id}` 吃掉」的顺序坑。
+
+| 端点 | 权限 |
+| --- | --- |
+| `GET /ping` · `GET /flows` | 仅登录 |
+| `GET /bi/summary` · `GET /bi/cost` | `modelcenter:bi:view` |
+| `POST /bi/cost/recalc` | `project:cost:recalc` |
+| `GET /views/project-lifecycle` | `modelcenter:view:lifecycle` |
+| `GET /views/quality` | `modelcenter:view:quality` |
+| `GET /views/resource-cost` | `modelcenter:view:resourceCost` |
+| `GET /qc/summary` · `/qc/orphans` · `/qc/duplicates` · `/qc/scan-log` | `modelcenter:qc:view` |
+| `POST /qc/scan` | `modelcenter:qc:scan` |
+
+- **成本重算只补齐、不覆盖**：补工单完工占位行 / 外协验收行 / 已批准报价基线，
+  **不覆盖人工核过价的金额**；不传 `projectId` = 全部项目；明细上限 200（`truncated`）。
+- **BI 口径不新造**：成本分桶沿用 `project/service.py::cost_summary`（基线 = `source_type='quote'`），
+  归期 / 状态白名单沿用 `finance/metrics.py`；成本**永不与 `fin_settlement` 合并**；
+  口径文案 `caliber` / `caliberEn` **由服务端下发**。
+- **数据质量只读**：**21 条**悬空软引用检查（项目 / 设备台账 / 工单 / 铸铁平台 / 七维分配四类主数据 /
+  人员授权设备）+ **2 条**重复行检查（成本归集同来源多行 —— 刻意只看非人工来源；项目报价同版本多行）。
+  单条检查失败只标 `skipped`、**整个接口不 500**；**不提供任何清洗 / 合并动作**
+  （置空悬空引用可能等于放宽权限）。
+- 项目 / WBS 状态标签收敛为单一来源 `project/flows.py::PROJECT_STATUS_LABELS` / `TASK_STATUS_LABELS`
+  （`project/router.py` 与 `modelcenter/bi.py` 共用）—— 项目状态机不走 `common/transitions.py`，
+  所以**不能**登记进 `status_canon.py::STATE_LABELS`（那里要求「词表里有、状态机里没有」即报错）。
+
+### 7.5 联动（29 → **32**）与前端
+
+- 新增 3 条**全部非 critical**：发运已发运 → 通知 · 危化品停用 → 通知 · 项目结项 → 通知。
+- 前端：`src/api/modelcenter.ts`（13 端点）· `src/api/types.ts` 追加平台能力 DTO ·
+  新命名空间 `modelcenter.json`（32 → **33**）· `menu.json` 各加 6 键 ·
+  5 个页面 `modules/modelcenter/pages/{BiSummary,LifecycleView,QualityView,ResourceCostView,QcCenter}.vue` +
+  6 个组件 `components/{KpiTile,SectionCard,StatusBars,CostBreakdown,OrphanTable,DuplicateGroupTable}.vue`。
+  **状态词 / 风险类型词 / 口径文案一律用服务端下发的** `statusText` / `kindText` / `caliber`，
+  只有 `severity`（服务端无标签）走 i18n —— 前端不复制第二份词表。
+- `plugins/element-plus.ts` / `icons.ts` / `i18n.ts` **本批零改动**（组件与图标均已注册；命名空间按文件名自动加载）。
+- 测试：`tests/test_mc_scan_idempotent.py` · `tests/test_bi_endpoints.py` · `tests/test_purge_coverage.py` ·
+  `tests/test_wiring_switches.py`（32 个开关键）· `tests/test_batch_e_nav.py`。
+
+## 8. 后续批次要点（防止走回头路）
 
 - **不做元数据驱动台账引擎**（塑车云脑那 46 张 `e_*` 动态表）：迁移链与
   `scripts/check_migration_drift.py` 看不见动态表、`tests/conftest.py` 的 `create_all` 建不出运行时表、
@@ -422,7 +510,7 @@ S5 表落地后注册第三道 `shipment_signed`（项目下至少一张 `signed
   「谁有该操作权限」用 `notify_by_perm`（**按权限点反查**，不是「取角色下第一个活跃用户」）。
 - 报价 / 成本 / 费率 / 内部评审永不进门户。
 
-## 8. 已知存量债（本批次不修）
+## 9. 已知存量债（本批次不修）
 
 - `alembic check` 在 0.34.0 之前即为红（存量库与模型的 NOT NULL / 列注释 / 外键 `ondelete` 漂移）；
   本批次**零新增**漂移，静态漂移检查 `scripts/check_migration_drift.py` 全绿。

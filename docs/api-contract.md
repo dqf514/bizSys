@@ -3668,3 +3668,162 @@ GET /portal/mc/shipments?projectId=         发运单（排除 void）
 `tests/test_ehs.py` · `tests/test_integration.py` · `tests/test_destroy_flow.py`（销毁走审批 + 见证人守卫）·
 `tests/test_portal_scope.py`（范围 + 跨客户越权 `96009` + 门户 token 打内部端点 401）·
 `tests/test_wiring_switches.py`（按 `SUBSCRIPTIONS` 断言 29 个开关键）。
+
+## 0.39.0 模型中心平台能力（S6，六批收官）
+
+### 1. 落库（迁移 `nz2b3c4d5e6_mc_scan_log`，**当前 head**，`down_revision = ny2b3c4d5e6_mc_ehs_delivery_portal`，手写）
+
+**只建一张表、不扩列**：`mc_scan_log` —— 每日调度扫描的发现留痕，继承 `AppendOnlyModel`
+（**无** `deleted` / `version` / `update_*` 列；接口层**刻意不提供** PUT / PATCH / DELETE）。
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | BigInteger PK | 主键 |
+| `create_time` | DateTime | 写入时间（`server_default now()`） |
+| `kind` | String(32) | `calibration_due` / `license_due` / `loan_overdue` / `maint_delayed` / `capa_overdue` / `doc_due` |
+| `ref_table` / `ref_no` / `ref_id` | String(64) / String(64) / BigInteger | 跨域软引用（**不建外键** —— 加外键会把「一键清空」与回收站彻底删除的顺序绑死） |
+| `due_date` | Date | 到期 / 计划日期（**幂等键之一**） |
+| `severity` | String(16) | `warn` 临期 / `critical` 已逾期 |
+| `title` / `detail` | String(255) / Text | 发现标题 / 详情（TEXT 列 `nullable=True`，**不给 DEFAULT**） |
+| `scan_date` | Date | 扫描日 |
+
+- 唯一键 `uq_mc_scan_log_key (kind, ref_no, due_date)`；索引 `ix_mc_scan_log_{kind,ref_no,due_date,scan_date}`。
+- 登记口径：`recycle.PURGE_PROTECTED_TABLES` + `maintenance.RETAINED_AUDIT_TABLES`，
+  **不进** `_PURGE_TABLES`（发现留痕是合规证据；它不发号，不会让下次取号撞键），
+  **不进** `DELETED_AS_ID_TABLES`（没有 `deleted` 列）。
+
+### 2. 六类扫描与「现算风险」两套口径（`modelcenter/scan.py`）
+
+| kind | 中文（服务端下发 `kindText`） | 源表 | 判定 | severity |
+| --- | --- | --- | --- | --- |
+| `calibration_due` | 校准到期 | `ast_calibration` | `active` 且 `valid_until ≤ 今天 + 30 天` | 过期 `critical` / 临期 `warn` |
+| `license_due` | 许可到期 | `ast_software_license` | `active` 且 `expire_date ≤ 今天 + 30 天` | 到期 `critical` / 临期 `warn` |
+| `loan_overdue` | 借出逾期 | `ast_prototype_loan` | `borrowed` 且 `due_date < 今天` | 恒 `critical` |
+| `maint_delayed` | 保养延迟 | `ast_maint_order` | `pending` / `in_progress` 且 `plan_date < 今天` | 恒 `critical` |
+| `capa_overdue` | CAPA 逾期 | `qms_capa` | 未 `closed` 且 `due_date < 今天` | 恒 `critical` |
+| `doc_due` | 文件到期 | `qms_controlled_doc` | `approved` 且 `expire_date ≤ 今天 + 30 天` | 到期 `critical` / 临期 `warn` |
+
+`WARN_DAYS = 30`。**两条口径别混**：
+
+- `run_scan` 写留痕（回答「什么时候发现过」）；`live_counts` **现算**当前风险（回答「现在还有没有风险」）。
+  四类两边同一集合，**只有保养工单不同** —— 扫描只查「还没被标记」的，`live_counts` 还把
+  已经标记 `delayed` 的算进去。
+- 校准 / 许可 / 受控文件的有效期状态一律**读时算**（`statusHint`），扫描**不改它们的状态**。
+
+**落库副作用只有两处**（都是扩列时就声明「每日扫描落库」的列）：
+`ast_prototype_loan.overdue`（对全部未软删行重算，改期 / 归还后标记自动清掉）；
+`ast_maint_order.status → delayed`（补兜底 `delay_reason`、发 `DocumentStatusChanged` ——
+所以本模块**不再**为 `maint_delayed` 单独发通知，否则同一发现通知两遍）。
+
+幂等：「先查后插 + 唯一键冲突回滚到 SAVEPOINT」，并发下也不会写两行、更不会让 `IntegrityError` 毒化外层事务。
+通知按岗位（`mc_equipment` / `mc_qc` / `mc_warehouse`，真源 `init_data.py::MC_ROLE_GRANTS`）**一类一条汇总**，不逐条刷屏；
+跳转链接由 `KIND_LINKS` 给出。`run_scan` **不 commit**（调度器 / router 提交）。
+
+### 3. 调度器（`modelcenter/scheduler.py`，五条口径与备份调度一致）
+
+`main.py` lifespan 改为 `try/finally` 启停**两个**调度器（备份 + 模型中心扫描）；`start()` 吞异常，**失败不影响主服务**。
+
+1. cron **08:00** 本地时区，`BackgroundScheduler(daemon=True)`，`JOB_ID = mc_daily_scan`；
+2. Redis 日锁 `mc:scan:daily:{YYYYMMDD}`（TTL 24h）—— **Redis 不可用即拒绝执行（fail-closed）**；
+   单实例开发态复用**同一个** `BACKUP_ALLOW_NO_LOCK` 放行，不另造开关；
+3. **失败释放锁**（否则当天不再重试）；
+4. **失败必须告警**：`logger.critical` + 独立 session 写一条 `sys_audit_log`（`mc_daily_scan_failed`，扫描事务回滚不影响告警留痕）；
+5. 手动触发 `POST /modelcenter/qc/scan` **不抢日锁**（日锁语义是「当天已自动跑过」），靠唯一键保证不写两行。
+
+### 4. 13 个端点（`modelcenter/router.py`，prefix `/modelcenter`）
+
+**本 router 没有任何 `/{id}` 路径参数**，不存在「静态路径被路径参数吃掉」的顺序坑。
+
+| 端点 | 权限 | 出参要点 |
+| --- | --- | --- |
+| `GET /modelcenter/ping` | 仅登录 | 平台自检 |
+| `GET /modelcenter/flows` | 仅登录 | `{items}` 已注册状态机清单（诊断用，不含业务数据） |
+| `GET /modelcenter/bi/summary` | `modelcenter:bi:view` | `{asOf, project, workOrder, quality, asset, delivery, cost, scan}` |
+| `GET /modelcenter/bi/cost?projectId=` | `modelcenter:bi:view` | `{caliber, caliberEn, items, byPeriod, total, costTypes, costSources}` |
+| `POST /modelcenter/bi/cost/recalc` | `project:cost:recalc` | `{projectCount, created, updated, skipped, items, truncated}`，**写审计 `mc_cost_recalc`** |
+| `GET /modelcenter/views/project-lifecycle?projectId=&limit=` | `modelcenter:view:lifecycle` | `{items, total}`，一行一项目 |
+| `GET /modelcenter/views/quality` | `modelcenter:view:quality` | `{asOf, inspection, ncr, capa, audit, doc, kpi}` |
+| `GET /modelcenter/views/resource-cost` | `modelcenter:view:resourceCost` | `{asOf, caliber, caliberEn, cost, byPeriod, topProjects, maint, turntable, energy}` |
+| `GET /modelcenter/qc/summary` | `modelcenter:qc:view` | `{scanLog, live, liveTotal, orphans, duplicates}` |
+| `GET /modelcenter/qc/orphans?code=&limit=` | `modelcenter:qc:view` | `{total, checks, items}`，**只读诊断** |
+| `GET /modelcenter/qc/duplicates?code=&limit=` | `modelcenter:qc:view` | `{total, groups}`，**只读诊断** |
+| `GET /modelcenter/qc/scan-log` | `modelcenter:qc:view` | `{items, total, page, size}`，走 `apply_list_filters` |
+| `POST /modelcenter/qc/scan` | `modelcenter:qc:scan` | `{scanDate, kinds, created, skipped, notified, byKind, items}`，**写审计 `mc_scan_run`** |
+
+口径：
+
+- **成本只有一个算法** —— 逐项目汇总一律调 `project/service.py::cost_summary`
+  （基线 = `source_type='quote'`，实际 = 其余来源）；BI **不另写一套**，成本**永不**与 `fin_settlement` 合并。
+  口径文案由服务端下发（`caliber` / `caliberEn`），**前端不写死**。
+- **重算只补齐、不覆盖**（幂等键 `(project_id, source_type, source_no, cost_type)`）：
+  工单完工行金额 0 是占位、**人工核过价的行不许被改回 0**；外协验收行以单据 `price` 为权威、
+  不一致时**就地更新**；已批准报价基线**只补缺失**。`items` 截断在 200 条（`truncated=true`）。
+  `projectId` 为空 = 全部项目。
+- **状态标签单一来源** —— `project/flows.py` 的 `PROJECT_STATUS_LABELS` / `TASK_STATUS_LABELS`
+  （0.39.0 抽出来给 BI 与项目域共用）、`modelcenter/status_canon.py::label_of`、各域 service 的枚举表；
+  **BI 不新增任何中文枚举值**（状态值永远英文码）。
+- **扫描留痕列表**：`search_cols = [ref_no, title, detail]`、`filter_cols = {kind, severity, ref_table, ref_no}`、
+  `range_cols = {due_date, scan_date, create_time}`、`sort_cols = {id, kind, due_date, scan_date, severity, create_time}`；
+  `ScanLog` 无 `update_time`，**默认排序必须显式给** `("scan_date", "desc")`。
+- **数据质量只读** —— `orphans` / `duplicates` 一律**不清洗、不合并**：把 `hr_authorization.scope_device_id`
+  置空等于把「限某设备」放宽成「不限设备」，那是**放宽权限**。
+  诊断查询**每一条都包 SAVEPOINT**，某张表不存在时只标 `skipped` / `error`，**整个接口不 500**
+  （与产能看板「无台账数据」降级同思路）。`ORPHAN_CHECKS` **21** 条 + `DUPLICATE_CHECKS` **2** 条，
+  表名 / 列名全是代码常量（无用户输入）。
+  成本台账的重复行检查**刻意只看非人工来源**（`source_type <> 'manual'` —— 人工行没有来源单号，同项目同类型多行合法）。
+
+### 5. 事件联动（29 → **32**，`modelcenter/wiring.py`，S6 三条**全部非 critical**）
+
+- `prj_shipment → shipped`：发运时提醒 PM 盯签收（与 0.38.0 的 `signed` 成对）；
+- `ehs_chemical → disabled`：危化品停用通知；
+- `project → closed`：项目结项归档通知 PM（`biz_type="project"` 由 `project/flow_handlers.py` 发布 ——
+  项目状态机**不走** `common/transitions.py`，见 `project/flows.py` 的说明）。
+
+开关键仍统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`；
+通知类联动**一律 `critical=False`**（`publish` 已对非 critical 做 SAVEPOINT 隔离，不要手写 SAVEPOINT）。
+
+### 6. 错误码
+
+**本批次无新错误码**（`app/core/response.py` 与 `frontend/src/api/types.ts` 未改；
+`scripts/check_error_code_mirror.py` exit 0）。
+
+### 7. 菜单与权限
+
+`ModelCenter` → `McAnalytics`（`menu.mcAnalytics`，图标 `DataAnalysis`）→ 5 个叶子：
+
+| 菜单 | path | 权限 |
+| --- | --- | --- |
+| `BiSummary` | `/modelcenter/analytics/bi` | `modelcenter:bi:view` |
+| `LifecycleView` | `/modelcenter/analytics/lifecycle` | `modelcenter:view:lifecycle` |
+| `QualityView` | `/modelcenter/analytics/quality` | `modelcenter:view:quality` |
+| `ResourceCostView` | `/modelcenter/analytics/resource-cost` | `modelcenter:view:resourceCost` |
+| `QcCenter` | `/modelcenter/analytics/qc` | `modelcenter:qc:view` + 按钮 `mc-qc-scan`（`modelcenter:qc:scan`） |
+
+`project:cost:recalc` 挂在项目域 CostLedger 的按钮 `project-cost-recalc`。
+**一个权限码只能挂一个菜单**（`perm_to_id`）—— 成本归集明细与幂等重算因此并入 `BiSummary`
+（`modelcenter:bi:view` 已被该页占用）。`mc_pm` / `mc_qc` 角色补授看板权限。
+**本批已跑 `scripts/migrate_nav_zones.py`**。
+
+### 8. 前端
+
+- API：`src/api/modelcenter.ts`（13 个端点一个函数）· `src/api/types.ts` 追加 0.39.0 DTO 节
+  （`McBiSummary` / `McBiCost` / `McRecalcResult` / `McLifecycleView` / `McQualityView` / `McResourceCostView` /
+  `McQcSummary` / `McOrphans` / `McDuplicates` / `McScanLogRow` / `McScanResult` …）。
+- 页面：`modules/modelcenter/pages/{BiSummary,LifecycleView,QualityView,ResourceCostView,QcCenter}.vue`；
+  组件 `KpiTile` `CostBreakdown` `OrphanTable` `DuplicateGroupTable` `SectionCard` `StatusBars`。
+- **状态 / 风险类型 / 口径文案一律用服务端下发**（`statusText` / `kindText` / `typeText` / `caliber`），
+  只有服务端无标签的 `severity` 走 i18n `modelcenter.qc.severity.*`；成本类型 / 来源 / 能耗范围走字典
+  `mc_cost_type` / `mc_cost_source` / `mc_energy_scope`。
+- 生命周期 / 成本页的项目下拉**从首次未筛选结果派生**，不额外请求项目域（避免要求项目域权限）。
+- i18n：命名空间 `modelcenter.json`（32 → **33**）+ `menu.json` 追加 6 键；`src/i18n.ts` / `src/icons.ts` 未改。
+- `QcCenter` 用 `useListPage` + `SearchBar`（`q` + `filters[kind]`）+ `ListTable` 服务端分页 / 排序，
+  `orphans` / `duplicates` 两个页签**懒加载**。
+
+### 9. 测试
+
+`tests/test_mc_scan_idempotent.py`（六类各写一行、重扫全部跳过；两处落库副作用不二次置标 / 不重发事件；
+留痕只读：列表可检索，改删端点 404/405）· `tests/test_bi_endpoints.py`（13 端点出参形状 + 重算幂等 +
+无 `projectId` 跑全部 + 未登录 401）· `tests/test_purge_coverage.py`（从 SQLAlchemy 元数据**推导**：
+S1–S6 共 42 张新表全覆盖 `_PURGE_TABLES` 或 `RETAINED_AUDIT_TABLES`、唯一键含 `deleted` 的表在
+`DELETED_AS_ID_TABLES`、四张合规表在 `PURGE_PROTECTED_TABLES`、`mc_scan_log` 只进保留集）·
+`tests/test_wiring_switches.py`（按 `SUBSCRIPTIONS` 断言 32 个开关键）。

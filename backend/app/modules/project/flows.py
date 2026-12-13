@@ -24,6 +24,32 @@ from app.modules.project.models import ProjectReviewItem
 #: 报价驳回意见的字段名（`need` 会把它写回 `prj_quote.reject_reason`）
 REJECT_REASON = "reject_reason"
 
+#: 项目生命周期状态标签 —— **单一来源**（0.39.0 起从 `project/router.py` 挪过来）。
+#:
+#: 项目的状态机不走 `common/transitions.py`（立项阶段由审批流程驱动、之后人工推进），
+#: 所以它没有 `flow.code`、不能登记进 `modelcenter/status_canon.py::STATE_LABELS`
+#: （那里要求「词表里有、状态机里没有」即报错）。但标签仍然只能有一份：
+#: `project/router.py::STATUS_CN` 与模型中心 BI（`modelcenter/bi.py`）都从这里取，
+#: **别再在别处抄一份**。
+PROJECT_STATUS_LABELS: dict[str, str] = {
+    "draft": "立项中",
+    "approving": "立项审批中",
+    "rejected": "立项已驳回",
+    "planning": "策划中",
+    "executing": "执行中",
+    "accepting": "验收中",
+    "closed": "已结项",
+    "cancelled": "已取消",
+}
+
+#: 甘特行（WBS）状态标签 —— 同上，单一来源
+TASK_STATUS_LABELS: dict[str, str] = {
+    "pending": "未开始",
+    "doing": "进行中",
+    "done": "已完成",
+    "delayed": "已延期",
+}
+
 
 def open_review_items(db: Session, obj: Any) -> int:
     """本轮评审下**未关闭**的意见条数（评审关闭守卫与结项门禁共用同一口径）。"""

@@ -1,0 +1,275 @@
+{
+  "common": {
+    "asOf": "统计基准日",
+    "noData": "暂无数据",
+    "unitCount": "条",
+    "unitYuan": "元",
+    "unitHour": "小时",
+    "unitPercent": "%",
+    "refresh": "刷新",
+    "loadFailed": "加载失败",
+    "count": "数量"
+  },
+  "bi": {
+    "title": "运营总览",
+    "project": {
+      "title": "项目",
+      "total": "项目总数",
+      "open": "在研项目",
+      "byStatus": "按状态分布"
+    },
+    "workOrder": {
+      "title": "加工工单",
+      "total": "工单总数",
+      "done": "已完工",
+      "doneRate": "完工率",
+      "byStatus": "按状态分布"
+    },
+    "quality": {
+      "title": "质量",
+      "inspections": "检验单",
+      "judged": "已判定",
+      "pass": "合格",
+      "fail": "不合格",
+      "passRate": "合格率",
+      "ncrOpen": "未关闭 NCR",
+      "capaOpen": "未关闭 CAPA",
+      "capaOverdue": "逾期 CAPA",
+      "audits": "内部审核"
+    },
+    "asset": {
+      "title": "资产与风险",
+      "maintOrders": "保养工单",
+      "turntableJobs": "转台作业",
+      "live": "当前风险",
+      "liveTotal": "当前风险合计",
+      "handle": "去处理"
+    },
+    "delivery": {
+      "title": "交付发运",
+      "total": "发运单",
+      "signed": "已签收",
+      "awaitingSign": "待签收",
+      "byStatus": "按状态分布"
+    },
+    "cost": {
+      "title": "成本",
+      "baseline": "报价基线",
+      "actual": "实际发生",
+      "total": "合计",
+      "byType": "按成本类型",
+      "bySource": "按成本来源"
+    },
+    "scan": {
+      "title": "扫描留痕",
+      "lastScanDate": "最近扫描日",
+      "logTotal": "累计发现"
+    }
+  },
+  "cost": {
+    "title": "项目成本归集",
+    "projectNo": "项目编号",
+    "projectName": "项目名称",
+    "status": "项目状态",
+    "byType": "按成本类型",
+    "bySource": "按成本来源",
+    "byPeriod": "按期间",
+    "period": "期间",
+    "amount": "金额",
+    "baseline": "报价基线",
+    "actual": "实际发生",
+    "total": "合计",
+    "recalc": "重算成本归集",
+    "recalcConfirm": "重算会补齐缺失的成本行（工单完工占位行 / 外协验收行 / 已批准报价基线），不会覆盖人工核过价的金额。确定继续？",
+    "recalcDone": "重算完成",
+    "result": "本次重算结果",
+    "projectCount": "涉及项目",
+    "created": "新增",
+    "updated": "更新",
+    "skipped": "跳过",
+    "sourceType": "来源类型",
+    "sourceNo": "来源单号",
+    "costType": "成本类型",
+    "action": "动作",
+    "truncated": "明细过多，仅显示前 200 条",
+    "filterProject": "按项目筛选"
+  },
+  "lifecycle": {
+    "title": "项目全生命周期",
+    "projectNo": "项目编号",
+    "projectName": "项目名称",
+    "status": "状态",
+    "progress": "进度",
+    "startDate": "开始日期",
+    "endDate": "结束日期",
+    "wbs": "WBS 完成",
+    "review": "评审闭环",
+    "reviewRounds": "评审轮次",
+    "reviewOpenRounds": "未关闭轮次",
+    "reviewOpenItems": "未关闭意见",
+    "cost": "成本",
+    "shipment": "发运",
+    "shipmentSigned": "已签收",
+    "closure": "结项",
+    "closureArchivedAt": "归档时间",
+    "gates": "结项门禁",
+    "gatesPassed": "门禁全通过",
+    "gatesBlocked": "有门禁未通过",
+    "filterProject": "按项目筛选",
+    "gateDetail": "门禁明细"
+  },
+  "quality": {
+    "title": "质量体系看板",
+    "inspection": {
+      "title": "检验",
+      "total": "检验单",
+      "judged": "已判定",
+      "pass": "合格",
+      "fail": "不合格",
+      "passRate": "合格率",
+      "byType": "按检验类型",
+      "type": "检验类型"
+    },
+    "ncr": {
+      "title": "不合格品",
+      "total": "NCR 总数",
+      "open": "未关闭",
+      "byStatus": "按状态",
+      "bySeverity": "按严重度",
+      "byDisposition": "按处置方式",
+      "severity": "严重度",
+      "disposition": "处置方式"
+    },
+    "capa": {
+      "title": "纠正预防措施",
+      "total": "CAPA 总数",
+      "open": "未关闭",
+      "overdue": "逾期",
+      "byStatus": "按状态"
+    },
+    "audit": {
+      "title": "内部审核",
+      "total": "内审",
+      "findings": "发现项",
+      "nonconformities": "不合格项",
+      "byStatus": "按状态"
+    },
+    "doc": {
+      "title": "受控文件",
+      "total": "文件总数",
+      "approved": "已批准",
+      "due": "已到期",
+      "byStatus": "按状态"
+    },
+    "kpi": {
+      "title": "质量 KPI",
+      "code": "KPI 编码",
+      "name": "KPI 名称",
+      "period": "期间",
+      "target": "目标",
+      "actual": "实际",
+      "unit": "单位",
+      "owner": "责任人",
+      "status": "状态"
+    }
+  },
+  "resource": {
+    "title": "资源与成本",
+    "cost": "成本汇总",
+    "byType": "按成本类型",
+    "bySource": "按成本来源",
+    "byPeriod": "按期间",
+    "period": "期间",
+    "amount": "金额",
+    "topProjects": "成本 Top 项目",
+    "projectNo": "项目编号",
+    "projectName": "项目名称",
+    "maint": {
+      "title": "设备保养",
+      "orders": "保养工单",
+      "cost": "保养成本",
+      "overdue": "计划逾期"
+    },
+    "turntable": {
+      "title": "转台作业",
+      "jobs": "作业数",
+      "hours": "累计工时"
+    },
+    "energy": {
+      "title": "能耗",
+      "scope": "能耗范围",
+      "unit": "单位",
+      "records": "记录数",
+      "amount": "用量"
+    }
+  },
+  "qc": {
+    "title": "数据质量",
+    "scanLog": {
+      "title": "扫描留痕",
+      "total": "累计发现",
+      "lastScanDate": "最近扫描日",
+      "kind": "类型",
+      "severity": "级别",
+      "refNo": "单号",
+      "refTable": "来源表",
+      "dueDate": "到期日",
+      "scanDate": "扫描日",
+      "findingTitle": "标题",
+      "detail": "明细",
+      "createTime": "发现时间",
+      "searchLabel": "关键词",
+      "searchPlaceholder": "单号 / 标题 / 明细",
+      "readOnlyTip": "扫描留痕只追加：没有任何改删入口。"
+    },
+    "live": {
+      "title": "当前风险",
+      "total": "当前风险合计",
+      "handle": "去处理"
+    },
+    "orphans": {
+      "title": "悬空引用",
+      "total": "悬空引用合计",
+      "check": "检查项",
+      "table": "源表",
+      "column": "源列",
+      "refTable": "目标表",
+      "refColumn": "目标列",
+      "count": "行数",
+      "rowId": "行 id",
+      "rowLabel": "行标识",
+      "refValue": "引用值",
+      "skipped": "已跳过",
+      "error": "错误",
+      "filterCheck": "只看某一条检查",
+      "readOnlyTip": "只读诊断：不做任何清洗 —— 置空悬空引用可能等于放宽权限。"
+    },
+    "duplicates": {
+      "title": "重复行",
+      "total": "重复行合计",
+      "check": "检查项",
+      "table": "表",
+      "columns": "键列",
+      "key": "键值",
+      "count": "行数",
+      "ids": "行 id",
+      "readOnlyTip": "只读诊断：不合并、不删除。"
+    },
+    "scan": {
+      "action": "立即扫描",
+      "confirm": "将按当前日期跑一遍六类扫描（校准到期 / 许可到期 / 借出逾期 / 保养延迟 / CAPA 逾期 / 文件到期）。同一发现不会重复留痕。确定继续？",
+      "done": "扫描完成",
+      "result": "本次扫描结果",
+      "scanDate": "扫描日",
+      "kinds": "扫描类型",
+      "created": "新发现",
+      "skipped": "已存在跳过",
+      "notified": "已通知",
+      "found": "命中"
+    },
+    "severity": {
+      "warn": "临期预警",
+      "critical": "已逾期"
+    }
+  }
+}

@@ -31,3 +31,23 @@ class PingOut(CamelModel):
     status: str = "up"
     flow_count: int = 0
     state_label_count: int = 0
+
+
+class ScanIn(CamelModel):
+    """`POST /modelcenter/qc/scan` 入参（手动触发一次扫描）。
+
+    Attributes:
+        kinds: 只跑其中几类（空 = 全部六类）；不在白名单里的值由 service 忽略。
+    """
+
+    kinds: list[str] = Field(default_factory=list)
+
+
+class RecalcIn(CamelModel):
+    """`POST /modelcenter/bi/cost/recalc` 入参。
+
+    Attributes:
+        project_id: 只重算某个项目（不传 = 全部未软删项目）。
+    """
+
+    project_id: int | None = None

@@ -668,7 +668,7 @@ current: User = Depends(get_current_user)              # 仅登录
   `asset.json` 追加 6 块 + `menu.json` 追加 14 键。
 - 菜单：`ModelCenter → McQuality`（6 叶子）与「生产资源 → `AssetMaint`」（6 叶子），**本批已跑 `migrate_nav_zones.py`**。
 
-**0.38.0 EHS / 交付发运 / 系统集成 / 门户项目进度**（迁移 `ny2b3c4d5e6_mc_ehs_delivery_portal`，`down_revision = nx2b3c4d5e6`，**当前 head**；**只建表、不扩列**）：
+**0.38.0 EHS / 交付发运 / 系统集成 / 门户项目进度**（迁移 `ny2b3c4d5e6_mc_ehs_delivery_portal`，`down_revision = nx2b3c4d5e6`；0.39.0 起 head 为 `nz2b3c4d5e6`；**只建表、不扩列**）：
 
 - 新域 `app/modules/ehs/`（prefix `/ehs`，`ehs_env_record` / `ehs_oven_record` / `ehs_chemical` /
   `ehs_waste_record` / `ehs_energy_record` / `ehs_destroy_record`；文件 `__init__ models service router flows guards flow_handlers`，
@@ -714,10 +714,43 @@ current: User = Depends(get_current_user)              # 仅登录
 - 菜单：`ModelCenter → McEhs`（6 叶子）· `McDelivery → Shipments` · `McIntegration → IntgLinks / IntgJobs`，
   **本批已跑 `migrate_nav_zones.py`**。
 
+**0.39.0 平台能力（第六批收官）**（迁移 `nz2b3c4d5e6_mc_scan_log`，`down_revision = ny2b3c4d5e6`，**当前 head**；**只建一张表、不扩列**）：
+
+- 新表只有 `mc_scan_log`（继承 `AppendOnlyModel`：无 `deleted`/`version`/`update_*` 列，接口层**刻意不提供** PUT/PATCH/DELETE）。
+  唯一键 `(kind, ref_no, due_date)` 是幂等键；登记 `recycle.PURGE_PROTECTED_TABLES` + `maintenance.RETAINED_AUDIT_TABLES`，
+  **不进 `_PURGE_TABLES`、不进 `DELETED_AS_ID_TABLES`**。
+- **六类扫描**（`modelcenter/scan.py`，`WARN_DAYS = 30`）：`calibration_due` / `license_due` / `loan_overdue` /
+  `maint_delayed` / `capa_overdue` / `doc_due`。**「扫描留痕」与「当前风险」是两套口径** ——
+  `run_scan` 写留痕（什么时候发现过），`live_counts` **现算**（现在还有没有风险；四类同集合，
+  **只有保养工单会把已标记 `delayed` 的也算进去**）。校准 / 许可 / 受控文件的有效期一律读时算（`statusHint`），扫描**不改状态**。
+  落库副作用只有两处：`ast_prototype_loan.overdue`（全量重算，改期/归还后自动清）、
+  `ast_maint_order.status → delayed`（补兜底 `delay_reason` + 发 `DocumentStatusChanged`，
+  所以**不再**为 `maint_delayed` 单独发通知）。通知按 `mc_*` 岗位**一类一条汇总**。
+- **调度器**（`modelcenter/scheduler.py`）：cron 08:00、Redis 日锁 `mc:scan:daily:{YYYYMMDD}`（TTL 24h）、
+  **Redis 不可用即 fail-closed**、失败释放锁 + `logger.critical` + 独立 session 写审计 `mc_daily_scan_failed`、
+  复用 `BACKUP_ALLOW_NO_LOCK`（**不另造开关**）、`start()` 吞异常不影响主服务。`main.py` lifespan 改为 `try/finally` 启停两个调度器。
+  手动 `POST /modelcenter/qc/scan` **不抢日锁**。
+- **13 个端点**（`modelcenter/router.py`，prefix `/modelcenter`，**无任何 `/{id}` 路径参数**）：`GET /ping` · `/flows`（仅登录）·
+  `GET /bi/summary` · `/bi/cost`（`modelcenter:bi:view`）· `POST /bi/cost/recalc`（`project:cost:recalc`，空 `projectId` = 全部）·
+  `GET /views/{project-lifecycle,quality,resource-cost}` · `GET /qc/{summary,orphans,duplicates,scan-log}` ·
+  `POST /qc/scan`。**本批无新错误码**。
+- **BI 不新造口径**：成本逐项目一律调 `project/service.py::cost_summary`（基线 `source_type='quote'`），成本**永不**与 `fin_settlement` 合并；
+  口径文案由服务端下发（`caliber` / `caliberEn`），**前端不写死**。**重算只补齐、不覆盖**：
+  工单完工行金额 0 是占位、人工核过价的行不许被改回 0；外协验收行以单据 `price` 为权威、就地更新；报价基线只补缺失。
+  状态标签单一来源 = `project/flows.py::PROJECT_STATUS_LABELS` / `TASK_STATUS_LABELS` + `status_canon.label_of` + 各域枚举表。
+- **数据质量只读**（`modelcenter/qc.py`）：**21** 条 `ORPHAN_CHECKS` + **2** 条 `DUPLICATE_CHECKS`，**不清洗、不合并**
+  （置空 `hr_authorization.scope_device_id` 等于**放宽权限**）；每条诊断都包 SAVEPOINT，表不存在只标 `skipped`/`error`，**接口不 500**。
+  成本台账的重复行检查**刻意只看非人工来源**。
+- **联动 29 → 32**（S6 三条全部**非 critical**）：`prj_shipment → shipped` · `ehs_chemical → disabled` · `project → closed`。
+- 菜单 `ModelCenter → McAnalytics`（`menu.mcAnalytics`，5 叶子 `BiSummary` / `LifecycleView` / `QualityView` /
+  `ResourceCostView` / `QcCenter`）；`project:cost:recalc` 挂在项目域 CostLedger 的按钮 `project-cost-recalc`。
+  **一个权限码只能挂一个菜单** —— 成本归集明细与幂等重算因此并入 `BiSummary`（`modelcenter:bi:view` 已被它占用）。
+  **本批已跑 `migrate_nav_zones.py`**。
+
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `ny2b3c4d5e6_mc_ehs_delivery_portal.py`（0.38.0 模型中心 EHS / 交付 / 集成 / 门户；其前是 `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `nz2b3c4d5e6_mc_scan_log.py`（0.39.0 模型中心平台能力，六批收官；其前是 `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -806,6 +839,14 @@ current: User = Depends(get_current_user)              # 仅登录
 - **任务分组字典只认 `app/services/task_groups.py`**（0.33.0）：`task/extension.py` 重新导出、`project/service.py` import；再抄一份就是「任务列表分组 ≠ 项目甘特分组」的开始。
 - **追溯「报告输出」的 `ref_no` 不是自由文本**（0.33.0）：必须是**本任务下**未软删的报告号（否则 `60025`），报告状态以 `rpt_report` 为准、追溯行只回显（`refStatus`）—— 别把 `task_trace` 当成报告状态的第二份真相源。
 - **`crm_partner_staff.visitor_id` 已不存在**（0.33.0）：出参里的 `visitorId` 一并下线，别再往 `PartnerStaff` 上加回这个列（它从来没有写入方）。
+- **`mc_scan_log` 是只追加的，没有任何改删端点**（0.39.0）：它继承 `AppendOnlyModel`（无 `deleted`/`version`/`update_time`），所以 `apply_list_filters` 的**默认排序必须显式给**（`default_sort=("scan_date","desc")`），且**刻意不进 `_PURGE_TABLES`**（登记 `RETAINED_AUDIT_TABLES` + `recycle.PURGE_PROTECTED_TABLES`）—— 发现留痕是证据。
+  幂等唯一键是 `(kind, ref_no, due_date)`：**`due_date` 变了（续期 / 改期）就是一条新发现**，别按 `(kind, ref_no)` 判重。
+- **「扫描留痕」≠「当前风险」**（0.39.0）：`mc_scan_log` 只回答「什么时候发现过」，没有「已处理」列（那会诱发改写历史）；
+  「现在还有没有风险」一律由 `scan.live_counts` 从源表**现算**。两套谓词共用、**只有保养工单不同**（现算还要算上已标记 `delayed` 的）—— 别把两边数字当成同一个。
+- **数据质量诊断只读、且必须能降级**（0.39.0）：`qc.orphans` / `qc.duplicates` **不清洗、不合并**（置空悬空引用可能等于**放宽权限**）；
+  每条检查都包 SAVEPOINT，某张表不存在只标 `skipped` / `error`，**整个接口不 500** —— 与产能看板「无台账数据」降级同思路，别改成直接抛错。
+- **成本重算只补齐、不覆盖**（0.39.0）：工单完工行金额 0 是占位，**人工核过价的行不许被重算改回 0**；外协验收行以单据 `price` 为权威（不一致就地更新）；报价基线只补缺失。
+  成本汇总只有一个算法 = `project/service.py::cost_summary`，BI **不另写一套**，也**永不**与 `fin_settlement` 合并。
 
 ## 合规基线（B9）
 

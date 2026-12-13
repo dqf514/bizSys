@@ -157,5 +157,11 @@
   "portalMcProjects": "我的项目",
   "portalMcProjectDetail": "项目进度",
   "portalMcMilestones": "项目里程碑",
-  "portalMcShipments": "发运单"
+  "portalMcShipments": "发运单",
+  "mcAnalytics": "平台能力",
+  "biSummary": "运营总览",
+  "lifecycleView": "项目全生命周期",
+  "qualityView": "质量体系看板",
+  "resourceCostView": "资源与成本",
+  "qcCenter": "数据质量"
 }

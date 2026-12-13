@@ -157,5 +157,11 @@
   "portalMcProjects": "My Projects",
   "portalMcProjectDetail": "Project Progress",
   "portalMcMilestones": "Project Milestones",
-  "portalMcShipments": "Shipments"
+  "portalMcShipments": "Shipments",
+  "mcAnalytics": "Platform",
+  "biSummary": "Operations Overview",
+  "lifecycleView": "Project Lifecycle",
+  "qualityView": "Quality System",
+  "resourceCostView": "Resources & Cost",
+  "qcCenter": "Data Quality"
 }

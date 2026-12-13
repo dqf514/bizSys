@@ -28,10 +28,16 @@ _TRACE_ID_RE = re.compile(r"[0-9a-f]{16,32}")
 async def lifespan(app: FastAPI):
     # 启动时可做探活/预热；迁移与种子走 alembic / scripts
     from app.modules.maintenance import scheduler as backup_scheduler
+    from app.modules.modelcenter import scheduler as mc_scheduler
 
     backup_scheduler.start()
-    yield
-    backup_scheduler.shutdown()
+    # 模型中心每日扫描（0.39.0）：独立调度器，失败不影响主服务（start 内部吞异常）
+    mc_scheduler.start()
+    try:
+        yield
+    finally:
+        mc_scheduler.shutdown()
+        backup_scheduler.shutdown()
 
 
 app = FastAPI(

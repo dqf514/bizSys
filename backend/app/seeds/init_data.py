@@ -247,6 +247,8 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                     (None, "project-cost-edit", "", "", "", "project:cost:edit", []),
                     (None, "project-cost-delete", "", "", "", "project:cost:delete", []),
                     (None, "project-cost-export", "", "", "", "project:cost:export", []),
+                    # 0.39.0：模型中心成本看板的「重算」按钮（POST /modelcenter/bi/cost/recalc）
+                    (None, "project-cost-recalc", "", "", "", "project:cost:recalc", []),
                 ],
             ),
             (
@@ -1819,6 +1821,66 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                     ),
                 ],
             ),
+            # —— 模型中心（0.39.0）：平台能力（BI / 看板 / 数据质量）——
+            # 五个叶子全是**只读诊断**（除「立即扫描」与成本「重算」两个动作按钮）；
+            # `project:cost:recalc` 挂在项目域的 CostLedger 菜单上（一个权限码只能挂一个菜单）。
+            (
+                "menu.mcAnalytics",
+                "McAnalytics",
+                "",
+                "",
+                "DataAnalysis",
+                "",
+                [
+                    (
+                        "menu.biSummary",
+                        "BiSummary",
+                        "/modelcenter/analytics/bi",
+                        "modelcenter/BiSummary",
+                        "DataAnalysis",
+                        "modelcenter:bi:view",
+                        [],
+                    ),
+                    (
+                        "menu.lifecycleView",
+                        "LifecycleView",
+                        "/modelcenter/analytics/lifecycle",
+                        "modelcenter/LifecycleView",
+                        "Operation",
+                        "modelcenter:view:lifecycle",
+                        [],
+                    ),
+                    (
+                        "menu.qualityView",
+                        "QualityView",
+                        "/modelcenter/analytics/quality",
+                        "modelcenter/QualityView",
+                        "CircleCheck",
+                        "modelcenter:view:quality",
+                        [],
+                    ),
+                    (
+                        "menu.resourceCostView",
+                        "ResourceCostView",
+                        "/modelcenter/analytics/resource-cost",
+                        "modelcenter/ResourceCostView",
+                        "Coin",
+                        "modelcenter:view:resourceCost",
+                        [],
+                    ),
+                    (
+                        "menu.qcCenter",
+                        "QcCenter",
+                        "/modelcenter/analytics/qc",
+                        "modelcenter/QcCenter",
+                        "Monitor",
+                        "modelcenter:qc:view",
+                        [
+                            (None, "mc-qc-scan", "", "", "", "modelcenter:qc:scan", []),
+                        ],
+                    ),
+                ],
+            ),
         ],
     ),
     # 用户反馈与产品建议 BBS（B13）：隐藏目录，仅承载开发者权限点（见 HIDDEN_MENUS 注释）
@@ -2917,6 +2979,11 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
             "hr:timesheet:list",
             "hr:timesheet:create",
             "hr:timesheet:submit",
+            # 0.39.0：PM 看 BI 总览 / 项目全生命周期 / 资源与成本三个看板
+            # （`project:cost:recalc` 由下面的 `project:` 前缀自动带上）
+            "modelcenter:bi:view",
+            "modelcenter:view:lifecycle",
+            "modelcenter:view:resourceCost",
         ),
         # 模型中心（0.36.0）：PM 统管数模与 MES 全量单据
         ("project:", "digitalasset:", "mes:"),
@@ -2948,7 +3015,16 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
         "mc_qc",
         "模型中心质检员",
         "all",
-        ("workbench:view", "hr:timesheet:list", "hr:timesheet:create", "hr:timesheet:submit"),
+        (
+            "workbench:view",
+            "hr:timesheet:list",
+            "hr:timesheet:create",
+            "hr:timesheet:submit",
+            # 0.39.0：质检员看质量体系看板 + 数据质量中心（含手动触发扫描）
+            "modelcenter:view:quality",
+            "modelcenter:qc:view",
+            "modelcenter:qc:scan",
+        ),
         # 0.36.0：质检员要看扫描比对 / 工单 / 油泥材料 / 涂装 / 外协的检验口径
         # 0.38.0：EHS 记录与销毁留痕（合规证据）也归质检/合规岗
         (

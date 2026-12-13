@@ -5303,3 +5303,342 @@ export interface PortalMcShipment {
   status: string
   statusText: string
 }
+
+/* ---------------- 模型中心平台能力（0.39.0）：BI / 看板 / 数据质量 / 扫描 ---------------- */
+
+/** 状态分布行（英文码 + **服务端下发**的中文标签；前端不写死状态词） */
+export interface McStatusRow {
+  status: string
+  statusText: string
+  count: number
+}
+
+/** 成本汇总（与 `project/service.py::cost_summary` 同一套分桶：基线 = 报价，其余 = 实际） */
+export interface McCostTotals {
+  byType: Record<string, number>
+  bySource: Record<string, number>
+  baseline: number
+  actual: number
+  total: number
+}
+
+/** 当前风险（**现算**口径，与扫描日志无关；`link` 是处理页路径） */
+export interface McLiveRisk {
+  kind: string
+  kindText: string
+  count: number
+  link: string
+}
+
+/** 全站 KPI 总览（`GET /modelcenter/bi/summary`） */
+export interface McBiSummary {
+  asOf: string
+  project: { total: number; open: number; byStatus: McStatusRow[] }
+  workOrder: { total: number; done: number; doneRate: number; byStatus: McStatusRow[] }
+  quality: {
+    inspections: number
+    judged: number
+    pass: number
+    fail: number
+    passRate: number
+    ncrOpen: number
+    capaOpen: number
+    capaOverdue: number
+    audits: number
+  }
+  asset: { maintOrders: number; turntableJobs: number; live: McLiveRisk[]; liveTotal: number }
+  delivery: { total: number; signed: number; awaitingSign: number; byStatus: McStatusRow[] }
+  cost: McCostTotals
+  scan: { lastScanDate: string; logTotal: number }
+}
+
+/** 成本看板里的项目行（逐项目 `cost_summary` + 项目身份） */
+export interface McCostProjectRow extends McCostTotals {
+  projectId: number
+  projectNo: string
+  projectName: string
+  status: string
+  statusText: string
+}
+
+export interface McPeriodAmount {
+  period: string
+  amount: number
+}
+
+/** 项目成本归集看板（`GET /modelcenter/bi/cost`） */
+export interface McBiCost {
+  /** 口径说明 —— **服务端下发，前端不写死** */
+  caliber: string
+  caliberEn: string
+  items: McCostProjectRow[]
+  byPeriod: McPeriodAmount[]
+  total: McCostTotals
+  costTypes: string[]
+  costSources: string[]
+}
+
+/** 重算明细行（`action` = created / updated） */
+export interface McRecalcItem {
+  projectId: number
+  projectNo: string
+  sourceType: string
+  sourceNo: string
+  costType: string
+  amount: number
+  action: string
+}
+
+/** 幂等重算结果（`POST /modelcenter/bi/cost/recalc`） */
+export interface McRecalcResult {
+  projectCount: number
+  created: number
+  updated: number
+  skipped: number
+  items: McRecalcItem[]
+  truncated: boolean
+}
+
+/** 结项门禁（注册表：未注册的门禁不出现在出参里） */
+export interface McGate {
+  code: string
+  label: string
+  passed: boolean
+  detail: string
+}
+
+/** 项目全生命周期行（`GET /modelcenter/views/project-lifecycle`） */
+export interface McLifecycleRow {
+  projectId: number
+  projectNo: string
+  projectName: string
+  status: string
+  statusText: string
+  progress: number
+  startDate: string
+  endDate: string
+  wbs: { total: number; done: number; rate: number }
+  review: { rounds: number; openRounds: number; openItems: number }
+  cost: McCostTotals
+  shipment: { total: number; signed: number }
+  closure: { status: string; statusText: string; archivedAt: string }
+  gates: McGate[]
+  gatesPassed: boolean
+  blockedGates: string[]
+}
+
+export interface McLifecycleView {
+  items: McLifecycleRow[]
+  total: number
+}
+
+export interface McInspectionTypeRow {
+  type: string
+  typeText: string
+  total: number
+  pass: number
+  fail: number
+  passRate: number
+}
+
+export interface McSeverityRow {
+  severity: string
+  severityText: string
+  count: number
+}
+
+export interface McDispositionRow {
+  disposition: string
+  dispositionText: string
+  count: number
+}
+
+export interface McKpiRow {
+  id: number
+  kpiCode: string
+  kpiName: string
+  period: string
+  target: number | null
+  actual: number | null
+  unit: string
+  owner: string
+  status: string
+  statusText: string
+}
+
+/** 质量体系看板（`GET /modelcenter/views/quality`） */
+export interface McQualityView {
+  asOf: string
+  inspection: {
+    total: number
+    judged: number
+    pass: number
+    fail: number
+    passRate: number
+    byType: McInspectionTypeRow[]
+  }
+  ncr: {
+    total: number
+    open: number
+    byStatus: McStatusRow[]
+    bySeverity: McSeverityRow[]
+    byDisposition: McDispositionRow[]
+  }
+  capa: { total: number; open: number; overdue: number; byStatus: McStatusRow[] }
+  audit: { total: number; findings: number; nonconformities: number; byStatus: McStatusRow[] }
+  doc: { total: number; approved: number; due: number; byStatus: McStatusRow[] }
+  kpi: McKpiRow[]
+}
+
+export interface McEnergyRow {
+  scope: string
+  unit: string
+  records: number
+  amount: number
+}
+
+/** 资源与成本看板（`GET /modelcenter/views/resource-cost`） */
+export interface McResourceCostView {
+  asOf: string
+  caliber: string
+  caliberEn: string
+  cost: McCostTotals
+  byPeriod: McPeriodAmount[]
+  topProjects: { projectId: number; projectNo: string; projectName: string; amount: number }[]
+  maint: { orders: number; cost: number; overdue: number }
+  turntable: { jobs: number; hours: number }
+  energy: McEnergyRow[]
+}
+
+/** 扫描发现留痕行（`mc_scan_log`，只追加、无改删端点） */
+export interface McScanLogRow {
+  id: number
+  kind: string
+  kindText: string
+  refTable: string
+  refNo: string
+  refId: number | null
+  dueDate: string
+  severity: string
+  title: string
+  detail: string
+  scanDate: string
+  createTime: string
+}
+
+/** 本次扫描**新写入**的发现 */
+export interface McScanFinding {
+  kind: string
+  kindText: string
+  refTable: string
+  refNo: string
+  refId: number | null
+  dueDate: string
+  severity: string
+  title: string
+  detail: string
+}
+
+/** 一次扫描的结果（`POST /modelcenter/qc/scan`，幂等：同 `(kind, ref_no, due_date)` 不写两行） */
+export interface McScanResult {
+  scanDate: string
+  kinds: string[]
+  created: number
+  skipped: number
+  notified: number
+  byKind: Record<string, { found: number; created: number; skipped: number }>
+  items: McScanFinding[]
+}
+
+/** 一条悬空软引用检查（单条失败只标 `skipped`，整个接口不 500） */
+export interface McOrphanCheck {
+  code: string
+  label: string
+  table: string
+  column: string
+  refTable: string
+  refColumn: string
+  count: number
+  skipped: boolean
+  error: string
+}
+
+export interface McOrphanItem {
+  code: string
+  label: string
+  table: string
+  column: string
+  refTable: string
+  refColumn: string
+  rowId: number
+  rowLabel: string
+  refValue: string
+}
+
+/** 悬空软引用样本（**只读诊断，不清洗**） */
+export interface McOrphans {
+  total: number
+  checks: McOrphanCheck[]
+  items: McOrphanItem[]
+}
+
+export interface McDuplicateGroup {
+  code: string
+  label: string
+  table: string
+  columns: string[]
+  key: Record<string, string>
+  count: number
+  ids: number[]
+}
+
+/** 同键多行分组（**只读诊断，不合并、不删除**） */
+export interface McDuplicates {
+  total: number
+  groups: McDuplicateGroup[]
+}
+
+/** 数据质量总览（`GET /modelcenter/qc/summary`） */
+export interface McQcSummary {
+  scanLog: {
+    total: number
+    byKind: { kind: string; kindText: string; count: number }[]
+    bySeverity: { severity: string; count: number }[]
+    lastScanDate: string
+  }
+  live: McLiveRisk[]
+  liveTotal: number
+  orphans: { total: number; checks: McOrphanCheck[] }
+  duplicates: { total: number }
+}
+
+/** 平台自检（`GET /modelcenter/ping`，仅登录） */
+export interface McPing {
+  status: string
+  flowCount: number
+  stateLabelCount: number
+}
+
+export interface McFlowState {
+  code: string
+  label: string
+}
+
+export interface McFlowEdge {
+  action: string
+  from: string
+  to: string
+  perm: string
+  needFields: string[]
+  label: string
+}
+
+/** 已注册状态机（`GET /modelcenter/flows`，诊断用，不含业务数据） */
+export interface McFlow {
+  code: string
+  label: string
+  model: string
+  field: string
+  states: McFlowState[]
+  edges: McFlowEdge[]
+}

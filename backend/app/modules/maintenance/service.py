@@ -136,6 +136,7 @@ from app.modules.mes.models import (
     Outsourcing,
     WorkOrder,
 )
+from app.modules.modelcenter.models import ScanLog
 from app.modules.oa.models import OaForm, OaInstance, OaRecord, OaRecordSet, OaSerialCounter
 from app.modules.portal.models import PartnerUser
 from app.modules.procurement.models import (
@@ -428,6 +429,11 @@ RETAINED_AUDIT_TABLES = (
     # **注意它发号**（DS 单号）—— 不登记进 _PURGE_TABLES 意味着计数器不会归零，
     # 而 `next_unique_no` 取号会逐号试探跳过已占用号，所以保留行不会让下次取号撞键。
     DestroyRecord,
+    # mc_scan_log —— 模型中心每日扫描发现留痕（校准/许可/借出/保养/CAPA/受控文件到期）。
+    # 只追加、无「已处理」列、无任何改删端点；清空它等于把「哪天发现过什么逾期」抹掉。
+    # **注意它不发号**（ref_no 记的是被扫单据的号，不是自己的号），不进 _PURGE_TABLES
+    # 也不会造成单号计数器归零撞唯一键。
+    ScanLog,
 )
 
 # uploads 下属于业务数据的子目录（branding 等品牌文件保留）

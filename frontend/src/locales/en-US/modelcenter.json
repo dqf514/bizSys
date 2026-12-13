@@ -1,0 +1,275 @@
+{
+  "common": {
+    "asOf": "As of",
+    "noData": "No data",
+    "unitCount": "rows",
+    "unitYuan": "CNY",
+    "unitHour": "h",
+    "unitPercent": "%",
+    "refresh": "Refresh",
+    "loadFailed": "Failed to load",
+    "count": "Count"
+  },
+  "bi": {
+    "title": "Operations Overview",
+    "project": {
+      "title": "Projects",
+      "total": "Total projects",
+      "open": "Open projects",
+      "byStatus": "By status"
+    },
+    "workOrder": {
+      "title": "Work Orders",
+      "total": "Total work orders",
+      "done": "Completed",
+      "doneRate": "Completion rate",
+      "byStatus": "By status"
+    },
+    "quality": {
+      "title": "Quality",
+      "inspections": "Inspections",
+      "judged": "Judged",
+      "pass": "Pass",
+      "fail": "Fail",
+      "passRate": "Pass rate",
+      "ncrOpen": "Open NCR",
+      "capaOpen": "Open CAPA",
+      "capaOverdue": "Overdue CAPA",
+      "audits": "Internal audits"
+    },
+    "asset": {
+      "title": "Assets & Risks",
+      "maintOrders": "Maintenance orders",
+      "turntableJobs": "Turntable jobs",
+      "live": "Current risks",
+      "liveTotal": "Total current risks",
+      "handle": "Handle"
+    },
+    "delivery": {
+      "title": "Delivery",
+      "total": "Shipments",
+      "signed": "Signed",
+      "awaitingSign": "Awaiting signature",
+      "byStatus": "By status"
+    },
+    "cost": {
+      "title": "Cost",
+      "baseline": "Quote baseline",
+      "actual": "Actual",
+      "total": "Total",
+      "byType": "By cost type",
+      "bySource": "By source"
+    },
+    "scan": {
+      "title": "Scan log",
+      "lastScanDate": "Last scan date",
+      "logTotal": "Findings on record"
+    }
+  },
+  "cost": {
+    "title": "Project Cost Ledger",
+    "projectNo": "Project No.",
+    "projectName": "Project name",
+    "status": "Project status",
+    "byType": "By cost type",
+    "bySource": "By source",
+    "byPeriod": "By period",
+    "period": "Period",
+    "amount": "Amount",
+    "baseline": "Quote baseline",
+    "actual": "Actual",
+    "total": "Total",
+    "recalc": "Recalculate cost ledger",
+    "recalcConfirm": "Recalculation fills in missing cost rows (work-order placeholders / accepted outsourcing / approved quote baselines) and never overwrites manually priced amounts. Continue?",
+    "recalcDone": "Recalculation finished",
+    "result": "Recalculation result",
+    "projectCount": "Projects covered",
+    "created": "Created",
+    "updated": "Updated",
+    "skipped": "Skipped",
+    "sourceType": "Source type",
+    "sourceNo": "Source No.",
+    "costType": "Cost type",
+    "action": "Action",
+    "truncated": "Too many rows; only the first 200 are shown",
+    "filterProject": "Filter by project"
+  },
+  "lifecycle": {
+    "title": "Project Lifecycle",
+    "projectNo": "Project No.",
+    "projectName": "Project name",
+    "status": "Status",
+    "progress": "Progress",
+    "startDate": "Start date",
+    "endDate": "End date",
+    "wbs": "WBS completion",
+    "review": "Review closure",
+    "reviewRounds": "Review rounds",
+    "reviewOpenRounds": "Open rounds",
+    "reviewOpenItems": "Open findings",
+    "cost": "Cost",
+    "shipment": "Shipment",
+    "shipmentSigned": "Signed",
+    "closure": "Closure",
+    "closureArchivedAt": "Archived at",
+    "gates": "Closure gates",
+    "gatesPassed": "All gates passed",
+    "gatesBlocked": "Some gates are not passed",
+    "filterProject": "Filter by project",
+    "gateDetail": "Gate detail"
+  },
+  "quality": {
+    "title": "Quality System",
+    "inspection": {
+      "title": "Inspection",
+      "total": "Inspections",
+      "judged": "Judged",
+      "pass": "Pass",
+      "fail": "Fail",
+      "passRate": "Pass rate",
+      "byType": "By inspection type",
+      "type": "Inspection type"
+    },
+    "ncr": {
+      "title": "Nonconformities",
+      "total": "Total NCR",
+      "open": "Open",
+      "byStatus": "By status",
+      "bySeverity": "By severity",
+      "byDisposition": "By disposition",
+      "severity": "Severity",
+      "disposition": "Disposition"
+    },
+    "capa": {
+      "title": "CAPA",
+      "total": "Total CAPA",
+      "open": "Open",
+      "overdue": "Overdue",
+      "byStatus": "By status"
+    },
+    "audit": {
+      "title": "Internal audits",
+      "total": "Audits",
+      "findings": "Findings",
+      "nonconformities": "Nonconformities",
+      "byStatus": "By status"
+    },
+    "doc": {
+      "title": "Controlled documents",
+      "total": "Total documents",
+      "approved": "Approved",
+      "due": "Expired",
+      "byStatus": "By status"
+    },
+    "kpi": {
+      "title": "Quality KPIs",
+      "code": "KPI code",
+      "name": "KPI name",
+      "period": "Period",
+      "target": "Target",
+      "actual": "Actual",
+      "unit": "Unit",
+      "owner": "Owner",
+      "status": "Status"
+    }
+  },
+  "resource": {
+    "title": "Resources & Cost",
+    "cost": "Cost summary",
+    "byType": "By cost type",
+    "bySource": "By source",
+    "byPeriod": "By period",
+    "period": "Period",
+    "amount": "Amount",
+    "topProjects": "Top projects by cost",
+    "projectNo": "Project No.",
+    "projectName": "Project name",
+    "maint": {
+      "title": "Equipment maintenance",
+      "orders": "Maintenance orders",
+      "cost": "Maintenance cost",
+      "overdue": "Past plan date"
+    },
+    "turntable": {
+      "title": "Turntable jobs",
+      "jobs": "Jobs",
+      "hours": "Total hours"
+    },
+    "energy": {
+      "title": "Energy",
+      "scope": "Scope",
+      "unit": "Unit",
+      "records": "Records",
+      "amount": "Amount"
+    }
+  },
+  "qc": {
+    "title": "Data Quality",
+    "scanLog": {
+      "title": "Scan log",
+      "total": "Findings on record",
+      "lastScanDate": "Last scan date",
+      "kind": "Kind",
+      "severity": "Severity",
+      "refNo": "Ref No.",
+      "refTable": "Source table",
+      "dueDate": "Due date",
+      "scanDate": "Scan date",
+      "findingTitle": "Title",
+      "detail": "Detail",
+      "createTime": "Found at",
+      "searchLabel": "Keyword",
+      "searchPlaceholder": "Ref No. / title / detail",
+      "readOnlyTip": "The scan log is append-only: there is no edit or delete entry."
+    },
+    "live": {
+      "title": "Current risks",
+      "total": "Total current risks",
+      "handle": "Handle"
+    },
+    "orphans": {
+      "title": "Dangling references",
+      "total": "Total dangling references",
+      "check": "Check",
+      "table": "Source table",
+      "column": "Source column",
+      "refTable": "Target table",
+      "refColumn": "Target column",
+      "count": "Rows",
+      "rowId": "Row id",
+      "rowLabel": "Row label",
+      "refValue": "Referenced value",
+      "skipped": "Skipped",
+      "error": "Error",
+      "filterCheck": "Show one check only",
+      "readOnlyTip": "Read-only diagnosis: nothing is cleaned up — clearing a dangling reference may widen permissions."
+    },
+    "duplicates": {
+      "title": "Duplicate rows",
+      "total": "Total duplicate rows",
+      "check": "Check",
+      "table": "Table",
+      "columns": "Key columns",
+      "key": "Key value",
+      "count": "Rows",
+      "ids": "Row ids",
+      "readOnlyTip": "Read-only diagnosis: nothing is merged or deleted."
+    },
+    "scan": {
+      "action": "Scan now",
+      "confirm": "All six scans will run for today (calibration due / license due / loan overdue / maintenance delayed / CAPA overdue / document due). The same finding is never logged twice. Continue?",
+      "done": "Scan finished",
+      "result": "Scan result",
+      "scanDate": "Scan date",
+      "kinds": "Kinds",
+      "created": "New findings",
+      "skipped": "Already logged",
+      "notified": "Notified",
+      "found": "Matched"
+    },
+    "severity": {
+      "warn": "Due soon",
+      "critical": "Overdue"
+    }
+  }
+}

@@ -1,4 +1,5 @@
-"""模型中心的**联动装配**（0.36.0 数模 + MES；0.37.0 质量 + 资产运维；0.38.0 EHS + 交付）。
+"""模型中心的**联动装配**（0.36.0 数模 + MES；0.37.0 质量 + 资产运维；0.38.0 EHS + 交付；
+0.39.0 平台能力补齐）。
 
 `install()` 做三件事：
 
@@ -6,7 +7,7 @@
    漏注册不会「悄悄按旧逻辑放行」，而是那些单据的 `…/transition` 端点一律 67004。
    （项目域的状态机由 `approval/wiring.py::install()` 调 `register_project_flows()` 注册，
    0.38.0 的 `prj_shipment` 也在那里。）
-2. **装 29 条 `DocumentStatusChanged` 订阅**（E03 / E06 / E07 / E08 / E09 + 状态通知）。
+2. **装 32 条 `DocumentStatusChanged` 订阅**（E03 / E06 / E07 / E08 / E09 + 状态通知）。
 3. **登记 `shipment` 自动单据构造器**（`project/autodocs.py` 的第一个构造器：
    WBS 行声明 `auto_docs=shipment` 时自动建发运单草稿）。
 
@@ -46,7 +47,7 @@ from app.modules.asset.models import Bom, BomLine, Item
 from app.modules.digitalasset.flows import register_digitalasset_flows
 from app.modules.digitalasset.models import AssetFile, CamToolpath, ScanCheck
 from app.modules.ehs.flows import register_ehs_flows
-from app.modules.ehs.models import DestroyRecord, WasteRecord
+from app.modules.ehs.models import Chemical, DestroyRecord, WasteRecord
 from app.modules.mes import service as mes_svc
 from app.modules.mes.flows import register_mes_flows
 from app.modules.mes.models import (
@@ -98,6 +99,8 @@ LINK_PLATES = "/asset-maint/plate-logs"
 LINK_SHIPMENTS = "/modelcenter/shipments"
 LINK_WASTE = "/modelcenter/waste-records"
 LINK_DESTROY = "/modelcenter/destroy-records"
+LINK_CHEMICALS = "/modelcenter/chemicals"
+LINK_PROJECTS = "/projects"
 
 #: 刀路下发后要打首件待判定的工单状态
 FIRST_PIECE_TARGET_STATUSES = ("pending", "in_progress")
@@ -143,6 +146,29 @@ def _project(db: Session, project_no: str) -> Project | None:
     return db.scalar(select(Project).where(Project.project_no == project_no, Project.deleted == 0))
 
 
+def find_cost(
+    db: Session,
+    *,
+    project_id: int,
+    source_type: str,
+    source_no: str,
+    cost_type: str,
+) -> ProjectCostLedger | None:
+    """按幂等键 `(project_id, source_type, source_no, cost_type)` 找成本归集行（未软删）。
+
+    `prj_cost_ledger` **没有唯一索引**，幂等键只存在于代码里 —— 查 / 写都必须走这一个口径。
+    """
+    return db.scalar(
+        select(ProjectCostLedger).where(
+            ProjectCostLedger.project_id == project_id,
+            ProjectCostLedger.source_type == source_type,
+            ProjectCostLedger.source_no == source_no,
+            ProjectCostLedger.cost_type == cost_type,
+            ProjectCostLedger.deleted == 0,
+        )
+    )
+
+
 def _write_cost(
     db: Session,
     *,
@@ -152,27 +178,36 @@ def _write_cost(
     cost_type: str,
     amount: float,
     note: str,
+    update: bool = False,
 ) -> ProjectCostLedger | None:
     """幂等写一条成本归集行。
 
     `prj_cost_ledger` **没有唯一索引**，幂等靠「先查后插」——
     与 `project/service.py::write_quote_baseline` 同一口径，不要另造一套。
     找不到项目就静默跳过（外协 / 工单允许不挂项目），不因此回滚业务。
+
+    `update=True`（0.39.0 重算用）：已存在但金额与当前口径不一致时**就地改金额**并返回该行；
+    默认 `False` —— 事件联动只补缺失，**绝不能覆盖人工核过价的金额**。
     """
     project = _project(db, project_no)
     if project is None:
         return None
-    dup = db.scalar(
-        select(ProjectCostLedger.id).where(
-            ProjectCostLedger.project_id == project.id,
-            ProjectCostLedger.source_type == source_type,
-            ProjectCostLedger.source_no == source_no,
-            ProjectCostLedger.cost_type == cost_type,
-            ProjectCostLedger.deleted == 0,
-        )
+    dup = find_cost(
+        db,
+        project_id=project.id,
+        source_type=source_type,
+        source_no=source_no,
+        cost_type=cost_type,
     )
-    if dup:
-        return None
+    if dup is not None:
+        if not update:
+            return None
+        if round(float(dup.amount or 0), 2) == round(float(amount or 0), 2):
+            return None
+        dup.amount = amount
+        dup.version = (dup.version or 0) + 1
+        db.flush()
+        return dup
     row = ProjectCostLedger(
         project_id=project.id,
         project_no=project.project_no,
@@ -186,6 +221,11 @@ def _write_cost(
     db.add(row)
     db.flush()
     return row
+
+
+def write_cost(db: Session, **kwargs: Any) -> ProjectCostLedger | None:
+    """`_write_cost` 的公开入口（`modelcenter/bi.py::recalc_cost` 用），口径完全一致。"""
+    return _write_cost(db, **kwargs)
 
 
 # ---------------- 检验草稿构造器（由质量域登记，0.37.0 起 `qms_inspection` 已落表） ----------------
@@ -818,6 +858,66 @@ def _on_destroy_executed(event: DocumentStatusChanged) -> None:
     )
 
 
+# ---------------- 平台能力（0.39.0） ----------------
+
+
+def _on_shipment_shipped(event: DocumentStatusChanged) -> None:
+    """发运单已发运 → 通知项目经理跟进客户签收。
+
+    与 `_on_shipment_signed` 成对：发运时提醒 PM 盯签收，签收后再提醒可以结项。
+    非 critical —— 通知失败不该把「货已经发出去了」这个动作回滚掉。
+    """
+    if event.biz_type != "prj_shipment" or event.to_status != "shipped" or event.db is None:
+        return
+    row = _load(event.db, ProjectShipment, event)
+    if row is None:
+        return
+    content = f"项目 {row.project_no} 的发运单已于 {row.ship_date or '未填日期'} 发出"
+    content += f"（承运商 {row.carrier}，运单号 {row.tracking_no or '未填'}），请跟进客户签收。"
+    _notify(event.db, ROLE_PM, event, f"发运单 {row.shipment_no} 已发运", content, LINK_SHIPMENTS)
+
+
+def _on_chemical_disabled(event: DocumentStatusChanged) -> None:
+    """危化品停用 → 通知仓库岗隔离存放位置并停止发料。
+
+    危化品台账是合规留痕：停用后仍在原位置与账上就是隐患，所以必须通知到仓管。
+    """
+    if event.biz_type != "ehs_chemical" or event.to_status != "disabled" or event.db is None:
+        return
+    row = _load(event.db, Chemical, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_WAREHOUSE,
+        event,
+        f"危化品 {row.chemical_code} 已停用",
+        f"「{row.name or '未填名称'}」已停用，请隔离存放位置「{row.storage_location or '未填'}」并停止发料。",
+        LINK_CHEMICALS,
+    )
+
+
+def _on_project_closed(event: DocumentStatusChanged) -> None:
+    """项目结项归档 → 通知项目经理（`biz_type="project"` 由 `project/flow_handlers.py` 发布）。
+
+    项目的状态机不走 `common/transitions.py`（见 `project/flows.py` 的说明），所以这条订阅
+    认的是 `flow_handlers.on_closure_approved` 手工 publish 的事件，不是 `apply_transition`。
+    """
+    if event.biz_type != "project" or event.to_status != "closed" or event.db is None:
+        return
+    row = _load(event.db, Project, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_PM,
+        event,
+        f"项目 {row.project_no} 已结项",
+        f"「{row.name}」已结项归档，请确认成本归集与交付资料已归档。",
+        LINK_PROJECTS,
+    )
+
+
 # ---------------- 订阅清单（唯一来源） ----------------
 
 #: `(处理器, biz_type, to_status, critical)` —— `test_wiring_switches` 按这张表断言开关键
@@ -854,6 +954,10 @@ SUBSCRIPTIONS: tuple[tuple[Callable[[DocumentStatusChanged], None], str, str, bo
     (_on_shipment_signed, "prj_shipment", "signed", False),
     (_on_waste_disposed, "ehs_waste_record", "disposed", False),
     (_on_destroy_executed, "ehs_destroy_record", "destroyed", False),
+    # 0.39.0 平台能力（全部非 critical：纯通知）
+    (_on_shipment_shipped, "prj_shipment", "shipped", False),
+    (_on_chemical_disabled, "ehs_chemical", "disabled", False),
+    (_on_project_closed, "project", "closed", False),
 )
 
 _installed = False
