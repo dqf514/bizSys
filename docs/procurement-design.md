@@ -179,7 +179,8 @@ CRM 变更：`GET /crm/customers` 过滤白名单 +`partner_type`；`GET /crm/cu
 
 - 账号体系独立：`partner_user` 表（username/password_hash/company_name/contact/phone/email/
   status pending→enabled|rejected|disabled/customer_id 绑定往来单位/review_*），注册即待审核，
-  内部在 /procurement/partners 审核（通过时可绑定供应商往来单位）。
+  内部在 /procurement/partners/{pid}/review 审核（通过时可绑定供应商往来单位）；
+  账号列表统一走 GET /crm/accounts（accountType=customer|supplier|all）。
 - 认证隔离：门户 JWT `typ=portal_access` + `aud=portal`（12h，无刷新）。内部 `decode_token` 不指定
   audience，PyJWT 对带 aud 的门户 token 抛 InvalidAudience → 401；门户 `decode_portal_token` 强制
   audience="portal"，内部 token 无 aud → 401。双向互拒，任一泄露不可串用。

@@ -80,7 +80,11 @@ export function listPartnerContacts(customerId: number) {
 }
 
 export function createPartnerContact(customerId: number, data: Partial<PartnerContact>) {
-  return request<PartnerContact>({ url: `/crm/customers/${customerId}/contacts`, method: 'post', data })
+  return request<PartnerContact>({
+    url: `/crm/customers/${customerId}/contacts`,
+    method: 'post',
+    data,
+  })
 }
 
 export function updatePartnerContact(id: number, data: Partial<PartnerContact>) {
@@ -101,7 +105,12 @@ export function listPartnerAttachments(customerId: number, category = '') {
   })
 }
 
-export function uploadPartnerAttachment(customerId: number, file: File, category: string, remark = '') {
+export function uploadPartnerAttachment(
+  customerId: number,
+  file: File,
+  category: string,
+  remark = '',
+) {
   const form = new FormData()
   form.append('file', file)
   form.append('category', category)
@@ -124,20 +133,27 @@ export function deletePartnerAttachment(id: number) {
 /* ---------- 供应商采购清单 ---------- */
 
 export function customerProcurement(customerId: number) {
-  return request<PartnerProcurement>({ url: `/crm/customers/${customerId}/procurement`, method: 'get' })
+  return request<PartnerProcurement>({
+    url: `/crm/customers/${customerId}/procurement`,
+    method: 'get',
+  })
 }
 
-/* ---------- 门户合作方账号（后端端点保留在 /procurement/partners，入口并入往来单位） ---------- */
+/* ---------- 门户账号（列表统一走 /crm/accounts；供应商账号的写操作仍在 /procurement/partners） ---------- */
 
 /**
- * `partner_user` 同时装供应商投标账号与客户自助账号，**服务端默认只返回 `supplier`**。
- * 往来单位详情抽屉的「门户账号」页签要跨类型看绑定账号，必须显式传 `'all'`。
+ * `partner_user` 同时装供应商投标账号与客户自助账号，**列表端点唯一**：`GET /crm/accounts`，
+ * 服务端默认只返回 `customer`。供应商账号视图必须显式传 `'supplier'`，
+ * 往来单位详情抽屉的「门户账号」页签要跨类型看绑定账号，传 `'all'`。
  */
 export type PartnerAccountType = 'supplier' | 'customer' | 'all'
 
-export function listPartnerAccounts(params: ListQuery, accountType: PartnerAccountType = 'supplier') {
+export function listPartnerAccounts(
+  params: ListQuery,
+  accountType: PartnerAccountType = 'supplier',
+) {
   return request<PageResult<PartnerAccount>>({
-    url: '/procurement/partners',
+    url: '/crm/accounts',
     method: 'get',
     params: toQuery({ ...(params as Record<string, unknown>), accountType }),
   })
@@ -145,7 +161,7 @@ export function listPartnerAccounts(params: ListQuery, accountType: PartnerAccou
 
 export function partnerAccountCounts(accountType: PartnerAccountType = 'supplier') {
   return request<Record<string, number>>({
-    url: '/procurement/partners/counts',
+    url: '/crm/accounts/counts',
     method: 'get',
     params: { accountType },
   })
@@ -155,7 +171,11 @@ export function reviewPartnerAccount(
   id: number,
   data: { approve: boolean; comment?: string; customerId?: number | null },
 ) {
-  return request<PartnerAccount>({ url: `/procurement/partners/${id}/review`, method: 'post', data })
+  return request<PartnerAccount>({
+    url: `/procurement/partners/${id}/review`,
+    method: 'post',
+    data,
+  })
 }
 
 export interface PartnerAccountPayload {
@@ -169,7 +189,9 @@ export interface PartnerAccountPayload {
   customerId?: number | null
 }
 
-export function createPartnerAccount(data: PartnerAccountPayload & { username: string; password: string }) {
+export function createPartnerAccount(
+  data: PartnerAccountPayload & { username: string; password: string },
+) {
   return request<PartnerAccount>({ url: '/procurement/partners', method: 'post', data })
 }
 

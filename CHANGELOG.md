@@ -8,6 +8,23 @@
 
 ---
 
+## [0.25.0] - 2026-12-13
+
+> 收敛批次第 2 步（下）：门户账号双入口合并为单页单端点。
+
+### Changed
+
+- **门户账号只剩一个列表端点**：`partner_user` 一张表装客户自助账号与供应商投标账号，此前 `GET /crm/accounts` 与 `GET /procurement/partners` 是两个列表入口。现在统一为 `GET /crm/accounts`（`accountType`=`customer`（默认）/ `supplier` / `all`，权限 `crm:account:list` 或 `procurement:partner:list` 任一；出参补 `customerName`），供应商账号的审核 / 新建 / 编辑 / 重置密码 / 删除仍走 `/procurement/partners`。
+- **前端入口合并为「门户账号」页**：`/crm/accounts` 顶部用视图切换承载「客户自助账号 / 供应商账号」（后者复用 `PartnerAccountPanel`），往来单位列表页不再挂「合作方账号」视图；往来单位详情抽屉「门户账号」页签改走统一端点（`accountType=all`），`crm:account:list` 或 `procurement:partner:list` 任一即可见；旧深链 `/procurement/partners` → `/crm/accounts?type=supplier`。
+
+### Removed
+
+- `GET /procurement/partners` 与 `GET /procurement/partners/counts`（同一张表的第二个列表入口）。
+- 「合作方账号」菜单 `PartnerAccounts`（componentKey `procurement/PartnerAccountList` 根本没有对应 `.vue`）及其 `pa-*` 按钮 —— 登记进 `init_data.py::REMOVED_MENUS`，`procurement:partner:*` 权限码改挂到「门户账号」菜单 `CustomerAccounts` 的按钮子项（`pa2-*`）。
+- 往来单位列表页的「合作方账号」视图与词条 `crm.customer.viewUnits` / `crm.customer.viewAccounts`、`menu.partnerAccount`。
+
+---
+
 ## [0.24.0] - 2026-12-13
 
 > 收敛批次第 2 步（上）：OA 统计双入口、OA「与我相关」双入口合并。

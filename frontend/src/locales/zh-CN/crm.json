@@ -42,8 +42,7 @@
     "partnerTypeBoth": "客户+供应商",
     "supplyCategory": "供应分类",
     "supplierRating": "供应商评级",
-    "viewUnits": "往来单位",
-    "viewAccounts": "合作方账号"
+    "viewUnits": "往来单位"
   },
   "detail": {
     "basicInfo": "基本信息",
@@ -176,7 +175,9 @@
     "comment": "审核意见"
   },
   "customerAccount": {
-    "title": "客户自助账号",
+    "title": "门户账号",
+    "viewCustomer": "客户自助账号",
+    "viewSupplier": "供应商账号",
     "searchName": "账号 / 公司 / 联系人",
     "placeholderName": "输入账号、公司名称或联系人",
     "username": "账号",

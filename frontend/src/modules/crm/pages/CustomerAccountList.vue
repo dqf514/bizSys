@@ -1,6 +1,11 @@
 <script setup lang="ts">
-/** 客户自助账号管理（B2）：门户注册的客户账号审核（绑定往来单位 / 客户经理 / 权限范围）与启停。 */
+/**
+ * 门户账号管理（B2）：`partner_user` 一张表两类账号 —— 客户自助账号（本页）与供应商投标账号
+ * （`PartnerAccountPanel`）。列表端点唯一（`GET /crm/accounts?accountType=…`），页面内切视图；
+ * 深链 `/crm/accounts?type=supplier`（原 `/procurement/partners` 重定向）。
+ */
 import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import ListPage from '@/components/list/ListPage.vue'
@@ -10,13 +15,61 @@ import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import CustomerSelect from '@/components/form/CustomerSelect.vue'
+import PartnerAccountPanel from '../components/PartnerAccountPanel.vue'
 import { useListPage } from '@/composables/useListPage'
-import { customerAccountCounts, listCustomerAccounts, reviewCustomerAccount, toggleCustomerAccount } from '@/api/crm'
+import { useAuthStore } from '@/stores/auth'
+import {
+  customerAccountCounts,
+  listCustomerAccounts,
+  partnerAccountCounts,
+  reviewCustomerAccount,
+  toggleCustomerAccount,
+} from '@/api/crm'
 import type { CustomerAccount } from '@/api/types'
 
 defineOptions({ name: 'CustomerAccountList' })
 
 const { t } = useI18n()
+const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+
+/* ---------- 页面级视图：客户自助账号 / 供应商投标账号 ---------- */
+const canViewSupplier = computed(() => auth.hasPerm('procurement:partner:list'))
+const view = ref<'customer' | 'supplier'>(
+  route.query.type === 'supplier' && canViewSupplier.value ? 'supplier' : 'customer',
+)
+const customerTotal = ref(0)
+const supplierTotal = ref(0)
+
+const viewTabs = computed<StatusTabItem[]>(() => {
+  const tabs: StatusTabItem[] = [
+    { value: 'customer', labelKey: 'crm.customerAccount.viewCustomer', count: customerTotal.value },
+  ]
+  if (canViewSupplier.value) {
+    tabs.push({
+      value: 'supplier',
+      labelKey: 'crm.customerAccount.viewSupplier',
+      count: supplierTotal.value,
+    })
+  }
+  return tabs
+})
+
+function switchView(v: string) {
+  view.value = v as 'customer' | 'supplier'
+  router.replace({ query: { ...route.query, type: v === 'supplier' ? 'supplier' : undefined } })
+}
+
+async function loadSupplierCount() {
+  if (!canViewSupplier.value) return
+  try {
+    const data = await partnerAccountCounts('supplier')
+    supplierTotal.value = Number(data?.all ?? 0)
+  } catch {
+    /* 徽标可选 */
+  }
+}
 
 const searchModel = ref<Record<string, any>>({ q: '' })
 const searchFields: SearchField[] = [
@@ -41,9 +94,13 @@ const counts = ref<Record<string, number>>({})
 async function loadCounts() {
   // 「全部」以后端下发的 `all` 为准（见 useListPage::loadCounts）
   counts.value = await list.loadCounts(customerAccountCounts, statusTabs.value)
+  customerTotal.value = Number(counts.value.all ?? 0)
 }
 
-onMounted(() => void loadCounts())
+onMounted(() => {
+  void loadCounts()
+  void loadSupplierCount()
+})
 
 const list = useListPage<CustomerAccount>({
   fetch: async (params) => {
@@ -56,9 +113,25 @@ const list = useListPage<CustomerAccount>({
   },
 })
 
+function onReset() {
+  searchModel.value = { q: '' }
+  list.reset()
+}
+
 const columns: ListColumn[] = [
-  { prop: 'username', labelKey: 'crm.customerAccount.username', width: 150, fixed: 'left', sortable: 'username' },
-  { prop: 'companyName', labelKey: 'crm.customerAccount.companyName', minWidth: 180, sortable: 'company_name' },
+  {
+    prop: 'username',
+    labelKey: 'crm.customerAccount.username',
+    width: 150,
+    fixed: 'left',
+    sortable: 'username',
+  },
+  {
+    prop: 'companyName',
+    labelKey: 'crm.customerAccount.companyName',
+    minWidth: 180,
+    sortable: 'company_name',
+  },
   { prop: 'contactName', labelKey: 'crm.customerAccount.contactName', width: 110 },
   { prop: 'phone', labelKey: 'crm.customerAccount.phone', width: 140 },
   { prop: 'customerId', labelKey: 'crm.customerAccount.customerId', width: 110, align: 'center' },
@@ -66,8 +139,18 @@ const columns: ListColumn[] = [
   { prop: 'permScope', labelKey: 'crm.customerAccount.permScope', width: 160 },
   { prop: 'staffLimit', labelKey: 'crm.customerAccount.staffLimit', width: 110, align: 'center' },
   { prop: 'status', labelKey: 'crm.customerAccount.status', width: 110, sortable: 'status' },
-  { prop: 'lastLoginAt', labelKey: 'crm.customerAccount.lastLoginAt', width: 160, sortable: 'last_login_at' },
-  { prop: 'createTime', labelKey: 'crm.customerAccount.createTime', width: 160, sortable: 'create_time' },
+  {
+    prop: 'lastLoginAt',
+    labelKey: 'crm.customerAccount.lastLoginAt',
+    width: 160,
+    sortable: 'last_login_at',
+  },
+  {
+    prop: 'createTime',
+    labelKey: 'crm.customerAccount.createTime',
+    width: 160,
+    sortable: 'create_time',
+  },
 ]
 
 function rowActions(row: CustomerAccount): ActionItem[] {
@@ -78,7 +161,13 @@ function rowActions(row: CustomerAccount): ActionItem[] {
     acts.push({ key: 'reject', tip: 'crm.customerAccount.reject', perm: 'crm:account:review' })
   }
   if (s === 'enabled') {
-    acts.push({ key: 'disable', tip: 'crm.customerAccount.disable', icon: 'Close', danger: true, perm: 'crm:account:edit' })
+    acts.push({
+      key: 'disable',
+      tip: 'crm.customerAccount.disable',
+      icon: 'Close',
+      danger: true,
+      perm: 'crm:account:edit',
+    })
   }
   if (s === 'disabled') {
     acts.push({ key: 'enable', tip: 'crm.customerAccount.enable', perm: 'crm:account:edit' })
@@ -164,92 +253,120 @@ function onRowAction(key: string, row: CustomerAccount) {
 </script>
 
 <template>
-  <ListPage :title="t('crm.customerAccount.title')" :loading="list.loading.value">
-    <template #searchBar>
-      <SearchBar
-        v-model="searchModel"
-        :fields="searchFields"
-        @search="list.search()"
-        @reset="searchModel = { q: '' }; list.reset()"
-      />
-    </template>
+  <div class="portal-account-page">
+    <div class="view-tabs-row">
+      <StatusTabs :tabs="viewTabs" :model-value="view" @update:model-value="switchView" />
+    </div>
 
-    <template #statusTabs>
-      <StatusTabs
-        :tabs="statusTabs"
-        :model-value="String(list.query.status)"
-        @update:model-value="list.setStatus($event)"
-      />
-    </template>
+    <ListPage
+      v-if="view === 'customer'"
+      class="page-body"
+      :title="t('crm.customerAccount.title')"
+      :loading="list.loading.value"
+    >
+      <template #searchBar>
+        <SearchBar
+          v-model="searchModel"
+          :fields="searchFields"
+          @search="list.search()"
+          @reset="onReset"
+        />
+      </template>
 
-    <template #table>
-      <ListTable
-        :columns="columns"
-        :data="list.items.value"
-        :loading="list.loading.value"
-        :total="list.total.value"
-        :page="Number(list.query.page)"
-        :size="Number(list.query.size)"
-        row-key="id"
-        @update:page="list.setPage"
-        @update:size="list.setSize"
-        @sort-change="list.onSortChange"
-      >
-        <template #permScope="{ row }">
-          <el-tag
-            v-for="s in (row.permScopeList || [])"
-            :key="s"
-            size="small"
-            effect="light"
-            round
-            class="scope-tag"
-          >
-            {{ scopeOptions.find((o) => o.value === s)?.label || s }}
-          </el-tag>
-          <span v-if="!(row.permScopeList || []).length">-</span>
-        </template>
-        <template #status="{ row }">
-          <StatusTag :status="String(row.status)" i18n-prefix="crm.customerAccount.status" />
-        </template>
-        <template #customerId="{ row }">
-          <span v-if="row.customerId">#{{ row.customerId }}</span>
-          <span v-else>-</span>
-        </template>
-        <template #extraColumns>
-          <el-table-column
-            :label="t('common.action.operate')"
-            width="130"
-            fixed="right"
-            align="center"
-            header-align="center"
-          >
-            <template #default="{ row }">
-              <ActionBar
-                :actions="rowActions(row)"
-                @select="(k) => onRowAction(k, row)"
-              />
-            </template>
-          </el-table-column>
-        </template>
-      </ListTable>
-    </template>
-  </ListPage>
+      <template #statusTabs>
+        <StatusTabs
+          :tabs="statusTabs"
+          :model-value="String(list.query.status)"
+          @update:model-value="list.setStatus($event)"
+        />
+      </template>
 
-  <el-dialog v-model="reviewVisible" :width="'var(--bs-layout-dialog-sm)'" :title="t('crm.customerAccount.reviewTitle')">
+      <template #table>
+        <ListTable
+          :columns="columns"
+          :data="list.items.value"
+          :loading="list.loading.value"
+          :total="list.total.value"
+          :page="Number(list.query.page)"
+          :size="Number(list.query.size)"
+          row-key="id"
+          @update:page="list.setPage"
+          @update:size="list.setSize"
+          @sort-change="list.onSortChange"
+        >
+          <template #permScope="{ row }">
+            <el-tag
+              v-for="s in row.permScopeList || []"
+              :key="s"
+              size="small"
+              effect="light"
+              round
+              class="scope-tag"
+            >
+              {{ scopeOptions.find((o) => o.value === s)?.label || s }}
+            </el-tag>
+            <span v-if="!(row.permScopeList || []).length">-</span>
+          </template>
+          <template #status="{ row }">
+            <StatusTag :status="String(row.status)" i18n-prefix="crm.customerAccount.status" />
+          </template>
+          <template #customerId="{ row }">
+            <span v-if="row.customerId">#{{ row.customerId }}</span>
+            <span v-else>-</span>
+          </template>
+          <template #extraColumns>
+            <el-table-column
+              :label="t('common.action.operate')"
+              width="130"
+              fixed="right"
+              align="center"
+              header-align="center"
+            >
+              <template #default="{ row }">
+                <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
+              </template>
+            </el-table-column>
+          </template>
+        </ListTable>
+      </template>
+    </ListPage>
+
+    <PartnerAccountPanel v-else class="page-body account-body" @changed="loadSupplierCount" />
+  </div>
+
+  <el-dialog
+    v-model="reviewVisible"
+    :width="'var(--bs-layout-dialog-sm)'"
+    :title="t('crm.customerAccount.reviewTitle')"
+  >
     <el-form label-position="top">
       <el-form-item :label="t('crm.customerAccount.comment')">
-        <el-input v-model="reviewForm.comment" type="textarea" :rows="2" :maxlength="500" show-word-limit />
+        <el-input
+          v-model="reviewForm.comment"
+          type="textarea"
+          :rows="2"
+          :maxlength="500"
+          show-word-limit
+        />
       </el-form-item>
       <template v-if="reviewForm.action === 'approve'">
         <el-form-item :label="t('crm.customerAccount.customerId')">
-          <CustomerSelect v-model="reviewForm.customer_id" :placeholder="t('crm.customerAccount.customerPlaceholder')" />
+          <CustomerSelect
+            v-model="reviewForm.customer_id"
+            :placeholder="t('crm.customerAccount.customerPlaceholder')"
+          />
         </el-form-item>
         <el-form-item :label="t('crm.customerAccount.managerName')">
           <el-input v-model="reviewForm.manager_name" :maxlength="64" />
         </el-form-item>
         <el-form-item :label="t('crm.customerAccount.permScope')">
           <el-checkbox-group v-model="reviewForm.perm_scope">
-            <el-checkbox v-for="o in scopeOptions" :key="o.value" :value="o.value" :label="o.label" />
+            <el-checkbox
+              v-for="o in scopeOptions"
+              :key="o.value"
+              :value="o.value"
+              :label="o.label"
+            />
           </el-checkbox-group>
         </el-form-item>
         <el-form-item :label="t('crm.customerAccount.staffLimit')">
@@ -265,6 +382,27 @@ function onRowAction(key: string, row: CustomerAccount) {
 </template>
 
 <style scoped>
+.portal-account-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.view-tabs-row {
+  flex-shrink: 0;
+  padding: var(--bs-layout-content-padding) var(--bs-layout-content-padding) 0;
+}
+
+.page-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.account-body {
+  padding: var(--bs-space-2) var(--bs-layout-content-padding) var(--bs-layout-content-padding);
+}
+
 .scope-tag {
   margin-right: var(--bs-space-1);
 }

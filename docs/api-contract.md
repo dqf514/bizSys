@@ -191,11 +191,13 @@
   扩展名白名单沿用 upload_ext_set 且校验魔数（pdf/jpg/png/zip/docx/xlsx/doc/xls），存 uploads/partner/
 - `GET /crm/customers/{id}/procurement`（权限 `procurement:contract:list`）
   → `{contracts:[{id,contractNo,name,amount,status,signDate,createTime}],requests:[{id,requestNo,title,status,createTime}]}`（requests 为合同关联申请去重）
-- 门户账号：详情抽屉"门户账号"tab 用 `GET /procurement/partners?filters[customer_id]={id}&accountType=all`
-  （权限 `procurement:partner:list`；**必须显式传 `accountType=all`** —— 端点默认只返供应商投标账号，
+- 门户账号（`partner_user` 一张表两类账号，**列表端点唯一** `GET /crm/accounts`）：
+  详情抽屉"门户账号"tab 用 `GET /crm/accounts?filters[customer_id]={id}&accountType=all`
+  （权限 `procurement:partner:list` 或 `crm:account:list` 任一；**必须显式传 `accountType=all`** —— 端点默认只返客户自助账号，
   抽屉要跨类型看绑定到本单位的全部账号）；
-  列表页"合作方账号"视图（`?tab=accounts`）承载供应商投标账号的审核管理（`accountType=supplier`，服务端默认），
-  沿用 `procurement:partner:list/review`；客户自助账号走 `/crm/accounts`
+  门户账号页 `/crm/accounts` 用视图切换承载两类账号：客户自助账号（默认，`crm:account:*`）与供应商投标账号
+  （`accountType=supplier`，写操作沿用 `/procurement/partners` + `procurement:partner:*`）；
+  旧深链 `/procurement/partners` → `/crm/accounts?type=supplier`（`GET /procurement/partners`、`/partners/counts` 已下线）
 - 审计：partner_contact_create/update/delete、partner_attachment_upload/delete（module=crm）
 - 权限码：`crm:customer:list/create/edit/delete/list:export/import`
 
@@ -257,19 +259,17 @@
   · `GET /{id}/bid-compare`（同权限，确定性计算非 AI、不受开关约束）→
     `{budgetAmount,rows:[{bidId,companyName,price,deviationPercent,rank,submitAt}]}`（偏离度=(报价-预算)/预算*100，无预算 null；按价升序排名）
   · `GET /{id}/bid-compare/export`（同权限，xlsx 流；审计 tender_bid_compare_export）
-- 合作方账号审核与 CRUD：`GET /procurement/partners`（q=账号/公司/联系人/电话；filters[status,customer_id]——customer_id
-  供往来单位详情"门户账号"tab 查绑定账号；返回含 customerName、**accountType**）
-  · **`accountType` 查询参数**：`supplier`（**默认**，只看供应商投标账号）/ `customer`（客户自助账号）/ `all`（跨类型，
-  仅往来单位详情抽屉"门户账号"tab 用）—— 此前该端点完全不过滤 `account_type`，客户自助账号（含手机号/邮箱）
-  会被列进"合作方账号审核"（可见性越界）；`GET /partners/counts` 同参数同口径
-  · `POST /partners` 固定建 `account_type='supplier'`（客户自助账号走 `/crm/accounts`）· counts
+- 供应商账号审核与 CRUD（**列表端点不在本域**：`GET /procurement/partners` 与 `/partners/counts` 已下线，
+  门户账号列表统一走 `GET /crm/accounts`，`accountType=customer`（默认）/ `supplier` / `all`，见 CRM 段）
+  · `POST /partners` 固定建 `account_type='supplier'`（客户自助账号走 `/crm/accounts` 审核）
   · `POST /partners/{pid}/review` `{approve,comment?,customerId?}`（通过可绑供应商往来单位；对 enabled 账号 approve=false 即停用）
   · `POST /partners`（201，管理侧新建：username/password(≥8)/companyName/contactName/phone/email/customerId?，直接 enabled，无需审核；重名 96005，绑非供应商 95002）
   · `PUT /partners/{pid}`（编辑资料；payload 显式带 customerId 时改绑(int)/解绑(null)，缺省不动；解绑后不能投标/生成合同）
   · `POST /partners/{pid}/password`（重置密码：缺省服务端生成 12 位随机密码，仅本次响应返回一次；也可指定 8-64 位）
   · `DELETE /partners/{pid}`（软删；已有报名/投标记录 → 96007 只能停用；删除后用户名加 `#del{id}` 后缀释放唯一索引）
-  · 前端入口已并入往来单位（/crm/customers 的"合作方账号"视图 + 详情抽屉"门户账号"tab），
-    采购管理菜单 PartnerAccounts 隐藏保留（visible=0，权限载体），旧深链 /procurement/partners → /crm/customers?tab=accounts
+  · 前端入口已并入「门户账号」页（/crm/accounts 的"供应商账号"视图 + 往来单位详情抽屉"门户账号"tab），
+    采购管理菜单 PartnerAccounts 已下线（种子 REMOVED_MENUS，权限码改挂 CustomerAccounts 的按钮子项 pa2-*），
+    旧深链 /procurement/partners → /crm/accounts?type=supplier
 - 权限码：`procurement:tender:list/create/edit/delete/publish/terminate/review/evaluate/award/list:export`、
   `procurement:partner:list/create/edit/review/delete`
 - 编号规则：tender=ZB（发布时发放）；字典：tender_method（public 公开招标 / invite 邀请招标）
@@ -311,9 +311,11 @@
 
 ### 内部管理端 /crm（`crm/selfservice_router.py`，权限码 `crm:account:*` / `crm:staff:*`）
 - 客户自助账号：
-  - `GET /crm/accounts`（`crm:account:list`）分页，`q`（账号/公司/联系人）、`status` 页签（all/pending/enabled/rejected/disabled）；
-    `GET /crm/accounts/counts` → 各状态计数
-  - `GET /crm/accounts/{aid}` · `POST /crm/accounts/{aid}/review`（`crm:account:review`，`{action:approve|reject, comment, customerId, customerName, managerId, managerName, permScope, staffLimit}`）
+  - `GET /crm/accounts`（`crm:account:list` 或 `procurement:partner:list` 任一）分页，`q`（账号/公司/联系人/电话/邮箱）、
+    `status` 页签（all/pending/enabled/rejected/disabled）、`filters[customer_id,manager_id]`、
+    **`accountType`=`customer`（默认）/ `supplier` / `all`**（门户账号列表唯一入口，出参含 `customerName`）；
+    `GET /crm/accounts/counts` 同 `accountType` 参数 → 各状态计数
+  - `GET /crm/accounts/{aid}`（跨类型可读）· `POST /crm/accounts/{aid}/review`（仅客户自助账号）（`crm:account:review`，`{action:approve|reject, comment, customerId, customerName, managerId, managerName, permScope, staffLimit}`）
     · `POST /crm/accounts/{aid}/toggle`（`crm:account:edit`，启用/停用；重复审核 40005）
 - 客户方人员备案（外来试验/支持人员）：
   - `GET /crm/partner-staffs`（`crm:staff:list`）分页，`q`（姓名/客户/电话）、`status` 页签（all/pending/approved/rejected/disabled）
@@ -1997,7 +1999,7 @@ JSON：`{"depts": [...], "roles": [...], "users": [...]}`，**空 = 全员可见
 workbench/Dashboard  crm/CustomerList  contract/ContractList  task/TaskList
 finance/SettlementList  finance/InvoiceList  finance/PaymentList
 procurement/PurchaseRequestList  procurement/PurchaseContractList  procurement/StockOrderList
-procurement/TenderList  procurement/PartnerAccountList
+procurement/TenderList
 report/ReportList
 hr/TimesheetFill  hr/TimesheetStats  hr/AuthorizationList
 hr/OrgStructureList  hr/PositionList  hr/StaffList  hr/PersonnelAffairsList

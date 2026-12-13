@@ -1,9 +1,8 @@
 <script setup lang="ts">
 /**
- * 合作方账号管理面板：嵌在往来单位列表页"合作方账号"视图（原采购管理 PartnerAccountList 迁入）。
- * 后端端点沿用 /procurement/partners，权限沿用 procurement:partner:list / procurement:partner:review。
- * **口径：只看供应商投标账号**（accountType=supplier）—— 客户自助账号在「客户自助账号」页，
- * 服务端默认即只返 supplier，显式传参是为了让口径在调用处一目了然。
+ * 供应商投标账号面板：嵌在「门户账号」页（/crm/accounts）的"供应商账号"视图。
+ * **列表走统一端点** `GET /crm/accounts?accountType=supplier`（客户自助账号是同一张表的另一视图）；
+ * 写操作（审核 / 新建 / 编辑 / 重置密码 / 删除）仍在 `/procurement/partners`，权限 `procurement:partner:*`。
  */
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -33,7 +32,12 @@ const { t } = useI18n()
 
 const searchModel = ref<Record<string, any>>({ q: '' })
 const searchFields: SearchField[] = [
-  { key: 'q', labelKey: 'crm.account.search', placeholderKey: 'crm.account.placeholder', width: 240 },
+  {
+    key: 'q',
+    labelKey: 'crm.account.search',
+    placeholderKey: 'crm.account.placeholder',
+    width: 240,
+  },
 ]
 
 const statusTabs = ref<StatusTabItem[]>([
@@ -61,7 +65,10 @@ onMounted(() => void loadCounts())
 
 const list = useListPage<PartnerAccount>({
   fetch: async (params) => {
-    const data = await listPartnerAccounts({ ...params, q: searchModel.value.q || undefined }, 'supplier')
+    const data = await listPartnerAccounts(
+      { ...params, q: searchModel.value.q || undefined },
+      'supplier',
+    )
     return { items: data.items ?? [], total: data.total ?? 0 }
   },
   defaultStatus: 'all',
@@ -70,9 +77,25 @@ const list = useListPage<PartnerAccount>({
   },
 })
 
+function onReset() {
+  searchModel.value = { q: '' }
+  list.reset()
+}
+
 const columns: ListColumn[] = [
-  { prop: 'username', labelKey: 'crm.account.username', width: 150, fixed: 'left', sortable: 'username' },
-  { prop: 'companyName', labelKey: 'crm.account.companyName', minWidth: 200, sortable: 'company_name' },
+  {
+    prop: 'username',
+    labelKey: 'crm.account.username',
+    width: 150,
+    fixed: 'left',
+    sortable: 'username',
+  },
+  {
+    prop: 'companyName',
+    labelKey: 'crm.account.companyName',
+    minWidth: 200,
+    sortable: 'company_name',
+  },
   { prop: 'contactName', labelKey: 'crm.account.contactName', width: 100 },
   { prop: 'phone', labelKey: 'crm.account.phone', width: 130 },
   { prop: 'email', labelKey: 'crm.account.email', minWidth: 160 },
@@ -86,17 +109,50 @@ const columns: ListColumn[] = [
 function rowActions(row: PartnerAccount): ActionItem[] {
   const acts: ActionItem[] = []
   if (row.status === 'pending' || row.status === 'rejected' || row.status === 'disabled') {
-    acts.push({ key: 'approve', tip: 'crm.account.approve', icon: 'CircleCheck', perm: 'procurement:partner:review' })
+    acts.push({
+      key: 'approve',
+      tip: 'crm.account.approve',
+      icon: 'CircleCheck',
+      perm: 'procurement:partner:review',
+    })
   }
   if (row.status === 'pending') {
-    acts.push({ key: 'reject', tip: 'crm.account.reject', icon: 'CircleClose', danger: true, perm: 'procurement:partner:review' })
+    acts.push({
+      key: 'reject',
+      tip: 'crm.account.reject',
+      icon: 'CircleClose',
+      danger: true,
+      perm: 'procurement:partner:review',
+    })
   }
   if (row.status === 'enabled') {
-    acts.push({ key: 'disable', tip: 'crm.account.disable', icon: 'CircleClose', danger: true, perm: 'procurement:partner:review' })
+    acts.push({
+      key: 'disable',
+      tip: 'crm.account.disable',
+      icon: 'CircleClose',
+      danger: true,
+      perm: 'procurement:partner:review',
+    })
   }
-  acts.push({ key: 'edit', tip: 'crm.account.edit', icon: 'EditPen', perm: 'procurement:partner:edit' })
-  acts.push({ key: 'resetPwd', tip: 'crm.account.resetPwd', icon: 'Key', perm: 'procurement:partner:edit' })
-  acts.push({ key: 'delete', tip: 'crm.account.delete', icon: 'Delete', danger: true, perm: 'procurement:partner:delete' })
+  acts.push({
+    key: 'edit',
+    tip: 'crm.account.edit',
+    icon: 'EditPen',
+    perm: 'procurement:partner:edit',
+  })
+  acts.push({
+    key: 'resetPwd',
+    tip: 'crm.account.resetPwd',
+    icon: 'Key',
+    perm: 'procurement:partner:edit',
+  })
+  acts.push({
+    key: 'delete',
+    tip: 'crm.account.delete',
+    icon: 'Delete',
+    danger: true,
+    perm: 'procurement:partner:delete',
+  })
   return acts
 }
 
@@ -200,7 +256,11 @@ async function doReject(row: PartnerAccount) {
     const { value } = await ElMessageBox.prompt(
       t('crm.account.rejectConfirm'),
       t('crm.account.reject'),
-      { inputPlaceholder: t('crm.account.reviewComment'), confirmButtonText: t('common.action.confirm'), cancelButtonText: t('common.action.cancel') },
+      {
+        inputPlaceholder: t('crm.account.reviewComment'),
+        confirmButtonText: t('common.action.confirm'),
+        cancelButtonText: t('common.action.cancel'),
+      },
     )
     comment = value ?? ''
   } catch {
@@ -217,7 +277,9 @@ async function doReject(row: PartnerAccount) {
 
 async function doDisable(row: PartnerAccount) {
   try {
-    await ElMessageBox.confirm(t('crm.account.disableConfirm'), t('common.action.confirm'), { type: 'warning' })
+    await ElMessageBox.confirm(t('crm.account.disableConfirm'), t('common.action.confirm'), {
+      type: 'warning',
+    })
   } catch {
     return
   }
@@ -238,9 +300,13 @@ async function doDisable(row: PartnerAccount) {
         v-model="searchModel"
         :fields="searchFields"
         @search="list.search()"
-        @reset="searchModel = { q: '' }; list.reset()"
+        @reset="onReset"
       >
-        <el-button v-permission="'procurement:partner:create'" type="primary" @click="openForm(null)">
+        <el-button
+          v-permission="'procurement:partner:create'"
+          type="primary"
+          @click="openForm(null)"
+        >
           {{ t('crm.account.create') }}
         </el-button>
       </SearchBar>
@@ -272,7 +338,13 @@ async function doDisable(row: PartnerAccount) {
         <template #reviewName="{ row }">{{ row.reviewName || '-' }}</template>
         <template #customerName="{ row }">{{ row.customerName || '-' }}</template>
         <template #extraColumns>
-          <el-table-column :label="t('common.action.operate')" width="140" fixed="right" align="center" header-align="center">
+          <el-table-column
+            :label="t('common.action.operate')"
+            width="140"
+            fixed="right"
+            align="center"
+            header-align="center"
+          >
             <template #default="{ row }">
               <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
             </template>
@@ -282,7 +354,12 @@ async function doDisable(row: PartnerAccount) {
     </div>
   </div>
 
-  <el-dialog v-model="reviewVisible" :title="t('crm.account.review')" width="var(--bs-layout-dialog-sm)" append-to-body>
+  <el-dialog
+    v-model="reviewVisible"
+    :title="t('crm.account.review')"
+    width="var(--bs-layout-dialog-sm)"
+    append-to-body
+  >
     <p class="muted review-tip">{{ t('crm.account.bindPartnerTip') }}</p>
     <el-form :model="reviewForm" label-width="100px">
       <el-form-item :label="t('crm.account.companyName')">
@@ -309,7 +386,9 @@ async function doDisable(row: PartnerAccount) {
     </el-form>
     <template #footer>
       <el-button @click="reviewVisible = false">{{ t('common.action.cancel') }}</el-button>
-      <el-button type="primary" :loading="reviewSaving" @click="doApprove">{{ t('crm.account.approve') }}</el-button>
+      <el-button type="primary" :loading="reviewSaving" @click="doApprove">{{
+        t('crm.account.approve')
+      }}</el-button>
     </template>
   </el-dialog>
 

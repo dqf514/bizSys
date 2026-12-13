@@ -511,6 +511,8 @@ current: User = Depends(get_current_user)              # 仅登录
 - **账号 ↔ 员工档案的绑定有两条入口**（0.21.0）：① **人事事务 → 入职（开通系统账号）** 审批通过后「生效」自动建号并回填 `hr_employee.user_id`；② **员工档案新建 / 编辑里的「系统账号」下拉**，把已存在的账号绑上或解绑（`userId` 显式传 → `link_user`；**不传 = 不动**，所以前端必须显式提交）。用户管理里直接建的账号**只有 `sys_user`**（不建档案），靠入口 ② 补绑。
 - **`hr_employee.user_id` 是 1:1，服务端强校验**（0.21.0）：`check_employee_conflicts` 挡住「已被别的档案绑过的账号」（`63016`）与「账号不存在」（`63011`）；候选账号来自 `GET /hr/employees/account-options`（**必须声明在 `/employees/{eid}` 之前**）。绑定 / 解绑写 `hr_employee_link_user` 审计。
 
+- **门户账号列表只有一个端点**（0.25.0）：`partner_user` 一张表装客户自助账号与供应商投标账号，列表统一走 `GET /crm/accounts`（`accountType`=`customer`（默认）/ `supplier` / `all`；权限 `crm:account:list` 或 `procurement:partner:list` **任一**；出参含 `customerName`）。`GET /procurement/partners` 与 `/partners/counts` 已下线 —— **别再新开第二个账号列表**；供应商账号的审核 / 新建 / 编辑 / 重置密码 / 删除仍在 `/procurement/partners`（`procurement:partner:*`）。前端入口是「门户账号」页 `/crm/accounts` 的视图切换（供应商视图复用 `PartnerAccountPanel.vue`），旧深链 `/procurement/partners` → `/crm/accounts?type=supplier`；`PartnerAccounts` 菜单已进 `init_data.py::REMOVED_MENUS`，`procurement:partner:*` 改挂 `CustomerAccounts` 的按钮子项 `pa2-*`（**名字不能沿用 `pa-*`** —— 那些旧行只是软删，种子按 `name` 匹配 `deleted == 0` 的行会撞车）。
+
 ## 合规基线（B9）
 
 > 详细逐条对照见 [`docs/compliance-baseline.md`](docs/compliance-baseline.md)（原则 → 现状 → 机制 → 验收方法）。

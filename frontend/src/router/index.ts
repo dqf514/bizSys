@@ -50,11 +50,11 @@ function menuToRoutes(nodes: MenuNode[], out: RouteRecordRaw[] = []) {
 
 /** Detail / edit routes opened from list pages (not menu nodes) */
 export const extraRoutes: RouteRecordRaw[] = [
-  // 合作方账号并入往来单位（/crm/customers?tab=accounts），旧深链重定向
+  // 供应商账号并入「门户账号」页（/crm/accounts?type=supplier），旧深链重定向
   {
     path: '/procurement/partners',
     name: 'PartnerAccountsRedirect',
-    redirect: { path: '/crm/customers', query: { tab: 'accounts' } },
+    redirect: { path: '/crm/accounts', query: { type: 'supplier' } },
   },
   // OA「与我相关」并入流程中心（按业务类型筛选），旧深链重定向
   {

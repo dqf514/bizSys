@@ -42,8 +42,7 @@
     "partnerTypeBoth": "Customer+Supplier",
     "supplyCategory": "Supply Category",
     "supplierRating": "Supplier Rating",
-    "viewUnits": "Partners",
-    "viewAccounts": "Portal Accounts"
+    "viewUnits": "Partners"
   },
   "detail": {
     "basicInfo": "Basic Info",
@@ -176,7 +175,9 @@
     "comment": "Review Comment"
   },
   "customerAccount": {
-    "title": "Customer Self-service Accounts",
+    "title": "Portal Accounts",
+    "viewCustomer": "Customer Accounts",
+    "viewSupplier": "Supplier Accounts",
     "searchName": "Account / Company / Contact",
     "placeholderName": "Account, company name or contact",
     "username": "Account",

@@ -30,11 +30,10 @@ from app.services.numbering import next_no
 # (title_key, name, path, component_key, icon, permission, children)
 # children 中 permission 为空串表示纯目录
 # 入口并入他页、仅作权限载体的隐藏菜单（种子里强制 visible=0）
-# PartnerAccounts：并入往来单位（CRM）
 # PortalHome / PortalOrders：**外部门户**入口 —— 门户是与内网隔离的第二套外壳
 #   （独立认证 partner_user / typ=portal_access），内网人员点进去只会跳到门户登录页，
 #   体验很差。内网导航不再展示这两个入口，门户用户仍可凭链接直接访问 /portal。
-HIDDEN_MENUS = {"PartnerAccounts", "PortalHome", "PortalOrders", "Feedback"}
+HIDDEN_MENUS = {"PortalHome", "PortalOrders", "Feedback"}
 # Feedback（B13 用户反馈 BBS）：**导航入口在前端硬编码**（左下角固定按钮 + extraRoutes），
 # 菜单树里只留一个隐藏目录承载 4 个开发者权限点 —— 隐藏菜单不产生前端路由，权限点照常生效。
 
@@ -51,7 +50,17 @@ HIDDEN_MENUS = {"PartnerAccounts", "PortalHome", "PortalOrders", "Feedback"}
 # 已合并为系统管理里的单一看板（/admin/oa/stats，权限 oa:admin:stats）。
 # OaRelated（OA 与我相关）：与流程中心 `/approval` 读的是**同一组审批待办**（只是固定 biz_type=oa），
 # 已合并为流程中心的「业务类型」筛选（深链 /approval?bizType=oa），权限码 oa:related 退役。
-REMOVED_MENUS = {"KnowledgeCategories", "KnowledgeSpaces", "Materials", "OaStats", "OaRelated"}
+# PartnerAccounts（合作方账号）：与「客户自助账号」CustomerAccounts 是**同一张 partner_user 表的两个列表入口**，
+# 已合并为门户账号单页（/crm/accounts，视图切换 客户账号 / 供应商账号）；列表端点统一走 GET /crm/accounts
+# （accountType），procurement:partner:* 权限码改挂到 CustomerAccounts 的按钮子项（pa2-*）。
+REMOVED_MENUS = {
+    "KnowledgeCategories",
+    "KnowledgeSpaces",
+    "Materials",
+    "OaStats",
+    "OaRelated",
+    "PartnerAccounts",
+}
 
 MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashboard", "Odometer", "workbench:view", []),
     # 业务中心：往来单位/合同/任务/报告/项目/财务（财务分组按业务顺序：结算→开票→到账）
@@ -345,20 +354,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "td-evaluate", "", "", "", "procurement:tender:evaluate", []),
                             (None, "td-award", "", "", "", "procurement:tender:award", []),
                             (None, "td-export", "", "", "", "procurement:tender:list:export", []),
-                        ],
-                    ),
-                    (
-                        "menu.partnerAccount",
-                        "PartnerAccounts",
-                        "/procurement/partners",
-                        "procurement/PartnerAccountList",
-                        "User",
-                        "procurement:partner:list",
-                        [
-                            (None, "pa-create", "", "", "", "procurement:partner:create", []),
-                            (None, "pa-edit", "", "", "", "procurement:partner:edit", []),
-                            (None, "pa-review", "", "", "", "procurement:partner:review", []),
-                            (None, "pa-delete", "", "", "", "procurement:partner:delete", []),
                         ],
                     ),
                 ],
@@ -665,7 +660,7 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 ],
             ),
             (
-                # 客户自助账号（B2）：注册审核、绑定往来单位与客户经理
+                # 门户账号（B2）：客户自助账号 + 供应商投标账号（同一张 partner_user 表，页面内切视图）
                 "menu.customerAccounts",
                 "CustomerAccounts",
                 "/crm/accounts",
@@ -675,6 +670,12 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 [
                     (None, "account-review", "", "", "", "crm:account:review", []),
                     (None, "account-edit", "", "", "", "crm:account:edit", []),
+                    # 供应商投标账号（原 PartnerAccounts 菜单，已下线）：名字用 pa2-* 避开软删的旧 pa-* 行
+                    (None, "pa2-list", "", "", "", "procurement:partner:list", []),
+                    (None, "pa2-create", "", "", "", "procurement:partner:create", []),
+                    (None, "pa2-edit", "", "", "", "procurement:partner:edit", []),
+                    (None, "pa2-review", "", "", "", "procurement:partner:review", []),
+                    (None, "pa2-delete", "", "", "", "procurement:partner:delete", []),
                 ],
             ),
             (

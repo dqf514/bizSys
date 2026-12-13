@@ -119,10 +119,14 @@ def _account_lifecycle(client, admin_headers, suf: str):
     ).json()
     assert r["code"] == 96005
 
-    # 内部列表可见 + counts
-    r = client.get("/api/v1/procurement/partners", headers=admin_headers, params={"q": username}).json()
+    # 内部列表可见 + counts（门户账号列表统一走 /crm/accounts，供应商账号显式传 accountType）
+    r = client.get(
+        "/api/v1/crm/accounts", headers=admin_headers, params={"q": username, "accountType": "supplier"}
+    ).json()
     assert r["data"]["total"] == 1 and r["data"]["items"][0]["id"] == p["id"]
-    counts = client.get("/api/v1/procurement/partners/counts", headers=admin_headers).json()["data"]
+    counts = client.get(
+        "/api/v1/crm/accounts/counts", headers=admin_headers, params={"accountType": "supplier"}
+    ).json()["data"]
     assert counts["pending"] >= 1 and counts["all"] >= counts["pending"]
 
     # 审核通过并绑定供应商往来单位
@@ -149,16 +153,16 @@ def test_portal_account_lifecycle(client, admin_headers):
 
 
 def test_partner_list_filter_by_customer(client, admin_headers):
-    """往来单位详情"门户账号"tab：/procurement/partners 支持 filters[customer_id] 查绑定账号。"""
+    """往来单位详情"门户账号"tab：GET /crm/accounts 支持 filters[customer_id] 查绑定账号。"""
     suf = uuid.uuid4().hex[:8]
     supplier = _mk_supplier(client, admin_headers, f"pt_过滤供应商{suf}")
     p = _portal_register(client, f"pt_filter_{suf}", f"pt_过滤公司{suf}")
     _approve_partner(client, admin_headers, p["id"], supplier["id"])
 
     r = client.get(
-        "/api/v1/procurement/partners",
+        "/api/v1/crm/accounts",
         headers=admin_headers,
-        params={"filters[customer_id]": supplier["id"], "size": 50},
+        params={"filters[customer_id]": supplier["id"], "size": 50, "accountType": "all"},
     ).json()
     assert r["code"] == 0
     ids = [i["id"] for i in r["data"]["items"]]
@@ -169,7 +173,7 @@ def test_partner_list_filter_by_customer(client, admin_headers):
 
 
 def test_partner_list_scopes_account_type(client, admin_headers, db):
-    """`/procurement/partners` 默认只看供应商投标账号；客户自助账号必须显式传 accountType。
+    """`GET /crm/accounts` 默认只看客户自助账号；供应商账号 / 跨类型必须显式传 accountType。
 
     账号直接落库（不走门户注册）—— 注册端点按 IP 限流 5 次/600s，再加两条会挤掉本文件其它用例。
     """
@@ -200,43 +204,51 @@ def test_partner_list_scopes_account_type(client, admin_headers, db):
 
     def _ids(**extra):
         r = client.get(
-            "/api/v1/procurement/partners",
+            "/api/v1/crm/accounts",
             headers=admin_headers,
             params={"q": suf, "size": 50, **extra},
         ).json()
         assert r["code"] == 0, r
         return {i["id"] for i in r["data"]["items"]}, r["data"]["items"]
 
-    # 默认口径：只返供应商投标账号（客户自助账号含手机号/邮箱，不能列进「合作方账号审核」）
+    # 默认口径：只返客户自助账号
     ids, items = _ids()
+    assert cust_id in ids and vendor_id not in ids
+    assert all(i["accountType"] == "customer" for i in items)
+
+    # 供应商口径（供应商账号视图）/ 跨类型口径（往来单位详情抽屉「门户账号」页签用 all）
+    ids, items = _ids(accountType="supplier")
     assert vendor_id in ids and cust_id not in ids
     assert all(i["accountType"] == "supplier" for i in items)
-
-    # 客户口径 / 跨类型口径（往来单位详情抽屉「门户账号」页签用 all）
-    ids, _ = _ids(accountType="customer")
-    assert cust_id in ids and vendor_id not in ids
+    # 供应商账号出参带绑定往来单位名称（面板「绑定往来单位」列）
+    assert "customerName" in items[0]
     ids, _ = _ids(accountType="all")
     assert {vendor_id, cust_id} <= ids
 
     # counts 同参数同口径：两个账号都是 pending，all 至少比默认多 1
-    # （测试库跨用例残留其它客户自助账号，所以只断言 ≥ 而不是恰好 +1）
+    # （测试库跨用例残留其它账号，所以只断言 ≥ 而不是恰好 +1）
     def _counts(**extra) -> dict:
-        r = client.get("/api/v1/procurement/partners/counts", headers=admin_headers, params=extra).json()
+        r = client.get("/api/v1/crm/accounts/counts", headers=admin_headers, params=extra).json()
         assert r["code"] == 0, r
         return r["data"]
 
     base = _counts()
-    cust_only = _counts(accountType="customer")
+    vendor_only = _counts(accountType="supplier")
     every = _counts(accountType="all")
-    assert cust_only["pending"] >= 1 and cust_only["all"] >= 1
+    assert vendor_only["pending"] >= 1 and vendor_only["all"] >= 1
     assert every["pending"] >= base["pending"] + 1
     assert every["all"] >= base["all"] + 1
 
     # 非法口径直接 422
-    bad = client.get(
-        "/api/v1/procurement/partners", headers=admin_headers, params={"accountType": "bogus"}
-    )
+    bad = client.get("/api/v1/crm/accounts", headers=admin_headers, params={"accountType": "bogus"})
     assert bad.status_code == 422
+
+    # 旧列表端点已下线（同一张表不再有两个列表入口）：
+    # 路径仍被 POST /partners 与 PUT /partners/{pid} 占用，所以是 404 或 405（方法不允许）
+    gone = client.get("/api/v1/procurement/partners", headers=admin_headers)
+    assert gone.status_code in (404, 405)
+    gone_counts = client.get("/api/v1/procurement/partners/counts", headers=admin_headers)
+    assert gone_counts.status_code in (404, 405)
 
 
 def test_tender_full_flow(client, admin_headers, leader_headers):

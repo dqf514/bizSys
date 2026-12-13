@@ -75,7 +75,10 @@ const isSupplier = computed(() => (detail.value?.partnerType ?? 'customer') !== 
 // 采购 tab 需要采购合同列表权限，无权限隐藏
 const canViewProcurement = computed(() => auth.hasPerm('procurement:contract:list'))
 // 门户账号 tab 沿用合作方账号管理权限
-const canViewAccounts = computed(() => auth.hasPerm('procurement:partner:list'))
+// 门户账号列表统一走 /crm/accounts（任一权限即可读）；写操作仍按 procurement:partner:* 控显隐
+const canViewAccounts = computed(
+  () => auth.hasPerm('procurement:partner:list') || auth.hasPerm('crm:account:list'),
+)
 
 function attCatLabel(value: unknown) {
   const v = String(value ?? '')
@@ -83,7 +86,10 @@ function attCatLabel(value: unknown) {
 }
 
 function supplyLabel(value: unknown) {
-  const values = String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean)
+  const values = String(value ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
   if (!values.length) return '-'
   return values.map((v) => supplyOpts.opts.value.find((x) => x.value === v)?.label || v).join(', ')
 }
@@ -137,13 +143,25 @@ async function loadRelated(tab: string) {
   relatedLoading.value = true
   try {
     if (tab === 'contracts') {
-      const data = await listContracts({ page: 1, size: 100, filters: { customer_id: props.customerId } })
+      const data = await listContracts({
+        page: 1,
+        size: 100,
+        filters: { customer_id: props.customerId },
+      })
       contracts.value = data.items ?? []
     } else if (tab === 'tasks') {
-      const data = await listTasks({ page: 1, size: 100, filters: { customer_id: props.customerId } })
+      const data = await listTasks({
+        page: 1,
+        size: 100,
+        filters: { customer_id: props.customerId },
+      })
       tasks.value = data.items ?? []
     } else if (tab === 'settlements') {
-      const data = await listSettlements({ page: 1, size: 100, filters: { customer_id: props.customerId } })
+      const data = await listSettlements({
+        page: 1,
+        size: 100,
+        filters: { customer_id: props.customerId },
+      })
       settlements.value = data.items ?? []
       settlementTotal.value = data.total ?? settlements.value.length
     } else if (tab === 'procurement') {
@@ -166,7 +184,11 @@ const settlementTotal = ref(0)
 async function loadSettlementCount() {
   if (!props.customerId) return
   try {
-    const data = await listSettlements({ page: 1, size: 1, filters: { customer_id: props.customerId } })
+    const data = await listSettlements({
+      page: 1,
+      size: 1,
+      filters: { customer_id: props.customerId },
+    })
     settlementTotal.value = data.total ?? 0
   } catch {
     settlementTotal.value = 0
@@ -254,7 +276,14 @@ async function loadContacts() {
 
 function openContactCreate() {
   editingContactId.value = null
-  Object.assign(contactForm, { name: '', position: '', phone: '', email: '', isPrimary: false, remark: '' })
+  Object.assign(contactForm, {
+    name: '',
+    position: '',
+    phone: '',
+    email: '',
+    isPrimary: false,
+    remark: '',
+  })
   contactDialogVisible.value = true
 }
 
@@ -292,7 +321,9 @@ async function saveContact() {
 
 async function removeContact(row: PartnerContact) {
   try {
-    await ElMessageBox.confirm(t('crm.contact.deleteConfirm'), t('common.action.confirm'), { type: 'warning' })
+    await ElMessageBox.confirm(t('crm.contact.deleteConfirm'), t('common.action.confirm'), {
+      type: 'warning',
+    })
   } catch {
     return
   }
@@ -353,7 +384,12 @@ async function doUpload() {
   if (!props.customerId || !uploadFile.value) return
   uploadSaving.value = true
   try {
-    await uploadPartnerAttachment(props.customerId, uploadFile.value, uploadForm.category, uploadForm.remark)
+    await uploadPartnerAttachment(
+      props.customerId,
+      uploadFile.value,
+      uploadForm.category,
+      uploadForm.remark,
+    )
     ElMessage.success(t('crm.attachment.uploadSuccess'))
     uploadDialogVisible.value = false
     void loadAttachments()
@@ -373,7 +409,9 @@ function fmtSize(v: number) {
 
 async function removeAttachment(row: PartnerAttachment) {
   try {
-    await ElMessageBox.confirm(t('crm.attachment.deleteConfirm'), t('common.action.confirm'), { type: 'warning' })
+    await ElMessageBox.confirm(t('crm.attachment.deleteConfirm'), t('common.action.confirm'), {
+      type: 'warning',
+    })
   } catch {
     return
   }
@@ -419,17 +457,50 @@ async function loadAccounts() {
 function accountRowActions(row: PartnerAccount): ActionItem[] {
   const acts: ActionItem[] = []
   if (row.status === 'pending' || row.status === 'rejected' || row.status === 'disabled') {
-    acts.push({ key: 'approve', tip: 'crm.account.approve', icon: 'CircleCheck', perm: 'procurement:partner:review' })
+    acts.push({
+      key: 'approve',
+      tip: 'crm.account.approve',
+      icon: 'CircleCheck',
+      perm: 'procurement:partner:review',
+    })
   }
   if (row.status === 'pending') {
-    acts.push({ key: 'reject', tip: 'crm.account.reject', icon: 'CircleClose', danger: true, perm: 'procurement:partner:review' })
+    acts.push({
+      key: 'reject',
+      tip: 'crm.account.reject',
+      icon: 'CircleClose',
+      danger: true,
+      perm: 'procurement:partner:review',
+    })
   }
   if (row.status === 'enabled') {
-    acts.push({ key: 'disable', tip: 'crm.account.disable', icon: 'CircleClose', danger: true, perm: 'procurement:partner:review' })
+    acts.push({
+      key: 'disable',
+      tip: 'crm.account.disable',
+      icon: 'CircleClose',
+      danger: true,
+      perm: 'procurement:partner:review',
+    })
   }
-  acts.push({ key: 'edit', tip: 'crm.account.edit', icon: 'EditPen', perm: 'procurement:partner:edit' })
-  acts.push({ key: 'resetPwd', tip: 'crm.account.resetPwd', icon: 'Key', perm: 'procurement:partner:edit' })
-  acts.push({ key: 'delete', tip: 'crm.account.delete', icon: 'Delete', danger: true, perm: 'procurement:partner:delete' })
+  acts.push({
+    key: 'edit',
+    tip: 'crm.account.edit',
+    icon: 'EditPen',
+    perm: 'procurement:partner:edit',
+  })
+  acts.push({
+    key: 'resetPwd',
+    tip: 'crm.account.resetPwd',
+    icon: 'Key',
+    perm: 'procurement:partner:edit',
+  })
+  acts.push({
+    key: 'delete',
+    tip: 'crm.account.delete',
+    icon: 'Delete',
+    danger: true,
+    perm: 'procurement:partner:delete',
+  })
   return acts
 }
 
@@ -514,7 +585,11 @@ async function rejectAccount(row: PartnerAccount) {
     const { value } = await ElMessageBox.prompt(
       t('crm.account.rejectConfirm'),
       t('crm.account.reject'),
-      { inputPlaceholder: t('crm.account.reviewComment'), confirmButtonText: t('common.action.confirm'), cancelButtonText: t('common.action.cancel') },
+      {
+        inputPlaceholder: t('crm.account.reviewComment'),
+        confirmButtonText: t('common.action.confirm'),
+        cancelButtonText: t('common.action.cancel'),
+      },
     )
     comment = value ?? ''
   } catch {
@@ -531,7 +606,9 @@ async function rejectAccount(row: PartnerAccount) {
 
 async function disableAccount(row: PartnerAccount) {
   try {
-    await ElMessageBox.confirm(t('crm.account.disableConfirm'), t('common.action.confirm'), { type: 'warning' })
+    await ElMessageBox.confirm(t('crm.account.disableConfirm'), t('common.action.confirm'), {
+      type: 'warning',
+    })
   } catch {
     return
   }
@@ -543,7 +620,6 @@ async function disableAccount(row: PartnerAccount) {
     /* http notifies */
   }
 }
-
 </script>
 
 <template>
@@ -558,7 +634,11 @@ async function disableAccount(row: PartnerAccount) {
         <template v-if="detail">
           <el-tag size="small" effect="plain">{{ gradeLabel(detail.grade) }}</el-tag>
           <el-tag size="small" type="warning" effect="plain">
-            {{ t(`crm.customer.partnerType${(detail.partnerType || 'customer').charAt(0).toUpperCase()}${(detail.partnerType || 'customer').slice(1)}`) }}
+            {{
+              t(
+                `crm.customer.partnerType${(detail.partnerType || 'customer').charAt(0).toUpperCase()}${(detail.partnerType || 'customer').slice(1)}`,
+              )
+            }}
           </el-tag>
           <StatusTag :status="detail.status" i18n-prefix="common.status" />
         </template>
@@ -569,14 +649,30 @@ async function disableAccount(row: PartnerAccount) {
       <template v-if="detail">
         <div class="section-title">{{ t('crm.detail.basicInfo') }}</div>
         <el-descriptions :column="2" border size="small">
-          <el-descriptions-item :label="t('crm.customer.customerNo')">{{ detail.customerNo }}</el-descriptions-item>
-          <el-descriptions-item :label="t('crm.customer.customerType')">{{ typeLabel(detail.customerType) }}</el-descriptions-item>
-          <el-descriptions-item :label="t('crm.customer.contactPerson')">{{ detail.contactPerson || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('crm.customer.contactPhone')">{{ detail.contactPhone || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('crm.customer.taxNo')">{{ detail.taxNo || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('crm.customer.payOrg')">{{ detail.payOrg || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('crm.customer.bankName')">{{ detail.bankName || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('crm.customer.bankAccount')">{{ detail.bankAccount || '-' }}</el-descriptions-item>
+          <el-descriptions-item :label="t('crm.customer.customerNo')">{{
+            detail.customerNo
+          }}</el-descriptions-item>
+          <el-descriptions-item :label="t('crm.customer.customerType')">{{
+            typeLabel(detail.customerType)
+          }}</el-descriptions-item>
+          <el-descriptions-item :label="t('crm.customer.contactPerson')">{{
+            detail.contactPerson || '-'
+          }}</el-descriptions-item>
+          <el-descriptions-item :label="t('crm.customer.contactPhone')">{{
+            detail.contactPhone || '-'
+          }}</el-descriptions-item>
+          <el-descriptions-item :label="t('crm.customer.taxNo')">{{
+            detail.taxNo || '-'
+          }}</el-descriptions-item>
+          <el-descriptions-item :label="t('crm.customer.payOrg')">{{
+            detail.payOrg || '-'
+          }}</el-descriptions-item>
+          <el-descriptions-item :label="t('crm.customer.bankName')">{{
+            detail.bankName || '-'
+          }}</el-descriptions-item>
+          <el-descriptions-item :label="t('crm.customer.bankAccount')">{{
+            detail.bankAccount || '-'
+          }}</el-descriptions-item>
           <template v-if="detail.partnerType !== 'customer'">
             <el-descriptions-item :label="t('crm.customer.supplyCategory')">
               {{ supplyLabel(detail.supplyCategory) }}
@@ -586,9 +682,15 @@ async function disableAccount(row: PartnerAccount) {
             </el-descriptions-item>
           </template>
           <el-descriptions-item :label="t('crm.customer.address')" :span="2">
-            {{ [detail.country, detail.province, detail.city, detail.address].filter(Boolean).join(' ') || '-' }}
+            {{
+              [detail.country, detail.province, detail.city, detail.address]
+                .filter(Boolean)
+                .join(' ') || '-'
+            }}
           </el-descriptions-item>
-          <el-descriptions-item :label="t('crm.customer.remark')" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
+          <el-descriptions-item :label="t('crm.customer.remark')" :span="2">{{
+            detail.remark || '-'
+          }}</el-descriptions-item>
         </el-descriptions>
 
         <div v-if="detail.summary" class="stat-strip bs-stagger">
@@ -610,12 +712,16 @@ async function disableAccount(row: PartnerAccount) {
           </div>
           <div class="stat-card">
             <div class="stat-label">{{ t('crm.detail.paidTotal') }}</div>
-            <div class="stat-value stat-paid"><CountUp :value="toNum(detail.summary.paidTotal)" /></div>
+            <div class="stat-value stat-paid">
+              <CountUp :value="toNum(detail.summary.paidTotal)" />
+            </div>
           </div>
           <template v-if="isSupplier">
             <div class="stat-card">
               <div class="stat-label">{{ t('crm.detail.purchaseContractCount') }}</div>
-              <div class="stat-value"><CountUp :value="toNum(detail.summary.purchaseContractCount)" /></div>
+              <div class="stat-value">
+                <CountUp :value="toNum(detail.summary.purchaseContractCount)" />
+              </div>
             </div>
             <div class="stat-card">
               <div class="stat-label">{{ t('crm.detail.purchaseTotal') }}</div>
@@ -685,7 +791,13 @@ async function disableAccount(row: PartnerAccount) {
               <span v-if="contactTotal" class="bs-tab-count">({{ contactTotal }})</span>
             </template>
             <div class="tab-toolbar">
-              <el-button v-permission="'crm:customer:edit'" size="small" type="primary" plain @click="openContactCreate">
+              <el-button
+                v-permission="'crm:customer:edit'"
+                size="small"
+                type="primary"
+                plain
+                @click="openContactCreate"
+              >
                 {{ t('crm.contact.add') }}
               </el-button>
             </div>
@@ -709,9 +821,20 @@ async function disableAccount(row: PartnerAccount) {
                 style="width: 160px"
                 @change="loadAttachments"
               >
-                <el-option v-for="o in attCatOpts.opts.value" :key="o.value" :label="o.label" :value="o.value" />
+                <el-option
+                  v-for="o in attCatOpts.opts.value"
+                  :key="o.value"
+                  :label="o.label"
+                  :value="o.value"
+                />
               </el-select>
-              <el-button v-permission="'crm:customer:edit'" size="small" type="primary" plain @click="openUpload">
+              <el-button
+                v-permission="'crm:customer:edit'"
+                size="small"
+                type="primary"
+                plain
+                @click="openUpload"
+              >
                 {{ t('crm.attachment.upload') }}
               </el-button>
             </div>
@@ -758,7 +881,11 @@ async function disableAccount(row: PartnerAccount) {
       append-to-body
     >
       <el-form ref="contactFormRef" :model="contactForm" label-width="100px">
-        <el-form-item :label="t('crm.contact.name')" prop="name" :rules="[{ required: true, message: t('common.form.required') }]">
+        <el-form-item
+          :label="t('crm.contact.name')"
+          prop="name"
+          :rules="[{ required: true, message: t('common.form.required') }]"
+        >
           <el-input v-model="contactForm.name" :maxlength="64" />
         </el-form-item>
         <el-form-item :label="t('crm.contact.position')" prop="position">
@@ -779,19 +906,36 @@ async function disableAccount(row: PartnerAccount) {
       </el-form>
       <template #footer>
         <el-button @click="contactDialogVisible = false">{{ t('common.action.cancel') }}</el-button>
-        <el-button type="primary" :loading="contactSaving" @click="saveContact">{{ t('common.action.save') }}</el-button>
+        <el-button type="primary" :loading="contactSaving" @click="saveContact">{{
+          t('common.action.save')
+        }}</el-button>
       </template>
     </el-dialog>
 
-    <el-dialog v-model="uploadDialogVisible" :title="t('crm.attachment.upload')" width="var(--bs-layout-dialog-sm)" append-to-body>
+    <el-dialog
+      v-model="uploadDialogVisible"
+      :title="t('crm.attachment.upload')"
+      width="var(--bs-layout-dialog-sm)"
+      append-to-body
+    >
       <el-form label-width="100px">
         <el-form-item :label="t('crm.attachment.category')" required>
           <el-select v-model="uploadForm.category" style="width: 100%">
-            <el-option v-for="o in attCatOpts.opts.value" :key="o.value" :label="o.label" :value="o.value" />
+            <el-option
+              v-for="o in attCatOpts.opts.value"
+              :key="o.value"
+              :label="o.label"
+              :value="o.value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('crm.attachment.fileName')" required>
-          <el-upload :auto-upload="false" :limit="1" :show-file-list="false" :on-change="onPickFile">
+          <el-upload
+            :auto-upload="false"
+            :limit="1"
+            :show-file-list="false"
+            :on-change="onPickFile"
+          >
             <el-button>{{ t('crm.attachment.pickFile') }}</el-button>
             <span v-if="uploadFileName" class="picked-file">{{ uploadFileName }}</span>
             <span v-else class="picked-file picked-empty">{{ t('crm.attachment.noFile') }}</span>

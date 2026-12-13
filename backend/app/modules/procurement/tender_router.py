@@ -1,4 +1,8 @@
-"""招投标内部路由 /api/v1/procurement/tenders + 合作方账号审核 /procurement/partners。"""
+"""招投标内部路由 /api/v1/procurement/tenders + 供应商账号审核与 CRUD /procurement/partners。
+
+**账号列表不在本文件**：门户账号列表（客户自助账号 + 供应商投标账号）统一走
+`GET /crm/accounts`（`accountType=customer|supplier|all`），本文件只保留写操作。
+"""
 
 from datetime import datetime
 from types import SimpleNamespace
@@ -628,22 +632,6 @@ def bid_proposal(
 # ---------------- 合作方账号审核 ----------------
 
 
-PARTNER_ACCOUNT_TYPES = ("supplier", "customer", "all")
-
-
-def _partner_type_clause(account_type: str):
-    """账号类型过滤：**默认只看供应商账号**（招投标口径）。
-
-    `partner_user` 同时装供应商投标账号（`supplier`）与客户自助账号（`customer`），
-    此前本端点完全不过滤 `account_type`，客户自助账号（含手机号/邮箱）会被列进
-    「合作方账号审核」。现在默认 `supplier`，`customer` / `all` 必须显式传参
-    （往来单位详情抽屉的「门户账号」页签要跨类型看绑定账号，传 `all`）。
-    """
-    if account_type == "all":
-        return None
-    return PartnerUser.account_type == account_type
-
-
 def _partner_out(p: PartnerUser, db: Session | None = None) -> dict:
     customer_name = ""
     if db is not None and p.customer_id:
@@ -669,51 +657,6 @@ def _partner_out(p: PartnerUser, db: Session | None = None) -> dict:
         "lastLoginAt": _t(p.last_login_at),
         "createTime": _t(p.create_time),
     }
-
-
-@router.get("/partners")
-def list_partners(
-    request: Request,
-    page: int = Query(1, ge=1, le=PAGE_MAX),
-    size: int = Query(20, ge=1, le=200),
-    account_type: str = Query("supplier", alias="accountType", pattern="^(supplier|customer|all)$"),
-    user: User = Depends(require_perm("procurement:partner:list")),
-    db: Session = Depends(get_db),
-):
-    stmt = select(PartnerUser)
-    type_clause = _partner_type_clause(account_type)
-    if type_clause is not None:
-        stmt = stmt.where(type_clause)
-    stmt, total = apply_list_filters(
-        stmt,
-        PartnerUser,
-        request.query_params,
-        db,
-        PageParams(page=page, size=size),
-        search_cols=["username", "company_name", "contact_name", "phone"],
-        filter_cols={"status", "customer_id"},
-        range_cols={"create_time"},
-        sort_cols={"create_time", "id", "username", "company_name", "status"},
-    )
-    rows = db.scalars(stmt).all()
-    return {"items": [_partner_out(p, db) for p in rows], "total": total, "page": page, "size": size}
-
-
-@router.get("/partners/counts")
-def partner_counts(
-    account_type: str = Query("supplier", alias="accountType", pattern="^(supplier|customer|all)$"),
-    user: User = Depends(require_perm("procurement:partner:list")),
-    db: Session = Depends(get_db),
-):
-    stmt = select(PartnerUser.status, func.count()).where(PartnerUser.deleted == 0)
-    type_clause = _partner_type_clause(account_type)
-    if type_clause is not None:
-        stmt = stmt.where(type_clause)
-    rows = db.execute(stmt.group_by(PartnerUser.status)).all()
-    data = {s: 0 for s in PARTNER_STATUS_CN}
-    data.update({s: n for s, n in rows if s in data})
-    data["all"] = sum(data.values())
-    return data
 
 
 @router.post("/partners/{pid}/review")

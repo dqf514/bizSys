@@ -1,4 +1,4 @@
-"""客户自助体系路由（B2）：客户方人员备案 + 客户自助账号管理，前缀 /api/v1/crm。
+"""客户自助体系路由（B2）：客户方人员备案 + 门户账号管理，前缀 /api/v1/crm。
 
 与 `crm/router.py` 同前缀分文件挂载（参照 asset 域的 finance_router 做法）。
 """
@@ -15,7 +15,7 @@ from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
 from app.core.db import get_db
-from app.core.deps import require_perm
+from app.core.deps import require_any_perm, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
@@ -309,11 +309,26 @@ def export_partner_staff(
     )
 
 
-# ---------------- 客户自助账号管理 ----------------
+# ---------------- 门户账号管理（客户自助账号 + 供应商投标账号统一入口） ----------------
 
 
-def _filtered_accounts(db: Session, request: Request, page: PageParams):
-    stmt = select(PartnerUser).where(PartnerUser.account_type == "customer")
+def _account_type_clause(account_type: str):
+    """账号类型过滤：**默认只看客户自助账号**（客户自助账号页的历史口径）。
+
+    `partner_user` 同时装客户自助账号（`customer`）与供应商投标账号（`supplier`）。
+    门户账号列表统一走本端点（`GET /crm/accounts`）：`supplier` / `all` 必须显式传
+    `accountType`（原 `GET /procurement/partners` 已下线，避免同一张表两个列表入口）。
+    """
+    if account_type == "all":
+        return None
+    return PartnerUser.account_type == account_type
+
+
+def _filtered_accounts(db: Session, request: Request, page: PageParams, account_type: str = "customer"):
+    stmt = select(PartnerUser)
+    clause = _account_type_clause(account_type)
+    if clause is not None:
+        stmt = stmt.where(clause)
     return apply_list_filters(
         stmt,
         PartnerUser,
@@ -333,13 +348,15 @@ def list_customer_accounts(
     request: Request,
     page: int = Query(1, ge=1, le=PAGE_MAX),
     size: int = Query(20, ge=1, le=200),
-    user: User = Depends(require_perm("crm:account:list")),
+    account_type: str = Query("customer", alias="accountType", pattern="^(supplier|customer|all)$"),
+    user: User = Depends(require_any_perm("crm:account:list", "procurement:partner:list")),
     db: Session = Depends(get_db),
 ):
-    stmt, total = _filtered_accounts(db, request, PageParams(page=page, size=size))
+    """门户账号列表（唯一入口）：默认客户自助账号，`accountType=supplier|all` 看供应商/全部。"""
+    stmt, total = _filtered_accounts(db, request, PageParams(page=page, size=size), account_type)
     rows = db.scalars(stmt).all()
     return {
-        "items": [account_out(p) for p in rows],
+        "items": [account_out(p, db) for p in rows],
         "total": total,
         "page": page,
         "size": size,
@@ -348,16 +365,17 @@ def list_customer_accounts(
 
 @router.get("/accounts/counts")
 def customer_account_counts(
-    user: User = Depends(require_perm("crm:account:list")),
+    account_type: str = Query("customer", alias="accountType", pattern="^(supplier|customer|all)$"),
+    user: User = Depends(require_any_perm("crm:account:list", "procurement:partner:list")),
     db: Session = Depends(get_db),
 ):
-    rows = db.execute(
-        select(PartnerUser.status, func.count())
-        .where(PartnerUser.deleted == 0, PartnerUser.account_type == "customer")
-        .group_by(PartnerUser.status)
-    ).all()
+    stmt = select(PartnerUser.status, func.count()).where(PartnerUser.deleted == 0)
+    clause = _account_type_clause(account_type)
+    if clause is not None:
+        stmt = stmt.where(clause)
+    rows = db.execute(stmt.group_by(PartnerUser.status)).all()
     data = {"pending": 0, "enabled": 0, "rejected": 0, "disabled": 0}
-    data.update({s: n for s, n in rows})
+    data.update({s: n for s, n in rows if s in data})
     data["all"] = sum(data.values())
     return data
 
@@ -365,13 +383,14 @@ def customer_account_counts(
 @router.get("/accounts/{aid}")
 def get_customer_account(
     aid: int,
-    user: User = Depends(require_perm("crm:account:list")),
+    user: User = Depends(require_any_perm("crm:account:list", "procurement:partner:list")),
     db: Session = Depends(get_db),
 ):
+    """账号详情（跨类型可读；审核/启停仍按类型分端点，见 review / toggle）。"""
     p = db.get(PartnerUser, aid)
-    if not p or p.deleted or p.account_type != "customer":
+    if not p or p.deleted:
         raise BizException(R.CRM_ACCOUNT_NOT_FOUND)
-    return account_out(p)
+    return account_out(p, db)
 
 
 @router.post("/accounts/{aid}/review")
@@ -404,7 +423,7 @@ def review_customer_account(
         detail={"username": p.username, "customerId": p.customer_id, "permScope": p.perm_scope},
     )
     db.commit()
-    return account_out(p)
+    return account_out(p, db)
 
 
 @router.post("/accounts/{aid}/toggle")
@@ -427,4 +446,4 @@ def toggle_customer_account(
         from app.modules.portal import service as portal_service
 
         portal_service.revoke_sessions(p.id)
-    return account_out(p)
+    return account_out(p, db)

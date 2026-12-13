@@ -18,7 +18,7 @@ from app.common.audit import record as audit
 from app.core import response as R
 from app.core.exceptions import BizException
 from app.modules.contract.models import Contract
-from app.modules.crm.models import PartnerStaff
+from app.modules.crm.models import Customer, PartnerStaff
 from app.modules.portal.models import PartnerUser
 from app.modules.task import entrust as entrust_svc
 from app.modules.task.models import TaskEntrust
@@ -248,7 +248,16 @@ def my_staff(db: Session, partner: PartnerUser) -> list[dict]:
 # ---------------- 账号审核（内部侧调用） ----------------
 
 
-def account_out(p: PartnerUser) -> dict:
+def account_out(p: PartnerUser, db: Session | None = None) -> dict:
+    """门户账号出参。
+
+    `db` 传入时顺带解析绑定的往来单位名称（`customerName`）—— 门户账号列表
+    （`GET /crm/accounts`）统一用它出参，供应商账号与客户自助账号走同一份结构。
+    """
+    customer_name = ""
+    if db is not None and p.customer_id:
+        c = db.get(Customer, p.customer_id)
+        customer_name = c.name if c else ""
     return {
         "id": p.id,
         "username": p.username,
@@ -261,6 +270,7 @@ def account_out(p: PartnerUser) -> dict:
         "permScope": p.perm_scope or "",
         "permScopeList": [s for s in (p.perm_scope or "").split(",") if s],
         "customerId": p.customer_id,
+        "customerName": customer_name,
         "managerId": p.manager_id,
         "managerName": p.manager_name,
         "staffLimit": p.staff_limit,

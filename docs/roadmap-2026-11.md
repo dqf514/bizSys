@@ -58,7 +58,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 账号模型 | **不新建账号表**：`partner_user` 扩展 `account_type`（supplier/customer）、`perm_scope`（entrust/staff/tender）、`manager_id/manager_name`、`staff_limit`；客户账号与员工账号完全隔离，沿用门户 token（`typ=portal_access`、`aud=portal`），双向不通用 |
-| 客户自助账号 | `POST /portal/auth/register?companyType=customer` 注册（pending）→ 内部 `crm:account:review` 审核启用（绑定往来单位 + 客户经理 + 权限范围 + 人员名额）→ 驳回/停用即不可登录；列表页 `客户自助账号`（`/crm/accounts`，页签计数 all/pending/enabled/rejected/disabled） |
+| 客户自助账号 | `POST /portal/auth/register?companyType=customer` 注册（pending）→ 内部 `crm:account:review` 审核启用（绑定往来单位 + 客户经理 + 权限范围 + 人员名额）→ 驳回/停用即不可登录；列表页 `门户账号`（`/crm/accounts`，视图切换 客户自助账号 / 供应商账号，页签计数 all/pending/enabled/rejected/disabled） |
 | 外来人员备案 | 门户 `POST /portal/staff` 自助登记（姓名/证件/职务/车牌/来访日期/来访事由/NDA）→ 内部 `crm:staff:review` 审核（备案通过后抄送业务负责人与访客管理人员，并勾选可进入区域 `visit_perm`）；内部亦可代登记；列表页 `客户方人员备案`（`/crm/partner-staffs`，含导出） |
 | 在线任务委托 | 门户基于**已审批合同**提交委托（仿真 sim / 模型 model / 试验 test / 委外 outsource，带试验项目明细行）→ 内部受理台 `在线委托`（`/task/entrusts`）受理（自动取号 `WT` + 抄送业务负责人）→ 生成任务草稿并回写 `taskId/taskNo`；客户可撤回；驳回后不可再受理 |
 | 业务代提交 | 客户经理在受理台"代提交委托"（`source=staff`），与客户自助下单同一张 `task_entrust` 单据 |
