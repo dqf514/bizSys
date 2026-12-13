@@ -93,6 +93,8 @@ const contactDirty = computed(
 
 async function saveContact() {
   if (!profile.value) return
+  // 0.31.0：已绑员工档案 → 电话 / 邮箱由 HR 档案派生，本人不可改（服务端同样拒绝 63019）
+  if (profile.value.employeeBound) return
   contactSaving.value = true
   try {
     let token = ''
@@ -299,18 +301,20 @@ onMounted(() => {
       <el-tab-pane :label="t('auth.profile.tabContact')" name="contact">
         <el-form label-width="110px" class="contact-form">
           <el-form-item :label="t('auth.profile.mobile')">
-            <el-input v-model="contactForm.mobile" maxlength="32" />
+            <el-input v-model="contactForm.mobile" maxlength="32" :disabled="profile?.employeeBound" />
           </el-form-item>
           <el-form-item :label="t('auth.profile.email')">
-            <el-input v-model="contactForm.email" maxlength="128" />
+            <el-input v-model="contactForm.email" maxlength="128" :disabled="profile?.employeeBound" />
           </el-form-item>
-          <el-form-item>
+          <el-form-item v-if="!profile?.employeeBound">
             <el-button type="primary" :loading="contactSaving" :disabled="!contactDirty" @click="saveContact">
               {{ t('common.action.save') }}
             </el-button>
           </el-form-item>
         </el-form>
-        <p class="section-tip">{{ t('auth.profile.contactChangeTip') }}</p>
+        <p class="section-tip">
+          {{ profile?.employeeBound ? t('auth.profile.derivedTip') : t('auth.profile.contactChangeTip') }}
+        </p>
       </el-tab-pane>
 
       <!-- 组织信息（只读） -->

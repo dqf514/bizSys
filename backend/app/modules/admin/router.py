@@ -39,7 +39,9 @@ from app.modules.auth.models import User
 
 # 组织架构扩展（B10-1）：admin 域仍是**部门树的唯一写入口**，组织变更轨迹
 # 由 HR 域的纯逻辑层落库（只追加快照）。走 service 而非 router 互引。
+from app.modules.hr import employee as hr_emp_svc
 from app.modules.hr import org as hr_org
+from app.modules.hr.models import HrEmployee
 from app.services.excel import export_xlsx_styled, now_filename
 from app.services.numbering import preview_no, reset_seq
 
@@ -52,7 +54,19 @@ def _t(v) -> str:
     return v or ""
 
 
-def _user_out(db: Session, u: User, with_roles: bool = True) -> dict:
+def _archive_ids(db: Session, user_ids: list[int]) -> dict[int, int]:
+    """账号 → 绑定的员工档案 id（0.31.0：账号绑了档案时主数据以档案为准）。"""
+    if not user_ids:
+        return {}
+    rows = db.execute(
+        select(HrEmployee.user_id, HrEmployee.id).where(
+            HrEmployee.user_id.in_(user_ids), HrEmployee.deleted == 0
+        )
+    ).all()
+    return {uid: eid for uid, eid in rows}
+
+
+def _user_out(db: Session, u: User, with_roles: bool = True, archive_id: int | None = None) -> dict:
     # 部门名冗余列可能为空（历史数据 / 外部写入），按 dept_id 回查 sys_dept 兜底；
     # db.get 走会话 identity map，同一列表里重复部门不会重复发 SQL。
     dept_name = u.dept_name or (org.dept_name_of(db, u.dept_id) if u.dept_id else "")
@@ -71,6 +85,10 @@ def _user_out(db: Session, u: User, with_roles: bool = True) -> dict:
         "roles": u.role_codes if with_roles else [],
         "createTime": _t(u.create_time),
         "lastLoginAt": _t(u.last_login_at),
+        # 0.31.0：绑了档案的账号，姓名/部门/手机/邮箱/工号/入职日期由 HR 档案派生，
+        # 前端据此把对应输入框置灰（账号侧不可编辑）
+        "employeeBound": archive_id is not None,
+        "employeeId": archive_id,
     }
 
 
@@ -142,7 +160,13 @@ def list_users(
         sort_cols={"update_time", "create_time", "id", "last_login_at", "username", "name", "status"},
     )
     rows = db.scalars(stmt).all()
-    return {"items": [_user_out(db, u) for u in rows], "total": total, "page": page, "size": size}
+    bound = _archive_ids(db, [u.id for u in rows])
+    return {
+        "items": [_user_out(db, u, archive_id=bound.get(u.id)) for u in rows],
+        "total": total,
+        "page": page,
+        "size": size,
+    }
 
 
 @router.get("/users/counts")
@@ -196,47 +220,66 @@ def create_user(
 @router.put("/users/{uid}")
 def update_user(
     uid: int,
-    body: S.UserIn,
+    body: S.UserUpdateIn,
     request: Request,
     current: User = Depends(require_perm("admin:user:edit")),
     db: Session = Depends(get_db),
 ):
+    """编辑账号（0.31.0：合并语义 + 员工主数据单一真相源）。
+
+    - **合并语义**：只处理请求体里真正带了的键（`model_fields_set`），没带的字段不动
+      —— 前端「启停用」只发 `{status}`，旧实现会把姓名 / 部门 / 手机 / 邮箱 / 工号 /
+      入职日期全部重置成 schema 默认值。
+    - **绑定档案的账号**：`name` / `dept_id` / `mobile` / `email` / `employee_no` /
+      `hire_date` 由 HR 档案派生，请求体里的值**一律忽略**（账号侧只读，防止账号与档案
+      漂移导致审批链 / 工时归属 / 授权台账认错人）。`status` 仍可改 —— 账号启停用与
+      人事事务（离职禁号 / 返聘恢复）由本域与 HR 事务单据维护，与档案 `status` 语义不同。
+    """
     from app.modules.auth.service import validate_password_strength
 
     u = db.get(User, uid)
     if not u or u.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
-    if body.username != u.username and db.scalar(select(User).where(User.username == body.username, User.deleted == 0)):
+    fields = body.model_dump(exclude_unset=True)
+    username = fields.get("username", u.username)
+    if username != u.username and db.scalar(select(User).where(User.username == username, User.deleted == 0)):
         raise BizException(R.ADMIN_USERNAME_EXISTS)
     _assert_can_touch_super(u, current, "修改")
     target_is_super = SUPER_ROLE in (u.role_codes or ())
+    status = fields.get("status", u.status)
     # 敏感变更 = 改密码 / 改状态（可把超管 disabled 或 locked）；对超管账号要求 step-up
-    sensitive = bool(body.password) or body.status != u.status
+    sensitive = bool(fields.get("password")) or status != u.status
     if target_is_super and sensitive:
         _require_step_up_for_super(request, current, "修改密码或状态：")
-    if body.password:
-        validate_password_strength(body.password, body.username)
+    if fields.get("password"):
+        validate_password_strength(fields["password"], username)
     # 角色变更前先做提权校验（授予 super 要求调用者本身是 super），
     # 避免「先写库后校验」把脏数据落盘
-    svc.assert_can_grant_roles(db, body.role_ids, current)
-    u.username = body.username
-    u.name = body.name
-    u.dept_id = body.dept_id
-    u.dept_name = body.dept_name
-    u.mobile = body.mobile
-    u.email = body.email
-    u.status = body.status
-    u.employee_no = body.employee_no
-    u.hire_date = body.hire_date
-    u.job_level = body.job_level
+    if "role_ids" in fields:
+        svc.assert_can_grant_roles(db, fields["role_ids"], current)
+    u.username = username
+    u.status = status
+    if "job_level" in fields:
+        u.job_level = fields["job_level"] or ""
     u.update_by = current.id
-    if body.password:
-        u.password_hash = hash_password(body.password)
-    org.sync_primary_membership(db, u)
-    svc.set_user_roles(db, u.id, body.role_ids, operator=current)
+    if fields.get("password"):
+        u.password_hash = hash_password(fields["password"])
+
+    archive = hr_emp_svc.archive_of_user(db, u.id)
+    if archive is not None:
+        # 主数据以档案为准：重新派生一次（档案可能刚被 HR 改过），请求体里的派生字段忽略
+        hr_emp_svc.sync_user_redundant(db, archive)
+    else:
+        for key in hr_emp_svc.DERIVED_USER_FIELDS:
+            if key in fields:
+                setattr(u, key, fields[key])
+        # dept_name 一律由 sys_dept 派生（0.20.0），不按请求体落库
+        org.sync_primary_membership(db, u)
+    if "role_ids" in fields:
+        svc.set_user_roles(db, u.id, fields["role_ids"], operator=current)
     audit(db, user_id=current.id, module="admin", action="user_update", biz_type="user", biz_id=u.id)
     db.commit()
-    return _user_out(db, u)
+    return _user_out(db, u, archive_id=archive.id if archive is not None else None)
 
 
 @router.delete("/users/{uid}")
@@ -318,7 +361,9 @@ def export_users(
         search_cols=["username", "name", "mobile"],
         filter_cols={"status"},
     )
-    rows = [_user_out(db, u) for u in db.scalars(stmt).all()]
+    users = list(db.scalars(stmt).all())
+    bound = _archive_ids(db, [u.id for u in users])
+    rows = [_user_out(db, u, archive_id=bound.get(u.id)) for u in users]
     payload = export_xlsx_styled(rows, USER_EXPORT_COLS, "users")
     audit(
         db,
@@ -1286,6 +1331,25 @@ def set_dept_members(
         u.dept_id = did
         u.dept_name = d.name
         org.sync_primary_membership(db, u)
+        # 0.31.0 员工主数据单一真相源：绑了档案的账号，部门以 HR 档案为准 ——
+        # 组织架构维护在这里**写穿到档案**（否则账号与档案漂移，审批链 / 工时归属会认错人）
+        archive = hr_emp_svc.archive_of_user(db, u.id)
+        if archive is not None and archive.dept_id != did:
+            old_dept_id = archive.dept_id
+            archive.dept_id = did
+            db.flush()
+            hr_org.write_org_change(
+                db,
+                object_type="employee",
+                object_id=archive.id,
+                object_name=archive.name,
+                change_type="update",
+                before={"deptId": old_dept_id},
+                after={"deptId": did, "deptName": d.name},
+                operator_id=current.id,
+                operator_name=current.name or current.username,
+                reason="组织架构维护（部门成员）同步主部门",
+            )
     # 部门负责人反写：dept.manager_id 与任职表 is_leader 必须一致（B10-1）
     org.sync_dept_manager_from_members(db, d)
     audit(db, user_id=current.id, module="admin", action="dept_members", biz_type="dept", biz_id=did)

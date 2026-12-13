@@ -21,6 +21,28 @@ class UserIn(CamelModel):
     job_level: str = Field(default="", max_length=32)
 
 
+class UserUpdateIn(CamelModel):
+    """用户编辑入参（0.31.0）：**全字段可选**，只提交要改的键（按 `model_fields_set` 合并）。
+
+    旧实现用 `UserIn`（`username` 必填、其余带默认值）做 PUT：前端「启停用」只发
+    `{status}` 会 422；补上 `username` 又会把姓名 / 部门 / 手机 / 邮箱 / 工号 / 入职日期
+    全部重置成 schema 默认值。编辑接口改为合并语义后，启停用与局部编辑都不再误伤。
+    """
+
+    username: str | None = Field(default=None, min_length=2, max_length=64)
+    password: str | None = Field(default=None, max_length=128)
+    name: str | None = None
+    dept_id: int | None = None
+    dept_name: str | None = None
+    mobile: str | None = None
+    email: str | None = None
+    status: str | None = None
+    role_ids: list[int] | None = None
+    employee_no: str | None = Field(default=None, max_length=32)
+    hire_date: OptionalDate = None
+    job_level: str | None = Field(default=None, max_length=32)
+
+
 class UserOut(BaseModel):
     id: int
     username: str

@@ -63,7 +63,7 @@ const list = useListPage<AdminUser>({
 
 const columns: ListColumn[] = [
   { prop: 'username', labelKey: 'admin.user.username', width: 140, fixed: 'left', sortable: 'username' },
-  { prop: 'name', labelKey: 'admin.user.name', width: 120, sortable: 'name' },
+  { prop: 'name', labelKey: 'admin.user.name', width: 170, sortable: 'name' },
   { prop: 'deptName', labelKey: 'admin.user.dept', minWidth: 140 },
   { prop: 'mobile', labelKey: 'admin.user.mobile', width: 120 },
   { prop: 'email', labelKey: 'admin.user.email', minWidth: 160 },
@@ -100,6 +100,8 @@ const dialogTitle = ref('')
 const formRef = ref<FormInstance>()
 const saving = ref(false)
 const editingId = ref<number | null>(null)
+/** 0.31.0：编辑中的账号是否已绑员工档案（已绑 → 主数据由 HR 档案派生，表单只读） */
+const boundArchive = ref(false)
 const form = reactive({
   username: '',
   password: '',
@@ -153,6 +155,7 @@ async function loadOptions() {
 
 function openCreate() {
   editingId.value = null
+  boundArchive.value = false
   dialogTitle.value = t('admin.user.create')
   Object.assign(form, {
     username: '',
@@ -174,6 +177,7 @@ function openCreate() {
 
 function openEdit(row: AdminUser) {
   editingId.value = row.id
+  boundArchive.value = !!row.employeeBound
   dialogTitle.value = t('admin.user.edit')
   Object.assign(form, {
     username: row.username,
@@ -201,16 +205,21 @@ async function save() {
   try {
     const payload: Record<string, unknown> = {
       username: form.username,
-      name: form.name,
-      deptId: form.deptId,
-      deptName: form.deptName,
-      mobile: form.mobile,
-      email: form.email,
       status: form.status,
       roleIds: form.roleIds,
-      employeeNo: form.employeeNo,
-      hireDate: form.hireDate || null,
       jobLevel: form.jobLevel,
+    }
+    // 已绑员工档案的账号：主数据由 HR 档案派生，不提交（服务端也会忽略）
+    if (!boundArchive.value) {
+      Object.assign(payload, {
+        name: form.name,
+        deptId: form.deptId,
+        deptName: form.deptName,
+        mobile: form.mobile,
+        email: form.email,
+        employeeNo: form.employeeNo,
+        hireDate: form.hireDate || null,
+      })
     }
     if (editingId.value) {
       await updateUser(editingId.value, payload)
@@ -339,6 +348,12 @@ function onReset() {
         <template #username="{ row }">
           <el-button link type="primary" @click="openEdit(row)">{{ row.username }}</el-button>
         </template>
+        <template #name="{ row }">
+          <span>{{ row.name }}</span>
+          <el-tag v-if="row.employeeBound" size="small" type="info" class="bound-tag">
+            {{ t('admin.user.employeeBound') }}
+          </el-tag>
+        </template>
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
@@ -352,6 +367,13 @@ function onReset() {
 
   <el-dialog v-model="dialogVisible" :title="dialogTitle" width="var(--bs-layout-dialog-md)" append-to-body>
     <el-form ref="formRef" :model="form" label-width="110px">
+      <el-alert
+        v-if="boundArchive"
+        :title="t('admin.user.derivedTip')"
+        type="info"
+        :closable="false"
+        class="derived-alert"
+      />
       <el-form-item :label="t('admin.user.username')" prop="username" :rules="[{ required: true, message: t('common.form.required') }]">
         <el-input v-model="form.username" :placeholder="t('admin.user.usernamePlaceholder')" />
       </el-form-item>
@@ -364,7 +386,7 @@ function onReset() {
         <el-input v-model="form.password" type="password" show-password :placeholder="t('admin.user.passwordPlaceholder')" />
       </el-form-item>
       <el-form-item :label="t('admin.user.name')" prop="name" :rules="[{ required: true, message: t('common.form.required') }]">
-        <el-input v-model="form.name" :placeholder="t('admin.user.namePlaceholder')" />
+        <el-input v-model="form.name" :disabled="boundArchive" :placeholder="t('admin.user.namePlaceholder')" />
       </el-form-item>
       <el-form-item :label="t('admin.user.dept')">
         <el-tree-select
@@ -373,21 +395,23 @@ function onReset() {
           :props="{ label: 'name', value: 'id', children: 'children' }"
           check-strictly
           clearable
+          :disabled="boundArchive"
           style="width: 100%"
           @change="onDeptChange"
         />
       </el-form-item>
       <el-form-item :label="t('admin.user.mobile')">
-        <el-input v-model="form.mobile" />
+        <el-input v-model="form.mobile" :disabled="boundArchive" />
       </el-form-item>
       <el-form-item :label="t('admin.user.employeeNo')">
-        <el-input v-model="form.employeeNo" maxlength="32" />
+        <el-input v-model="form.employeeNo" maxlength="32" :disabled="boundArchive" />
       </el-form-item>
       <el-form-item :label="t('admin.user.hireDate')">
         <el-date-picker
           v-model="form.hireDate"
           type="date"
           value-format="YYYY-MM-DD"
+          :disabled="boundArchive"
           style="width: 100%"
         />
       </el-form-item>
@@ -395,7 +419,7 @@ function onReset() {
         <el-input v-model="form.jobLevel" maxlength="32" />
       </el-form-item>
       <el-form-item :label="t('admin.user.email')">
-        <el-input v-model="form.email" />
+        <el-input v-model="form.email" :disabled="boundArchive" />
       </el-form-item>
       <el-form-item :label="t('admin.user.status')">
         <el-radio-group v-model="form.status">
@@ -419,5 +443,11 @@ function onReset() {
 <style scoped>
 .role-tag {
   margin-right: 4px;
+}
+.bound-tag {
+  margin-left: 6px;
+}
+.derived-alert {
+  margin-bottom: 12px;
 }
 </style>

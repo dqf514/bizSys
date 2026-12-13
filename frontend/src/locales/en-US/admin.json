@@ -24,7 +24,9 @@
     "passwordPlaceholder": "Initial password",
     "employeeNo": "Employee No.",
     "hireDate": "Hire Date",
-    "jobLevel": "Job Level"
+    "jobLevel": "Job Level",
+    "employeeBound": "From archive",
+    "derivedTip": "This account is bound to an employee archive: name / department / mobile / email / employee No. / hire date are maintained in the HR employee archive and are read-only here"
   },
   "role": {
     "title": "Roles",

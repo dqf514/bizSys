@@ -314,6 +314,18 @@ current: User = Depends(get_current_user)              # 仅登录
 前端四页：`src/modules/hr/pages/OrgStructureList.vue`（组织架构）/ `PositionList.vue`（岗位）/ `StaffList.vue`（员工档案）/ `PersonnelAffairsList.vue`（人事事务 + 代理人抽屉）。
 人事事务页页脚**三按钮**：取消 / 保存草稿 / 提交审批（`v-permission="'hr:employment:submit'"`）+ 行内「生效」（`hr:employment:effect`）。
 
+### 员工主数据单一真相源（0.31.0）
+
+> `sys_user` 与 `hr_employee` 重叠 7 个业务字段，此前只同步 `employee_no` / `hire_date`，其余 5 个各写各的、会漂移 —— 审批链（`DEPT_LEADER` / `SUPERVISOR_CHAIN`）、工时归属与 B9 授权台账认的都是「人」，两侧不一致就认错人。**HR 档案是唯一真相源，账号侧同名列只是派生副本。**
+
+- 派生字段 `hr/employee.py::DERIVED_USER_FIELDS` = `name` / `dept_id` / `mobile` / `email` / `employee_no` / `hire_date`；**`status` 刻意不收敛** —— 账号状态（enabled / disabled / locked）由账号生命周期与人事事务（离职禁号 / 返聘恢复）维护，语义与档案 `status` 不同。
+- `sync_user_redundant(db, emp)`：派生 6 列 + 由 `sys_dept` 派生 `dept_name` + `admin/org.py::sync_primary_membership`（审批引擎读的是任职表）。HR 建档 / 改档 / 人事事务生效都走它。
+- `link_user(db, emp, user_id)`：绑定时**先补空再派生**（`_backfill_archive_from_account` 只填档案空字段，**不覆盖**档案已有值 —— 单点真相源不以丢数据为代价）；工号回填带唯一键保护（`hr_employee.employee_no` 的唯一索引**含软删行**，已被占用则不回填）；换绑 / 解绑清旧账号的工号与入职日期。
+- **账号侧只读**：admin `PUT /admin/users/{uid}` 对已绑档案的账号**忽略请求体里的派生字段**（`job_level` / `status` / 角色 / 密码照常生效）；本人 `PATCH /auth/profile` 改电话 / 邮箱 → `63019`（`HR_ACCOUNT_DERIVED`）。出参 `employeeBound` / `employeeId`（`GET /admin/users`、导出、`GET /auth/profile`），前端「用户管理」与个人档案据此置灰。
+- `PUT /admin/users/{uid}` 同时改为**合并语义**（`UserUpdateIn` 全字段可选，按 `model_fields_set`）：前端「启停用」只发 `{status}` 不再 422，也不再把姓名 / 部门 / 手机 / 邮箱 / 工号 / 入职日期重置成 schema 默认值。
+- 组织架构维护**写穿到档案**：`PUT /admin/depts/{did}/members` 把主部门变更同步进 `hr_employee.dept_id` 并写一条 `hr_org_change` 快照。
+- 数据迁移 `nr2b3c4d5e6_employee_master_data.py`（**当前 head**，纯数据、`downgrade()` 为空）：回填档案空值 → 档案派生到账号 → `dept_name` 派生 + 主部门任职对齐（软删的任职行**复活**，因为 `sys_user_dept` 唯一键 `(user_id, dept_id)` 不含 `deleted`，补插会撞键）+ 缺失任职补建。
+
 ### 企业微信审批移植（E1）
 
 **源文档** `企业微信审批与组织数据技术文档.html`（仓库根，**含真实人员数据 → 不入库，已 gitignore**）。入库的只有脱敏后的 `backend/app/seeds/data/*.json`。
@@ -472,7 +484,7 @@ current: User = Depends(get_current_user)              # 仅登录
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nq2b3c4d5e6_unified_attachments.py`（0.30.0 全站统一附件；其前是 `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `nr2b3c4d5e6_employee_master_data.py`（0.31.0 员工主数据；其前是 `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -522,7 +534,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **B11 新表迁移为手写**（`ne2b3c4d5e6_knowledge_recycle.py`），`alembic/env.py` 现已导入知识库/回收站模型。`sys_recycle_bin` 要登记进 `maintenance/service.py::_PURGE_TABLES`；`kb_link_log` 是只追加的合规留痕，登记进 `RETAINED_AUDIT_TABLES`（**不清空**）。
 - **`ListTable` 不透出 `#cell` 具名槽**（B8）：`ListTable` 内部把 `ResponsiveTable` 的 `cell` 槽翻译成**按列名派发**的具名槽（名字 = `col.slot || col.prop`），所以页面里写 `<template #cell="{ row, col }">` 会被**静默忽略**（既不报错也不渲染）。自定义单元格要用**列名槽**：`<template #planNo="{ row }">…</template>`，或给列加 `slot: 'xxx'` 后用 `#xxx`。`#cell` 只有直接用 `ResponsiveTable` 时才有效。
 - **`/counts` 这类静态路径必须注册在 `/{id}` 之前**（B8）：FastAPI 按**声明顺序**匹配，先声明 `/{id}` 会把 `counts` 当路径参数解析 → 422。设备台账 / 巡检 / 隐患 / 作业申请四个列表都踩过这个坑。
-- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `nq2b3c4d5e6_unified_attachments.py`。
+- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `nr2b3c4d5e6_employee_master_data.py`。
 - **产能看板读 `ast_equipment` 必须能降级**（B7）：`production/capacity_router.py` 用 SAVEPOINT 包裹查询，表未建时回滚到保存点并按「无台账数据」降级，**不要改成直接抛错** —— 否则设备台账批次没上线时整个看板 500。
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。
@@ -550,6 +562,9 @@ current: User = Depends(get_current_user)              # 仅登录
 - **统一附件软删不删盘**（0.30.0）：`att.soft_delete()` 只登记回收站（`meta={"domain": ...}`），磁盘文件在**彻底删除**时由 `PURGE_HOOKS["sys_attachment"]` 清理 —— 与合同附件 / 头像「软删即删盘」的历史写法**相反**，别照抄；也因此恢复后附件能直接重新下载。
 - **统一附件不建外键**（0.30.0）：`owner_type/owner_id` 是多态列，回收站的 `_purge_children` 扫不到它 —— 「删父即删附件」必须由各域**显式注册回收站钩子**（合同 / 客户 / 文档已注册），漏注册会留下孤儿附件；同时下载路径要把关父单据是否已删（已删 → `10002`）。
 - **删列不会发生在测试库里**（0.30.0）：`tests/conftest.py` 用 `create_all`，**只建新表、不给已存在的表增删列**。模型删掉某列后，残留测试库里的 `NOT NULL` 老列会让种子插入直接报 `1364 Field ... doesn't have a default value` —— 删列必须在 `conftest.py` 里补一条 `_drop_columns(...)`（`ai_knowledge.attachment_path/name` 就是这么处理的）。
+- **员工主数据只能从 HR 档案改**（0.31.0）：`name` / `dept_id` / `mobile` / `email` / `employee_no` / `hire_date` 六列的真相源是 `hr_employee`，`sys_user` 侧是派生副本 —— **不要在 admin / auth 侧另开写入口**，也不要把 admin PUT 改回全量覆盖（`UserUpdateIn` 的合并语义同时修了「启停用只发 `{status}` 把其它字段重置成默认值」的老坑）。已绑档案的账号本人改电话 / 邮箱一律 `63019`。
+- **绑定时只补空、不覆盖**（0.31.0）：`link_user` → `_backfill_archive_from_account` 只填档案**为空**的字段；`hr_employee.employee_no` 的唯一索引**含软删行**，账号工号已被别的档案占用时**不回填**（宁可让账号冗余列被档案空值覆盖，也不撞唯一键）。
+- **`status` 不参与主数据收敛**（0.31.0）：账号启停用 / 离职禁号 / 返聘恢复仍由账号生命周期维护，**别把它加进 `DERIVED_USER_FIELDS`** —— 档案 `status`（档案启用与否）与账号状态语义不同。
 
 ## 合规基线（B9）
 

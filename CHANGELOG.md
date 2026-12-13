@@ -8,6 +8,28 @@
 
 ---
 
+## [0.31.0] - 2026-12-13
+
+> 收敛批次第 4 步（员工主数据）：`sys_user` 与 `hr_employee` 重叠 7 个业务字段，此前只同步 `employee_no` / `hire_date`，其余 5 个各写各的、会漂移 —— 审批链（`DEPT_LEADER` / `SUPERVISOR_CHAIN`）、工时归属与 B9 授权台账认的都是「人」，两侧不一致时认错人。本次把 **HR 档案定为唯一真相源**，账号侧同名列降级为派生副本。
+
+### Added
+
+- **`hr/employee.py` 主数据派生**：`DERIVED_USER_FIELDS`（`name` / `dept_id` / `mobile` / `email` / `employee_no` / `hire_date`）+ `archive_of_user()` + `sync_user_redundant()`（派生 6 列 + 由 `sys_dept` 派生 `dept_name` + 同步主部门任职）+ `_backfill_archive_from_account()`（绑定时**只补空**、不覆盖档案已有值 —— 单点真相源不以丢数据为代价；工号回填带唯一键保护，`hr_employee.employee_no` 的唯一索引含软删行，已被占用则不回填）。
+- 新错误码 `63019`（`HR_ACCOUNT_DERIVED`）：账号已绑档案时本人改电话 / 邮箱直接拒绝，双侧登记（`app/core/response.py` + `frontend/src/api/types.ts`）。
+- 账号出参新增 `employeeBound` / `employeeId`（`GET /admin/users`、导出、`GET /auth/profile`）；前端「用户管理」据此把姓名 / 部门 / 手机 / 邮箱 / 工号 / 入职日期置灰并提示「由员工档案派生」，列表加「档案派生」角标；个人档案页联系方式同步只读。
+- 手写数据迁移 `nr2b3c4d5e6_employee_master_data.py`（**当前 head**，`down_revision = nq2b3c4d5e6`）：① 回填档案空值（只补空）② 档案 → 账号派生 ③ `dept_name` 由 `sys_dept` 派生、主部门任职对齐（软删的任职行**复活**为主部门任职 —— `sys_user_dept` 唯一键 `(user_id, dept_id)` 不含 `deleted`，补插会撞键）、缺失任职补建。`downgrade()` 为空（纯数据收敛，不可逆）。
+- 新增测试 `backend/tests/test_employee_master_data.py`（HR 改档案 → 账号六列 + 任职跟着变 / admin 提交的主数据被忽略 / 局部 PUT 不误伤 / 本人改联系方式 63019 / 先建档后绑定的补空与派生 / 部门成员写穿到档案）。
+
+### Changed
+
+- **`PUT /admin/users/{uid}` 改为合并语义**（新 `UserUpdateIn`，全字段可选，按 `model_fields_set` 合并）：前端「启停用」只发 `{status}` 不再 422，也不再把姓名 / 部门 / 手机 / 邮箱 / 工号 / 入职日期重置成 schema 默认值。
+- **已绑档案的账号**：admin 编辑请求体里的派生字段一律忽略（账号侧只读）；`job_level` / `status` / 角色 / 密码照常生效 —— `status` **刻意不收敛**，账号启停用与人事事务（离职禁号 / 返聘恢复）仍由账号生命周期维护，语义与档案 `status` 不同。
+- **组织架构维护写穿到档案**：`PUT /admin/depts/{did}/members` 把主部门变更同步到绑定的员工档案，并写一条 `hr_org_change` 组织变更快照 —— 否则账号与档案立刻漂移。
+- 员工档案**建档即绑定**改走 `link_user()`（先补空再派生），与「编辑时绑定」同口径；原先直接派生会把账号上已有的部门 / 手机 / 邮箱清成档案的空值。
+- 企微模拟组织种子建完档案后走一遍派生，保证「账号 = 档案」的口径在种子里也成立。
+
+---
+
 ## [0.30.0] - 2026-12-13
 
 > 收敛批次第 3 步（附件体系）：7 套各自为政的附件实现收敛为一张多态归属表 `sys_attachment` + 一个公共模块，校验强度、删除语义、下载响应头与归属鉴权统一口径。

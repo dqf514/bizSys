@@ -516,7 +516,12 @@ def create_employee(
     e = HrEmployee(**data, create_by=current.id)
     db.add(e)
     db.flush()
-    emp_svc.sync_user_redundant(db, e)
+    if e.user_id:
+        # 建档即绑定：走 `link_user`（先按账号存量值补空、再派生），与「编辑时绑定」同口径；
+        # 直接派生会把账号上已有的部门 / 手机 / 邮箱清成档案的空值
+        emp_svc.link_user(db, e, e.user_id)
+    else:
+        emp_svc.sync_user_redundant(db, e)
     org_svc.write_org_change(
         db,
         object_type="employee",

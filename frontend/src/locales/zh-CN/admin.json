@@ -24,7 +24,9 @@
     "passwordPlaceholder": "初始密码",
     "employeeNo": "工号",
     "hireDate": "入职日期",
-    "jobLevel": "职级"
+    "jobLevel": "职级",
+    "employeeBound": "档案派生",
+    "derivedTip": "该账号已绑定员工档案：姓名 / 部门 / 手机 / 邮箱 / 工号 / 入职日期由 HR 员工档案维护，此处只读"
   },
   "role": {
     "title": "角色管理",

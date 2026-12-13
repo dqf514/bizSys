@@ -2705,7 +2705,7 @@ Redis 键 `purge_code:{adminId}` / `purge_code_fail:{adminId}` / `purge_code_sen
 
 ### 3. 迁移
 
-`nq2b3c4d5e6_unified_attachments.py`（**当前 head**，手写）：回填 7 个来源并按域原 id 保留，
+`nq2b3c4d5e6_unified_attachments.py`（手写；0.31.0 起 head 变为 `nr2b3c4d5e6_employee_master_data`）：回填 7 个来源并按域原 id 保留，
 逐域校验行数一致后删除 `ctr_contract_attachment` / `crm_partner_attachment` / `rpt_file` / `oa_attachment` /
 `fb_attachment` / `kb_file` 六张旧表与 `ai_knowledge.attachment_path/name` 两列；
 `downgrade()` 重建旧表并把行搬回（id 不变，引用依然指向同一行）。Windows 路径 `contract\uuid` 归一为 `/`。
@@ -2714,3 +2714,46 @@ Redis 键 `purge_code:{adminId}` / `purge_code_fail:{adminId}` / `purge_code_sen
 
 招投标报名 / 投标附件（`procurement/tender_router.py` + `portal/router.py` 的 registrations）、
 门户 `portal/service.py::save_upload`、用户头像 —— 仍是列存路径，**不要当成已统一**。
+
+---
+
+## 0.31.0 员工主数据单一真相源（`hr_employee` → `sys_user`）
+
+> `sys_user` 与 `hr_employee` 重叠 7 个业务字段，此前只同步 `employee_no` / `hire_date`，其余 5 个各写各的、会漂移 ——
+> 审批链（`DEPT_LEADER` / `SUPERVISOR_CHAIN`）、工时归属与 B9 授权台账认的都是「人」，两侧不一致就认错人。
+> 本次把 **HR 档案定为唯一真相源**，账号侧同名列降级为派生副本。
+
+### 1. 口径
+
+| 项 | 口径 |
+| --- | --- |
+| 派生字段 | `name` / `dept_id` / `mobile` / `email` / `employee_no` / `hire_date`（`hr/employee.py::DERIVED_USER_FIELDS`） |
+| 不收敛 | `status` —— 账号状态（enabled / disabled / locked）由账号生命周期与人事事务（离职禁号 / 返聘恢复）维护，语义与档案 `status` 不同 |
+| 派生动作 | `sync_user_redundant(db, emp)`：6 列 + 由 `sys_dept` 派生 `dept_name` + `admin/org.py::sync_primary_membership`（审批引擎读任职表） |
+| 绑定 | `link_user(db, emp, user_id)`：先 `_backfill_archive_from_account` **只补空**（不覆盖档案已有值），再派生；换绑 / 解绑清旧账号的工号与入职日期 |
+| 工号唯一键保护 | `hr_employee.employee_no` 的唯一索引**含软删行** —— 账号工号已被别的档案占用时**不回填**，宁可让账号冗余列被档案空值覆盖 |
+| 账号侧只读 | admin `PUT /admin/users/{uid}` 忽略请求体里的派生字段；本人 `PATCH /auth/profile` 改电话 / 邮箱 → `63019` |
+
+### 2. 端点变更
+
+| 端点 | 变更 |
+| --- | --- |
+| `PUT /admin/users/{uid}` | 入参改为 `UserUpdateIn`（**全字段可选**，按 `model_fields_set` 合并）；已绑档案的账号忽略派生字段，`job_level` / `status` / `roleIds` / `password` 照常生效 |
+| `GET /admin/users` · `GET /admin/users/export` | 出参新增 `employeeBound`（bool）/ `employeeId`（int \| null） |
+| `GET /auth/profile` | 出参新增 `employeeBound`（bool） |
+| `PATCH /auth/profile` | 账号已绑档案且电话 / 邮箱有变化 → `63019 HR_ACCOUNT_DERIVED`（**在 step-up 校验之前**拒绝） |
+| `POST /hr/employees` | 建档即带 `userId` 时走 `link_user()`（先补空再派生），与「编辑时绑定」同口径 |
+| `PUT /admin/depts/{did}/members` | 主部门变更**写穿到 `hr_employee.dept_id`** 并写一条 `hr_org_change` 组织变更快照 |
+
+前端：`UserList.vue` 依 `employeeBound` 置灰姓名 / 部门 / 手机 / 邮箱 / 工号 / 入职日期并提示「由员工档案派生」，
+列表加「档案派生」角标；`Profile.vue` 联系方式页签同步只读。
+
+### 3. 迁移
+
+`nr2b3c4d5e6_employee_master_data.py`（**当前 head**，`down_revision = nq2b3c4d5e6`，纯数据、`downgrade()` 为空）：
+
+1. 回填档案空值（只补空、不覆盖；工号带唯一键保护，`taken` 子查询**不过滤软删行**）；
+2. 档案 → 账号派生 6 列；
+3. `sys_user.dept_name` 由 `sys_dept` 派生；主部门任职对齐（档案部门 `is_primary=1`，其余清 0）；
+4. 档案部门对应的任职行被**软删** → 复活为主部门任职（`sys_user_dept` 唯一键 `(user_id, dept_id)` 不含 `deleted`，补插会撞键）；
+5. 档案部门完全没有任职行 → 补一条主部门任职。

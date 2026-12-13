@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 from app.core.security import hash_password
 from app.modules.admin.models import Dept, Role, UserDept, UserRole
 from app.modules.auth.models import User
+from app.modules.hr import employee as emp_svc
 from app.modules.hr.models import HrEmployee, HrPosition
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -298,6 +299,9 @@ def import_org(db: Session) -> dict:
         emp.email = ""
         emp.emergency_contact = ""
         emp.emergency_mobile = ""
+        # 0.31.0：档案是主数据唯一真相源 —— 种子建完档案后派生回账号（两侧本来就一致，
+        # 走一遍派生保证「账号 = 档案」的口径在种子里也成立）
+        emp_svc.sync_user_redundant(db, emp)
     db.flush()
 
     # —— 8. 部门负责人回写（dept.manager_id ↔ 任职表 is_leader）——

@@ -620,6 +620,8 @@ def _direct_leader(db: Session, user: User) -> str:
 
 
 def get_profile(db: Session, user: User) -> dict:
+    from app.modules.hr.employee import archive_of_user
+
     return {
         "id": user.id,
         "username": user.username,
@@ -634,13 +636,26 @@ def get_profile(db: Session, user: User) -> dict:
         "leaderName": _direct_leader(db, user),
         "mfaEnabled": bool(user.mfa_enabled),
         "roles": user.role_codes,
+        # 0.31.0：绑了档案 → 手机 / 邮箱由 HR 档案维护（本人只读）
+        "employeeBound": archive_of_user(db, user.id) is not None,
     }
 
 
 def update_profile(db: Session, user: User, mobile: str, email: str, step_up_token: str) -> dict:
-    """电话/邮箱变更：任一变化都要求 step-up；邮箱格式 + 唯一性校验。"""
+    """电话/邮箱变更：任一变化都要求 step-up；邮箱格式 + 唯一性校验。
+
+    0.31.0：账号**绑了员工档案**时手机 / 邮箱由 HR 档案派生（单一真相源），本人改不了 ——
+    否则本人改一次、HR 改一次，两边立刻漂移。
+    """
     changed = [f for f, v in (("mobile", mobile), ("email", email)) if v != getattr(user, f)]
     if changed:
+        # 局部导入：hr.employee 只依赖 admin.models / auth.models，不会与本模块成环
+        from app.modules.hr.employee import archive_of_user
+
+        if archive_of_user(db, user.id) is not None:
+            raise BizException(
+                R.HR_ACCOUNT_DERIVED, "账号已绑定员工档案，电话 / 邮箱请由 HR 在员工档案维护"
+            )
         verify_step_up(user, step_up_token)
     if email and not EMAIL_RE.match(email):
         raise BizException(R.GENERIC_PARAM, "邮箱格式不正确")

@@ -221,6 +221,8 @@ export const ERR = {
   HR_POSITION_NOT_FOUND: 63017,
   // 当前代理配置状态不允许该操作
   HR_DELEGATE_INVALID_STATE: 63018,
+  // 账号已绑定员工档案：姓名/部门/手机/邮箱/工号/入职日期由 HR 档案维护，账号侧只读
+  HR_ACCOUNT_DERIVED: 63019,
 
   /* ---------- 64xxx 销售 ---------- */
   // 当前报价单状态不允许该操作
@@ -463,6 +465,8 @@ export interface ProfileInfo {
   leaderName: string
   mfaEnabled: boolean
   roles: string[]
+  /** 0.31.0：已绑员工档案 → 电话 / 邮箱由 HR 档案维护，本人只读 */
+  employeeBound?: boolean
 }
 
 export interface EmergencyContact {
@@ -565,6 +569,9 @@ export interface AdminUser {
   employeeNo?: string
   hireDate?: string
   jobLevel?: string
+  /** 0.31.0：账号是否已绑员工档案（已绑 → 主数据由 HR 档案派生，账号侧只读） */
+  employeeBound?: boolean
+  employeeId?: number | null
   roles: string[]
   roleIds?: number[]
   createTime: string

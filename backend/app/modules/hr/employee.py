@@ -8,7 +8,8 @@
   唯一性靠它做 SQL 等值比对；列不存在时回落「解密全表逐条比对」（P1-13）。
 - **建档冲突校验**：工号唯一、证件号唯一、兼职冲突（一人只能有一条生效兼职档案；
   兼职人员不得担任关键岗位）。
-- **与 `sys_user` 的联动**：1:1 关联、冗余字段同步（`employee_no` / `hire_date`）。
+- **与 `sys_user` 的联动**：1:1 关联 + **主数据派生**（0.31.0 起档案是 `name` / `dept_id` /
+  `mobile` / `email` / `employee_no` / `hire_date` 六列的唯一真相源，账号侧只读）。
 - **名单管控**：黑名单 / 白名单。
 
 **不依赖 router**：路由层负责鉴权与事务，本模块只做纯逻辑。
@@ -372,28 +373,83 @@ def check_employee_conflicts(
                 raise BizException(R.HR_EMP_CONFLICT, f"兼职人员不得担任关键岗位「{pos.name}」")
 
 
-def sync_user_redundant(db: Session, emp: HrEmployee) -> None:
-    """把 HR 主数据同步到 `sys_user` 的冗余列。
+#: **档案 → 账号 的派生字段**（0.31.0 起 `hr_employee` 是这 6 列的唯一真相源）。
+#: 账号侧的同名列只是冗余副本：HR 改档案 → 派生到账号；admin / 本人**不能**再改。
+#: `status` 刻意**不在**其中 —— 账号状态（enabled / disabled / locked）由账号生命周期与
+#: 人事事务（离职禁号 / 返聘恢复）维护，语义与档案的 `status`（档案启用与否）不同。
+DERIVED_USER_FIELDS: tuple[str, ...] = ("name", "dept_id", "mobile", "email", "employee_no", "hire_date")
 
-    `sys_user.employee_no` / `hire_date` 自 B10-1 起**以 `hr_employee` 为准**；
-    人工在 admin 域改这两个字段会造成漂移，以 HR 档案为准。
-    `job_level`（职级）仍由 admin 域维护 —— HR L1 不引入职级字典（B10-2）。
+
+def archive_of_user(db: Session, user_id: int | None) -> HrEmployee | None:
+    """账号绑定的员工档案（1:1；未绑定 / 已删返回 `None`）。"""
+    if not user_id:
+        return None
+    return db.scalars(
+        select(HrEmployee).where(HrEmployee.user_id == user_id, HrEmployee.deleted == 0)
+    ).first()
+
+
+def sync_user_redundant(db: Session, emp: HrEmployee) -> None:
+    """把 HR 档案派生到绑定的 `sys_user`（0.31.0：档案是唯一真相源）。
+
+    派生 `DERIVED_USER_FIELDS` 6 列 + 由 `sys_dept` 派生 `dept_name` + 同步主部门任职
+    （审批引擎的 `DEPT_LEADER` / `SUPERVISOR_CHAIN` 读的是任职表，两边必须一致）。
+
+    - `job_level`（职级）仍由 admin 域维护 —— HR L1 不引入职级字典（B10-2）；
+    - `status` 不派生（见 `DERIVED_USER_FIELDS` 注释）。
     """
     if not emp.user_id:
         return
     u = db.get(User, emp.user_id)
     if not u:
         return
+    # 档案姓名为空（脏数据 / 种子）时保留账号侧值，避免把展示名清空
+    u.name = emp.name or u.name
+    u.mobile = emp.mobile or ""
+    u.email = emp.email or ""
     u.employee_no = emp.employee_no
     u.hire_date = emp.hire_date
+    u.dept_id = emp.dept_id
     db.flush()
+    # 局部导入：admin.org 只依赖 admin.models / auth.models，不会与本模块成环
+    from app.modules.admin.org import sync_primary_membership
+
+    sync_primary_membership(db, u)
+
+
+def _backfill_archive_from_account(db: Session, emp: HrEmployee, user: User) -> None:
+    """绑定时把**档案为空**的派生字段用账号侧存量值回填（只补空，不覆盖档案已有值）。
+
+    没有这一步，「先建账号（带部门 / 手机 / 邮箱）后建档案并绑定」会把账号上的存量值
+    直接清空 —— 单点真相源不该以丢数据为代价。回填后档案仍是唯一真相源。
+    """
+    if not emp.name:
+        emp.name = user.name
+    if not emp.mobile:
+        emp.mobile = user.mobile or ""
+    if not emp.email:
+        emp.email = user.email or ""
+    if not emp.employee_no and user.employee_no:
+        # `hr_employee.employee_no` 是唯一索引（**含软删行**），账号工号已被别的档案占用时
+        # 不回填 —— 宁可让账号侧冗余列被档案空值覆盖，也不能撞唯一键
+        taken = db.scalar(
+            select(HrEmployee.id).where(
+                HrEmployee.employee_no == user.employee_no, HrEmployee.id != (emp.id or 0)
+            )
+        )
+        if taken is None:
+            emp.employee_no = user.employee_no
+    if emp.dept_id is None:
+        emp.dept_id = user.dept_id
+    if emp.hire_date is None:
+        emp.hire_date = user.hire_date
 
 
 def link_user(db: Session, emp: HrEmployee, user_id: int | None) -> None:
     """绑定 / 解绑系统账号（1:1）。
 
-    绑定时同步冗余列；**换绑或解绑**时把旧账号上的工号与入职日期清掉
-    （档案仍在 HR 侧，冗余列以 HR 为准）。
+    绑定时先按 `_backfill_archive_from_account` 补空、再把档案派生到账号；
+    **换绑或解绑**时把旧账号上的工号与入职日期清掉（档案仍在 HR 侧，冗余列以 HR 为准）。
     """
     old_user_id = emp.user_id
     emp.user_id = user_id
@@ -404,6 +460,10 @@ def link_user(db: Session, emp: HrEmployee, user_id: int | None) -> None:
             old.employee_no = ""
             old.hire_date = None
     if user_id:
+        target = db.get(User, user_id)
+        if target is not None:
+            _backfill_archive_from_account(db, emp, target)
+            db.flush()
         sync_user_redundant(db, emp)
     db.flush()
 
