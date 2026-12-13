@@ -1,0 +1,130 @@
+"""模型中心的联动装配与事件开关（0.36.0）。
+
+- `modelcenter/wiring.py::install()` **幂等**（状态机 + 16 条订阅只装一次）；
+- 16 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
+  全部落在 `events.registered_switches()` 白名单里（设置面板能列出、白名单外 key 被拒）；
+- 写库的 4 条联动是 `critical=True`（失败回滚业务事务），纯通知是非 critical；
+- 11 类单据的**边级权限码 + 基础六码**都必须在 `sys_menu` 里登记 —— 漏登记会让前端
+  `TransitionBar` 全置灰，且没有任何角色能拿到被漏掉的权限点。
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+
+from app.common import events
+from app.common.transitions import registered_flows
+from app.core import response as R
+from app.core.db import SessionLocal
+from app.modules.admin.models import Menu
+from app.modules.modelcenter import wiring
+
+#: 11 类单据的权限码前缀（`modelcenter/ledger.py` 里 `Ledger.perm_prefix`）
+PERM_PREFIXES = (
+    "digitalasset:assetFile",
+    "digitalasset:toolpath",
+    "digitalasset:scan",
+    "mes:clayBatch",
+    "mes:clayMaterial",
+    "mes:workOrder",
+    "mes:changeRequest",
+    "mes:amJob",
+    "mes:coatJob",
+    "mes:kitting",
+    "mes:outsourcing",
+)
+
+
+def _menu_perms() -> set[str]:
+    db = SessionLocal()
+    try:
+        return {p for p in db.scalars(select(Menu.permission).where(Menu.deleted == 0)) if p}
+    finally:
+        db.close()
+
+
+def test_install_is_idempotent():
+    wiring.install()
+    assert wiring.installed()
+    before = events.handler_count()
+    wiring.install()
+    assert events.handler_count() == before
+
+
+def test_flows_are_registered():
+    wiring.install()
+    codes = {f.code for f in registered_flows()}
+    assert {
+        "das_asset_file",
+        "das_cam_toolpath",
+        "das_scan_check",
+        "mes_clay_batch",
+        "mes_clay_material",
+        "mes_work_order",
+        "mes_change_request",
+        "mes_am_job",
+        "mes_coat_job",
+        "mes_kitting",
+        "mes_outsourcing",
+    } <= codes
+
+
+def test_switch_keys_are_registered_and_whitelisted(client, admin_headers):
+    wiring.install()
+    keys = wiring.switch_keys()
+    assert len(keys) == 16
+    assert len(set(keys)) == 16
+    assert all(k.startswith("event.trigger.DocumentStatusChanged.mc.") for k in keys)
+
+    registered = events.registered_switches()
+    assert set(keys) <= {i["key"] for i in registered}
+
+    critical = {i["key"] for i in registered if i["critical"]}
+    expected_critical = {wiring.switch_of(bt, st) for _, bt, st, c in wiring.SUBSCRIPTIONS if c}
+    assert len(expected_critical) == 4
+    assert expected_critical <= critical
+
+    # 设置面板与白名单同源：能列出就能配
+    data = client.get("/api/v1/admin/automation", headers=admin_headers).json()["data"]
+    panel = {s["key"] for e in data["events"] for s in e["switches"]}
+    assert set(keys) <= panel
+
+    # 白名单外的 key 一律拒（不静默跳过 —— 那会让调用方以为「保存成功」）
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"events": [{"key": "audit.strict.enabled", "enabled": False}]},
+    ).json()
+    assert r["code"] == R.GENERIC_PARAM, r
+
+    # 白名单内的 key 可以正常保存（写回原值，不改变行为）
+    key = keys[0]
+    r = client.put(
+        "/api/v1/admin/automation",
+        headers=admin_headers,
+        json={"events": [{"key": key, "enabled": True}]},
+    ).json()
+    assert r["code"] == 0, r
+
+
+def test_flow_permissions_are_registered_in_menu():
+    wiring.install()
+    perms = _menu_perms()
+
+    base_actions = ("list", "create", "edit", "delete", "export", "transition")
+    missing = [
+        f"{p}:{a}"
+        for p in PERM_PREFIXES
+        for a in base_actions
+        if f"{p}:{a}" not in perms
+    ]
+    assert not missing, missing
+
+    edge_missing = [
+        e.perm
+        for f in registered_flows()
+        if f.code.startswith(("das_", "mes_"))
+        for e in f.edges
+        if e.perm and e.perm not in perms
+    ]
+    assert not edge_missing, edge_missing

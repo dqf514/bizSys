@@ -160,6 +160,7 @@ from app.modules.auth.wecom import router as wecom_router  # noqa: E402
 from app.modules.contract.router import router as contract_router  # noqa: E402
 from app.modules.crm.router import router as crm_router  # noqa: E402
 from app.modules.crm.selfservice_router import router as crm_self_router  # noqa: E402  客户自助体系（B2）
+from app.modules.digitalasset.router import router as digitalasset_router  # noqa: E402  数模资产与 CAM（0.36.0）
 from app.modules.feedback.router import router as feedback_router  # noqa: E402  用户反馈 BBS（B13）
 from app.modules.finance.revenue_router import router as revenue_router  # noqa: E402  营收看板（B7）
 from app.modules.finance.router import router as finance_router  # noqa: E402
@@ -171,6 +172,7 @@ from app.modules.hr.router import router as hr_router  # noqa: E402
 from app.modules.integration import notifier as _todo_notifier  # noqa: E402,F401 通知通道（F5 订阅见 wiring）
 from app.modules.knowledge.router import router as knowledge_router  # noqa: E402  知识与文档中心（B11）
 from app.modules.maintenance.router import router as maintenance_router  # noqa: E402
+from app.modules.mes.router import router as mes_router  # noqa: E402  MES 执行（0.36.0）
 from app.modules.modelcenter.router import router as modelcenter_router  # noqa: E402  模型中心平台层（0.34.0）
 from app.modules.oa.router import router as oa_router  # noqa: E402  OA 审批流程（F5 订阅由 wiring.install 装配）
 from app.modules.oa.workapply_router import router as oa_workapply_router  # noqa: E402  作业申请流程（B8）
@@ -247,6 +249,8 @@ app.include_router(knowledge_router, prefix="/api/v1")
 app.include_router(safety_router, prefix="/api/v1")
 app.include_router(feedback_router, prefix="/api/v1")
 app.include_router(modelcenter_router, prefix="/api/v1")
+app.include_router(digitalasset_router, prefix="/api/v1")
+app.include_router(mes_router, prefix="/api/v1")
 
 # F5：流程与事件订阅的**显式装配**。
 # 以前各域在 service.py 模块级 subscribe()，靠上面那些 noqa import 才会生效 ——

@@ -1,0 +1,149 @@
+{
+  "assetFile": {
+    "title": "Digital Asset Files",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Asset code / Revision / Project No.",
+    "status": {
+      "draft": "Draft",
+      "confirmed": "Confirmed",
+      "frozen": "Frozen",
+      "void": "Void"
+    },
+    "action": {
+      "confirm": "Confirm",
+      "freeze": "Freeze",
+      "unfreeze": "Unfreeze",
+      "void": "Void"
+    },
+    "field": {
+      "asset_id": "Asset code",
+      "revision_no": "Revision",
+      "project_no": "Project No.",
+      "source_format": "Source format",
+      "file_size_mb": "File size (MB)",
+      "checksum_sha256": "SHA-256 checksum",
+      "parent_revision": "Parent revision",
+      "change_reason": "Change reason",
+      "affected_cam": "Affected CAM",
+      "encrypted_flag": "Encrypted",
+      "file_path": "File path",
+      "file_name": "File name",
+      "remark": "Remark"
+    },
+    "option": {
+      "source_format": {
+        "alias": "Alias",
+        "catia": "CATIA",
+        "step": "STEP",
+        "stl": "STL",
+        "pointcloud": "Point cloud"
+      },
+      "encrypted_flag": {
+        "yes": "Yes",
+        "no": "No"
+      }
+    },
+    "upload": {
+      "title": "Upload digital asset file",
+      "hint": "Only draft revisions can be uploaded or replaced; file name, size and checksum are filled in automatically.",
+      "noFile": "Please choose a file first"
+    }
+  },
+  "toolpath": {
+    "title": "CAM Toolpaths",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Toolpath No. / Asset code / Machine",
+    "status": {
+      "draft": "Draft",
+      "verified": "Verified",
+      "released": "Released",
+      "void": "Void"
+    },
+    "action": {
+      "verify": "Verify",
+      "release": "Release",
+      "void": "Void"
+    },
+    "field": {
+      "toolpath_no": "Toolpath No.",
+      "asset_id": "Asset code",
+      "asset_revision": "Asset revision",
+      "fixture_id": "Fixture",
+      "machine_id": "Machine",
+      "tool_no": "Tool No.",
+      "stock_length": "Stock length",
+      "travel_limit_check": "Travel limit check",
+      "collision_check": "Collision check",
+      "overcut_check": "Overcut check",
+      "simulation_time": "Simulation time",
+      "post_version": "Post version",
+      "nc_checksum": "NC checksum",
+      "remark": "Remark"
+    },
+    "option": {
+      "travel_limit_check": {
+        "pass": "Pass",
+        "fail": "Fail",
+        "unchecked": "Unchecked"
+      },
+      "collision_check": {
+        "pass": "Pass",
+        "fail": "Fail",
+        "unchecked": "Unchecked"
+      },
+      "overcut_check": {
+        "pass": "Pass",
+        "fail": "Fail",
+        "unchecked": "Unchecked"
+      }
+    }
+  },
+  "scan": {
+    "title": "Scan Checks",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Scan No. / Project No. / Asset code",
+    "status": {
+      "pending": "Pending",
+      "comparing": "Comparing",
+      "done": "Done"
+    },
+    "action": {
+      "start": "Start",
+      "complete": "Complete"
+    },
+    "field": {
+      "scan_no": "Scan No.",
+      "project_no": "Project No.",
+      "asset_id": "Asset code",
+      "asset_revision": "Asset revision",
+      "scan_device": "Scan device",
+      "deviation_max": "Max deviation",
+      "point_count": "Point count",
+      "report_path": "Report path",
+      "inspector": "Inspector",
+      "result": "Result",
+      "remark": "Remark"
+    },
+    "option": {
+      "scan_device": {
+        "structured_light": "Structured light",
+        "laser": "Laser",
+        "blue_light": "Blue light",
+        "cmm": "CMM"
+      },
+      "result": {
+        "pass": "Pass",
+        "fail": "Fail"
+      }
+    }
+  }
+}

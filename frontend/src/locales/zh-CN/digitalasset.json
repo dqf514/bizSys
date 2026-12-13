@@ -1,0 +1,149 @@
+{
+  "assetFile": {
+    "title": "数模资产",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "数模资产码 / 版本号 / 项目编号",
+    "status": {
+      "draft": "草稿",
+      "confirmed": "已确认",
+      "frozen": "已冻结",
+      "void": "已作废"
+    },
+    "action": {
+      "confirm": "确认入链（需已上传文件）",
+      "freeze": "冻结",
+      "unfreeze": "解冻",
+      "void": "作废"
+    },
+    "field": {
+      "asset_id": "数模资产码",
+      "revision_no": "版本号",
+      "project_no": "项目编号",
+      "source_format": "源格式",
+      "file_size_mb": "文件大小(MB)",
+      "checksum_sha256": "校验和",
+      "parent_revision": "父版本号",
+      "change_reason": "变更原因",
+      "affected_cam": "受影响刀路",
+      "encrypted_flag": "是否加密",
+      "file_path": "数模文件",
+      "file_name": "文件名",
+      "remark": "备注"
+    },
+    "option": {
+      "source_format": {
+        "alias": "Alias",
+        "catia": "CATIA",
+        "step": "STEP",
+        "stl": "STL",
+        "pointcloud": "点云"
+      },
+      "encrypted_flag": {
+        "yes": "是",
+        "no": "否"
+      }
+    },
+    "upload": {
+      "title": "上传数模文件",
+      "hint": "仅草稿版本可上传或替换；上传后自动回填文件名、大小与校验和。",
+      "noFile": "请先选择文件"
+    }
+  },
+  "toolpath": {
+    "title": "CAM 刀路",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "刀路编号 / 数模资产码 / 机台",
+    "status": {
+      "draft": "草稿",
+      "verified": "已校验",
+      "released": "已下发",
+      "void": "已作废"
+    },
+    "action": {
+      "verify": "校验通过（行程/碰撞/过切均为通过）",
+      "release": "下发机台",
+      "void": "作废"
+    },
+    "field": {
+      "toolpath_no": "刀路编号",
+      "asset_id": "数模资产码",
+      "asset_revision": "数模版本号",
+      "fixture_id": "工装",
+      "machine_id": "机台",
+      "tool_no": "刀具",
+      "stock_length": "毛坯长度",
+      "travel_limit_check": "行程校验",
+      "collision_check": "碰撞校验",
+      "overcut_check": "过切校验",
+      "simulation_time": "仿真时长",
+      "post_version": "后处理版本",
+      "nc_checksum": "NC 校验和",
+      "remark": "备注"
+    },
+    "option": {
+      "travel_limit_check": {
+        "pass": "通过",
+        "fail": "不通过",
+        "unchecked": "未校验"
+      },
+      "collision_check": {
+        "pass": "通过",
+        "fail": "不通过",
+        "unchecked": "未校验"
+      },
+      "overcut_check": {
+        "pass": "通过",
+        "fail": "不通过",
+        "unchecked": "未校验"
+      }
+    }
+  },
+  "scan": {
+    "title": "扫描比对",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "扫描单号 / 项目编号 / 数模资产码",
+    "status": {
+      "pending": "待比对",
+      "comparing": "比对中",
+      "done": "已完成"
+    },
+    "action": {
+      "start": "开始比对",
+      "complete": "比对完成"
+    },
+    "field": {
+      "scan_no": "扫描单号",
+      "project_no": "项目编号",
+      "asset_id": "数模资产码",
+      "asset_revision": "数模版本号",
+      "scan_device": "扫描设备",
+      "deviation_max": "最大偏差(mm)",
+      "point_count": "点数",
+      "report_path": "比对报告",
+      "inspector": "检验人",
+      "result": "比对结论",
+      "remark": "备注"
+    },
+    "option": {
+      "scan_device": {
+        "structured_light": "结构光",
+        "laser": "激光",
+        "blue_light": "蓝光",
+        "cmm": "三坐标"
+      },
+      "result": {
+        "pass": "合格",
+        "fail": "超差"
+      }
+    }
+  }
+}

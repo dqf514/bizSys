@@ -428,6 +428,30 @@ export const ERR = {
   // 该流转由审批引擎驱动，不接受人工流转
   MC_TRANSITION_ENGINE_BOUND: 67007,
 
+  /* ---------- 68xxx 模型中心 · 数模资产与 CAM ---------- */
+  // 单据不存在或已删除
+  DIGITAL_ASSET_NOT_FOUND: 68001,
+  // 当前状态不允许该操作（含被引用禁删）
+  DIGITAL_ASSET_INVALID_STATE: 68002,
+  // 引用的主数据不存在或处于不可引用状态
+  DIGITAL_ASSET_REF_INVALID: 68003,
+  // 数模文件未上传 / 校验和不符 / 路径非法
+  DIGITAL_ASSET_FILE_INVALID: 68004,
+  // 唯一键冲突（资产码+版本号 / 刀路号）
+  DIGITAL_ASSET_DUPLICATE: 68005,
+
+  /* ---------- 69xxx 模型中心 · MES 执行 ---------- */
+  // 单据不存在或已删除
+  MES_NOT_FOUND: 69001,
+  // 当前状态不允许该操作（含被引用禁删）
+  MES_INVALID_STATE: 69002,
+  // 引用的主数据不存在或处于不可引用状态
+  MES_REF_INVALID: 69003,
+  // 开工 / 完工 / 校验前置守卫未通过
+  MES_GUARD_BLOCKED: 69004,
+  // 唯一键冲突（单号 / 材料牌号）
+  MES_DUPLICATE: 69005,
+
   /* ---------- 66xxx 用户反馈 BBS ---------- */
   // 反馈不存在
   FEEDBACK_NOT_FOUND: 66001,
@@ -5076,3 +5100,59 @@ export interface PublicShareDocument {
 }
 
 /* ---------------- B6/B7/B8 新增错误码（镜像 backend/app/core/response.py） */
+
+/* ---------------- 模型中心（0.36.0）：单据台账（数模资产与 CAM / MES 执行） ---------------- */
+
+/** 台账可写字段的控件类型（`modelcenter/fieldspec.py::Field.kind`） */
+export type LedgerFieldKind = 'text' | 'textarea' | 'number' | 'int' | 'date' | 'select' | 'soft_ref'
+
+/** 台账的一个可写字段（`GET …/meta` 的 `fields[]`，`key` 是**列名** snake_case） */
+export interface LedgerField {
+  key: string
+  /** 后端兜底中文名（界面文案优先走 i18n `<ns>.field.<key>`，缺失时回落到它） */
+  label: string
+  kind: LedgerFieldKind
+  required: boolean
+  /** 硬引用类型码（project / asset / tool / person / supplier / part / plan / fixture） */
+  ref: string
+  maxLen: number
+  options: Record<string, string>
+}
+
+/** 状态词表的一项（英文码 + 后端中文标签） */
+export interface LedgerState {
+  value: string
+  label: string
+}
+
+/** 表单元数据：状态词表 + 枚举选项 + 字段规格（前端下拉 / 表单 / 校验的数据源） */
+export interface LedgerMeta {
+  flow: string
+  states: LedgerState[]
+  /** `{列名: {英文码: 中文标签}}` */
+  options: Record<string, Record<string, string>>
+  fields: LedgerField[]
+}
+
+/** `GET …/{id}/transitions` 的出参 */
+export interface LedgerTransitions {
+  id: number
+  status: string
+  statusText: string
+  items: TransitionItem[]
+}
+
+/**
+ * 台账行的公共骨架（`modelcenter/ledger.py::out_base`）+ 各域自己的 camelCase 字段。
+ *
+ * 域字段用索引签名兜底（11 类单据字段各不相同），页面里取值时用 `String(row.xxx)` 收口。
+ */
+export interface LedgerRow {
+  id: number
+  status: string
+  statusText: string
+  version: number
+  createTime: string
+  updateTime: string
+  [key: string]: unknown
+}

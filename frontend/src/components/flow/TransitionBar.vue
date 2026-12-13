@@ -14,7 +14,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import NeedFields from './NeedFields.vue'
-import type { TransitionItem } from '@/api/types'
+import type { LedgerFieldKind, TransitionItem } from '@/api/types'
 
 defineOptions({ name: 'TransitionBar' })
 
@@ -22,8 +22,12 @@ const props = withDefaults(
   defineProps<{
     items: TransitionItem[]
     loading?: boolean
+    /** 透传给 NeedFields 的字段控件规格（台账页把 `/meta` 的字段规格传进来；缺省 = 全部 textarea） */
+    needSpecs?: Record<string, { kind?: LedgerFieldKind; options?: Record<string, string> }>
+    /** 透传给 NeedFields 的字段标签（i18n 文案优先于后端 `needLabels`） */
+    needLabels?: Record<string, string>
   }>(),
-  { loading: false },
+  { loading: false, needSpecs: () => ({}), needLabels: () => ({}) },
 )
 
 const emit = defineEmits<{
@@ -95,7 +99,13 @@ function onNeedSubmit(values: Record<string, unknown>) {
       </el-button>
     </el-tooltip>
 
-    <NeedFields v-model="needVisible" :item="pending" @submit="onNeedSubmit" />
+    <NeedFields
+      v-model="needVisible"
+      :item="pending"
+      :specs="props.needSpecs"
+      :labels="props.needLabels"
+      @submit="onNeedSubmit"
+    />
   </div>
 </template>
 

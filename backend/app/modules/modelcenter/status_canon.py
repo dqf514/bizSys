@@ -54,6 +54,73 @@ STATE_LABELS: dict[str, dict[str, str]] = {
         "approving": "审批中",
         "archived": "已归档",
     },
+    # ---------- 0.36.0 数模资产与 CAM（digitalasset/flows.py） ----------
+    "das_asset_file": {
+        "draft": "草稿",
+        "confirmed": "已确认",
+        "frozen": "已冻结",
+        "void": "已作废",
+    },
+    "das_cam_toolpath": {
+        "draft": "草稿",
+        "verified": "已校验",
+        "released": "已下发",
+        "void": "已作废",
+    },
+    "das_scan_check": {
+        "pending": "待比对",
+        "comparing": "比对中",
+        "done": "已完成",
+    },
+    # ---------- 0.36.0 MES 执行（mes/flows.py） ----------
+    "mes_clay_batch": {
+        "in_progress": "进行中",
+        "done": "已完成",
+        "frozen": "冻结",
+    },
+    "mes_clay_material": {
+        "in_stock": "在库",
+        "in_use": "在用",
+        "recheck": "待复检",
+        "disabled": "停用",
+    },
+    "mes_work_order": {
+        "pending": "待开工",
+        "in_progress": "进行中",
+        "done": "已完成",
+        "paused": "已暂停",
+        "frozen": "异常冻结",
+    },
+    "mes_change_request": {
+        "draft": "提出",
+        "approving": "审批中",
+        "approved": "已批准",
+        "rejected": "已驳回",
+        "closed": "已关闭",
+    },
+    "mes_am_job": {
+        "queued": "待排",
+        "printing": "打印中",
+        "post_process": "后处理",
+        "done": "已完成",
+        "frozen": "冻结",
+    },
+    "mes_coat_job": {
+        "pending": "待作业",
+        "spraying": "喷涂中",
+        "baking": "烘烤中",
+        "done": "已完成",
+    },
+    "mes_kitting": {
+        "shortage": "缺件",
+        "ready": "齐套",
+    },
+    "mes_outsourcing": {
+        "ordered": "已下单",
+        "processing": "加工中",
+        "returned": "已回厂",
+        "accepted": "已验收",
+    },
 }
 
 

@@ -113,5 +113,19 @@
   "hrOrg": "组织架构",
   "hrPosition": "岗位与说明书",
   "hrEmployment": "人事事务",
-  "feedback": "用户反馈"
+  "feedback": "用户反馈",
+  "modelCenter": "模型中心",
+  "mcDigitalAsset": "数模与 CAM",
+  "mcMes": "MES 执行",
+  "assetFiles": "数模资产",
+  "camToolpaths": "CAM 刀路",
+  "scanChecks": "扫描比对",
+  "clayBatches": "油泥批次",
+  "clayMaterials": "油泥材料",
+  "workOrders": "加工工单",
+  "changeRequests": "工程变更",
+  "amJobs": "增材制造",
+  "coatJobs": "涂装",
+  "kittings": "齐套检查",
+  "outsourcings": "外协"
 }

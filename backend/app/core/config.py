@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     debug: bool = False
     # 应用版本号（语义化版本）：必须与 CHANGELOG.md 顶部版本、frontend/package.json、
     # backend/pyproject.toml 三处一致（tests/test_changelog.py 校验）
-    app_version: str = "0.35.0"
+    app_version: str = "0.36.0"
 
     db_url: str = "mysql+pymysql://root:bizsys123@127.0.0.1:3307/bizsys?charset=utf8mb4"
     redis_url: str = "redis://127.0.0.1:6379/0"
@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     upload_dir: str = "./uploads"
     upload_max_mb: int = 50
     upload_allowed_ext: str = "pdf,doc,docx,xls,xlsx,jpg,jpeg,png,webp,gif,bmp,zip"
+    # 数模文件（模型中心 0.36.0）：GB 级，**不进统一附件** `sys_attachment`，落
+    # `uploads/digital_asset/`（软删不删盘，回收站彻底删除时由 purge hook 清盘）。
+    digital_asset_max_mb: int = 2048
+    digital_asset_allowed_ext: str = "igs,iges,catpart,catproduct,stp,step,stl,ply,pcd,xyz,zip,rar,7z"
     audit_anchor_dir: str = "./data/audit-anchor"  # 审计链锚点文件（DB 之外，可发现整链重写）
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     portal_token_expire_minutes: int = 720  # 门户 access token 默认 12 小时，支持 refresh 轮换与吊销
@@ -77,6 +81,10 @@ class Settings(BaseSettings):
     @property
     def upload_ext_set(self) -> set[str]:
         return {e.strip().lower() for e in self.upload_allowed_ext.split(",") if e.strip()}
+
+    @property
+    def digital_asset_ext_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.digital_asset_allowed_ext.split(",") if e.strip()}
 
     @property
     def is_dev(self) -> bool:

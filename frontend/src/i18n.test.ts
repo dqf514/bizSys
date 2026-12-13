@@ -35,6 +35,10 @@ describe('i18n messages wired by namespace', () => {
       'knowledge.link.title',
       'knowledge.share.title',
       'admin.recycle.retentionDays',
+      'digitalasset.assetFile.title',
+      'digitalasset.toolpath.action.release',
+      'mes.workOrder.field.first_piece_result',
+      'mes.changeRequest.option.scope.bom',
     ]
     for (const key of samples) {
       expect(resolved(key), `${key} => ${resolved(key)}`).not.toBe(key)
@@ -69,8 +73,8 @@ describe('i18n messages wired by namespace', () => {
     const zh = await loadLocaleMessages('zh-CN')
     const en = await loadLocaleMessages('en-US')
     expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort())
-    // 命名空间来自文件名，27 个域一个不少（新增域时同步这里）
-    expect(Object.keys(zh)).toHaveLength(27)
+    // 命名空间来自文件名，29 个域一个不少（新增域时同步这里）
+    expect(Object.keys(zh)).toHaveLength(29)
     expect(zh.common).toBeTypeOf('object')
     expect(zh.menu).toBeTypeOf('object')
   })

@@ -127,7 +127,7 @@ BI / 数据质量 / 调度扫描端点在 S6 补齐）。
 
 ## 3. S2（0.35.0）已落地
 
-### 3.1 落库（迁移 `nv2b3c4d5e6_mc_project_core`，`down_revision = nu2b3c4d5e6`，当前 head）
+### 3.1 落库（迁移 `nv2b3c4d5e6_mc_project_core`，`down_revision = nu2b3c4d5e6`；0.36.0 起 head 为 `nw2b3c4d5e6`）
 
 | 表 | 说明 |
 | --- | --- |
@@ -187,7 +187,85 @@ BI / 数据质量 / 调度扫描端点在 S6 补齐）。
 `tests/test_project_core.py` · `tests/test_gantt_schedule.py` · `tests/test_autodocs_idempotent.py` ·
 `tests/test_quote_sod.py` · `tests/test_closure_flow.py`。
 
-## 4. 后续批次要点（防止走回头路）
+## 4. S3（0.36.0）已落地
+
+### 4.1 落库（迁移 `nw2b3c4d5e6_mc_digitalasset_mes`，`down_revision = nv2b3c4d5e6`，**当前 head**）
+
+**只建表、不扩列**：数模资产与 CAM 3 张（`das_asset_file` / `das_cam_toolpath` / `das_scan_check`）+
+MES 执行 8 张（`mes_clay_batch` / `mes_clay_material` / `mes_work_order` / `mes_change_request` /
+`mes_am_job` / `mes_coat_job` / `mes_kitting` / `mes_outsourcing`）。
+**不建外键**（引用全是字符串软引用，存在性由 `modelcenter/refs.py` 写入时校验）；
+TEXT 列不给 DEFAULT；唯一键一律含 `deleted`（11 张表全登记 `recycle.py::DELETED_AS_ID_TABLES` 与
+`maintenance/service.py::_PURGE_TABLES`）。完整字段与端点见
+[`docs/api-contract.md`](api-contract.md) 的「0.36.0 模型中心数模资产与 MES 执行（S3）」章节。
+
+### 4.2 台账九件套：为什么收敛成一处、又不做「元数据引擎」
+
+11 类单据的列表 / 计数 / 元数据 / 导出 / 新建 / 详情 / 编辑 / 删除 / 流转**完全同构**，
+收敛到 `modelcenter/ledger.py::register_routes(router, lg)` 做**纯 HTTP 装配**；
+业务规则（取号 / 默认值 / 唯一键 / 引用校验 / 删除保护）由各域 `service.py` 的**显式函数**提供，
+状态机由各域 `flows.py` 的显式 `Flow` 提供，状态词表在 `status_canon.py`，联动在 `wiring.py`。
+
+**这不是元数据驱动的台账引擎**：没有运行时建表、没有字段配置表，每类单据的状态机 / 守卫 / 联动 /
+权限码都写在代码里，CI 都能校验 —— 与 §5「不做元数据驱动台账引擎」的裁定一致。
+配套的四个小工具也只收敛**无业务含义**的部分：
+
+- `modelcenter/fieldspec.py` —— 字段规格与写入校验（未知字段**直接拒**、必填缺失**一次性汇总**、
+  `select` 选项白名单 + `blocked` 硬拒、`ref` / `soft_ref` 分级）。
+- `modelcenter/numbers.py` —— 取号**逐号试探**（计数器落后于存量数据时最多跳 200 个已占用号）；
+  不发号的物理标识（刀路号 / 材料牌号）不走这里。
+- `modelcenter/refs.py` —— 硬引用（存在 + 不在阻断状态）/ 软引用（长度 ≤ 60、无首尾空格）；
+  `probe=True` 的引用指向后续批次才落地的表，**表不存在时按纯文本放行**（不因别的批次没上线而 500）。
+- `modelcenter/crud.py` —— 写回字段 + 乐观锁自增 + `flush()` + 唯一键判重 + 路径防穿越。
+
+### 4.3 状态机、守卫与审批绑定
+
+- 11 条状态机经 `modelcenter/wiring.py::install()` **显式幂等注册**（`approval/wiring.py::install()` 调用它）；
+  漏注册不会「悄悄按旧逻辑放行」，而是那些单据的 `…/transition` 一律 `67004`。
+- **4 个守卫**把规格里「文案承诺了但实现没做」的校验真正落地：
+  刀路三项校验必须都是 `pass`（`68002`）· 机台计量超期禁开工（`69004`，`ast_calibration` 未落表时降级放行）·
+  **首件未判定禁完工**（`69004`，超规格增强已拍板，**只看已落库的行**）· 喷涂放行单必须是 `pass`（`69004`）。
+- `approval/registry.py::BINDINGS` 21 → **22**：新增 `mc_change_request`（`mc_change_request_approve`，
+  `pass_through=False`，`submit_perm=mes:changeRequest:submit`）。**批准副作用挂 `on_approved` 钩子而不是
+  `DocumentStatusChanged`** —— `apply_result` 发布事件用的 `biz_type` 是**绑定名** `mc_change_request`，
+  与状态机 `flow.code = mes_change_request` 不是同一个键，订阅永远匹配不上。
+
+### 4.4 联动（16 条）与通知收件人
+
+- 16 条 `DocumentStatusChanged` 订阅，开关键 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`；
+  **写库 = critical（失败回滚业务事务）、纯通知 = 非 critical**（`publish` 已对非 critical 做 SAVEPOINT 隔离）。
+- 幂等口径：刀路下发 → 首件待判定（只动 `first_piece_result` 为空的工单）· 工单完工 / 外协验收 → 成本行
+  **先查后插**（`prj_cost_ledger` 无唯一索引）· 齐套就绪 → 按 `status='effective'` 的 BOM 批量建工单
+  （判重 `(project_no, part_no)`；引用不到 `ast_item` 的子件行**跳过并计入清单**，不把齐套卡死）。
+- **外协回厂 → 来料检验草稿**用 `register_inspection_draft_builder` 延后装配（`qms_inspection` 由 S4 落表，
+  S3 不手写 INSERT；未登记 → 降级为只发通知），与 `project/autodocs.py`「未登记构造器 → pending 而非 500」同口径。
+- **收件人按岗位**（`mc_*` 角色，`recipients.py::notify_by_role`）：这里的「待办」问的是「谁在这个岗位上」，
+  不是「谁有某个按钮的权限」；`notify_by_perm`（按权限点）留给「谁有该操作权限」的场景。
+  种子只建角色、不建用户，管理员绑定人员前通知解析为空（刻意）。
+
+### 4.5 数模文件不走统一附件
+
+GB 级 + 要保留版本链与校验和 → 落 `uploads/digital_asset/`，**软删不删盘**，回收站彻底删除时由
+`recycle.register_purge_hook("das_asset_file", …)` 清盘；`_PURGE_UPLOAD_DIRS` 已登记 `digital_asset`。
+上传只允许**草稿**行（已确认 / 已冻结的版本不许换文件）、扩展名白名单 + 大小上限走 `settings`，
+流式读、超限即中断并删半截文件，回填 `file_name` / `file_size_mb` / `checksum_sha256`。
+
+### 4.6 前端
+
+- 共享件 `components/ledger/`：`LedgerPage.vue`（由 `GET {path}/meta` 驱动字段与枚举，列表 + 状态页签 +
+  检索 + 新建/编辑抽屉 + 详情 + `TransitionBar` + 导出）· `util.ts`（`toCamel` / `toSnake` / `statusTag`，**有单测**）·
+  `options.ts`（`useLedgerOptions`）。
+- 11 个列表页（`modules/digitalasset/pages/*` 3 个 + `modules/mes/pages/*` 8 个）+ `AssetFileUpload.vue`。
+- i18n 新增 `digitalasset.json` / `mes.json`（**域名即根** → 运行时键 `mes.workOrder.action.start`，
+  与后端 `Edge.label_key` 对齐），命名空间 27 → **29**。
+
+### 4.7 测试
+
+`tests/test_digitalasset.py` · `tests/test_mes.py` · `tests/test_wiring_switches.py`（按 `SUBSCRIPTIONS`
+断言 16 个开关键）· `tests/test_linkage_idempotent.py`（同一事件发两次不重复建单）·
+`frontend/src/components/ledger/util.test.ts`。
+
+## 5. 后续批次要点（防止走回头路）
 
 - **不做元数据驱动台账引擎**（塑车云脑那 46 张 `e_*` 动态表）：迁移链与
   `scripts/check_migration_drift.py` 看不见动态表、`tests/conftest.py` 的 `create_all` 建不出运行时表、
@@ -197,11 +275,12 @@ BI / 数据质量 / 调度扫描端点在 S6 补齐）。
   `scripts/check_migration_drift.py::MODEL_MODULES`（两处同改）。
 - 扩列必须登记 `tests/conftest.py::_ensure_columns` / `_ensure_indexes`（测试库 `create_all`
   不给既有表加列；**删列**要补 `_drop_columns`）。
-- 通知只走 `app/common/notify.py::notify()`；收件人解析走 `modelcenter/recipients.py`
-  （**按权限点反查**，不是「取角色下第一个活跃用户」）。
+- 通知只走 `app/common/notify.py::notify()`；收件人解析走 `modelcenter/recipients.py` ——
+  「谁在这个岗位上」用 `notify_by_role`（S3 的 16 条联动都是这一类），
+  「谁有该操作权限」用 `notify_by_perm`（**按权限点反查**，不是「取角色下第一个活跃用户」）。
 - 报价 / 成本 / 费率 / 内部评审永不进门户。
 
-## 5. 已知存量债（本批次不修）
+## 6. 已知存量债（本批次不修）
 
 - `alembic check` 在 0.34.0 之前即为红（存量库与模型的 NOT NULL / 列注释 / 外键 `ondelete` 漂移）；
   本批次**零新增**漂移，静态漂移检查 `scripts/check_migration_drift.py` 全绿。
@@ -209,4 +288,12 @@ BI / 数据质量 / 调度扫描端点在 S6 补齐）。
   与 pytest `tmp_path`（`%TEMP%`）不同根而失败 —— 环境问题，与本批次无关。
 - `tests/test_sales_quotation.py::test_quotation_default_valid_until_from_template` 在**跨零点**跑会失败：
   期望值用模块级 `TODAY`（导入时取当天），服务端按请求时刻取当天 → 两者差一天。
-  本批次收尾时正好跨零点命中，单独重跑 20 passed。属既有测试写法问题，本批次未改。
+  属既有测试写法问题，本批次未改。
+- **本机 MySQL 时钟比 Python 本地时钟慢 8 小时（UTC vs UTC+8）** → 本地时间 **00:00–08:00** 之间跑全量
+  `pytest` 时，两个用例必然失败（已实测确认，非本批次引入）：
+  - `tests/test_ai_center.py::test_quota_exceeded_returns_65003` —— 配额按 `func.date(ai_usage_log.create_time)
+    == date.today()` 计数，DB 写的还是「昨天」→ 用量恒为 0，永远不触发 65003；
+  - `tests/test_finance_flow.py::test_revenue_customer_filter_applies_to_all_three_measures` —— 结算额按
+    `func.date(fin_settlement.create_time)` 归期，落在 `date.today()` 区间外 → 结算额恒为 0。
+  两者都是「DB 时钟 vs 应用时钟」的日界问题（与上面跨零点 flake 同源），**08:00 之后重跑即绿**；
+  根治要么给测试库设 `time_zone='+08:00'`，要么让配额 / 归期口径统一走 DB 的 `CURDATE()` —— 属存量债，本批次未改。

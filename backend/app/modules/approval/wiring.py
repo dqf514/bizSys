@@ -46,6 +46,12 @@ def install() -> None:
 
     _register_project_flows()
 
+    #    模型中心 0.36.0：数模 / MES 两个域的状态机 + 首批 16 条单据状态联动。
+    #    同样**显式装配**（`modelcenter/wiring.py` 自带幂等守卫）。
+    from app.modules.modelcenter.wiring import install as _mc_install
+
+    _mc_install()
+
     # 1) 各域自管的审批处理器（先装：它们以 status == approving 为守卫）
     from app.modules.contract.service import register_flow_handlers as _contract_handlers
     from app.modules.finance.service import register_flow_handlers as _finance_handlers

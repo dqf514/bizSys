@@ -8,18 +8,39 @@
  *
  * 字段名保持后端给的**列名**（如 `reject_reason`）—— 后端 `apply_transition` 列名与
  * camelCase 别名都收，这里不另做转换，避免两套键名。
+ *
+ * **可选的控件规格（0.36.0）**：默认所有字段都是 textarea（报价 / 结项页的口径不变）。
+ * 台账页会把 `GET …/meta` 的字段规格经 `specs` 传进来，让 select / number / date 型必填
+ * 渲染成下拉 / 数字 / 日期，而不是逼用户在文本框里手打枚举码。
  */
 import { reactive, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import type { TransitionItem } from '@/api/types'
+import type { LedgerFieldKind, TransitionItem } from '@/api/types'
 
 defineOptions({ name: 'NeedFields' })
 
-const props = defineProps<{
-  modelValue: boolean
-  item: TransitionItem | null
-}>()
+/** 单个必填字段的控件规格（列名 → 规格） */
+export interface NeedFieldSpec {
+  kind?: LedgerFieldKind
+  /** `{英文码: 界面文案}` —— 标签已由调用方翻译好 */
+  options?: Record<string, string>
+}
+
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    item: TransitionItem | null
+    /** 可选：字段控件规格（缺省 = 全部 textarea，保持既有行为） */
+    specs?: Record<string, NeedFieldSpec>
+    /** 可选：字段标签覆盖（i18n 文案优先于后端 `needLabels`） */
+    labels?: Record<string, string>
+  }>(),
+  {
+    specs: () => ({}),
+    labels: () => ({}),
+  },
+)
 
 const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
@@ -28,7 +49,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const values = reactive<Record<string, string>>({})
+const values = reactive<Record<string, unknown>>({})
 
 watch(
   () => props.item,
@@ -40,12 +61,40 @@ watch(
 )
 
 function labelOf(field: string): string {
-  return props.item?.needLabels?.[field] || field
+  return props.labels?.[field] || props.item?.needLabels?.[field] || field
+}
+
+function kindOf(field: string): LedgerFieldKind {
+  return props.specs?.[field]?.kind ?? 'textarea'
+}
+
+function optionsOf(field: string): Record<string, string> {
+  return props.specs?.[field]?.options ?? {}
+}
+
+function numberOf(field: string): number | undefined {
+  const v = values[field]
+  return typeof v === 'number' ? v : undefined
+}
+
+function textOf(field: string): string {
+  const v = values[field]
+  return typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v)
+}
+
+function setValue(field: string, value: unknown): void {
+  values[field] = value === undefined ? null : value
+}
+
+function isBlank(value: unknown): boolean {
+  if (value === undefined || value === null) return true
+  // 数字 0 / 布尔 false 都是有效值，不能当成「没填」
+  return typeof value === 'string' && !value.trim()
 }
 
 function onSubmit() {
   const fields = props.item?.needFields ?? []
-  const missing = fields.filter((f) => !(values[f] ?? '').trim())
+  const missing = fields.filter((f) => isBlank(values[f]))
   if (missing.length) {
     ElMessage.warning(t('common.form.required'))
     return
@@ -65,7 +114,48 @@ function onSubmit() {
   >
     <el-form label-width="110px">
       <el-form-item v-for="field in props.item?.needFields ?? []" :key="field" :label="labelOf(field)">
-        <el-input v-model="values[field]" type="textarea" :rows="3" />
+        <el-select
+          v-if="kindOf(field) === 'select'"
+          :model-value="textOf(field)"
+          clearable
+          style="width: 100%"
+          @update:model-value="(v: string) => setValue(field, v)"
+        >
+          <el-option
+            v-for="(label, code) in optionsOf(field)"
+            :key="code"
+            :label="label"
+            :value="code"
+          />
+        </el-select>
+        <el-input-number
+          v-else-if="kindOf(field) === 'number' || kindOf(field) === 'int'"
+          :model-value="numberOf(field)"
+          :precision="kindOf(field) === 'int' ? 0 : undefined"
+          controls-position="right"
+          style="width: 100%"
+          @update:model-value="(v: number | undefined) => setValue(field, v)"
+        />
+        <el-date-picker
+          v-else-if="kindOf(field) === 'date'"
+          :model-value="textOf(field)"
+          type="date"
+          value-format="YYYY-MM-DD"
+          style="width: 100%"
+          @update:model-value="(v: string) => setValue(field, v)"
+        />
+        <el-input
+          v-else-if="kindOf(field) === 'textarea'"
+          :model-value="textOf(field)"
+          type="textarea"
+          :rows="3"
+          @update:model-value="(v: string) => setValue(field, v)"
+        />
+        <el-input
+          v-else
+          :model-value="textOf(field)"
+          @update:model-value="(v: string) => setValue(field, v)"
+        />
       </el-form-item>
     </el-form>
     <template #footer>

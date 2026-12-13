@@ -244,6 +244,20 @@ MC_TRANSITION_ACTION_UNKNOWN = 67005  # 动作码不存在
 MC_STATUS_LABEL_MISSING = 67006  # 状态没登记中文标签（字典缺口）
 MC_TRANSITION_ENGINE_BOUND = 67007  # 该流转由审批引擎驱动，不接受人工流转
 
+# 68xxx 模型中心 · 数模资产与 CAM（0.36.0，`app/modules/digitalasset/`）
+DIGITAL_ASSET_NOT_FOUND = 68001  # 单据不存在或已删除
+DIGITAL_ASSET_INVALID_STATE = 68002  # 当前状态不允许该操作（含被引用禁删）
+DIGITAL_ASSET_REF_INVALID = 68003  # 引用的主数据不存在或处于不可引用状态
+DIGITAL_ASSET_FILE_INVALID = 68004  # 数模文件未上传 / 校验和不符 / 路径非法
+DIGITAL_ASSET_DUPLICATE = 68005  # 唯一键冲突（资产码+版本号 / 刀路号）
+
+# 69xxx 模型中心 · MES 执行（0.36.0，`app/modules/mes/`）
+MES_NOT_FOUND = 69001  # 单据不存在或已删除
+MES_INVALID_STATE = 69002  # 当前状态不允许该操作（含被引用禁删）
+MES_REF_INVALID = 69003  # 引用的主数据不存在或处于不可引用状态
+MES_GUARD_BLOCKED = 69004  # 开工 / 完工 / 校验前置守卫未通过
+MES_DUPLICATE = 69005  # 唯一键冲突（单号 / 材料牌号）
+
 # 94xxx 知识库与文档中心（企业文档共享）
 KNOWLEDGE_NOT_FOUND = 94001
 KNOWLEDGE_PERMISSION_DENIED = 94002
@@ -445,6 +459,16 @@ DEFAULT_MESSAGES: dict[int, str] = {
     MC_TRANSITION_ACTION_UNKNOWN: "流转动作不存在",
     MC_STATUS_LABEL_MISSING: "状态未登记中文标签",
     MC_TRANSITION_ENGINE_BOUND: "该流转由审批引擎驱动，不接受人工流转",
+    DIGITAL_ASSET_NOT_FOUND: "数模单据不存在或已删除",
+    DIGITAL_ASSET_INVALID_STATE: "当前状态不允许该操作",
+    DIGITAL_ASSET_REF_INVALID: "引用的主数据不存在或不可引用",
+    DIGITAL_ASSET_FILE_INVALID: "数模文件无效（未上传 / 校验和不符 / 路径非法）",
+    DIGITAL_ASSET_DUPLICATE: "单据编号或版本已存在",
+    MES_NOT_FOUND: "执行单据不存在或已删除",
+    MES_INVALID_STATE: "当前状态不允许该操作",
+    MES_REF_INVALID: "引用的主数据不存在或不可引用",
+    MES_GUARD_BLOCKED: "前置条件未满足，无法执行",
+    MES_DUPLICATE: "单据编号已存在",
     KNOWLEDGE_NOT_FOUND: "文档/目录不存在",
     KNOWLEDGE_PERMISSION_DENIED: "没有该文档的操作权限",
     KNOWLEDGE_FILE_TYPE_UNSUPPORTED: "不支持该文件格式",

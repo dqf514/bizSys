@@ -1,0 +1,620 @@
+"""模型中心的**联动装配**（0.36.0：数模资产与 CAM + MES 执行）。
+
+`install()` 做两件事：
+
+1. **显式注册两个新域的状态机**（`register_digitalasset_flows` / `register_mes_flows`）——
+   漏注册不会「悄悄按旧逻辑放行」，而是那些单据的 `…/transition` 端点一律 67004。
+2. **装首批 16 条 `DocumentStatusChanged` 订阅**（E03 / E06 / E07 / E08 + 状态通知）。
+
+开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，管理员可在
+「流程与事件开关」面板逐项停用（`settings/automation.py::update_automation` 对
+`registered_switches()` 做白名单校验，所以这里注册即可配置、不会扩大配置写入面）。
+
+**critical 口径：写库 = critical（失败回滚业务事务），纯通知 = 非 critical**
+（`events.publish` 已对非 critical 处理器做 SAVEPOINT 隔离 —— **不要手写 SAVEPOINT**）。
+
+**收件人按岗位（`mc_*` 角色）反查**，不按权限点：这里的「待办」问的是「谁在这个岗位上」
+（哪个 CNC 操作工、哪个检验员），不是「谁有某个按钮的权限」。0.34.0 的种子只建角色、
+**不建用户**，所以在管理员绑定人员之前这些通知解析为空 —— 这是刻意的（不种子化测试账号）。
+
+工程变更的批准副作用**不在这里**：`registry.apply_result` 发的 `DocumentStatusChanged`
+用的是绑定名 `mc_change_request`，与状态机 `flow.code = mes_change_request` 不是同一个键，
+订阅永远匹配不上 —— 见 `mes/flow_handlers.py::on_change_approved`。
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.common.events import DocumentStatusChanged, subscribe, switch_key
+from app.modules.asset.models import Bom, BomLine, Item
+from app.modules.digitalasset.flows import register_digitalasset_flows
+from app.modules.digitalasset.models import AssetFile, CamToolpath, ScanCheck
+from app.modules.mes import service as mes_svc
+from app.modules.mes.flows import register_mes_flows
+from app.modules.mes.models import (
+    AmJob,
+    ClayBatch,
+    ClayMaterial,
+    CoatJob,
+    Kitting,
+    Outsourcing,
+    WorkOrder,
+)
+from app.modules.modelcenter.recipients import notify_by_role
+from app.modules.project.models import Project, ProjectCostLedger
+
+logger = logging.getLogger("bizsys.modelcenter.wiring")
+
+# ---------------- 岗位（0.34.0 种子建的 `mc_*` 角色；只建角色、不建用户） ----------------
+
+ROLE_PM = "mc_pm"
+ROLE_CNC = "mc_cnc"
+ROLE_QC = "mc_qc"
+ROLE_WAREHOUSE = "mc_warehouse"
+ROLE_EQUIPMENT = "mc_equipment"
+
+# ---------------- 列表页路径（通知里的跳转链接，与菜单 path 一致） ----------------
+
+LINK_ASSET_FILES = "/modelcenter/asset-files"
+LINK_TOOLPATHS = "/modelcenter/cam-toolpaths"
+LINK_SCANS = "/modelcenter/scan-checks"
+LINK_CLAY_BATCHES = "/modelcenter/clay-batches"
+LINK_CLAY_MATERIALS = "/modelcenter/clay-materials"
+LINK_WORK_ORDERS = "/modelcenter/work-orders"
+LINK_AM_JOBS = "/modelcenter/am-jobs"
+LINK_COAT_JOBS = "/modelcenter/coat-jobs"
+LINK_KITTINGS = "/modelcenter/kittings"
+LINK_OUTSOURCINGS = "/modelcenter/outsourcings"
+
+#: 刀路下发后要打首件待判定的工单状态
+FIRST_PIECE_TARGET_STATUSES = ("pending", "in_progress")
+
+
+@dataclass(frozen=True)
+class _Actor:
+    """事件里只有 `operator_id`；写库时 `apply_values` 需要一个带 `.id` 的对象。"""
+
+    id: int
+
+
+def _actor(event: DocumentStatusChanged) -> _Actor:
+    return _Actor(id=int(getattr(event, "operator_id", 0) or 0))
+
+
+def _load(db: Session, model: Any, event: DocumentStatusChanged) -> Any | None:
+    """按事件取回单据行；已软删 / 不存在返回 None。"""
+    row = db.get(model, event.biz_id)
+    if row is None or row.deleted != 0:
+        return None
+    return row
+
+
+def _notify(db: Session, role: str, event: DocumentStatusChanged, title: str, content: str, link: str) -> int:
+    operator_id = int(getattr(event, "operator_id", 0) or 0)
+    return notify_by_role(
+        db,
+        role,
+        title,
+        content,
+        biz_type=event.biz_type,
+        biz_id=event.biz_id,
+        link=link,
+        exclude_user_id=operator_id or None,
+        create_by=operator_id or None,
+    )
+
+
+def _project(db: Session, project_no: str) -> Project | None:
+    if not project_no:
+        return None
+    return db.scalar(select(Project).where(Project.project_no == project_no, Project.deleted == 0))
+
+
+def _write_cost(
+    db: Session,
+    *,
+    project_no: str,
+    source_type: str,
+    source_no: str,
+    cost_type: str,
+    amount: float,
+    note: str,
+) -> ProjectCostLedger | None:
+    """幂等写一条成本归集行。
+
+    `prj_cost_ledger` **没有唯一索引**，幂等靠「先查后插」——
+    与 `project/service.py::write_quote_baseline` 同一口径，不要另造一套。
+    找不到项目就静默跳过（外协 / 工单允许不挂项目），不因此回滚业务。
+    """
+    project = _project(db, project_no)
+    if project is None:
+        return None
+    dup = db.scalar(
+        select(ProjectCostLedger.id).where(
+            ProjectCostLedger.project_id == project.id,
+            ProjectCostLedger.source_type == source_type,
+            ProjectCostLedger.source_no == source_no,
+            ProjectCostLedger.cost_type == cost_type,
+            ProjectCostLedger.deleted == 0,
+        )
+    )
+    if dup:
+        return None
+    row = ProjectCostLedger(
+        project_id=project.id,
+        project_no=project.project_no,
+        cost_type=cost_type,
+        amount=amount,
+        period=datetime.now().strftime("%Y-%m"),
+        source_type=source_type,
+        source_no=source_no,
+        note=note[:500],
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+# ---------------- 延后装配：检验草稿构造器（S4 落 `qms_inspection` 后由质量域登记） ----------------
+
+InspectionDraftBuilder = Callable[[Session, Any, DocumentStatusChanged], None]
+
+_inspection_draft_builder: InspectionDraftBuilder | None = None
+
+
+def register_inspection_draft_builder(fn: InspectionDraftBuilder | None) -> None:
+    """登记「外协回厂 → 生成来料检验草稿」的构造器。
+
+    `qms_inspection` 由 S4（质量域）落表，S3 阶段这张表还不存在、schema 也不归本域所有，
+    所以**不在这里手写 INSERT**（那会在 S4 改列时静默写坏）。未登记时降级为「只发通知」，
+    与 `project/autodocs.py`「未登记构造器 → pending 而非 500」同口径。
+    """
+    global _inspection_draft_builder
+    _inspection_draft_builder = fn
+
+
+def inspection_draft_builder() -> InspectionDraftBuilder | None:
+    return _inspection_draft_builder
+
+
+# ---------------- 数模资产与 CAM ----------------
+
+
+def _on_asset_frozen(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "das_asset_file" or event.to_status != "frozen" or event.db is None:
+        return
+    row = _load(event.db, AssetFile, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_CNC,
+        event,
+        f"数模 {row.asset_id} {row.revision_no} 已冻结",
+        "版本已冻结，请按冻结版本安排 CNC 加工，不要再使用旧版本程序。",
+        LINK_ASSET_FILES,
+    )
+
+
+def _on_asset_void(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "das_asset_file" or event.to_status != "void" or event.db is None:
+        return
+    row = _load(event.db, AssetFile, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_EQUIPMENT,
+        event,
+        f"数模 {row.asset_id} {row.revision_no} 已作废",
+        "请复核在用刀路与机台程序是否仍引用该版本。",
+        LINK_ASSET_FILES,
+    )
+
+
+def _on_toolpath_verified(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "das_cam_toolpath" or event.to_status != "verified" or event.db is None:
+        return
+    row = _load(event.db, CamToolpath, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_CNC,
+        event,
+        f"刀路 {row.toolpath_no} 校验通过",
+        "行程 / 碰撞 / 过切三项均已通过，可以下发机台。",
+        LINK_TOOLPATHS,
+    )
+
+
+def _on_toolpath_released(event: DocumentStatusChanged) -> None:
+    """刀路下发机台 → 同 NC 校验和的未判定工单转「首件待判定」+ 通知检验。
+
+    只动 `first_piece_result` 为空的工单：重放同一事件不会二次置标（幂等）。
+    """
+    if event.biz_type != "das_cam_toolpath" or event.to_status != "released" or event.db is None:
+        return
+    db = event.db
+    row = _load(db, CamToolpath, event)
+    if row is None:
+        return
+
+    marked = 0
+    if row.nc_checksum:
+        orders = db.scalars(
+            select(WorkOrder).where(
+                WorkOrder.nc_checksum == row.nc_checksum,
+                WorkOrder.status.in_(FIRST_PIECE_TARGET_STATUSES),
+                WorkOrder.first_piece_result == "",
+                WorkOrder.deleted == 0,
+            )
+        ).all()
+        for wo in orders:
+            wo.first_piece_result = "pending"
+            wo.version = (wo.version or 0) + 1
+            marked += 1
+        db.flush()
+
+    content = f"刀路 {row.toolpath_no} 已下发机台"
+    content += f"，{marked} 张工单转首件待判定。" if marked else "，当前没有需要首件判定的工单。"
+    _notify(db, ROLE_QC, event, f"刀路 {row.toolpath_no} 已下发", content, LINK_WORK_ORDERS)
+
+
+def _on_scan_done(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "das_scan_check" or event.to_status != "done" or event.db is None:
+        return
+    row = _load(event.db, ScanCheck, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_QC,
+        event,
+        f"扫描比对 {row.scan_no} 已出结论",
+        f"数模 {row.asset_id} {row.asset_revision} 的比对结论：{row.result or '未填'}。",
+        LINK_SCANS,
+    )
+
+
+# ---------------- 油泥 ----------------
+
+
+def _on_clay_batch_done(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "mes_clay_batch" or event.to_status != "done" or event.db is None:
+        return
+    row = _load(event.db, ClayBatch, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_QC,
+        event,
+        f"油泥批次 {row.clay_batch_no} 已完成",
+        f"项目 {row.project_no} 的工序「{row.process_step or '未填'}」已报工，请安排检验。",
+        LINK_CLAY_BATCHES,
+    )
+    _notify(
+        event.db,
+        ROLE_WAREHOUSE,
+        event,
+        f"油泥批次 {row.clay_batch_no} 已完成",
+        "批次已报工，请核对油泥回收与在库数量。",
+        LINK_CLAY_MATERIALS,
+    )
+
+
+def _on_clay_material_recheck(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "mes_clay_material" or event.to_status != "recheck" or event.db is None:
+        return
+    row = _load(event.db, ClayMaterial, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_QC,
+        event,
+        f"油泥材料 {row.material_grade} 待复检",
+        f"批号 {row.lot_no or '未填'} 已送复检，请出具结论。",
+        LINK_CLAY_MATERIALS,
+    )
+
+
+def _on_clay_material_disabled(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "mes_clay_material" or event.to_status != "disabled" or event.db is None:
+        return
+    row = _load(event.db, ClayMaterial, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_WAREHOUSE,
+        event,
+        f"油泥材料 {row.material_grade} 已停用",
+        "该牌号已停用，请隔离在库批次并停止发料。",
+        LINK_CLAY_MATERIALS,
+    )
+
+
+# ---------------- 工单 ----------------
+
+
+def _on_work_order_done(event: DocumentStatusChanged) -> None:
+    """工单完工 → 通知检验 + 幂等写一条 0 值人工成本行（金额待核价）。"""
+    if event.biz_type != "mes_work_order" or event.to_status != "done" or event.db is None:
+        return
+    db = event.db
+    row = _load(db, WorkOrder, event)
+    if row is None:
+        return
+
+    _write_cost(
+        db,
+        project_no=row.project_no,
+        source_type="work_order",
+        source_no=row.work_order_no,
+        cost_type="labor",
+        amount=0,
+        note="由工单完工自动生成（金额待核价）",
+    )
+    _notify(
+        db,
+        ROLE_QC,
+        event,
+        f"工单 {row.work_order_no} 已完工",
+        f"零件 {row.part_no or '未填'} 合格 {row.quantity_good} / 报废 {row.quantity_scrap}，请安排检验。",
+        LINK_WORK_ORDERS,
+    )
+
+
+def _fill_hold_reason(event: DocumentStatusChanged, status_label: str) -> None:
+    """暂停 / 冻结没填原因时补一句兜底文案（这两条边没有 `need`，只能靠编辑接口填）。
+
+    非 critical：补文案失败不该拦住现场把工单停下来。
+    """
+    if event.biz_type != "mes_work_order" or event.db is None:
+        return
+    row = _load(event.db, WorkOrder, event)
+    if row is None or (row.hold_reason or "").strip():
+        return
+    row.hold_reason = f"未填备注，于 {datetime.now():%Y-%m-%d %H:%M} 置为{status_label}"
+    row.version = (row.version or 0) + 1
+    event.db.flush()
+
+
+def _on_work_order_paused(event: DocumentStatusChanged) -> None:
+    if event.to_status != "paused":
+        return
+    _fill_hold_reason(event, "暂停")
+
+
+def _on_work_order_frozen(event: DocumentStatusChanged) -> None:
+    if event.to_status != "frozen":
+        return
+    _fill_hold_reason(event, "冻结")
+
+
+# ---------------- 增材 / 涂装 ----------------
+
+
+def _on_am_job_done(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "mes_am_job" or event.to_status != "done" or event.db is None:
+        return
+    row = _load(event.db, AmJob, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_CNC,
+        event,
+        f"增材任务 {row.am_job_no} 已完成",
+        f"打印结果：{row.am_result or '未填'}，请安排后处理与装配。",
+        LINK_AM_JOBS,
+    )
+
+
+def _on_coat_job_done(event: DocumentStatusChanged) -> None:
+    if event.biz_type != "mes_coat_job" or event.to_status != "done" or event.db is None:
+        return
+    row = _load(event.db, CoatJob, event)
+    if row is None:
+        return
+    _notify(
+        event.db,
+        ROLE_QC,
+        event,
+        f"涂装作业 {row.coat_job_no} 已完成",
+        f"色号 {row.paint_color_no or '未填'} 已固化放行，请安排外观与膜厚检验。",
+        LINK_COAT_JOBS,
+    )
+
+
+# ---------------- 齐套 ----------------
+
+
+def _on_kitting_ready(event: DocumentStatusChanged) -> None:
+    """齐套就绪 → 按项目 BOM 批量建工单草稿（判重 `(project_no, part_no)`）。
+
+    只展开 `status='effective'` 的 BOM（草稿 / 作废 BOM 不该驱动工单）。
+    引用不到 `ast_item` 的子件行**跳过并计入清单**，不因此回滚「确认齐套」——
+    BOM 里挂一个还没建档的料号是常态，不该把齐套卡死。
+    """
+    if event.biz_type != "mes_kitting" or event.to_status != "ready" or event.db is None:
+        return
+    db = event.db
+    row = _load(db, Kitting, event)
+    if row is None:
+        return
+    project = _project(db, row.project_no)
+    if project is None:
+        return
+
+    bom_ids = list(
+        db.scalars(
+            select(Bom.id).where(
+                Bom.project_id == project.id,
+                Bom.status == "effective",
+                Bom.deleted == 0,
+            )
+        ).all()
+    )
+    if not bom_ids:
+        return
+
+    existing = set(
+        db.scalars(
+            select(WorkOrder.part_no).where(
+                WorkOrder.project_no == row.project_no,
+                WorkOrder.deleted == 0,
+            )
+        ).all()
+    )
+    created = 0
+    skipped: list[str] = []
+    lines = db.scalars(select(BomLine).where(BomLine.bom_id.in_(bom_ids), BomLine.deleted == 0)).all()
+    for line in lines:
+        code = (line.item_code or "").strip()
+        if not code or code in existing:
+            continue
+        if not db.scalar(select(Item.id).where(Item.code == code, Item.deleted == 0)):
+            skipped.append(code)
+            continue
+        bom = db.get(Bom, line.bom_id)
+        mes_svc.create_work_order(
+            db,
+            {
+                "projectNo": row.project_no,
+                "partNo": code,
+                "revision": project.current_revision or "",
+                "remark": (
+                    f"由齐套单 {row.kitting_no} 按 BOM {bom.bom_no if bom else ''} 自动生成"
+                    f"（工艺路线 {line.proc_route_no or '未指定'}）"
+                ),
+            },
+            _actor(event),
+        )
+        existing.add(code)
+        created += 1
+    db.flush()
+
+    if created or skipped:
+        content = f"齐套单 {row.kitting_no} 已确认，生成 {created} 张工单草稿，请派工。"
+        if skipped:
+            content += f"另有 {len(skipped)} 个子件未建档已跳过：{'、'.join(skipped[:10])}"
+        _notify(db, ROLE_PM, event, f"齐套单 {row.kitting_no} 已确认", content, LINK_WORK_ORDERS)
+
+
+# ---------------- 外协 ----------------
+
+
+def _on_outsourcing_returned(event: DocumentStatusChanged) -> None:
+    """外协回厂 → 生成来料检验草稿（构造器未登记时降级）+ 通知检验。"""
+    if event.biz_type != "mes_outsourcing" or event.to_status != "returned" or event.db is None:
+        return
+    db = event.db
+    row = _load(db, Outsourcing, event)
+    if row is None:
+        return
+
+    builder = inspection_draft_builder()
+    if builder is None:
+        logger.info("未登记来料检验草稿构造器，外协回厂仅发通知: %s", row.order_no)
+    elif row.part_no:
+        builder(db, row, event)
+
+    _notify(
+        db,
+        ROLE_QC,
+        event,
+        f"外协单 {row.order_no} 已回厂",
+        f"零件 {row.part_no or '未填'} 已回厂，请安排来料检验。",
+        LINK_OUTSOURCINGS,
+    )
+
+
+def _on_outsourcing_accepted(event: DocumentStatusChanged) -> None:
+    """外协验收 → 幂等写一条外协成本行（金额取单据 `price`）。"""
+    if event.biz_type != "mes_outsourcing" or event.to_status != "accepted" or event.db is None:
+        return
+    db = event.db
+    row = _load(db, Outsourcing, event)
+    if row is None:
+        return
+    _write_cost(
+        db,
+        project_no=row.project_no,
+        source_type="outsourcing",
+        source_no=row.order_no,
+        cost_type="outsourced",
+        amount=float(row.price or 0),
+        note="由外协验收自动生成",
+    )
+
+
+# ---------------- 订阅清单（唯一来源） ----------------
+
+#: `(处理器, biz_type, to_status, critical)` —— `test_wiring_switches` 按这张表断言 16 个开关键
+SUBSCRIPTIONS: tuple[tuple[Callable[[DocumentStatusChanged], None], str, str, bool], ...] = (
+    (_on_asset_frozen, "das_asset_file", "frozen", False),
+    (_on_asset_void, "das_asset_file", "void", False),
+    (_on_toolpath_verified, "das_cam_toolpath", "verified", False),
+    (_on_toolpath_released, "das_cam_toolpath", "released", True),
+    (_on_scan_done, "das_scan_check", "done", False),
+    (_on_clay_batch_done, "mes_clay_batch", "done", False),
+    (_on_clay_material_recheck, "mes_clay_material", "recheck", False),
+    (_on_clay_material_disabled, "mes_clay_material", "disabled", False),
+    (_on_work_order_done, "mes_work_order", "done", True),
+    (_on_work_order_paused, "mes_work_order", "paused", False),
+    (_on_work_order_frozen, "mes_work_order", "frozen", False),
+    (_on_am_job_done, "mes_am_job", "done", False),
+    (_on_coat_job_done, "mes_coat_job", "done", False),
+    (_on_kitting_ready, "mes_kitting", "ready", True),
+    (_on_outsourcing_returned, "mes_outsourcing", "returned", False),
+    (_on_outsourcing_accepted, "mes_outsourcing", "accepted", True),
+)
+
+_installed = False
+
+
+def switch_of(biz_type: str, to_status: str) -> str:
+    """该联动的开关键（`sys_config`）。"""
+    return switch_key("DocumentStatusChanged", f"mc.{biz_type}_{to_status}")
+
+
+def switch_keys() -> list[str]:
+    """本批次注册的全部开关键（测试与设置面板用）。"""
+    return [switch_of(biz_type, to_status) for _, biz_type, to_status, _ in SUBSCRIPTIONS]
+
+
+def install() -> None:
+    """注册状态机 + 装订阅（幂等）。由 `approval/wiring.py::install()` 显式调用。"""
+    global _installed
+    if _installed:
+        return
+
+    register_digitalasset_flows()
+    register_mes_flows()
+
+    for fn, biz_type, to_status, critical in SUBSCRIPTIONS:
+        subscribe(
+            DocumentStatusChanged,
+            fn,
+            key=switch_of(biz_type, to_status),
+            critical=critical,
+            name=f"mc.{biz_type}_{to_status}",
+        )
+
+    _installed = True
+
+
+def installed() -> bool:
+    """是否已装配（测试用）。"""
+    return _installed

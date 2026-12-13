@@ -8,6 +8,40 @@
 
 ---
 
+## [0.36.0] - 2026-12-14
+
+> 模型中心（塑车云脑功能规格在 bizSys 内**原生重建**）第 3 批 / 共 6 批：**数模资产与 CAM + MES 执行**。
+> 11 张新表 · 11 条状态机 · 16 条事件联动 · 10 个新错误码 · 1 条新流程绑定 · 11 个前端列表页 + 1 个上传组件 + 2 个新 i18n 命名空间。
+> 架构与六批节奏见 [`docs/model-center-architecture.md`](docs/model-center-architecture.md)。
+
+### Added
+
+- **11 张新表**（迁移 `nw2b3c4d5e6_mc_digitalasset_mes.py`，**当前 head**，`down_revision = nv2b3c4d5e6_mc_project_core`，手写，**只建表不扩列**）：
+  - 数模资产与 CAM：`das_asset_file`（唯一键 `(asset_id, revision_no, deleted)` —— 资产码跨版本共用）· `das_cam_toolpath`（刀路号**手填**）· `das_scan_check`；
+  - MES 执行：`mes_clay_batch` · `mes_clay_material`（牌号**手填**）· `mes_work_order` · `mes_change_request` · `mes_am_job` · `mes_coat_job` · `mes_kitting` · `mes_outsourcing`。
+  - 全部登记进 `maintenance/service.py::_PURGE_TABLES`（子表在前）与 `recycle.py::DELETED_AS_ID_TABLES`；**不建外键**（引用全是字符串软引用，存在性由 `modelcenter/refs.py` 写入时校验）；TEXT 列不给 DEFAULT；唯一键一律含 `deleted`。
+- **两个新域的四件套**：`app/modules/digitalasset/`（prefix `/digitalasset`）与 `app/modules/mes/`（prefix `/mes`），各带 `flows.py`（共 11 条状态机）与 `guards.py`；`mes/flow_handlers.py` 放审批钩子；`main.py` 各挂一个 router 到 `/api/v1`。
+- **台账九件套**（`modelcenter/ledger.py::register_routes`）：11 类单据的 `GET {path}` / `GET {path}/counts` / `GET {path}/meta`（字段规格 + 枚举选项）/ `POST {path}/export` / `POST {path}` / `GET·PUT·DELETE {path}/{rid}` / `GET {path}/{rid}/transitions` / `POST {path}/{rid}/transition` 收敛到一处装配。**这只是 HTTP 装配，不是元数据驱动的台账引擎** —— 业务规则（取号 / 唯一键 / 引用校验 / 删除保护）由各域 `service.py` 的显式函数提供，状态机在 `flows.py`，联动在 `wiring.py`，CI 全部可校验。
+- **四个只收敛「无业务含义」的小工具**：`modelcenter/fieldspec.py`（未知字段**直接拒**、必填缺失**一次性汇总**、`select` 白名单 + `blocked` 硬拒）· `modelcenter/numbers.py`（取号**逐号试探**，计数器落后于存量数据时最多跳 200 个已占用号）· `modelcenter/refs.py`（硬引用 / 软引用分级；`probe=True` 指向后续批次才落地的表 → **表不存在按纯文本放行**，不因别的批次没上线而 500）· `modelcenter/crud.py`。
+- **数模文件上传 / 下载**：`POST /digitalasset/asset-files/upload`（multipart snake_case；**只允许草稿行**；扩展名白名单与大小上限走 `settings`；流式读、超限即中断并删半截文件；回填 `file_name` / `file_size_mb` / `checksum_sha256`）· `GET /digitalasset/asset-files/{rid}/download`（归属鉴权 + 路径必须落在数模目录内 + `nosniff`）。数模文件**不进 `sys_attachment`**（GB 级 + 版本链 + 校验和）：落 `uploads/digital_asset/`，**软删不删盘**，回收站彻底删除时由 `recycle.register_purge_hook("das_asset_file", …)` 清盘，`_PURGE_UPLOAD_DIRS` 已登记 `digital_asset`。
+- **4 个守卫**把「文案承诺了但实现没做」的校验真正落地：刀路行程 / 碰撞 / 过切三项必须都是 `pass`（`68002`）· 机台计量超期禁止开工 / 复工 / 解冻（`69004`；`ast_calibration` 由 S4 落表，**表不存在 / 列漂移时降级放行**）· **首件未判定禁止完工**（`69004`，超规格增强；**只看已落库的行**，请求里带不算数）· 喷涂放行单必须是 `pass`（`69004`）。
+- **1 条新 `FlowBinding`**（`approval/registry.py::BINDINGS` 21 → **22**）：`mc_change_request`（`mc_change_request_approve`，`pass_through=False`，`submit_perm=mes:changeRequest:submit`），流程定义随种子落库。`POST /mes/change-requests/{rid}/submit` 发起审批；`submit` / `approve` / `reject` 三条边 `engine_bound=True`（人工流转一律 `67007`）。
+- **16 条事件联动**（`modelcenter/wiring.py`，经 `approval/wiring.py::install()` 显式装配）：开关键 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`；**写库 = critical（失败回滚业务事务）、纯通知 = 非 critical**（`publish` 已对非 critical 做 SAVEPOINT 隔离）。含刀路下发 → 同 NC 校验和的未判定工单转「首件待判定」· 工单完工 → 幂等写 0 值人工成本行 · 外协验收 → 幂等写外协成本行 · **齐套就绪 → 按 `status='effective'` 的 BOM 批量建工单草稿**（判重 `(project_no, part_no)`；引用不到 `ast_item` 的子件行跳过并计入清单，不把齐套卡死）。收件人按**岗位**（`mc_*` 角色）反查；种子只建角色、不建用户，管理员绑定人员前通知解析为空（刻意）。
+- 新错误码 `68001`–`68005`（数模）/ `69001`–`69005`（MES），`app/core/response.py` 与 `frontend/src/api/types.ts` 双侧登记。
+- 种子：菜单 `ModelCenter` → `McDigitalAsset` / `McMes` → 11 个叶子（`AssetFiles` `CamToolpaths` `ScanChecks` `ClayBatches` `ClayMaterials` `WorkOrders` `ChangeRequests` `AmJobs` `CoatJobs` `Kittings` `Outsourcings`）+ 每资源 6 个基础码与全部边级码；`migrate_nav_zones.py` 已跑。
+- **前端**：共享件 `src/components/ledger/{LedgerPage.vue,util.ts,options.ts}`（由 `GET {path}/meta` 驱动字段与枚举）· 11 个列表页（`modules/digitalasset/pages/*` 3 个 + `modules/mes/pages/*` 8 个）· `modules/digitalasset/components/AssetFileUpload.vue`；i18n 新增 `digitalasset.json` / `mes.json`（**域名即根** → 运行时键 `mes.workOrder.action.start`，与后端 `Edge.label_key` 对齐），命名空间 27 → **29**。
+- 新增测试：`tests/test_digitalasset.py` · `tests/test_mes.py` · `tests/test_wiring_switches.py`（按 `SUBSCRIPTIONS` 断言 16 个开关键）· `tests/test_linkage_idempotent.py`（同一事件发两次不重复建单）· `frontend/src/components/ledger/util.test.ts`。
+- 文档：`docs/api-contract.md`（0.36.0 章节）· `docs/model-center-architecture.md`（S3 章节）· `CLAUDE.md`（0.36.0 小节）。
+
+### Changed
+
+- `docs/model-center-architecture.md` 的收件人口径改为按场景区分：「谁在这个岗位上」用 `recipients.py::notify_by_role`（S3 的 16 条联动都是这一类），「谁有该操作权限」用 `notify_by_perm`。
+
+### Fixed
+
+- `frontend/src/components/ledger/util.ts::toSnake` 只在「小写/数字 → 大写」的边界插下划线（数字本身不拆），修掉 `checksumSha256` 被转成 `checksum_sha_2_5_6`、对不上后端列名的问题（`util.test.ts` 有回归断言）。
+- 工具路列表页移除不在 `filter_cols` 白名单里的 `travel_limit_check` 筛选项（白名单外的列会被后端静默忽略）。
+
 ## [0.35.0] - 2026-12-13
 
 > 模型中心（塑车云脑功能规格在 bizSys 内**原生重建**）第 2 批 / 共 6 批：**项目核心** —— 评审 / WBS 排期与进度 / 成本归集 / 结项。

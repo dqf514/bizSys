@@ -375,6 +375,25 @@ BINDINGS: list[FlowBinding] = [
         note="结项是「资料齐套 + 评审闭环 + 发运签收」之后的正式归档动作，不允许人工直通；"
         "驳回 / 撤回都退回 docs_ready，补齐资料后可重新提交",
     ),
+    # ===== 模型中心（0.36.0）：工程变更 =====
+    FlowBinding(
+        biz_type="mc_change_request",
+        label="工程变更",
+        model_path="app.modules.mes.models:ChangeRequest",
+        definition_code="mc_change_request_approve",
+        submit_from=("draft",),
+        approving_status="approving",
+        approved_status="approved",
+        rejected_status="rejected",
+        withdrawn_status="draft",
+        pass_through=False,
+        on_approved="app.modules.mes.flow_handlers:on_change_approved",
+        on_rejected="app.modules.mes.flow_handlers:on_change_rejected",
+        submit_perm="mes:changeRequest:submit",
+        doc_no_field="change_no",
+        note="工程变更（ECR/ECO）不允许人工直通 —— 变更影响在制工单与已发刀路，"
+        "必须留下审批轨迹；批准后由 on_approved 给同项目在制工单打异常标记",
+    ),
 ]
 
 _bindings: dict[str, FlowBinding] = {b.biz_type: b for b in BINDINGS}

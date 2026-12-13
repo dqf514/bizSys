@@ -1,0 +1,150 @@
+"""跨域引用校验（模型中心 0.36.0 起）—— 只读、不 commit。
+
+规格来源把「引用」分成三类，这里统一成两种：
+
+- **硬引用**（`RefKind`）：目标必须存在且不在阻断状态（项目 / 零件 / 数模资产 / 供应商 /
+  人员 / 排程方案 / 刀具 / 油泥批次 / 工装 / 受控文件）。
+- **软引用**（`check_soft_ref`）：只校验长度 ≤ 60 且无首尾空格（机台 / 工位 / 工艺路线号 …）。
+  这类字段在规格里本就是「手敲文本」，本仓**不**把它们升级成外键。
+
+**不建 DB 外键**：跨域引用（mes → asset / auth / project）加外键会把回收站的彻底删除与
+「一键清空」的删除顺序绑死（`ast_equipment` 在 `_PURGE_TABLES` 里排在 `task_assignment` 之前
+就是先例）。存在性一律由**写入时校验**保证。
+
+**降级**：`probe=True` 的引用指向后续批次才落地的表（工装 / 受控文件）—— 表不存在时按
+「纯文本」放行，表落地后自动变成硬引用，与 `production/capacity_router.py` 的 SAVEPOINT
+降级同口径（不因为另一批次的表没上线而 500）。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import BizException
+
+#: 软引用的最大长度（规格口径：长度 ≤ 60 且无首尾空格）
+SOFT_REF_MAX_LEN = 60
+
+
+@dataclass(frozen=True)
+class RefKind:
+    """一类硬引用。
+
+    Attributes:
+        code: 引用类型码（字段规格里用）。
+        label: 中文名（报错文案用）。
+        table: 物理表名。
+        key_col: 业务键列名（不是自增 id —— 引用一律用业务编码）。
+        status_col: 状态列名。
+        blocked: 阻断状态（处于这些状态的目标不可被引用）。
+        where: 附加 SQL 谓词（如供应商必须是 `partner_type IN (supplier,both)`）。
+        probe: 目标表可能尚未落地（后续批次），查不到表时降级为纯文本。
+    """
+
+    code: str
+    label: str
+    table: str
+    key_col: str
+    status_col: str = "status"
+    blocked: tuple[str, ...] = ()
+    where: str = ""
+    probe: bool = False
+
+
+KINDS: dict[str, RefKind] = {
+    "project": RefKind("project", "项目", "prj_project", "project_no", blocked=("cancelled", "closed")),
+    "part": RefKind("part", "零件", "ast_item", "code"),
+    "asset": RefKind("asset", "数模资产", "das_asset_file", "asset_id", blocked=("void",)),
+    "supplier": RefKind(
+        "supplier",
+        "供应商",
+        "crm_customer",
+        "customer_no",
+        blocked=("disabled",),
+        where="partner_type IN ('supplier','both')",
+    ),
+    "person": RefKind("person", "人员", "sys_user", "username", blocked=("disabled",)),
+    "plan": RefKind("plan", "排程方案", "prd_plan", "plan_no"),
+    "tool": RefKind("tool", "刀具", "ast_tool", "tool_no", blocked=("scrapped",)),
+    "clay_batch": RefKind("clay_batch", "油泥批次", "mes_clay_batch", "clay_batch_no", blocked=("frozen",)),
+    # 后续批次才落地的表：S4（工装 / 受控文件）
+    "fixture": RefKind("fixture", "工装", "ast_fixture", "fixture_no", blocked=("scrapped",), probe=True),
+    "doc": RefKind("doc", "受控文件", "qms_controlled_doc", "doc_no", blocked=("void",), probe=True),
+}
+
+
+def _has_table(db: Session, table: str) -> bool:
+    """表是否存在（按 session 缓存，避免同一请求里反复探）。"""
+    cache = db.info.setdefault("mc_known_tables", {})
+    if table not in cache:
+        try:
+            cache[table] = bool(sa.inspect(db.get_bind()).has_table(table))
+        except Exception:  # noqa: BLE001 —— 探测失败按「表不存在」降级，绝不让写入 500
+            cache[table] = False
+    return bool(cache[table])
+
+
+def _statuses(db: Session, kind: RefKind, value: str) -> list[str] | None:
+    """目标行的状态集合；`None` = 表未落地（调用方降级为纯文本）。"""
+    if kind.probe and not _has_table(db, kind.table):
+        return None
+    sql = f"SELECT {kind.status_col} FROM {kind.table} WHERE {kind.key_col} = :v AND deleted = 0"
+    if kind.where:
+        sql += f" AND {kind.where}"
+    try:
+        rows = db.execute(sa.text(sql), {"v": value}).all()
+    except Exception:  # noqa: BLE001 —— 存量库列漂移时降级放行，写入不因探针失败而 500
+        return None
+    return [str(r[0] or "") for r in rows]
+
+
+def check_ref(db: Session, kind_code: str, value: str, *, code: int, field_label: str) -> None:
+    """硬引用校验：目标必须存在且不在阻断状态。空值跳过（必填由字段规格管）。"""
+    value = (value or "").strip()
+    if not value:
+        return
+    kind = KINDS.get(kind_code)
+    if kind is None:  # 拼错的引用类型是开发期错误，直接炸
+        raise ValueError(f"未登记的引用类型：{kind_code}")
+    statuses = _statuses(db, kind, value)
+    if statuses is None:
+        return
+    if not statuses:
+        raise BizException(code, f"{field_label}「{value}」在{kind.label}里不存在")
+    if kind.blocked and all(s in kind.blocked for s in statuses):
+        raise BizException(code, f"{field_label}「{value}」处于不可引用的状态（{'/'.join(sorted(set(statuses)))}）")
+
+
+def check_soft_ref(value: str, *, code: int, field_label: str) -> str:
+    """软引用校验：长度 ≤ 60 且无首尾空格。返回原值。"""
+    raw = value or ""
+    if len(raw) > SOFT_REF_MAX_LEN:
+        raise BizException(code, f"{field_label}最长 {SOFT_REF_MAX_LEN} 个字符")
+    if raw != raw.strip():
+        raise BizException(code, f"{field_label}首尾不能有空格")
+    return raw
+
+
+def asset_revision_exists(db: Session, asset_id: str, revision_no: str) -> bool:
+    """`(asset_id, revision_no)` 组合是否存在于数模资产（未软删）。
+
+    规格口径：除数模资产自身外，所有引用数模的单据都必须校验「资产码 + 版本号」确实存在
+    （资产码跨版本共用，光校验资产码会让「引用了一个不存在的版本」溜过去）。
+    """
+    if not (asset_id or "").strip() or not (revision_no or "").strip():
+        return False
+    if not _has_table(db, "das_asset_file"):
+        return True  # 表未落地时放行（与 probe 降级同口径）
+    row = db.execute(
+        sa.text("SELECT 1 FROM das_asset_file WHERE asset_id = :a AND revision_no = :r AND deleted = 0 LIMIT 1"),
+        {"a": asset_id.strip(), "r": revision_no.strip()},
+    ).first()
+    return row is not None
+
+
+def table_exists(db: Session, table: str) -> bool:
+    """表是否存在（联动 / 守卫里的降级探针）。"""
+    return _has_table(db, table)

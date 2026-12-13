@@ -70,6 +70,7 @@ from app.modules.asset.models import (
 from app.modules.auth.models import User, UserBankAccount, UserEmergencyContact
 from app.modules.contract.models import Contract
 from app.modules.crm.models import Customer, PartnerContact, PartnerStaff
+from app.modules.digitalasset.models import AssetFile, CamToolpath, ScanCheck
 from app.modules.feedback.models import Feedback, FeedbackRead, FeedbackReply, FeedbackVote
 from app.modules.finance.models import (
     Invoice,
@@ -115,6 +116,16 @@ from app.modules.knowledge.models import (
     Version as KnowledgeVersion,
 )
 from app.modules.maintenance import backup as backup_svc
+from app.modules.mes.models import (
+    AmJob,
+    ChangeRequest,
+    ClayBatch,
+    ClayMaterial,
+    CoatJob,
+    Kitting,
+    Outsourcing,
+    WorkOrder,
+)
 from app.modules.oa.models import OaForm, OaInstance, OaRecord, OaRecordSet, OaSerialCounter
 from app.modules.portal.models import PartnerUser
 from app.modules.procurement.models import (
@@ -228,6 +239,19 @@ _PURGE_TABLES = [
     ProjectClosure,
     ProjectTask,
     Project,
+    # 模型中心（0.36.0）：数模资产与 CAM + MES 执行（11 张，表间只有软引用、无外键，
+    # 顺序不受约束；但单号计数器 sys_number_seq 会一起归零，漏登记会撞唯一键）
+    ScanCheck,
+    CamToolpath,
+    AssetFile,
+    AmJob,
+    CoatJob,
+    Kitting,
+    Outsourcing,
+    WorkOrder,
+    ChangeRequest,
+    ClayBatch,
+    ClayMaterial,
     # 任务扩展（B5）：工序流转 / 七维分配 / 全过程追溯
     TaskTrace,
     TaskAssignment,
@@ -361,6 +385,7 @@ _PURGE_UPLOAD_DIRS = (
     "feedback",
     "oa",
     "ai",
+    "digital_asset",  # 数模文件（GB 级，0.36.0；软删不删盘，清空测试数据时一并清盘）
 )
 
 CONFIRM_WORD = "CLEAR"

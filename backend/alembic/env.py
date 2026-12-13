@@ -18,10 +18,12 @@ from app.modules.asset import equipment_models  # noqa: F401
 from app.modules.auth import models as auth_models  # noqa: F401
 from app.modules.contract import models as contract_models  # noqa: F401
 from app.modules.crm import models as crm_models  # noqa: F401
+from app.modules.digitalasset import models as digitalasset_models  # noqa: F401
 from app.modules.finance import models as finance_models  # noqa: F401
 from app.modules.feedback import models as feedback_models  # noqa: F401
 from app.modules.hr import models as hr_models  # noqa: F401
 from app.modules.knowledge import models as knowledge_models  # noqa: F401
+from app.modules.mes import models as mes_models  # noqa: F401
 from app.modules.modelcenter import models as modelcenter_models  # noqa: F401
 from app.modules.oa import models as oa_models  # noqa: F401
 from app.modules.portal import models as portal_models  # noqa: F401

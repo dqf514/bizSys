@@ -1,0 +1,360 @@
+{
+  "clayBatch": {
+    "title": "Clay Batches",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Clay batch No. / Project No. / Revision snapshot",
+    "status": {
+      "in_progress": "In progress",
+      "done": "Done",
+      "frozen": "Frozen"
+    },
+    "action": {
+      "complete": "Complete",
+      "freeze": "Freeze",
+      "unfreeze": "Unfreeze"
+    },
+    "field": {
+      "clay_batch_no": "Clay batch No.",
+      "project_no": "Project No.",
+      "core_material": "Core material",
+      "oven_temp_curve": "Oven temperature curve",
+      "recycle_rate": "Recycle rate",
+      "process_step": "Process step",
+      "labor_hour": "Labor hours",
+      "cnc_hour": "CNC hours",
+      "revision_snapshot": "Revision snapshot",
+      "photo_evidence": "Photo evidence",
+      "capture_device": "Capture device",
+      "remark": "Remark"
+    },
+    "option": {
+      "core_material": {
+        "wood": "Wood",
+        "foam": "Foam"
+      },
+      "process_step": {
+        "clay_apply": "Clay applying",
+        "cnc_rough": "CNC roughing",
+        "hand_scrape": "Hand scraping",
+        "film": "Film",
+        "paint": "Painting"
+      },
+      "capture_device": {
+        "controlled": "Controlled device",
+        "personal": "Personal device"
+      }
+    }
+  },
+  "clayMaterial": {
+    "title": "Clay Materials",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Material grade / Lot No. / Supplier",
+    "status": {
+      "in_stock": "In stock",
+      "in_use": "In use",
+      "recheck": "Recheck",
+      "disabled": "Disabled"
+    },
+    "action": {
+      "use": "Use",
+      "recheck": "Recheck",
+      "pass": "Pass",
+      "disable": "Disable"
+    },
+    "field": {
+      "material_grade": "Material grade",
+      "lot_no": "Lot No.",
+      "stock_kg": "Stock (kg)",
+      "recycle_rate": "Recycle rate",
+      "supplier": "Supplier",
+      "in_date": "Inbound date",
+      "remark": "Remark"
+    },
+    "option": {}
+  },
+  "workOrder": {
+    "title": "Work Orders",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Work order No. / Project No. / Part No.",
+    "status": {
+      "pending": "Pending",
+      "in_progress": "In progress",
+      "done": "Done",
+      "paused": "Paused",
+      "frozen": "Frozen"
+    },
+    "action": {
+      "start": "Start",
+      "complete": "Complete",
+      "pause": "Pause",
+      "resume": "Resume",
+      "freeze": "Freeze",
+      "unfreeze": "Unfreeze"
+    },
+    "field": {
+      "work_order_no": "Work order No.",
+      "project_no": "Project No.",
+      "part_no": "Part No.",
+      "revision": "Revision",
+      "process_step_no": "Process step No.",
+      "station_id": "Station",
+      "operator_id": "Operator",
+      "machine_id": "Machine",
+      "program_no": "Program No.",
+      "nc_checksum": "NC checksum",
+      "tool_no": "Tool No.",
+      "asset_id": "Asset code",
+      "asset_revision": "Asset revision",
+      "start_time": "Start time",
+      "end_time": "End time",
+      "quantity_good": "Good quantity",
+      "quantity_scrap": "Scrap quantity",
+      "anomaly_flag": "Anomaly",
+      "hold_reason": "Hold reason",
+      "first_piece_result": "First-piece result",
+      "remark": "Remark"
+    },
+    "option": {
+      "anomaly_flag": {
+        "yes": "Yes",
+        "no": "No"
+      },
+      "first_piece_result": {
+        "pending": "Pending",
+        "pass": "Pass",
+        "fail": "Fail"
+      }
+    }
+  },
+  "changeRequest": {
+    "title": "Change Requests",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Change No. / Project No. / Change content",
+    "submitTip": "Save draft only stores the record; submitting starts the approval flow at once and locks the record.",
+    "status": {
+      "draft": "Draft",
+      "approving": "Approving",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "closed": "Closed"
+    },
+    "action": {
+      "submit": "Submit",
+      "approve": "Approve",
+      "reject": "Reject",
+      "revise": "Revise",
+      "close": "Close"
+    },
+    "field": {
+      "change_no": "Change No.",
+      "project_no": "Project No.",
+      "change_source": "Change source",
+      "change_content": "Change content",
+      "scope": "Scope",
+      "risk_level": "Risk level",
+      "ctq_impact": "CTQ impact",
+      "fmea_ref": "FMEA reference",
+      "approval_path": "Approval path",
+      "affected_orders": "Affected work orders",
+      "post_review_days": "Post review days",
+      "remark": "Remark"
+    },
+    "option": {
+      "change_source": {
+        "internal": "Internal",
+        "customer": "Customer",
+        "supplier": "Supplier"
+      },
+      "scope": {
+        "bom": "BOM",
+        "process": "Process",
+        "fixture": "Fixture",
+        "inspection_std": "Inspection standard"
+      },
+      "risk_level": {
+        "simple": "Simple",
+        "medium": "Medium",
+        "complex": "Complex"
+      },
+      "ctq_impact": {
+        "yes": "Yes",
+        "no": "No"
+      },
+      "approval_path": {
+        "pm": "Project manager",
+        "quality_tech": "Quality / technical",
+        "ccb_customer": "CCB / customer"
+      }
+    }
+  },
+  "amJob": {
+    "title": "Additive Manufacturing",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "AM job No. / Project No. / Slice file No.",
+    "status": {
+      "queued": "Queued",
+      "printing": "Printing",
+      "post_process": "Post processing",
+      "done": "Done",
+      "frozen": "Frozen"
+    },
+    "action": {
+      "start": "Start",
+      "post": "Post-process",
+      "complete": "Complete",
+      "freeze": "Freeze"
+    },
+    "field": {
+      "am_job_no": "AM job No.",
+      "project_no": "Project No.",
+      "am_process_type": "AM process",
+      "slice_file_no": "Slice file No.",
+      "slice_ver": "Slice version",
+      "asset_id": "Asset code",
+      "asset_revision": "Asset revision",
+      "material_grade": "Material grade",
+      "material_lot": "Material lot",
+      "shrink_comp": "Shrinkage compensation",
+      "build_orientation": "Build orientation",
+      "am_post_process": "Post process",
+      "am_result": "AM result",
+      "remark": "Remark"
+    },
+    "option": {
+      "am_process_type": {
+        "sla": "SLA",
+        "sls": "SLS",
+        "fdm": "FDM"
+      },
+      "am_post_process": {
+        "support_removal": "Support removal",
+        "curing": "Curing",
+        "polishing": "Polishing",
+        "cleaning": "Cleaning",
+        "pre_assembly": "Pre-assembly"
+      },
+      "am_result": {
+        "pass": "Pass",
+        "out_of_tolerance": "Out of tolerance",
+        "print_failed": "Print failed"
+      }
+    }
+  },
+  "coatJob": {
+    "title": "Coating",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Coating job No. / Project No. / Paint color No.",
+    "status": {
+      "pending": "Pending",
+      "spraying": "Spraying",
+      "baking": "Baking",
+      "done": "Done"
+    },
+    "action": {
+      "spray": "Spray",
+      "bake": "Bake",
+      "complete": "Complete"
+    },
+    "field": {
+      "coat_job_no": "Coating job No.",
+      "project_no": "Project No.",
+      "paint_color_no": "Paint color No.",
+      "film_thickness": "Film thickness",
+      "bake_curve_id": "Bake curve",
+      "cure_release": "Cure release",
+      "spray_permit": "Spray permit",
+      "operator": "Operator",
+      "remark": "Remark"
+    },
+    "option": {
+      "spray_permit": {
+        "pass": "Pass",
+        "fail": "Fail"
+      }
+    }
+  },
+  "kitting": {
+    "title": "Kitting",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Kitting No. / Project No. / Plan No.",
+    "status": {
+      "shortage": "Shortage",
+      "ready": "Ready"
+    },
+    "action": {
+      "confirm": "Confirm",
+      "shortage": "Mark shortage"
+    },
+    "field": {
+      "kitting_no": "Kitting No.",
+      "plan_no": "Plan No.",
+      "project_no": "Project No.",
+      "shortage_list": "Shortage list",
+      "checker": "Checker",
+      "check_date": "Check date",
+      "remark": "Remark"
+    },
+    "option": {}
+  },
+  "outsourcing": {
+    "title": "Outsourcing",
+    "create": "Create",
+    "edit": "Edit",
+    "detail": "Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Order No. / Project No. / Supplier",
+    "status": {
+      "ordered": "Ordered",
+      "processing": "Processing",
+      "returned": "Returned",
+      "accepted": "Accepted"
+    },
+    "action": {
+      "start": "Start",
+      "return": "Return",
+      "accept": "Accept"
+    },
+    "field": {
+      "order_no": "Order No.",
+      "project_no": "Project No.",
+      "supplier": "Supplier",
+      "part_no": "Part No.",
+      "revision": "Revision",
+      "content": "Content",
+      "qty": "Quantity",
+      "price": "Price",
+      "promised_date": "Promised date",
+      "iqc_result": "IQC result",
+      "remark": "Remark"
+    },
+    "option": {
+      "iqc_result": {
+        "pass": "Pass",
+        "concession": "Concession",
+        "return": "Return",
+        "pending": "Pending"
+      }
+    }
+  }
+}

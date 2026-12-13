@@ -1,0 +1,360 @@
+{
+  "clayBatch": {
+    "title": "油泥批次",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "批次单号 / 项目编号 / 版本快照",
+    "status": {
+      "in_progress": "进行中",
+      "done": "已完成",
+      "frozen": "冻结"
+    },
+    "action": {
+      "complete": "批次完成",
+      "freeze": "冻结",
+      "unfreeze": "解冻"
+    },
+    "field": {
+      "clay_batch_no": "批次单号",
+      "project_no": "项目编号",
+      "core_material": "芯材",
+      "oven_temp_curve": "烘烤温度曲线",
+      "recycle_rate": "回收率(%)",
+      "process_step": "工序",
+      "labor_hour": "人工工时",
+      "cnc_hour": "CNC 工时",
+      "revision_snapshot": "版本快照",
+      "photo_evidence": "照片取证",
+      "capture_device": "取证设备",
+      "remark": "备注"
+    },
+    "option": {
+      "core_material": {
+        "wood": "木质",
+        "foam": "泡沫"
+      },
+      "process_step": {
+        "clay_apply": "敷油泥",
+        "cnc_rough": "CNC 粗加工",
+        "hand_scrape": "手工刮研",
+        "film": "贴膜",
+        "paint": "喷涂"
+      },
+      "capture_device": {
+        "controlled": "受控设备",
+        "personal": "私人设备"
+      }
+    }
+  },
+  "clayMaterial": {
+    "title": "油泥材料",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "材料牌号 / 批号 / 供应商",
+    "status": {
+      "in_stock": "在库",
+      "in_use": "在用",
+      "recheck": "待复检",
+      "disabled": "停用"
+    },
+    "action": {
+      "use": "投用",
+      "recheck": "送复检",
+      "pass": "复检合格回库",
+      "disable": "停用"
+    },
+    "field": {
+      "material_grade": "材料牌号",
+      "lot_no": "批号",
+      "stock_kg": "库存(kg)",
+      "recycle_rate": "回收率(%)",
+      "supplier": "供应商",
+      "in_date": "入库日期",
+      "remark": "备注"
+    },
+    "option": {}
+  },
+  "workOrder": {
+    "title": "加工工单",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "工单号 / 项目编号 / 零件号",
+    "status": {
+      "pending": "待开工",
+      "in_progress": "进行中",
+      "done": "已完成",
+      "paused": "已暂停",
+      "frozen": "异常冻结"
+    },
+    "action": {
+      "start": "开工",
+      "complete": "完工",
+      "pause": "暂停",
+      "resume": "复工",
+      "freeze": "异常冻结",
+      "unfreeze": "解除冻结"
+    },
+    "field": {
+      "work_order_no": "工单号",
+      "project_no": "项目编号",
+      "part_no": "零件号",
+      "revision": "版本号",
+      "process_step_no": "工序号",
+      "station_id": "工位",
+      "operator_id": "操作工",
+      "machine_id": "机台",
+      "program_no": "程序号",
+      "nc_checksum": "NC 校验和",
+      "tool_no": "刀具",
+      "asset_id": "数模资产码",
+      "asset_revision": "数模版本号",
+      "start_time": "开工时间",
+      "end_time": "完工时间",
+      "quantity_good": "合格数",
+      "quantity_scrap": "报废数",
+      "anomaly_flag": "异常标记",
+      "hold_reason": "暂停/冻结原因",
+      "first_piece_result": "首件判定",
+      "remark": "备注"
+    },
+    "option": {
+      "anomaly_flag": {
+        "yes": "是",
+        "no": "否"
+      },
+      "first_piece_result": {
+        "pending": "待判定",
+        "pass": "合格",
+        "fail": "不合格"
+      }
+    }
+  },
+  "changeRequest": {
+    "title": "工程变更",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "变更单号 / 项目编号 / 变更内容",
+    "submitTip": "保存草稿只落库；提交审批后立即发起审批流程，审批中不可修改。",
+    "status": {
+      "draft": "提出",
+      "approving": "审批中",
+      "approved": "已批准",
+      "rejected": "已驳回",
+      "closed": "已关闭"
+    },
+    "action": {
+      "submit": "提交审批",
+      "approve": "批准",
+      "reject": "驳回",
+      "revise": "退回修改",
+      "close": "关闭变更"
+    },
+    "field": {
+      "change_no": "变更单号",
+      "project_no": "项目编号",
+      "change_source": "变更来源",
+      "change_content": "变更内容",
+      "scope": "变更范围",
+      "risk_level": "风险等级",
+      "ctq_impact": "影响关键特性",
+      "fmea_ref": "FMEA 引用",
+      "approval_path": "审批路径（仅供参考）",
+      "affected_orders": "受影响工单（仅供参考）",
+      "post_review_days": "批准后复核天数",
+      "remark": "备注"
+    },
+    "option": {
+      "change_source": {
+        "internal": "内部",
+        "customer": "客户",
+        "supplier": "供应商"
+      },
+      "scope": {
+        "bom": "BOM",
+        "process": "工艺",
+        "fixture": "工装",
+        "inspection_std": "检验标准"
+      },
+      "risk_level": {
+        "simple": "简单",
+        "medium": "中等",
+        "complex": "复杂"
+      },
+      "ctq_impact": {
+        "yes": "是",
+        "no": "否"
+      },
+      "approval_path": {
+        "pm": "项目经理",
+        "quality_tech": "质量技术",
+        "ccb_customer": "CCB + 客户"
+      }
+    }
+  },
+  "amJob": {
+    "title": "增材制造",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "任务单号 / 项目编号 / 切片文件号",
+    "status": {
+      "queued": "待排",
+      "printing": "打印中",
+      "post_process": "后处理",
+      "done": "已完成",
+      "frozen": "冻结"
+    },
+    "action": {
+      "start": "开始打印",
+      "post": "转后处理",
+      "complete": "完成",
+      "freeze": "冻结"
+    },
+    "field": {
+      "am_job_no": "任务单号",
+      "project_no": "项目编号",
+      "am_process_type": "增材工艺",
+      "slice_file_no": "切片文件号",
+      "slice_ver": "切片版本",
+      "asset_id": "数模资产码",
+      "asset_revision": "数模版本号",
+      "material_grade": "材料牌号",
+      "material_lot": "材料批号",
+      "shrink_comp": "收缩补偿",
+      "build_orientation": "摆放方向",
+      "am_post_process": "后处理",
+      "am_result": "打印结果",
+      "remark": "备注"
+    },
+    "option": {
+      "am_process_type": {
+        "sla": "SLA 光固化",
+        "sls": "SLS 烧结",
+        "fdm": "FDM 熔融"
+      },
+      "am_post_process": {
+        "support_removal": "去支撑",
+        "curing": "二次固化",
+        "polishing": "打磨",
+        "cleaning": "清洗",
+        "pre_assembly": "预装配"
+      },
+      "am_result": {
+        "pass": "合格",
+        "out_of_tolerance": "超差",
+        "print_failed": "打印失败"
+      }
+    }
+  },
+  "coatJob": {
+    "title": "涂装",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "作业单号 / 项目编号 / 色号",
+    "status": {
+      "pending": "待作业",
+      "spraying": "喷涂中",
+      "baking": "烘烤中",
+      "done": "已完成"
+    },
+    "action": {
+      "spray": "开始喷涂",
+      "bake": "转烘烤",
+      "complete": "完成"
+    },
+    "field": {
+      "coat_job_no": "作业单号",
+      "project_no": "项目编号",
+      "paint_color_no": "色号",
+      "film_thickness": "膜厚(μm)",
+      "bake_curve_id": "烘烤曲线编号",
+      "cure_release": "固化放行",
+      "spray_permit": "喷涂放行",
+      "operator": "操作人",
+      "remark": "备注"
+    },
+    "option": {
+      "spray_permit": {
+        "pass": "通过",
+        "fail": "不通过"
+      }
+    }
+  },
+  "kitting": {
+    "title": "齐套检查",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "齐套单号 / 项目编号 / 排程方案号",
+    "status": {
+      "shortage": "缺件",
+      "ready": "齐套"
+    },
+    "action": {
+      "confirm": "确认齐套",
+      "shortage": "标记缺件"
+    },
+    "field": {
+      "kitting_no": "齐套单号",
+      "plan_no": "排程方案号",
+      "project_no": "项目编号",
+      "shortage_list": "缺件清单",
+      "checker": "检查人",
+      "check_date": "检查日期",
+      "remark": "备注"
+    },
+    "option": {}
+  },
+  "outsourcing": {
+    "title": "外协",
+    "create": "新建",
+    "edit": "编辑",
+    "detail": "详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "外协单号 / 项目编号 / 供应商",
+    "status": {
+      "ordered": "已下单",
+      "processing": "加工中",
+      "returned": "已回厂",
+      "accepted": "已验收"
+    },
+    "action": {
+      "start": "投产",
+      "return": "回厂",
+      "accept": "验收"
+    },
+    "field": {
+      "order_no": "外协单号",
+      "project_no": "项目编号",
+      "supplier": "供应商",
+      "part_no": "零件号",
+      "revision": "版本号",
+      "content": "外协内容",
+      "qty": "数量",
+      "price": "金额(元)",
+      "promised_date": "承诺交期",
+      "iqc_result": "来料检验结论",
+      "remark": "备注"
+    },
+    "option": {
+      "iqc_result": {
+        "pass": "合格",
+        "concession": "让步接收",
+        "return": "退货",
+        "pending": "待检"
+      }
+    }
+  }
+}

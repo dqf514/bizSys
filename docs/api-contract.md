@@ -3109,7 +3109,205 @@ BI / 看板 / 数据质量 / 调度扫描端点在 0.39.0 补齐。
 
 ### 8. 迁移
 
-`nv2b3c4d5e6_mc_project_core.py`（**当前 head**，`down_revision = nu2b3c4d5e6_mc_master_data`，手写）：
+`nv2b3c4d5e6_mc_project_core.py`（0.35.0 时的 head，`down_revision = nu2b3c4d5e6_mc_master_data`，手写；
+**0.36.0 起 head 变为 `nw2b3c4d5e6_mc_digitalasset_mes`**）：
 `prj_review` · `prj_review_item` · `prj_task_progress_log` · `prj_cost_ledger` · `prj_closure`。
 5 张表全部登记进 `maintenance/service.py::_PURGE_TABLES`（子表在前）与 `recycle.py::DELETED_AS_ID_TABLES`
 （`prj_review` `(project_id, round_no, deleted)`、`prj_closure` `(project_id, deleted)`）。
+
+## 0.36.0 模型中心数模资产与 MES 执行（S3）
+
+> 塑车云脑功能规格在 bizSys 内**原生重建**的第 3 批 / 共 6 批：**数模资产与 CAM（3 类）+ MES 执行（8 类）**。
+> 11 张新表 · 11 条状态机 · 16 条事件联动 · 10 个新错误码 · 1 条新流程绑定 · 11 个前端列表页。
+> 架构与红线见 [`docs/model-center-architecture.md`](model-center-architecture.md)。
+
+### 1. 落库（迁移 `nw2b3c4d5e6_mc_digitalasset_mes`，**当前 head**，`down_revision = nv2b3c4d5e6_mc_project_core`，手写）
+
+**只建表、不扩列**。三个共性口径：
+
+- **不建外键**：对项目 / 物料 / 人员 / 供应商 / 数模的引用全是**字符串软引用**（`project_no` / `part_no` /
+  `asset_id` / `supplier` / `machine_id`），存在性由**写入时校验**（`modelcenter/refs.py::check_ref`）。
+  加外键会把回收站彻底删除与「一键清空」的顺序绑死 —— 与 0.32.0 资源引用同裁定。
+- **TEXT 列不给 DEFAULT**：`change_content` / `affected_orders` / `oven_temp_curve` 等一律 `nullable=True` +
+  应用层 `default=""`。
+- **唯一键一律含 `deleted`**（软删写行自身 id，登记在 `recycle.py::DELETED_AS_ID_TABLES`）→ 单号 / 牌号可复用。
+
+| 表 | 单号 / 标识列 | 说明 |
+| --- | --- | --- |
+| `das_asset_file` | `asset_id` + `revision_no`（唯一键 `(asset_id, revision_no, deleted)`） | 数模资产的一个版本：源格式 / 文件大小 / SHA-256 校验和 / 父版本 / 变更原因 / 受影响刀路 / 是否加密 / 文件路径与文件名 |
+| `das_cam_toolpath` | `toolpath_no`（**手填，不取号**） | CAM 刀路：数模码+版本 / 工装 / 机台 / 刀具 / 毛坯长度 / **行程·碰撞·过切三项校验** / 仿真时长 / 后处理版本 / NC 校验和 |
+| `das_scan_check` | `scan_no`（`SM` 号） | 扫描回灌与偏差比对：扫描设备 / 最大偏差 / 点数 / 报告路径 / 检验人 / 结论 |
+| `mes_clay_batch` | `clay_batch_no`（`CB`） | 油泥批次与工序报工：芯材 / 烘烤曲线 / 回收率 / 工序 / 人工工时 / CNC 工时 / 版本快照 / 影像留证 / 采集设备 |
+| `mes_clay_material` | `material_grade`（**牌号手填**） | 油泥材料与回收台账：批号 / 在库量 / 回收率 / 供应商 / 入库日期 |
+| `mes_work_order` | `work_order_no`（`WO`） | 工单执行与报工：零件号+版本 / 工序号 / 工位 / 操作工 / 机台 / 程序号 / NC 校验和 / 刀具 / 数模码+版本 / 开工·完工时间 / 合格·报废数 / 异常标记 / 暂停原因 / **首件判定** |
+| `mes_change_request` | `change_no`（`ECR`） | 工程变更（**接审批引擎**）：来源 / 内容 / 范围 / 风险等级 / 影响关键特性 / FMEA 引用 / 审批路径 / 受影响订单 / 变更后评审天数 / `flow_instance_id` / 驳回原因 |
+| `mes_am_job` | `am_job_no`（`AM`） | 增材制造：工艺类型 / 切片文件+版本 / 材料牌号+批号 / 收缩补偿 / 摆放方向 / 后处理 / 结果 |
+| `mes_coat_job` | `coat_job_no`（`CJ`） | 喷涂烘烤：色号 / 膜厚 / 烘烤曲线 / 固化放行 / **喷涂放行单** / 操作工 |
+| `mes_kitting` | `kitting_no`（`KT`） | 齐套检查：计划号 / 缺件清单 / 检查人 / 检查日期 |
+| `mes_outsourcing` | `order_no`（`OS`） | 外协加工与验收：供应商 / 零件号+版本 / 内容 / 数量 / 单价 / 承诺交期 / **来料检验结论** |
+
+### 2. 端点：11 类单据的「台账九件套」
+
+11 类单据的 HTTP 形状完全同构，由 `modelcenter/ledger.py::register_routes(router, lg)` 统一装配
+（**只做 HTTP 装配**：取号 / 唯一键 / 引用校验 / 删除保护由各域 `service.py` 的显式函数提供，
+状态机由各域 `flows.py` 提供，联动在 `modelcenter/wiring.py`）。**静态路径一律声明在 `/{rid}` 之前**。
+
+```
+GET    {path}                     列表（q + filters[...] / range[...] / sort）
+GET    {path}/counts              状态页签计数（{all, <状态>: n}，all 永远在最左）
+GET    {path}/meta                表单元数据 {flow, states:[{value,label}], options:{列名:{码:中文}}, fields:[{key,label,kind,required,ref,maxLen,options}]}
+POST   {path}/export              按当前查询串导出 xlsx
+POST   {path}                     新建（201）
+GET    {path}/{rid}               详情
+PUT    {path}/{rid}               编辑（**不允许改 status** —— 状态只走流转；锁定态不可编辑）
+DELETE {path}/{rid}               软删进回收站（`recycle.soft_delete`）
+GET    {path}/{rid}/transitions   当前可走的边（入口权限 = 全部边权限 + `<前缀>:transition` 任一）
+POST   {path}/{rid}/transition    人工流转（body `TransitionIn{action, values}`）
+```
+
+| 资源 | `{path}` | 权限前缀 | 编辑锁定态 |
+| --- | --- | --- | --- |
+| 数模资产 | `/digitalasset/asset-files` | `digitalasset:assetFile` | `frozen` · `void` |
+| CAM 刀路 | `/digitalasset/cam-toolpaths` | `digitalasset:toolpath` | `released` · `void` |
+| 扫描比对 | `/digitalasset/scan-checks` | `digitalasset:scan` | `done` |
+| 油泥批次 | `/mes/clay-batches` | `mes:clayBatch` | `done` · `frozen` |
+| 油泥材料 | `/mes/clay-materials` | `mes:clayMaterial` | `disabled` |
+| 工单 | `/mes/work-orders` | `mes:workOrder` | `done` · `frozen` |
+| 工程变更 | `/mes/change-requests` | `mes:changeRequest` | `approving` · `approved` · `closed` |
+| 增材制造 | `/mes/am-jobs` | `mes:amJob` | `done` · `frozen` |
+| 喷涂烘烤 | `/mes/coat-jobs` | `mes:coatJob` | `done` |
+| 齐套检查 | `/mes/kittings` | `mes:kitting` | — |
+| 外协加工 | `/mes/outsourcings` | `mes:outsourcing` | `accepted` |
+
+**出参**统一为 `id / status / statusText / version / createTime / updateTime` + 各表业务列（camelCase）。
+**取号口径**：`asset_id` 不传自动取 `AF` 号、**编辑时允许改**（带唯一性校验）；`toolpath_no` 与
+`material_grade` **手填必填**；其余单号（`scan_no` / `clay_batch_no` / `work_order_no` / `change_no` /
+`am_job_no` / `coat_job_no` / `kitting_no` / `order_no`）创建时自动取号、**更新时不允许改**（service 里 `values.pop`）。
+取号走 `modelcenter/numbers.py::next_unique_no`：**逐号试探**（计数器落后于存量数据时最多跳 200 个已占用号）。
+
+**字段校验口径**（`modelcenter/fieldspec.py`，11 类单据共用一套，避免抄 11 份漂移）：未知字段**直接拒**（不静默丢）；
+必填缺失**一次性汇总**报一条（数字 `0` 算已填）；`select` 取值必须在选项内（`blocked` 里的选项服务端硬拒）；
+`ref` 走 `refs.check_ref`（存在 + 不在阻断状态），`soft_ref` 只校验长度 ≤ 60 且无首尾空格。
+
+**删除保护**：数模被刀路 / 扫描比对 / 增材任务 / 销毁单引用时禁删（`68002`）；工单被不合格品返修引用时禁删（`69002`）。
+引用检查对**后续批次才落地的表**（`ehs_destroy_record` / `qms_nonconformity`）按「表不存在 → 跳过」降级，不因此 500。
+
+### 3. 数模文件上传 / 下载
+
+数模文件**不进 `sys_attachment`**（GB 级、且要保留版本链与校验和）：落 `uploads/digital_asset/`，
+软删**不删盘**，回收站彻底删除时由 `recycle.register_purge_hook("das_asset_file", …)` 清盘；
+`maintenance/service.py::_PURGE_UPLOAD_DIRS` 已登记 `digital_asset`（一键清空时一并清盘）。
+
+| 端点 | 权限 | 口径 |
+| --- | --- | --- |
+| `POST /digitalasset/asset-files/upload` | `digitalasset:assetFile:edit` | multipart 字段用 **snake_case**（`file` / `asset_id` / `revision_no`）；**只允许草稿行**（已确认 / 已冻结的版本不许换文件）；扩展名白名单 `settings.digital_asset_allowed_ext`（igs/iges/catpart/catproduct/stp/step/stl/ply/pcd/xyz/zip/rar/7z）、上限 `settings.digital_asset_max_mb`（默认 2048MB，流式读、超限即中断并删半截文件）；回填 `file_path` / `file_name` / `file_size_mb` / `checksum_sha256`；**替换文件时旧文件不删盘**；写审计 `digitalasset_asset_file_upload` |
+| `GET /digitalasset/asset-files/{rid}/download` | `digitalasset:assetFile:export` | 带归属鉴权；解析后的路径**必须落在数模目录内**（防 `../` 穿越）；`FileResponse` + `X-Content-Type-Options: nosniff`；未上传 / 文件已被清理 → `68004` |
+
+### 4. 工程变更接审批引擎
+
+- 新增 `FlowBinding`（`approval/registry.py::BINDINGS` 21 → **22**）：`biz_type="mc_change_request"` /
+  `definition_code="mc_change_request_approve"` / `submit_perm=mes:changeRequest:submit` / **`pass_through=False`**。
+- `POST /mes/change-requests/{rid}/submit`（`mes:changeRequest:submit`）：走 `registry.submit_flow`，**不允许人工直通**
+  （未配置启用的流程定义直接报错）。出参补 `flowInstanceId`。
+- 状态机 `mes_change_request` 的 `submit` / `approve` / `reject` 三条边 `engine_bound=True`
+  → 人工 `POST …/transition` 一律 `67007`、`GET …/transitions` 不输出它们；人工边只剩 `revise`（退回修改）与 `close`（关闭变更）。
+- **批准后的副作用挂在 `FlowBinding.on_approved` 上**（`mes/flow_handlers.py::on_change_approved`），
+  **不走 `DocumentStatusChanged`**：`registry.apply_result` 发布事件用的 `biz_type` 是**绑定名** `mc_change_request`，
+  与状态机 `flow.code = mes_change_request` 不是同一个键，订阅永远匹配不上。钩子抛异常 = 整笔审批回滚（fail-closed）。
+  - 通过：同项目 `status ∈ {pending, in_progress}` 且未标记的工单打 `anomaly_flag='yes'`（重放不二次置标）+ 通知 `mc_pm` / `mc_equipment`。
+  - 驳回：把审批意见写回 `reject_reason`。
+
+### 5. 状态机（11 条，全部英文码 + `status_canon` 中文标签）
+
+| flow.code | 状态 | 边（`action`: src → dst；`need` / guard） |
+| --- | --- | --- |
+| `das_asset_file` | `draft` `confirmed` `frozen` `void` | `confirm`: draft → confirmed（**need `file_path`**，未上传文件不能入链）· `freeze`: confirmed → frozen · `unfreeze`: frozen → confirmed · `void`: draft/confirmed → void |
+| `das_cam_toolpath` | `draft` `verified` `released` `void` | `verify`: draft → verified（guard `toolpath_checks_passed`）· `release`: verified → released · `void`: draft/verified → void |
+| `das_scan_check` | `pending` `comparing` `done` | `start`: pending → comparing · `complete`: comparing → done（**need `result`**） |
+| `mes_clay_batch` | `in_progress` `done` `frozen` | `complete`: in_progress → done · `freeze`: in_progress/done → frozen · `unfreeze`: frozen → in_progress |
+| `mes_clay_material` | `in_stock` `in_use` `recheck` `disabled` | `use`: in_stock → in_use · `recheck`: in_use → recheck · `pass`: recheck → in_stock（**need `recycle_rate`**）· `disable`: in_stock/in_use → disabled |
+| `mes_work_order` | `pending` `in_progress` `done` `paused` `frozen` | `start`: pending → in_progress（need `start_time`，guard `calibration_valid`）· `complete`: in_progress → done（need `end_time` + `quantity_good`，guard `first_piece_judged`）· `pause` / `resume`（guard `calibration_valid`）· `freeze` / `unfreeze`（guard `calibration_valid`） |
+| `mes_change_request` | `draft` `approving` `approved` `rejected` `closed` | `submit` / `approve` / `reject`（**engine-bound**）· `revise`: rejected → draft · `close`: approved → closed |
+| `mes_am_job` | `queued` `printing` `post_process` `done` `frozen` | `start`: queued → printing · `post`: printing → post_process · `complete`: post_process → done · `freeze`: queued/printing → frozen |
+| `mes_coat_job` | `pending` `spraying` `baking` `done` | `spray`: pending → spraying（need `spray_permit`，guard `spray_permit_passed`）· `bake`: spraying → baking · `complete`: baking → done（**need `cure_release`**） |
+| `mes_kitting` | `shortage` `ready` | `confirm`: shortage → ready · `shortage`: ready → shortage |
+| `mes_outsourcing` | `ordered` `processing` `returned` `accepted` | `start`: ordered → processing · `return`: processing → returned · `accept`: returned → accepted（**need `iqc_result`**） |
+
+**守卫**（签名 `(db, obj, user, values) -> 拦截原因 | None`）：
+
+- `digitalasset/guards.py::toolpath_checks_passed` —— 行程 / 碰撞 / 过切三项必须**都是 `pass`**
+  （规格的按钮文案承诺了这件事但原实现只校验「填了没」，本仓把校验落地），否则 `68002`。
+- `mes/guards.py::calibration_valid` —— 机台计量已超期禁止开工 / 复工 / 解冻（`69004`）；
+  `ast_calibration` 由 S4 落表，**表不存在 / 列漂移时按「无校准数据」降级放行**（与产能看板的 SAVEPOINT 降级同口径）。
+- `mes/guards.py::first_piece_judged` —— **首件未判定禁止完工**（超规格增强，已拍板）：`first_piece_result` 必须是
+  `pass` / `fail`；**只看已落库的行**（判定不在完工边的 `need` 里，请求里带不算数 —— 要判定先走编辑接口）。
+- `mes/guards.py::spray_permit_passed` —— 喷涂放行单必须是 `pass`（`need` 只保证填了，这里保证填的是通过）。
+
+### 6. 事件联动（16 条，`modelcenter/wiring.py`）
+
+统一挂在既有 `DocumentStatusChanged` 上，开关键 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`
+（`settings/automation.py` 对 `registered_switches()` 做白名单校验，所以这里注册即可配置）。
+**critical 口径：写库 = critical（失败回滚业务事务），纯通知 = 非 critical**（`publish` 已对非 critical 做 SAVEPOINT 隔离，**不要手写 SAVEPOINT**）。
+**收件人按岗位（`mc_*` 角色）反查**，不按权限点；0.34.0 的种子只建角色、不建用户，管理员绑定人员前通知解析为空（刻意）。
+
+| 事件 | critical | 联动 |
+| --- | --- | --- |
+| `das_asset_file` → `frozen` | 否 | 通知 `mc_cnc`「按冻结版本加工，别用旧程序」 |
+| `das_asset_file` → `void` | 否 | 通知 `mc_equipment` 复核在用刀路 / 机台程序 |
+| `das_cam_toolpath` → `verified` | 否 | 通知 `mc_cnc` 可下发 |
+| `das_cam_toolpath` → `released` | **是** | 同 `nc_checksum` 且未判定的在制工单转「首件待判定」（`first_piece_result='pending'`，**重放不二次置标**）+ 通知 `mc_qc` |
+| `das_scan_check` → `done` | 否 | 通知 `mc_qc` 比对结论 |
+| `mes_clay_batch` → `done` | 否 | 通知 `mc_qc` 报工待检 + `mc_warehouse` 核对回收与在库 |
+| `mes_clay_material` → `recheck` / `disabled` | 否 | 通知 `mc_qc` 出复检结论 / `mc_warehouse` 隔离停用牌号 |
+| `mes_work_order` → `done` | **是** | 幂等写一条 **0 值人工成本行**（金额待核价，`prj_cost_ledger`，`source_type='work_order'`）+ 通知 `mc_qc` |
+| `mes_work_order` → `paused` / `frozen` | 否 | `hold_reason` 为空时补兜底文案（这两条边没有 `need`） |
+| `mes_am_job` → `done` | 否 | 通知 `mc_cnc` 安排后处理与装配 |
+| `mes_coat_job` → `done` | 否 | 通知 `mc_qc` 外观与膜厚检验 |
+| `mes_kitting` → `ready` | **是** | 按项目 `status='effective'` 的 BOM **批量建工单草稿**（判重 `(project_no, part_no)`；引用不到 `ast_item` 的子件行**跳过并计入清单**，不因此把齐套卡死）+ 通知 `mc_pm` |
+| `mes_outsourcing` → `returned` | 否 | 生成来料检验草稿（构造器 `register_inspection_draft_builder` **未登记时降级为只发通知** —— `qms_inspection` 由 S4 落表，S3 不手写 INSERT）+ 通知 `mc_qc` |
+| `mes_outsourcing` → `accepted` | **是** | 幂等写外协成本行（金额取单据 `price`，`source_type='outsourcing'`） |
+
+成本行幂等靠**先查后插**（`prj_cost_ledger` 没有唯一索引），与 `project/service.py::write_quote_baseline` 同一口径；
+找不到项目就静默跳过（外协 / 工单允许不挂项目），不因此回滚业务。
+
+### 7. 新错误码（双侧已登记）
+
+| 码 | 常量 | 含义 |
+| --- | --- | --- |
+| `68001` | `DIGITAL_ASSET_NOT_FOUND` | 单据不存在或已删除 |
+| `68002` | `DIGITAL_ASSET_INVALID_STATE` | 当前状态不允许该操作（含被引用禁删 / 刀路三项校验未通过） |
+| `68003` | `DIGITAL_ASSET_REF_INVALID` | 引用的主数据不存在或处于不可引用状态 |
+| `68004` | `DIGITAL_ASSET_FILE_INVALID` | 数模文件未上传 / 校验和不符 / 路径非法 / 超限 / 格式不支持 |
+| `68005` | `DIGITAL_ASSET_DUPLICATE` | 唯一键冲突（资产码+版本号 / 刀路号） |
+| `69001` | `MES_NOT_FOUND` | 单据不存在或已删除 |
+| `69002` | `MES_INVALID_STATE` | 当前状态不允许该操作（含被引用禁删） |
+| `69003` | `MES_REF_INVALID` | 引用的主数据不存在或处于不可引用状态 |
+| `69004` | `MES_GUARD_BLOCKED` | 开工 / 完工 / 喷涂前置守卫未通过（计量超期 / 首件未判定 / 放行未通过） |
+| `69005` | `MES_DUPLICATE` | 唯一键冲突（单号 / 材料牌号） |
+
+### 8. 菜单与权限
+
+菜单 `ModelCenter`（`menu.modelCenter`）→ `McDigitalAsset`（`menu.mcDigitalAsset`）/ `McMes`（`menu.mcMes`）→ 11 个叶子
+（`menu.assetFiles` `menu.camToolpaths` `menu.scanChecks` `menu.clayBatches` `menu.clayMaterials` `menu.workOrders`
+`menu.changeRequests` `menu.amJobs` `menu.coatJobs` `menu.kittings` `menu.outsourcings`）。
+每个资源 6 个基础码 `:list :create :edit :delete :export :transition` + 边级码
+（`digitalasset:assetFile:{confirm,freeze,void}` · `digitalasset:toolpath:{verify,release,void}` ·
+`digitalasset:scan:{start,complete}` · `mes:clayBatch:{complete,freeze}` · `mes:clayMaterial:{use,recheck,disable}` ·
+`mes:workOrder:{start,complete,pause,resume,freeze,unfreeze}` · `mes:changeRequest:{submit,approve,reject,revise,close}` ·
+`mes:amJob:{start,post,complete,freeze}` · `mes:coatJob:{spray,bake,complete}` · `mes:kitting:{confirm,shortage}` ·
+`mes:outsourcing:{start,return,accept}`）。**一个权限码只能挂一个菜单**（`perm_to_id`）。
+
+### 9. 前端
+
+- 共享件 `src/components/ledger/`：`LedgerPage.vue`（列表 + 状态页签 + 检索 + 新建/编辑抽屉 + 详情 + `TransitionBar` + 导出，
+  由 `GET {path}/meta` 驱动字段与枚举）· `util.ts`（`toCamel` / `toSnake` / `statusTag`，**有单测**）· `options.ts`（`useLedgerOptions`）。
+- 页面：`modules/digitalasset/pages/{AssetFileList,CamToolpathList,ScanCheckList}.vue` ·
+  `modules/mes/pages/{ClayBatchList,ClayMaterialList,WorkOrderList,ChangeRequestList,AmJobList,CoatJobList,KittingList,OutsourcingList}.vue`；
+  组件 `modules/digitalasset/components/AssetFileUpload.vue`（仅草稿版本可上传 / 替换）。
+- i18n 新增 2 个命名空间（`digitalasset.json` / `mes.json`，**域名即根** → 运行时键 `mes.workOrder.action.start`，
+  与后端 `Edge.label_key` 对齐）；命名空间 27 → **29**。
+
+### 10. 测试
+
+`tests/test_digitalasset.py` · `tests/test_mes.py` · `tests/test_wiring_switches.py`（按 `SUBSCRIPTIONS` 断言 16 个开关键）·
+`tests/test_linkage_idempotent.py`（同一事件发两次不重复建单）· `frontend/src/components/ledger/util.test.ts`。

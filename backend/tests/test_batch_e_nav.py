@@ -29,6 +29,7 @@ TOP_NAMES = [
     "HrSystem",
     "OaSystem",
     "VisitorSafety",
+    "ModelCenter",
     "System",
 ]
 
@@ -196,6 +197,21 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "SafetyInspections",
     ]
     assert _children(_find(tree, "System")) == ["SysOrg", "SysData", "OaAdmin", "SysOps", "AiCenter"]
+
+    # 模型中心（0.36.0）：数模资产与 CAM（3 叶子）+ MES 执行（8 叶子）
+    mc = _find(tree, "ModelCenter")
+    assert _children(mc) == ["McDigitalAsset", "McMes"]
+    assert _children(_find(tree, "McDigitalAsset")) == ["AssetFiles", "CamToolpaths", "ScanChecks"]
+    assert _children(_find(tree, "McMes")) == [
+        "ClayBatches",
+        "ClayMaterials",
+        "WorkOrders",
+        "ChangeRequests",
+        "AmJobs",
+        "CoatJobs",
+        "Kittings",
+        "Outsourcings",
+    ]
 
     # 脏状态修复：异名同 path 残留被改名归位（path 相同只会留一个 Customers）
     db = SessionLocal()

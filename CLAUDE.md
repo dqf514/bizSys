@@ -561,7 +561,7 @@ current: User = Depends(get_current_user)              # 仅登录
 （`Projects` 是 leaf 菜单，`SideNavItem` 只渲染 `dir` 节点的子项）；导航结构断言（`tests/test_batch_a.py`、
 `tests/test_batch_e_nav.py`）已同步，`migrate_nav_zones.py` 仍须跑。
 
-**0.35.0 项目核心**（评审 / WBS 排期与进度 / 成本归集 / 结项；迁移 `nv2b3c4d5e6_mc_project_core`，**当前 head**）：
+**0.35.0 项目核心**（评审 / WBS 排期与进度 / 成本归集 / 结项；迁移 `nv2b3c4d5e6_mc_project_core`；0.36.0 起 head 为 `nw2b3c4d5e6`）：
 
 - 新表 5 张：`prj_review` · `prj_review_item` · `prj_task_progress_log` · `prj_cost_ledger` · `prj_closure`，
   已登记 `_PURGE_TABLES`（子表在前）与 `recycle.py::DELETED_AS_ID_TABLES`（`prj_review` `(project_id, round_no, deleted)`、
@@ -590,10 +590,53 @@ current: User = Depends(get_current_user)              # 仅登录
   `project/components/ReviewItemTable.vue`；深链 `/project/reviews/:id` `/project/closures/:id`。
   **只有结项是审批单据**（页脚「保存草稿 + 提交审批」），评审 / 成本只有「保存」。
 
+**0.36.0 数模资产与 MES 执行**（迁移 `nw2b3c4d5e6_mc_digitalasset_mes`，`down_revision = nv2b3c4d5e6`，**当前 head**；**只建表、不扩列**）：
+
+- 新域 2 个、四件套齐全：`app/modules/digitalasset/`（`das_asset_file` / `das_cam_toolpath` / `das_scan_check`）与
+  `app/modules/mes/`（`mes_clay_batch` / `mes_clay_material` / `mes_work_order` / `mes_change_request` /
+  `mes_am_job` / `mes_coat_job` / `mes_kitting` / `mes_outsourcing`），各带 `flows.py` / `guards.py`；
+  `mes/flow_handlers.py` 放审批钩子。11 张表已登记 `_PURGE_TABLES`（子表在前）与 `recycle.py::DELETED_AS_ID_TABLES`。
+- **台账九件套** `modelcenter/ledger.py::register_routes(router, lg)`（`Ledger` dataclass + `perm(action)` / `transition_perms`）：
+  `GET {path}` · `GET {path}/counts` · `GET {path}/meta`（`{flow, states, options, fields}`）· `POST {path}/export` ·
+  `POST {path}` · `GET/PUT/DELETE {path}/{rid}` · `GET {path}/{rid}/transitions` · `POST {path}/{rid}/transition`；
+  **静态路径声明在 `/{rid}` 之前**。**这只是 HTTP 装配，不是元数据驱动的台账引擎** —— 业务规则全在各域
+  `service.py` 的显式函数里（`create` / `update` / `guard_delete`），状态机在 `flows.py`，联动在 `wiring.py`。
+- 四个只收敛「无业务含义」的小工具：`modelcenter/fieldspec.py`（未知字段**直接拒**、必填缺失**一次性汇总**、
+  `select` 白名单 + `blocked` 硬拒）· `numbers.py`（取号**逐号试探**，最多跳 200 个已占用号）·
+  `refs.py`（硬引用 / 软引用；`probe=True` 指向后续批次的表 → **表不存在按纯文本放行**，不 500）· `crud.py`。
+- **不建外键**：11 张表对项目 / 物料 / 人员 / 供应商 / 数模的引用全是字符串软引用，存在性由**写入时校验**；
+  TEXT 列**不带 DEFAULT**（`nullable=True` + 应用层 `default=""`）；唯一键一律含 `deleted`。
+- **取号口径**：`asset_id` 不传自动取 `AF` 号、**编辑时允许改**（带唯一性校验）；`toolpath_no` 与 `material_grade`
+  **手填必填**；其余单号创建自动取、**更新时 `values.pop` 不允许改**。
+- **4 个守卫**把「文案承诺了但实现没做」的校验落地：刀路行程/碰撞/过切三项必须都是 `pass`（`68002`）·
+  机台计量超期禁开工（`69004`，`ast_calibration` 由 S4 落表 → **表不存在降级放行**）·
+  **首件未判定禁完工**（`69004`，**只看已落库的行**，请求里带不算数）· 喷涂放行单必须是 `pass`（`69004`）。
+- `registry.py::BINDINGS` 21 → **22**：`mc_change_request`（`mc_change_request_approve`，`pass_through=False`，
+  `submit_perm=mes:changeRequest:submit`）。**批准副作用挂 `on_approved` 钩子、不走 `DocumentStatusChanged`** ——
+  `apply_result` 发布事件用的 `biz_type` 是**绑定名** `mc_change_request`，与 `flow.code = mes_change_request`
+  不是同一个键，订阅永远匹配不上。钩子抛异常 = 整笔审批回滚（fail-closed）。
+- **16 条联动**（`modelcenter/wiring.py::SUBSCRIPTIONS`）：开关键 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`；
+  **写库 = critical、纯通知 = 非 critical**（`publish` 已对非 critical 做 SAVEPOINT 隔离，**不要手写 SAVEPOINT**）；
+  收件人按**岗位**（`recipients.py::notify_by_role`），「谁有该操作权限」才用 `notify_by_perm`。
+  幂等：刀路下发只动 `first_piece_result` 为空的工单 · 成本行**先查后插**（`prj_cost_ledger` 无唯一索引）·
+  齐套就绪按 `status='effective'` 的 BOM 批量建工单（判重 `(project_no, part_no)`，引用不到 `ast_item` 的子件**跳过并计入清单**）。
+  **外协回厂 → 来料检验草稿**走 `register_inspection_draft_builder` 延后装配（S4 落 `qms_inspection`；未登记 → 降级为只发通知）。
+- **数模文件不走统一附件**（GB 级 + 版本链 + 校验和）：落 `uploads/digital_asset/`，**软删不删盘**，
+  回收站彻底删除时由 `recycle.register_purge_hook("das_asset_file", …)` 清盘，`_PURGE_UPLOAD_DIRS` 已登记 `digital_asset`。
+  上传 `POST /digitalasset/asset-files/upload`（multipart **snake_case**：`file` / `asset_id` / `revision_no`，
+  `digitalasset:assetFile:edit`）**只允许草稿行**、扩展名白名单 + 大小上限走 `settings`、流式读超限即中断并删半截文件、
+  回填 `file_name` / `file_size_mb` / `checksum_sha256`；下载 `GET /digitalasset/asset-files/{rid}/download`
+  （`digitalasset:assetFile:export`）**路径必须落在数模目录内** + `nosniff`。
+- 错误码 `68001`–`68005`（数模）/ `69001`–`69005`（MES），双侧登记。
+- 前端：共享件 `components/ledger/{LedgerPage.vue,util.ts,options.ts}`（由 `GET {path}/meta` 驱动字段与枚举；
+  `util.ts` 有单测）+ 11 个列表页 + `digitalasset/components/AssetFileUpload.vue`；
+  i18n 新增 `digitalasset.json` / `mes.json`（**域名即根** → 运行时键 `mes.workOrder.action.start`，与 `Edge.label_key` 对齐），
+  命名空间 27 → **29**。
+
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nv2b3c4d5e6_mc_project_core.py`（0.35.0 模型中心项目核心；其前是 `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `nw2b3c4d5e6_mc_digitalasset_mes.py`（0.36.0 模型中心数模与 MES；其前是 `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。

@@ -113,5 +113,19 @@
   "hrOrg": "Organization",
   "hrPosition": "Positions",
   "hrEmployment": "Personnel Actions",
-  "feedback": "Feedback"
+  "feedback": "Feedback",
+  "modelCenter": "Model Center",
+  "mcDigitalAsset": "Digital Assets & CAM",
+  "mcMes": "MES Execution",
+  "assetFiles": "Digital Asset Files",
+  "camToolpaths": "CAM Toolpaths",
+  "scanChecks": "Scan Checks",
+  "clayBatches": "Clay Batches",
+  "clayMaterials": "Clay Materials",
+  "workOrders": "Work Orders",
+  "changeRequests": "Change Requests",
+  "amJobs": "Additive Manufacturing",
+  "coatJobs": "Coating",
+  "kittings": "Kitting",
+  "outsourcings": "Outsourcing"
 }

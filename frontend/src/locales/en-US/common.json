@@ -282,5 +282,10 @@
     "blocked": "Conditions not met, cannot proceed",
     "needFields": "More information required",
     "needFieldsTitle": "Fill in required fields"
+  },
+  "ledger": {
+    "requiredMissing": "Please fill in the required fields: {fields}",
+    "noChanges": "No changes to save",
+    "transitions": "Transitions"
   }
 }
