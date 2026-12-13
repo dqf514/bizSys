@@ -112,7 +112,9 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "ProductionCapacity",
     ]
     samples_dir = _find(tree, "AssetsSamples")
-    assert _children(samples_dir) == ["Samples", "Materials", "Bom"]
+    # 「物料台账」（Materials）已下线：与库存物料（InventoryItems）是同一张表的两个页面，
+    # 已合并为库存物料页的「基础档案 / 预警分析」视图（见 init_data.py::REMOVED_MENUS）
+    assert _children(samples_dir) == ["Samples", "Bom"]
     assert _find(tree, "Samples")["parentId"] == samples_dir["id"]
 
     # 库存与资产：进出库管理（仓储/库存）+ 资产财务（折旧/处置/工具）

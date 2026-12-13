@@ -17,7 +17,7 @@ from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
 from app.core.db import get_db
-from app.core.deps import require_any_perm, require_perm
+from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.approval import registry
@@ -821,7 +821,7 @@ def list_items(
     request: Request,
     page: int = Query(1, ge=1, le=PAGE_MAX),
     size: int = Query(20, ge=1, le=200),
-    user: User = Depends(require_any_perm("asset:item:list", "asset:material:list")),
+    user: User = Depends(require_perm("asset:item:list")),
     db: Session = Depends(get_db),
 ):
     ledger = _item_ledger_subquery()
@@ -846,7 +846,7 @@ def list_items(
 
 @router.get("/items/counts")
 def item_counts(
-    user: User = Depends(require_any_perm("asset:item:list", "asset:material:list")),
+    user: User = Depends(require_perm("asset:item:list")),
     db: Session = Depends(get_db),
 ):
     """存货计数 + 预警计数（低于安全库存 / 呆滞）。"""
@@ -875,7 +875,7 @@ def item_counts(
 
 @router.get("/items/all")
 def list_all_items(
-    user: User = Depends(require_any_perm("asset:item:list", "asset:material:list")),
+    user: User = Depends(require_perm("asset:item:list")),
     db: Session = Depends(get_db),
 ):
     """下拉选用的存货全集。"""
@@ -896,7 +896,7 @@ def list_all_items(
 @router.get("/items/{iid}")
 def get_item(
     iid: int,
-    user: User = Depends(require_any_perm("asset:item:list", "asset:material:list")),
+    user: User = Depends(require_perm("asset:item:list")),
     db: Session = Depends(get_db),
 ):
     item = db.get(Item, iid)
@@ -908,7 +908,7 @@ def get_item(
 @router.post("/items", status_code=201)
 def create_item(
     body: S.ItemIn,
-    current: User = Depends(require_any_perm("asset:item:create", "asset:material:create")),
+    current: User = Depends(require_perm("asset:item:create")),
     db: Session = Depends(get_db),
 ):
     exists = db.scalar(select(Item.id).where(Item.code == body.code, Item.deleted == 0))
@@ -950,7 +950,7 @@ def create_item(
 def update_item(
     iid: int,
     body: S.ItemIn,
-    current: User = Depends(require_any_perm("asset:item:edit", "asset:material:edit")),
+    current: User = Depends(require_perm("asset:item:edit")),
     db: Session = Depends(get_db),
 ):
     item = db.get(Item, iid)
@@ -992,7 +992,7 @@ def update_item(
 @router.delete("/items/{iid}")
 def delete_item(
     iid: int,
-    current: User = Depends(require_any_perm("asset:item:delete", "asset:material:delete")),
+    current: User = Depends(require_perm("asset:item:delete")),
     db: Session = Depends(get_db),
 ):
     item = db.get(Item, iid)
@@ -1018,7 +1018,7 @@ def delete_item(
 @router.post("/items/export")
 def export_items(
     request: Request,
-    current: User = Depends(require_any_perm("asset:item:list:export", "asset:material:export")),
+    current: User = Depends(require_perm("asset:item:list:export")),
     db: Session = Depends(get_db),
 ):
     stmt, _ = apply_list_filters(

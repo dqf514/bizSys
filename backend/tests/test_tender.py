@@ -168,6 +168,77 @@ def test_partner_list_filter_by_customer(client, admin_headers):
     assert p2["id"] not in ids
 
 
+def test_partner_list_scopes_account_type(client, admin_headers, db):
+    """`/procurement/partners` 默认只看供应商投标账号；客户自助账号必须显式传 accountType。
+
+    账号直接落库（不走门户注册）—— 注册端点按 IP 限流 5 次/600s，再加两条会挤掉本文件其它用例。
+    """
+    from app.modules.portal.models import PartnerUser
+
+    suf = uuid.uuid4().hex[:8]
+    vendor = PartnerUser(
+        username=f"pt_type_v_{suf}",
+        password_hash="x",
+        company_name=f"pt_类型供应商公司_{suf}",
+        phone="13800000000",
+        email=f"v_{suf}@example.invalid",
+        status="pending",
+        account_type="supplier",
+    )
+    cust = PartnerUser(
+        username=f"pt_type_c_{suf}",
+        password_hash="x",
+        company_name=f"pt_类型客户公司_{suf}",
+        phone="13800000001",
+        email=f"c_{suf}@example.invalid",
+        status="pending",
+        account_type="customer",
+    )
+    db.add_all([vendor, cust])
+    db.commit()
+    vendor_id, cust_id = vendor.id, cust.id
+
+    def _ids(**extra):
+        r = client.get(
+            "/api/v1/procurement/partners",
+            headers=admin_headers,
+            params={"q": suf, "size": 50, **extra},
+        ).json()
+        assert r["code"] == 0, r
+        return {i["id"] for i in r["data"]["items"]}, r["data"]["items"]
+
+    # 默认口径：只返供应商投标账号（客户自助账号含手机号/邮箱，不能列进「合作方账号审核」）
+    ids, items = _ids()
+    assert vendor_id in ids and cust_id not in ids
+    assert all(i["accountType"] == "supplier" for i in items)
+
+    # 客户口径 / 跨类型口径（往来单位详情抽屉「门户账号」页签用 all）
+    ids, _ = _ids(accountType="customer")
+    assert cust_id in ids and vendor_id not in ids
+    ids, _ = _ids(accountType="all")
+    assert {vendor_id, cust_id} <= ids
+
+    # counts 同参数同口径：两个账号都是 pending，all 至少比默认多 1
+    # （测试库跨用例残留其它客户自助账号，所以只断言 ≥ 而不是恰好 +1）
+    def _counts(**extra) -> dict:
+        r = client.get("/api/v1/procurement/partners/counts", headers=admin_headers, params=extra).json()
+        assert r["code"] == 0, r
+        return r["data"]
+
+    base = _counts()
+    cust_only = _counts(accountType="customer")
+    every = _counts(accountType="all")
+    assert cust_only["pending"] >= 1 and cust_only["all"] >= 1
+    assert every["pending"] >= base["pending"] + 1
+    assert every["all"] >= base["all"] + 1
+
+    # 非法口径直接 422
+    bad = client.get(
+        "/api/v1/procurement/partners", headers=admin_headers, params={"accountType": "bogus"}
+    )
+    assert bad.status_code == 422
+
+
 def test_tender_full_flow(client, admin_headers, leader_headers):
     """全状态机：建→发布(ZB)→门户报名→审核→投标→评标→定标审批(驳回一次)→通过→生成合同(幂等)→公示。"""
     suf = uuid.uuid4().hex[:8]

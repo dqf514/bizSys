@@ -191,8 +191,11 @@
   扩展名白名单沿用 upload_ext_set 且校验魔数（pdf/jpg/png/zip/docx/xlsx/doc/xls），存 uploads/partner/
 - `GET /crm/customers/{id}/procurement`（权限 `procurement:contract:list`）
   → `{contracts:[{id,contractNo,name,amount,status,signDate,createTime}],requests:[{id,requestNo,title,status,createTime}]}`（requests 为合同关联申请去重）
-- 门户账号：详情抽屉"门户账号"tab 用 `GET /procurement/partners?filters[customer_id]={id}`（权限 `procurement:partner:list`）；
-  列表页"合作方账号"视图（`?tab=accounts`）承载全部账号审核管理，沿用 `procurement:partner:list/review`
+- 门户账号：详情抽屉"门户账号"tab 用 `GET /procurement/partners?filters[customer_id]={id}&accountType=all`
+  （权限 `procurement:partner:list`；**必须显式传 `accountType=all`** —— 端点默认只返供应商投标账号，
+  抽屉要跨类型看绑定到本单位的全部账号）；
+  列表页"合作方账号"视图（`?tab=accounts`）承载供应商投标账号的审核管理（`accountType=supplier`，服务端默认），
+  沿用 `procurement:partner:list/review`；客户自助账号走 `/crm/accounts`
 - 审计：partner_contact_create/update/delete、partner_attachment_upload/delete（module=crm）
 - 权限码：`crm:customer:list/create/edit/delete/list:export/import`
 
@@ -255,7 +258,11 @@
     `{budgetAmount,rows:[{bidId,companyName,price,deviationPercent,rank,submitAt}]}`（偏离度=(报价-预算)/预算*100，无预算 null；按价升序排名）
   · `GET /{id}/bid-compare/export`（同权限，xlsx 流；审计 tender_bid_compare_export）
 - 合作方账号审核与 CRUD：`GET /procurement/partners`（q=账号/公司/联系人/电话；filters[status,customer_id]——customer_id
-  供往来单位详情"门户账号"tab 查绑定账号；返回含 customerName）· counts
+  供往来单位详情"门户账号"tab 查绑定账号；返回含 customerName、**accountType**）
+  · **`accountType` 查询参数**：`supplier`（**默认**，只看供应商投标账号）/ `customer`（客户自助账号）/ `all`（跨类型，
+  仅往来单位详情抽屉"门户账号"tab 用）—— 此前该端点完全不过滤 `account_type`，客户自助账号（含手机号/邮箱）
+  会被列进"合作方账号审核"（可见性越界）；`GET /partners/counts` 同参数同口径
+  · `POST /partners` 固定建 `account_type='supplier'`（客户自助账号走 `/crm/accounts`）· counts
   · `POST /partners/{pid}/review` `{approve,comment?,customerId?}`（通过可绑供应商往来单位；对 enabled 账号 approve=false 即停用）
   · `POST /partners`（201，管理侧新建：username/password(≥8)/companyName/contactName/phone/email/customerId?，直接 enabled，无需审核；重名 96005，绑非供应商 95002）
   · `PUT /partners/{pid}`（编辑资料；payload 显式带 customerId 时改绑(int)/解绑(null)，缺省不动；解绑后不能投标/生成合同）
@@ -943,14 +950,19 @@
 - 权限码：`asset:warehouse:*` `asset:location:*` `asset:item:*` `asset:purchaseOrder:*` `asset:receipt:*`
   `asset:ledger:*` `asset:count:*` `asset:prototype:*` `asset:prototypeLoan:*` `asset:asset:*`
   `asset:depreciation:*` `asset:disposal:*` `asset:tool:*` `asset:toolLoan:*`
-  `asset:bom:*` `asset:material:*`
+  `asset:bom:*`
   （`:list` `:create` `:edit` `:delete` `:list:export`，另有 `asset:receipt:accept` `asset:prototypeLoan:return`
   `asset:toolLoan:return` `asset:disposal:approve` `asset:disposal:complete` `asset:asset:depreciate` 等动作点；
   种子对 `biz_user` 角色按 `asset:` 前缀批量授权）
-- 菜单：库存与资产（StockAsset 目录）→ 进出库管理（StockManagement：采购订单 / 验收单 / 仓库 / 库存物料 /
+  · 原 `asset:material:*` 整族**已退役**（物料台账与库存物料是同一张表的两个页面，已合并；
+  `/asset/items*` 全部收口到 `asset:item:*`，`GET /asset/items/{id}/bom-refs` 为 `asset:bom:list` 或 `asset:item:list`）
+- 菜单：库存与资产（StockAsset 目录）→ 进出库管理（StockManagement：采购订单 / 验收单 / 仓库 / **库存物料**
+  （`menu.inventoryItems` → `asset/InventoryItemList`，页内「基础档案 / 预警分析」两个视图，
+  预警分析含呆滞·低库存页签 + 汇总条 + BOM 关联反查抽屉）/
   库存流水 / 库存盘点 / 样件管理 / 样件借出）· 资产财务（AssetFinance：固定资产 / 处置报废 / 工具领用）；
-  生产资源（Resources 目录）→ 样品与物料 → **物料台账**（`menu.material` → `asset/MaterialList`）·
-  **物料清单**（`menu.bom` → `asset/BomList`）
+  生产资源（Resources 目录）→ 样品与物料 → **物料清单**（`menu.bom` → `asset/BomList`）
+  · 原「物料台账」菜单（`Materials` → `/assets/materials` → `asset/MaterialList`）已下线（登记在
+  `init_data.py::REMOVED_MENUS`，菜单行逻辑删除、角色授权物理删除）
 
 ## 导航结构（工作台 + 8 业务分区 + 底部系统管理）
 - 顶层（顺序即侧栏顺序）：工作台（Workbench）→ 业务中心（BizSystem）→ 生产资源（Resources）→

@@ -1,4 +1,11 @@
-"""TPCworkflow 节点通知：申请人站内提醒与可选邮件适配器旁路。"""
+"""TPCworkflow 节点通知：申请人站内提醒与可选邮件旁路。
+
+邮件走**全站唯一的真实 SMTP 通道** `settings/notify.py::send_email`（凭据落
+`sys_config` 的 `msg.email.*`）。此前这里调的是 `integration/adapters.py::MailAdapter`
+—— 那个占位适配器 `enabled = False` 是硬编码常量，`_guard()` 必然抛
+`ADAPTER_NOT_CONFIGURED`，于是节点邮件通知 **100% 失败**（异常被吞、只记 warning），
+等于配了流程邮件通知也永远发不出去。MailAdapter 已随之删除。
+"""
 
 import logging
 
@@ -9,7 +16,7 @@ from app.modules.admin.models import Notify
 from app.modules.approval.graph import parse_json
 from app.modules.approval.models import ApprovalInstance, ApprovalNode
 from app.modules.auth.models import User
-from app.modules.integration.adapters import ADAPTERS
+from app.modules.settings.notify import send_email
 
 logger = logging.getLogger("bizsys.flow.node")
 
@@ -69,10 +76,11 @@ def notify_node(
                 recipients.append((user.email, user.name or user.username))
     for address, name in recipients:
         try:
-            ADAPTERS["mail"].send(
-                [address],
+            send_email(
+                db,
+                address,
                 _text(str(email.get("subject") or instance.title), instance, node, name),
                 _text(str(email.get("body") or "您有新的流程通知，请登录系统查看。"), instance, node, name),
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 —— 邮件是旁路，失败只记日志不阻断流程
             logger.warning("flow node email failed: node=%s recipient=%s err=%s", node.id, address, exc)

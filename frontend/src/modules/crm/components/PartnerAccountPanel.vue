@@ -2,6 +2,8 @@
 /**
  * 合作方账号管理面板：嵌在往来单位列表页"合作方账号"视图（原采购管理 PartnerAccountList 迁入）。
  * 后端端点沿用 /procurement/partners，权限沿用 procurement:partner:list / procurement:partner:review。
+ * **口径：只看供应商投标账号**（accountType=supplier）—— 客户自助账号在「客户自助账号」页，
+ * 服务端默认即只返 supplier，显式传参是为了让口径在调用处一目了然。
  */
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -46,7 +48,7 @@ const counts = ref<Record<string, number>>({})
 
 async function loadCounts() {
   try {
-    counts.value = (await partnerAccountCounts()) ?? {}
+    counts.value = (await partnerAccountCounts('supplier')) ?? {}
     for (const tab of statusTabs.value) {
       tab.count = counts.value[tab.value] ?? 0
     }
@@ -59,7 +61,7 @@ onMounted(() => void loadCounts())
 
 const list = useListPage<PartnerAccount>({
   fetch: async (params) => {
-    const data = await listPartnerAccounts({ ...params, q: searchModel.value.q || undefined })
+    const data = await listPartnerAccounts({ ...params, q: searchModel.value.q || undefined }, 'supplier')
     return { items: data.items ?? [], total: data.total ?? 0 }
   },
   defaultStatus: 'all',

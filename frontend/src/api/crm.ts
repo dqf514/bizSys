@@ -129,16 +129,26 @@ export function customerProcurement(customerId: number) {
 
 /* ---------- 门户合作方账号（后端端点保留在 /procurement/partners，入口并入往来单位） ---------- */
 
-export function listPartnerAccounts(params: ListQuery) {
+/**
+ * `partner_user` 同时装供应商投标账号与客户自助账号，**服务端默认只返回 `supplier`**。
+ * 往来单位详情抽屉的「门户账号」页签要跨类型看绑定账号，必须显式传 `'all'`。
+ */
+export type PartnerAccountType = 'supplier' | 'customer' | 'all'
+
+export function listPartnerAccounts(params: ListQuery, accountType: PartnerAccountType = 'supplier') {
   return request<PageResult<PartnerAccount>>({
     url: '/procurement/partners',
     method: 'get',
-    params: toQuery(params as Record<string, unknown>),
+    params: toQuery({ ...(params as Record<string, unknown>), accountType }),
   })
 }
 
-export function partnerAccountCounts() {
-  return request<Record<string, number>>({ url: '/procurement/partners/counts', method: 'get' })
+export function partnerAccountCounts(accountType: PartnerAccountType = 'supplier') {
+  return request<Record<string, number>>({
+    url: '/procurement/partners/counts',
+    method: 'get',
+    params: { accountType },
+  })
 }
 
 export function reviewPartnerAccount(

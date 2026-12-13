@@ -263,7 +263,7 @@ def bom_usage(
 @router.get("/items/{iid}/bom-refs")
 def item_bom_refs(
     iid: int,
-    user: User = Depends(require_any_perm("asset:bom:list", "asset:material:list")),
+    user: User = Depends(require_any_perm("asset:bom:list", "asset:item:list")),
     db: Session = Depends(get_db),
 ):
     """某存货的 BOM 关联：作为父件的 BOM + 作为子件被引用的 BOM。"""

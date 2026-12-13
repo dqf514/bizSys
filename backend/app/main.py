@@ -168,7 +168,6 @@ from app.modules.hr.employment_router import router as hr_employment_router  # n
 from app.modules.hr.org_router import router as hr_org_router  # noqa: E402  组织架构/岗位（B10-1）
 from app.modules.hr.router import router as hr_router  # noqa: E402
 from app.modules.integration import notifier as _todo_notifier  # noqa: E402,F401 通知通道（F5 订阅见 wiring）
-from app.modules.integration.router import router as integration_router  # noqa: E402
 from app.modules.knowledge.router import router as knowledge_router  # noqa: E402  知识与文档中心（B11）
 from app.modules.maintenance.router import router as maintenance_router  # noqa: E402
 from app.modules.oa.router import router as oa_router  # noqa: E402  OA 审批流程（F5 订阅由 wiring.install 装配）
@@ -231,7 +230,6 @@ app.include_router(portal_exp_router, prefix="/api/v1")
 app.include_router(production_router, prefix="/api/v1")
 app.include_router(capacity_router, prefix="/api/v1")
 app.include_router(project_router, prefix="/api/v1")
-app.include_router(integration_router, prefix="/api/v1")
 app.include_router(maintenance_router, prefix="/api/v1")
 app.include_router(recycle_router, prefix="/api/v1")
 app.include_router(knowledge_router, prefix="/api/v1")

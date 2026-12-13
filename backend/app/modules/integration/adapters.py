@@ -1,7 +1,12 @@
-"""三类外部适配器（占位实现）。
+"""外部适配器（企微 / WTCS）。
 
 统一约定：enabled=False（settings 开关未开）时所有操作抛 ADAPTER_NOT_CONFIGURED；
 二期对接时在各 Adapter 内实现真实调用，业务侧签名不变（ADR-0001 可替换适配层）。
+
+**邮件不在这里**：真实的 SMTP 通道是 `app/modules/settings/notify.py::send_email`
+（凭据落 `sys_config` 的 `msg.email.*`）。原先的占位 `MailAdapter`（`enabled=False`
+硬编码，调用必然抛异常）已删除 —— 它曾被 `approval/notifications.py` 当成邮件通道，
+导致流程节点邮件通知 100% 失败。
 """
 
 from app.core import response as R
@@ -113,17 +118,6 @@ class WecomAdapter(BaseAdapter):
         return {}
 
 
-class MailAdapter(BaseAdapter):
-    """腾讯企业邮箱。"""
-
-    key = "mail"
-    name = "企业邮箱"
-
-    def send(self, to: list[str], subject: str, body: str) -> dict:
-        self._guard()
-        return {}
-
-
 class WtcsAdapter(BaseAdapter):
     """WTCS 试验管理系统对接（任务推送/状态回写）。"""
 
@@ -139,4 +133,4 @@ class WtcsAdapter(BaseAdapter):
         return {}
 
 
-ADAPTERS: dict[str, BaseAdapter] = {a.key: a for a in (WecomAdapter(), MailAdapter(), WtcsAdapter())}
+ADAPTERS: dict[str, BaseAdapter] = {a.key: a for a in (WecomAdapter(), WtcsAdapter())}

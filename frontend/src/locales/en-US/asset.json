@@ -128,7 +128,9 @@
     "lowStock": "Below Safety Stock",
     "lowStockOnly": "Low Stock Only",
     "stagnantDays": "Stagnant Threshold (days, 0 = disabled)",
-    "remark": "Remark"
+    "remark": "Remark",
+    "viewBase": "Master Data",
+    "viewAlert": "Alert Analysis"
   },
   "po": {
     "title": "Purchase Orders",

@@ -421,3 +421,25 @@ def db():
     finally:
         s.rollback()
         s.close()
+
+
+@pytest.fixture(autouse=True)
+def _clear_rate_limits():
+    """每个用例前清空限流计数（Redis `rl:*`）。
+
+    限流是防滥用层（IP 维固定窗口，如门户注册 5 次/600s、门户登录 10 次/60s），
+    不是业务前置条件；测试库与 dev 共用 Redis，计数**跨用例、跨进程**残留，
+    会让「本用例只是又注册了一个账号」这类无关断言随机变成 20015
+    （`tests/test_tender.py` 单文件就要注册 6 个以上门户账号，必然超限）。
+    真要验证限流行为的用例，应在用例内自行计数并断言 429。
+    """
+    from app.core.redis import get_redis
+
+    try:
+        r = get_redis()
+        keys = list(r.scan_iter("rl:*", count=500))
+        if keys:
+            r.delete(*keys)
+    except Exception:  # noqa: BLE001 —— Redis 不可用时限流本身 fail-open
+        pass
+    yield

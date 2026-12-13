@@ -158,7 +158,7 @@ export function useListPage<T = unknown>(options: UseListPageOptions<T>) {
    * 此前 47 个列表页各自手写同一段，且**「全部」口径已经分叉**：
    * - `admin/pages/UserList.vue` / `task/pages/TaskList.vue` 等 16 个页面把其余页签的
    *   计数**累加**当 `all`；
-   * - `asset/pages/MaterialList.vue` 等用后端下发的 `data.all`。
+   * - `asset/pages/InventoryItemList.vue` 等用后端下发的 `data.all`。
    *
    * 后端所有 `…/counts` 端点都自己算好了 `all`（`data["all"] = sum(data.values())`，
    * 覆盖**全部状态**，包括没有对应页签的状态），所以**以后端为准**；只有端点没返回

@@ -1,4 +1,16 @@
 <script setup lang="ts">
+/**
+ * 库存物料 —— **全站唯一的物料台账入口**（主数据 CRUD + 预警分析两个视图）。
+ *
+ * 此前同一张表 `/asset/items` 有两个页面、两套权限码：
+ * - 「物料台账」`MaterialList.vue`（预警视角：呆滞 / 低库存页签 + 汇总条 + BOM 关联反查）；
+ * - 「库存物料」`InventoryItemList.vue`（主数据 CRUD + 启用 / 停用页签）。
+ * 两者数据同源、口径重叠，现已合并为本页的「基础档案 / 预警分析」视图切换，
+ * `MaterialList.vue` 与 `asset:material:*` 权限码一并下线（菜单登记在
+ * `seeds/init_data.py::REMOVED_MENUS`，后端端点统一收口到 `asset:item:*`）。
+ *
+ * 后端：`/api/v1/asset/items`（含呆滞预警字段与 `filters[stagnant|stagnant_level|warning|low_stock]`）。
+ */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -15,11 +27,12 @@ import {
   createItem,
   deleteItem,
   exportItems,
+  itemBomRefs,
   itemCounts,
   listItems,
   updateItem,
 } from '@/api/asset'
-import type { AssetItem } from '@/api/types'
+import type { AssetItem, AssetItemBomRefs } from '@/api/types'
 import { useDeptTree, useLocationOptions, useSupplierOptions, useWarehouseOptions } from '../composables/useAssetOptions'
 
 defineOptions({ name: 'InventoryItemList' })
@@ -31,7 +44,11 @@ const locationOpts = useLocationOptions()
 const supplierOpts = useSupplierOptions()
 const categoryDict = useDictOptions('stock_category')
 
-const searchModel = ref<Record<string, any>>({ q: '', category: '', lowStock: '' })
+/* ---------- 视图切换：基础档案（主数据） / 预警分析（呆滞·低库存） ---------- */
+type ItemView = 'base' | 'alert'
+const view = ref<ItemView>('base')
+
+const searchModel = ref<Record<string, any>>({ q: '', category: '', level: '' })
 const searchFields = computed<SearchField[]>(() => [
   { key: 'q', labelKey: 'asset.item.name', placeholderKey: 'common.form.placeholderSearch', width: 220 },
   {
@@ -42,33 +59,45 @@ const searchFields = computed<SearchField[]>(() => [
     options: categoryDict.opts.value,
   },
   {
-    key: 'lowStock',
-    labelKey: 'asset.item.lowStockOnly',
+    key: 'level',
+    labelKey: 'asset.material.level',
     type: 'select',
-    width: 140,
+    width: 160,
     options: [
-      { label: t('common.action.yes'), value: '1' },
-      { label: t('common.action.no'), value: '' },
+      { label: t('asset.material.levelNormal'), value: 'normal' },
+      { label: t('asset.material.levelSlow'), value: 'slow' },
+      { label: t('asset.material.levelStagnant'), value: 'stagnant' },
+      { label: t('asset.material.levelDead'), value: 'dead' },
     ],
   },
 ])
 
-const statusTabs = ref<StatusTabItem[]>([
+/** 基础档案视图：按启用状态分页签 */
+const baseTabs = ref<StatusTabItem[]>([
   { value: 'all', labelKey: 'common.action.all', count: 0 },
   { value: 'enabled', labelKey: 'common.status.enabled', count: 0 },
   { value: 'disabled', labelKey: 'common.status.disabled', count: 0 },
 ])
+/** 预警分析视图：all 全部 / warning 有预警 / lowStock 低库存 / stagnant 呆滞 */
+const alertTabs = ref<StatusTabItem[]>([
+  { value: 'all', labelKey: 'common.action.all', count: 0 },
+  { value: 'warning', labelKey: 'asset.material.tabWarning', count: 0 },
+  { value: 'lowStock', labelKey: 'asset.material.tabLowStock', count: 0 },
+  { value: 'stagnant', labelKey: 'asset.material.tabStagnant', count: 0 },
+])
+const statusTabs = computed(() => (view.value === 'alert' ? alertTabs.value : baseTabs.value))
+
+const counts = ref<Record<string, number>>({})
+const stagnantCount = computed(() => Number(counts.value.stagnant ?? 0))
+const lowStockCount = computed(() => Number(counts.value.lowStock ?? 0))
+const stagnantAmountTotal = computed(() => Number(counts.value.stagnantAmount ?? 0))
 
 async function loadCounts() {
   try {
     const data = (await itemCounts()) ?? {}
-    for (const tab of statusTabs.value) {
-      if (tab.value === 'all') continue
-      tab.count = data[tab.value] ?? 0
-    }
-    const allTab = statusTabs.value.find((x) => x.value === 'all')
-    if (allTab) {
-      allTab.count = statusTabs.value.reduce((sum, x) => sum + (x.value === 'all' ? 0 : (x.count ?? 0)), 0)
+    counts.value = data
+    for (const tab of [...baseTabs.value, ...alertTabs.value]) {
+      tab.count = Number(data[tab.value] ?? 0)
     }
   } catch {
     /* counts optional */
@@ -77,35 +106,59 @@ async function loadCounts() {
 
 onMounted(() => void loadCounts())
 
-function buildFilters() {
-  return {
-    category: searchModel.value.category || undefined,
-    low_stock: searchModel.value.lowStock === '1' ? '1' : undefined,
+/** 页签 + 搜索项 → 后端筛选参数（预警维度是后置过滤，列表与导出共用同一口径） */
+function buildFilters(tab: string) {
+  const filters: Record<string, string> = {}
+  if (searchModel.value.category) filters.category = searchModel.value.category
+  if (searchModel.value.level) filters.stagnant_level = searchModel.value.level
+  if (view.value === 'alert') {
+    if (tab === 'warning') filters.warning = '1'
+    else if (tab === 'lowStock') filters.low_stock = '1'
+    else if (tab === 'stagnant') filters.stagnant = '1'
   }
+  return filters
+}
+
+/** 预警视图的页签值不是 `Item.status`，**不能**当 `status` 传下去（否则被状态白名单过滤成空集） */
+function statusParam(tab: string) {
+  return view.value === 'base' && tab !== 'all' ? tab : undefined
 }
 
 const list = useListPage<AssetItem>({
   fetch: async (params) => {
+    const tab = String(params.status ?? 'all')
     const data = await listItems({
-      ...params,
+      page: Number(params.page ?? 1),
+      size: Number(params.size ?? 20),
       q: searchModel.value.q || undefined,
-      filters: buildFilters(),
+      sort: (params.sort as string) || undefined,
+      status: statusParam(tab),
+      filters: buildFilters(tab),
     })
     return { items: data.items ?? [], total: data.total ?? 0 }
   },
-  exportFn: (params) =>
-    exportItems({
-      ...params,
+  exportFn: (params) => {
+    const tab = String(params.status ?? 'all')
+    return exportItems({
       q: searchModel.value.q || undefined,
-      filters: buildFilters(),
-    }),
+      sort: (params.sort as string) || undefined,
+      status: statusParam(tab),
+      filters: buildFilters(tab),
+    })
+  },
   defaultStatus: 'all',
   onLoaded: () => {
     void loadCounts()
   },
 })
 
-const columns: ListColumn[] = [
+function switchView(next: ItemView) {
+  if (view.value === next) return
+  view.value = next
+  list.setStatus('all')
+}
+
+const baseColumns: ListColumn[] = [
   { prop: 'code', labelKey: 'asset.item.code', width: 140, fixed: 'left', sortable: 'code' },
   { prop: 'name', labelKey: 'asset.item.name', minWidth: 160, sortable: 'name' },
   { prop: 'spec', labelKey: 'asset.item.spec', minWidth: 140 },
@@ -120,12 +173,47 @@ const columns: ListColumn[] = [
   { prop: 'createTime', labelKey: 'common.form.createTime', width: 160, sortable: 'create_time' },
 ]
 
+const alertColumns: ListColumn[] = [
+  { prop: 'code', labelKey: 'asset.item.code', width: 140, fixed: 'left', sortable: 'code' },
+  { prop: 'name', labelKey: 'asset.item.name', minWidth: 160, sortable: 'name' },
+  { prop: 'spec', labelKey: 'asset.item.spec', minWidth: 130 },
+  { prop: 'unit', labelKey: 'asset.item.unit', width: 80 },
+  { prop: 'category', labelKey: 'asset.item.category', width: 110 },
+  { prop: 'qtyOnHand', labelKey: 'asset.item.qtyOnHand', width: 110, align: 'right' },
+  { prop: 'unitPrice', labelKey: 'asset.item.unitPrice', width: 110, align: 'right', sortable: 'unit_price' },
+  { prop: 'stagnantLevel', labelKey: 'asset.material.level', width: 110 },
+  { prop: 'idleDays', labelKey: 'asset.material.idleDays', width: 110, align: 'right' },
+  { prop: 'lastMoveAt', labelKey: 'asset.material.lastMoveAt', width: 160 },
+  { prop: 'stagnantAmount', labelKey: 'asset.material.stagnantAmount', width: 130, align: 'right' },
+  { prop: 'warning', labelKey: 'asset.material.warning', width: 100 },
+  { prop: 'createTime', labelKey: 'common.form.createTime', width: 160, sortable: 'create_time' },
+]
+
+const columns = computed(() => (view.value === 'alert' ? alertColumns : baseColumns))
+
 function categoryLabel(value: unknown) {
   const v = String(value ?? '')
   return categoryDict.opts.value.find((x) => x.value === v)?.label || v || '-'
 }
 
+function levelType(level: unknown): 'success' | 'warning' | 'danger' | 'info' {
+  switch (String(level)) {
+    case 'slow':
+      return 'warning'
+    case 'stagnant':
+    case 'dead':
+      return 'danger'
+    case 'normal':
+      return 'success'
+    default:
+      return 'info'
+  }
+}
+
 function rowActions(_row: AssetItem): ActionItem[] {
+  if (view.value === 'alert') {
+    return [{ key: 'bom', tip: 'asset.material.bomRefs', icon: 'Files' }]
+  }
   return [
     { key: 'edit', tip: 'common.action.edit', perm: 'asset:item:edit' },
     { key: 'delete', tip: 'common.action.delete', perm: 'asset:item:delete' },
@@ -135,6 +223,24 @@ function rowActions(_row: AssetItem): ActionItem[] {
 function onRowAction(key: string, row: AssetItem) {
   if (key === 'edit') openEdit(row)
   else if (key === 'delete') void remove(row)
+  else if (key === 'bom') void openBomRefs(row.id)
+}
+
+/* ---------- BOM 关联抽屉（预警分析视图） ---------- */
+const refsVisible = ref(false)
+const refsLoading = ref(false)
+const refs = ref<AssetItemBomRefs | null>(null)
+
+async function openBomRefs(id: number) {
+  refsVisible.value = true
+  refsLoading.value = true
+  try {
+    refs.value = await itemBomRefs(id)
+  } catch {
+    refs.value = null
+  } finally {
+    refsLoading.value = false
+  }
 }
 
 /* ---------- form ---------- */
@@ -251,7 +357,16 @@ async function remove(row: AssetItem) {
 <template>
   <ListPage :title="t('asset.item.title')" :loading="list.loading.value">
     <template #actions>
-      <el-button v-permission="'asset:item:create'" type="primary" @click="openCreate">
+      <el-radio-group :model-value="view" size="default" @update:model-value="switchView($event as ItemView)">
+        <el-radio-button value="base">{{ t('asset.item.viewBase') }}</el-radio-button>
+        <el-radio-button value="alert">{{ t('asset.item.viewAlert') }}</el-radio-button>
+      </el-radio-group>
+      <el-button
+        v-if="view === 'base'"
+        v-permission="'asset:item:create'"
+        type="primary"
+        @click="openCreate"
+      >
         {{ t('asset.item.create') }}
       </el-button>
       <ExportButton v-permission="'asset:item:list:export'" :export-fn="() => list.exportList()" />
@@ -262,7 +377,7 @@ async function remove(row: AssetItem) {
         v-model="searchModel"
         :fields="searchFields"
         @search="list.search()"
-        @reset="searchModel = { q: '', category: '', lowStock: '' }; list.reset()"
+        @reset="searchModel = { q: '', category: '', level: '' }; list.reset()"
       />
     </template>
 
@@ -272,6 +387,23 @@ async function remove(row: AssetItem) {
         :model-value="String(list.query.status)"
         @update:model-value="list.setStatus($event)"
       />
+    </template>
+
+    <template v-if="view === 'alert'" #toolbar>
+      <div class="summary-bar">
+        <span class="summary-item">
+          {{ t('asset.material.stagnantTotal') }}
+          <b>{{ stagnantCount }}</b>
+        </span>
+        <span class="summary-item">
+          {{ t('asset.material.lowStockTotal') }}
+          <b>{{ lowStockCount }}</b>
+        </span>
+        <span class="summary-item">
+          {{ t('asset.material.stagnantAmountTotal') }}
+          <b>{{ stagnantAmountTotal }}</b>
+        </span>
+      </div>
     </template>
 
     <template #table>
@@ -288,7 +420,8 @@ async function remove(row: AssetItem) {
         @sort-change="list.onSortChange"
       >
         <template #code="{ row }">
-          <el-button link type="primary" @click="openEdit(row)">{{ row.code }}</el-button>
+          <el-button v-if="view === 'base'" link type="primary" @click="openEdit(row)">{{ row.code }}</el-button>
+          <span v-else class="code-cell">{{ row.code }}</span>
         </template>
         <template #category="{ row }">{{ categoryLabel(row.category) }}</template>
         <template #lowStock="{ row }">
@@ -296,6 +429,17 @@ async function remove(row: AssetItem) {
             {{ t('asset.common.lowStock') }}
           </el-tag>
           <span v-else>{{ t('asset.common.normalStock') }}</span>
+        </template>
+        <template #stagnantLevel="{ row }">
+          <el-tag :type="levelType(row.stagnantLevel)" size="small" effect="light" round>
+            {{ row.stagnantLevelText || row.stagnantLevel }}
+          </el-tag>
+        </template>
+        <template #warning="{ row }">
+          <el-tag v-if="row.warning" type="danger" size="small" effect="light" round>
+            {{ t('asset.material.hasWarning') }}
+          </el-tag>
+          <span v-else>{{ t('asset.material.noWarning') }}</span>
         </template>
         <template #status="{ row }">
           <StatusTag :status="String(row.status)" i18n-prefix="asset.status" />
@@ -428,4 +572,73 @@ async function remove(row: AssetItem) {
       <el-button type="primary" :loading="saving" @click="save">{{ t('common.action.save') }}</el-button>
     </template>
   </el-dialog>
+
+  <el-drawer v-model="refsVisible" size="var(--bs-layout-drawer-md)" :title="t('asset.material.bomRefs')">
+    <div v-loading="refsLoading" class="drawer-body">
+      <template v-if="refs">
+        <el-descriptions :column="1" border size="small">
+          <el-descriptions-item :label="t('asset.common.code')">{{ refs.itemCode }}</el-descriptions-item>
+          <el-descriptions-item :label="t('asset.item.name')">{{ refs.itemName }}</el-descriptions-item>
+        </el-descriptions>
+
+        <div class="section-title">{{ t('asset.material.asParent') }}</div>
+        <el-table v-if="refs.asParent?.length" :data="refs.asParent" border stripe size="small">
+          <el-table-column :label="t('asset.bom.bomNo')" prop="bomNo" min-width="140" />
+          <el-table-column :label="t('asset.bom.version')" prop="version" width="90" />
+          <el-table-column :label="t('asset.bom.lineCount')" prop="lineCount" width="90" align="right" />
+          <el-table-column :label="t('common.form.status')" width="100">
+            <template #default="{ row }">
+              <StatusTag :status="String(row.status)" i18n-prefix="asset.status" />
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty v-else :description="t('asset.material.noBom')" :image-size="60" />
+
+        <div class="section-title">{{ t('asset.material.asChild') }}</div>
+        <el-table v-if="refs.asChild?.length" :data="refs.asChild" border stripe size="small">
+          <el-table-column :label="t('asset.bom.bomNo')" prop="bomNo" min-width="140" />
+          <el-table-column :label="t('asset.bom.parentName')" prop="parentItemName" min-width="140" />
+          <el-table-column :label="t('asset.bom.version')" prop="version" width="90" />
+          <el-table-column :label="t('asset.bom.unitQty')" prop="qty" width="90" align="right" />
+          <el-table-column :label="t('asset.bom.position')" prop="position" width="110" />
+        </el-table>
+        <el-empty v-else :description="t('asset.material.noBom')" :image-size="60" />
+      </template>
+    </div>
+  </el-drawer>
 </template>
+
+<style scoped>
+.summary-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-4);
+  width: 100%;
+  padding: var(--bs-space-2) var(--bs-layout-content-padding);
+  border: 1px solid var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-color-bg-surface);
+  font-size: var(--bs-typography-font-size-sm);
+  color: var(--bs-color-fg-secondary);
+}
+
+.summary-item b {
+  color: var(--bs-color-fg-default);
+  margin-left: var(--bs-space-1);
+}
+
+.code-cell {
+  font-family: var(--bs-font-family-mono, monospace);
+}
+
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-3);
+}
+
+.section-title {
+  font-weight: 600;
+  color: var(--bs-color-fg-default);
+}
+</style>

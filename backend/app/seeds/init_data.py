@@ -40,9 +40,13 @@ HIDDEN_MENUS = {"PartnerAccounts", "PortalHome", "PortalOrders", "Feedback"}
 
 # B12 文档中心改微盘式：分类管理 / 空间管理**不再作为独立导航入口**，
 # 相关能力并入「文档中心」页面（左栏「分类」页签 + 页面内管理抽屉）。
+# Materials（物料台账）：与「库存物料」InventoryItems 是**同一张表** `/asset/items` 的两个页面、
+# 两套权限码（asset:material:* / asset:item:*）。已合并为库存物料页的
+# 「基础档案 / 预警分析」两个视图，权限码统一收口到 asset:item:*。
 # 种子只增不删，这里显式登记「已下线的菜单」：运行种子时把这些菜单逻辑删除，
-# 并把它们的角色授权**改挂**到承载同一权限码的新按钮上（避免角色丢权限）。
-REMOVED_MENUS = {"KnowledgeCategories", "KnowledgeSpaces"}
+# 并把它们的角色授权**改挂**到承载同一权限码的新按钮上（避免角色丢权限）；
+# 权限码已整体退役的（Materials）授权行直接物理删除，业务角色仍按前缀拿到 asset:item:*。
+REMOVED_MENUS = {"KnowledgeCategories", "KnowledgeSpaces", "Materials"}
 
 MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashboard", "Odometer", "workbench:view", []),
     # 业务中心：往来单位/合同/任务/报告/项目/财务（财务分组按业务顺序：结算→开票→到账）
@@ -247,20 +251,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                         "task:sample:list",
                         [
                             (None, "sample-export", "", "", "", "task:sample:list:export", []),
-                        ],
-                    ),
-                    (
-                        "menu.material",
-                        "Materials",
-                        "/assets/materials",
-                        "asset/MaterialList",
-                        "Goods",
-                        "asset:material:list",
-                        [
-                            (None, "mt-create", "", "", "", "asset:material:create", []),
-                            (None, "mt-edit", "", "", "", "asset:material:edit", []),
-                            (None, "mt-delete", "", "", "", "asset:material:delete", []),
-                            (None, "mt-export", "", "", "", "asset:material:export", []),
                         ],
                     ),
                     (
@@ -1956,7 +1946,6 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
         "project:delete",
         "project:list:export",
         "asset:equipment:list",
-        "asset:material:list",
         "asset:receipt:submit",
         "asset:disposal:submit",
         "report:seal:apply",

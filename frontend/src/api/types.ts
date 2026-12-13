@@ -2021,6 +2021,8 @@ export interface TenderProjectDetail extends TenderProject {
 export interface PartnerAccount {
   id: number
   username: string
+  /** supplier 供应商投标账号 / customer 客户自助账号 */
+  accountType?: 'supplier' | 'customer'
   companyName: string
   contactName: string
   phone: string

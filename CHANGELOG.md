@@ -8,6 +8,27 @@
 
 ---
 
+## [0.23.0] - 2026-12-13
+
+> 收敛批次第 1 步：门户账号可见性越界、死邮件通道、物料台账双入口与孤儿端点。
+
+### Fixed
+
+- **合作方账号列表把客户自助账号列进了「合作方账号审核」**：`GET /procurement/partners` 与 `GET /procurement/partners/counts` 此前完全不过滤 `account_type`，客户自助账号（含手机号 / 邮箱）会出现在供应商投标账号的审核列表里。现在默认只返 `supplier`，`accountType=customer` / `all` 必须显式传参（往来单位详情抽屉「门户账号」页签要跨类型看绑定账号，传 `all`）；`POST /partners` 固定建供应商账号；出参新增 `accountType`。
+- **流程节点邮件通知 100% 失败**：`approval/notifications.py` 走的是 `integration/adapters.py::MailAdapter` —— 那个占位适配器的 `enabled = False` 是硬编码常量，调用必然抛 `ADAPTER_NOT_CONFIGURED`，异常被吞只记 warning，等于配了邮件通知也永远发不出去。现在改调全站唯一的真实 SMTP 通道 `settings/notify.py::send_email`（凭据落 `sys_config` 的 `msg.email.*`）。
+- 限流计数（Redis `rl:*`）跨用例、跨进程残留，会让测试里「只是又注册了一个账号」这类无关断言随机变成 20015（`test_tender.py` 单文件就要注册 6 个以上门户账号，必然超过注册端点 5 次/600s 的 IP 限额）—— 测试 `conftest.py` 增加每个用例前清空限流计数的 autouse fixture。
+
+### Changed
+
+- **物料台账与库存物料合并为一页**（两者是同一张表 `/asset/items` 的两个页面、两套权限码）：库存物料页新增「基础档案 / 预警分析」视图切换，预警分析保留呆滞 / 低库存页签 + 汇总条 + BOM 关联反查抽屉；`/asset/items*` 全部收口到 `asset:item:*`，`GET /asset/items/{id}/bom-refs` 改为 `asset:bom:list` 或 `asset:item:list`。
+
+### Removed
+
+- 「物料台账」菜单（`Materials` → `/assets/materials` → `asset/MaterialList`）、页面 `MaterialList.vue` 与 `asset:material:*` 整族权限码（登记进 `init_data.py::REMOVED_MENUS`：菜单行逻辑删除、角色授权物理删除；业务角色仍按 `asset:` 前缀拿到 `asset:item:*`）。
+- 孤儿端点 `GET /integration/status` 与 `POST /integration/{key}/ping`（无菜单、无前端调用）及占位 `MailAdapter`。
+
+---
+
 ## [0.22.0] - 2026-12-12
 
 > AI 模型连接从「系统设置」并入「AI 中心」，AI 设置页改为横向铺开。

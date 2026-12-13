@@ -405,7 +405,11 @@ const accountTotal = computed(() => portalAccounts.value.length)
 async function loadAccounts() {
   if (!props.customerId || !canViewAccounts.value) return
   try {
-    const data = await listPartnerAccounts({ page: 1, size: 100, filters: { customer_id: props.customerId } })
+    // 抽屉要跨类型看「绑定到本单位的全部门户账号」：供应商投标账号 + 客户自助账号
+    const data = await listPartnerAccounts(
+      { page: 1, size: 100, filters: { customer_id: props.customerId } },
+      'all',
+    )
     portalAccounts.value = data.items ?? []
   } catch {
     portalAccounts.value = []

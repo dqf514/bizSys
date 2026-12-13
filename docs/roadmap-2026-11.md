@@ -138,9 +138,9 @@
 | 用量对比 | 理论需求 = 子件用量 ×（1 + 损耗率）× 父件数量；实际领用 = 出库流水累计；差额 = 理论 − 实际，用于核对领料偏差 |
 | 呆滞预警 | `ast_item.stagnant_days`（默认 90 天阈值）；按**最后一次出入库流水**计算闲置天数，分级 `normal / slow / stagnant / dead`（阈值倍数）；输出呆滞金额 |
 | 预警筛选 | `filters[stagnant]=1`、`filters[stagnant_level]=xx`、`filters[warning]=1`、`filters[low_stock]=1`；`GET /asset/items/counts` 增加 `lowStock / stagnant / stagnantAmount / warning` 计数 |
-| 物料台账页 | `MaterialList.vue`：预警 / 低库存 / 呆滞页签（均带计数）+ 分类与分级检索 + 呆滞分级与金额列 + 导出（与筛选一致）+ BOM 关联反查抽屉 |
+| 物料台账页 | **已并入库存物料页**（`InventoryItemList.vue` 的「预警分析」视图）：预警 / 低库存 / 呆滞页签（均带计数）+ 分类与分级检索 + 呆滞分级与金额列 + 导出（与筛选一致）+ BOM 关联反查抽屉。独立页面 `MaterialList.vue` 与菜单「物料台账」（`/assets/materials`）**已下线** —— 与库存物料是同一张表 `/asset/items` 的两个页面、两套权限码 |
 | BOM 页 | `BomList.vue`：列表 / 页签（草稿·生效·作废）/ 新建编辑（子件行编辑）/ 激活作废复制 / 多级展开树 / 用量对比 / 深链 `?detail=<id>` |
-| 编号与菜单 | 编号规则新增 `BM`（BOM 单号）；菜单在**生产资源 → 样品与物料**下新增「物料清单」（`menu.bom`）+ 权限码 `asset:bom:*` / `asset:material:*` |
+| 编号与菜单 | 编号规则新增 `BM`（BOM 单号）；菜单在**生产资源 → 样品与物料**下新增「物料清单」（`menu.bom`）+ 权限码 `asset:bom:*`；`asset:material:*` 整族**已退役**（统一收口到 `asset:item:*`） |
 | 一键清空 | 登记 `Bom` / `BomLine` |
 | 测试 | `tests/test_b4_bom_stagnant.py`（6 个用例，覆盖版本规则 / 多级展开 / 用量对比 / 呆滞分级与筛选 / 导出与权限）；后端全量 `pytest -q` 344 全绿 |
 

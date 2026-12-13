@@ -128,7 +128,9 @@
     "lowStock": "低于安全库存",
     "lowStockOnly": "仅看预警",
     "stagnantDays": "呆滞预警阈值（天，0=不预警）",
-    "remark": "备注"
+    "remark": "备注",
+    "viewBase": "基础档案",
+    "viewAlert": "预警分析"
   },
   "po": {
     "title": "采购订单",
