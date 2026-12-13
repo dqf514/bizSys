@@ -209,3 +209,149 @@ class ProcessTemplateItem(BaseModel):
     phase: Mapped[str] = mapped_column(String(32), default="", comment="字典 mc_phase")
     auto_docs: Mapped[str] = mapped_column(String(255), default="", comment="自动单据类型，逗号分隔")
     work_catalog: Mapped[str | None] = mapped_column(Text, nullable=True, comment="工种/设备清单 JSON 文本")
+
+
+# ---------------- 模型中心（0.35.0）：评审 / 进度日志 / 成本归集 / 结项 ----------------
+
+
+class ProjectReview(BaseModel):
+    """项目评审轮次（模型中心 0.35.0）。
+
+    一轮评审 = 一次内部评审会（可挂在某个 WBS 节点上）。**意见未全部关闭不得关闭本轮**
+    （`REVIEW_FLOW` 的 `close` 边守卫，违规报 `PROJECT_REVIEW_INVALID_STATE`）。
+    状态机见 `project/flows.py::REVIEW_FLOW`（`open → closed`）。
+
+    唯一键 `(project_id, round_no, deleted)` 且已登记 `recycle.DELETED_AS_ID_TABLES` ——
+    软删时 `deleted` 写自身 id，同项目同轮次可重建。
+    """
+
+    __tablename__ = "prj_review"
+    __table_args__ = (UniqueConstraint("project_id", "round_no", "deleted", name="uq_prj_review_project_round"),)
+
+    project_id: Mapped[int] = mapped_column(ForeignKey("prj_project.id"), index=True, comment="所属项目")
+    project_no: Mapped[str] = mapped_column(String(32), default="", comment="项目编号冗余")
+    round_no: Mapped[int] = mapped_column(Integer, default=1, comment="评审轮次（同项目内唯一）")
+    revision: Mapped[str] = mapped_column(String(32), default="", comment="评审对象版本号（R0 / R1 …）")
+    title: Mapped[str] = mapped_column(String(255), default="", comment="评审主题")
+    wbs_code: Mapped[str] = mapped_column(String(32), default="", comment="关联 WBS 编码（可空 = 整项目评审）")
+    review_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="评审日期")
+    participants: Mapped[str] = mapped_column(String(500), default="", comment="参与人（姓名，逗号分隔）")
+    conclusion: Mapped[str] = mapped_column(
+        String(16), default="pending", index=True, comment="pending/pass/conditional/fail（字典 mc_review_conclusion）"
+    )
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True, comment="open/closed，见 REVIEW_FLOW")
+    remark: Mapped[str] = mapped_column(String(500), default="")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="关闭时间")
+    closed_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关闭人 sys_user.id")
+    closed_by_name: Mapped[str] = mapped_column(String(64), default="")
+
+    items = relationship(
+        "ProjectReviewItem",
+        foreign_keys="ProjectReviewItem.review_id",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="ProjectReviewItem.id",
+    )
+
+
+class ProjectReviewItem(BaseModel):
+    """评审意见（模型中心 0.35.0）。
+
+    意见是评审的**闭环单元**：关闭意见必须填关闭证据（`close_evidence`），
+    关闭证据同时是「意见未关闭不得关闭轮次」的判定依据来源。
+    """
+
+    __tablename__ = "prj_review_item"
+
+    review_id: Mapped[int] = mapped_column(ForeignKey("prj_review.id"), index=True, comment="所属评审轮次")
+    project_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="项目 id 冗余（跨轮次按项目查）")
+    part_location: Mapped[str] = mapped_column(String(128), default="", comment="部位 / 区域")
+    view_name: Mapped[str] = mapped_column(String(64), default="", comment="视图 / 视角")
+    description: Mapped[str] = mapped_column(Text, default="", comment="意见描述")
+    owner_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="责任人 sys_user.id")
+    owner_name: Mapped[str] = mapped_column(String(64), default="")
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="整改期限")
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True, comment="open/closed")
+    close_evidence: Mapped[str] = mapped_column(String(500), default="", comment="关闭证据（关闭时必填）")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    closed_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    closed_by_name: Mapped[str] = mapped_column(String(64), default="")
+
+
+class ProjectTaskProgressLog(BaseModel):
+    """WBS 进度日志（模型中心 0.35.0）。
+
+    项目任务（甘特行）的每次进度变更留一条轨迹：改前 / 改后 / 实际完成日期 / 操作人。
+    进度本身仍是 `prj_project_task.progress`（**单一真相**），本表只是审计轨迹 ——
+    项目整体进度仍走 `project/service.py::recompute_progress` 的加权实现。
+    """
+
+    __tablename__ = "prj_task_progress_log"
+
+    project_task_id: Mapped[int] = mapped_column(ForeignKey("prj_project_task.id"), index=True, comment="甘特行 id")
+    project_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="项目 id 冗余")
+    wbs_code: Mapped[str] = mapped_column(String(32), default="", comment="WBS 编码冗余")
+    progress_before: Mapped[int] = mapped_column(Integer, default=0, comment="变更前进度")
+    progress_after: Mapped[int] = mapped_column(Integer, default=0, comment="变更后进度")
+    actual_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="实际完成日期")
+    note: Mapped[str] = mapped_column(String(500), default="", comment="说明")
+    operator_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    operator_name: Mapped[str] = mapped_column(String(64), default="")
+
+
+class ProjectCostLedger(BaseModel):
+    """项目成本归集台账（模型中心 0.35.0）。
+
+    **永不与 `fin_settlement` 合并**（成本是内部口径，结算单是对客户口径）。
+    `source_type` 记录这条成本从哪来：
+    `quote`（报价通过后的预算基线）/ `timesheet`（工时填报）/ `work_order`（工单）/ `outsourcing`（外协）/
+    `manual`（人工录入）。工时类成本 = 工时 × 费率卡，由归集端点按费率卡折算后落一条汇总行
+    （不逐条工时落一行，避免台账被工时淹没）。
+    """
+
+    __tablename__ = "prj_cost_ledger"
+
+    project_id: Mapped[int] = mapped_column(ForeignKey("prj_project.id"), index=True, comment="所属项目")
+    project_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="项目编号冗余")
+    wbs_code: Mapped[str] = mapped_column(String(32), default="", index=True, comment="归属 WBS 编码（可空 = 整项目）")
+    cost_type: Mapped[str] = mapped_column(
+        String(16), default="", index=True, comment="字典 mc_cost_type：labor/machine/material/outsourced/other"
+    )
+    amount: Mapped[float] = mapped_column(Numeric(14, 2), default=0, comment="金额（元）")
+    period: Mapped[str] = mapped_column(String(7), default="", index=True, comment="归期 YYYY-MM")
+    source_type: Mapped[str] = mapped_column(
+        String(16), default="manual", index=True, comment="quote/timesheet/work_order/outsourcing/manual"
+    )
+    source_no: Mapped[str] = mapped_column(String(64), default="", index=True, comment="来源单号（幂等判重用）")
+    note: Mapped[str] = mapped_column(String(500), default="")
+
+
+class ProjectClosure(BaseModel):
+    """项目结项（模型中心 0.35.0）。
+
+    状态机 `docs_ready → approving → archived`（`project/flows.py::CLOSURE_FLOW`），
+    **由审批引擎驱动**（`registry` 绑定 `mc_project_closure`，`pass_through=False`）：
+    结项不允许人工直通 —— 归档是「资料齐套 + 评审闭环 + 发运签收」之后的正式动作。
+
+    唯一键 `(project_id, deleted)` 且已登记 `recycle.DELETED_AS_ID_TABLES`：
+    一个项目同一时刻只有一张生效的结项单，软删后可重建。
+    """
+
+    __tablename__ = "prj_closure"
+    __table_args__ = (UniqueConstraint("project_id", "deleted", name="uq_prj_closure_project"),)
+
+    project_id: Mapped[int] = mapped_column(ForeignKey("prj_project.id"), index=True, comment="所属项目")
+    project_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="项目编号冗余")
+    close_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="结项日期（审批通过时落）")
+    archive_list: Mapped[str] = mapped_column(Text, default="", comment="归档资料清单（JSON 文本或纯文本）")
+    cost_summary: Mapped[str] = mapped_column(Text, default="", comment="成本汇总快照（JSON 文本）")
+    final_revision: Mapped[str] = mapped_column(String(32), default="", comment="最终版本号（R3 …）")
+    status: Mapped[str] = mapped_column(String(16), default="docs_ready", index=True, comment="见 CLOSURE_FLOW")
+    flow_instance_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="审批实例 approval_instance.id"
+    )
+    reject_reason: Mapped[str] = mapped_column(String(500), default="", comment="驳回意见")
+    remark: Mapped[str] = mapped_column(String(500), default="")
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="归档时间")
+    archived_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    archived_by_name: Mapped[str] = mapped_column(String(64), default="")

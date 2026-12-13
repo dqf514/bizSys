@@ -94,6 +94,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
 
     # 业务中心：客户/合同/任务/报告/项目/财务；财务内 开票→结算→到账
     # 模型中心（0.34.0）在「项目」之后追加 项目报价 / 费率卡 / 工艺模板 三个叶子
+    # 模型中心（0.35.0）再追加 项目评审 / 成本归集 / 项目结项 三个叶子
     # （Projects 是 leaf 菜单、`SideNavItem` 只渲染 dir 的子项，故与它平级而非挂在它下面）
     biz = _find(tree, "BizSystem")
     assert _children(biz) == [
@@ -105,6 +106,9 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "ProjectQuotes",
         "RateCards",
         "ProcessTemplates",
+        "ProjectReviews",
+        "CostLedger",
+        "ProjectClosures",
         "Finance",
     ]
     finance = _find(tree, "Finance")

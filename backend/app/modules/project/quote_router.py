@@ -7,6 +7,7 @@
 
 - 报价：`GET /project/quotes` · `GET /project/quotes/counts` · `GET /project/quotes/{qid}` ·
   `POST /project/quotes` · `PUT /project/quotes/{qid}` · `DELETE /project/quotes/{qid}` ·
+  `POST /project/quotes/{qid}/submit`（提交审批，0.35.0 起由审批引擎驱动）·
   `POST /project/quotes/export` · `GET /project/quotes/{qid}/transitions` ·
   `POST /project/quotes/{qid}/transition`（统一状态机，请求体 = `modelcenter.schemas.TransitionIn`）
 - 费率卡：`GET /project/rate-cards`（目录 ∪ 已配置）· `PUT /project/rate-cards`（批量 upsert）
@@ -35,6 +36,7 @@ from app.core.db import get_db
 from app.core.deps import require_any_perm, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.modules.approval import registry
 from app.modules.auth.models import User
 from app.modules.modelcenter.schemas import TransitionIn
 from app.modules.modelcenter.status_canon import label_of
@@ -358,6 +360,59 @@ def quote_transition(
             "versionNo": quote.version_no,
             "from": edge.src,
             "to": edge.dst,
+        },
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return _quote_out(quote)
+
+
+@router.post("/quotes/{qid}/submit")
+def submit_quote(
+    qid: int,
+    request: Request,
+    current: User = Depends(require_perm("project:quote:submit")),
+    db: Session = Depends(get_db),
+):
+    """提交报价审批（0.35.0：提交边交给审批引擎驱动，人工流转端点不再接受 `submit`）。
+
+    报价**不允许人工直通**（`pass_through=False`）：未配置启用的流程定义时提交直接报错。
+    SoD「编制人不得自批」不在这里判 —— 它在 `on_quote_approved` 钩子里（审批时判，违规回滚整笔审批）。
+    """
+    quote = _load_quote(db, qid)
+    instance, _row = registry.submit_flow(
+        db,
+        "project_quote",
+        quote.id,
+        title=f"{quote.project_no} 报价 {quote.version_no}",
+        initiator=current,
+        variables={
+            "project_no": quote.project_no,
+            "version_no": quote.version_no,
+            "total_amount": _n(quote.total_amount),
+        },
+        form_snapshot={
+            "projectNo": quote.project_no,
+            "projectName": quote.project_name,
+            "versionNo": quote.version_no,
+            "laborHours": _n(quote.labor_hours),
+            "cncHours": _n(quote.cnc_hours),
+            "rateLabor": _n(quote.rate_labor),
+            "rateCnc": _n(quote.rate_cnc),
+            "materialCost": _n(quote.material_cost),
+            "outsourcedCost": _n(quote.outsourced_cost),
+            "otherCost": _n(quote.other_cost),
+            "totalAmount": _n(quote.total_amount),
+            "createByName": quote.create_by_name or "",
+        },
+    )
+    audit(
+        db, user_id=current.id, module="project", action="project_quote_submit",
+        biz_type="prj_quote", biz_id=quote.id,
+        detail={
+            "projectNo": quote.project_no,
+            "versionNo": quote.version_no,
+            "instanceId": instance.id if instance else 0,
         },
         trace_id=getattr(request.state, "trace_id", ""),
     )

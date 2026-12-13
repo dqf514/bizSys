@@ -145,8 +145,170 @@
       "ship": "Shipment"
     },
     "autoDoc": {
+      "work_order": "Work Order",
       "inspection": "Inspection",
       "shipment": "Shipment"
     }
+  },
+  "review": {
+    "title": "Project Reviews",
+    "detail": "Review Detail",
+    "create": "New Review",
+    "edit": "Edit Review",
+    "projectId": "Project",
+    "selectProject": "Select a project",
+    "projectRequired": "Please select a project first",
+    "roundNo": "Round",
+    "revision": "Revision",
+    "name": "Review Name",
+    "wbsCode": "WBS Code",
+    "reviewDate": "Review Date",
+    "participants": "Participants",
+    "conclusion": "Conclusion",
+    "itemCount": "Items",
+    "openItemCount": "Open Items",
+    "closedAt": "Closed At",
+    "closedByName": "Closed By",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Project no. / review name / participants / revision",
+    "noTransition": "No action available in the current status",
+    "status": {
+      "open": "In Progress",
+      "closed": "Closed"
+    },
+    "conclusionLabel": {
+      "pending": "Pending",
+      "pass": "Pass",
+      "conditional": "Conditional Pass",
+      "fail": "Fail"
+    },
+    "action": {
+      "close": "Close Review"
+    }
+  },
+  "reviewItem": {
+    "title": "Review Items",
+    "create": "New Item",
+    "edit": "Edit Item",
+    "partLocation": "Location",
+    "viewName": "View",
+    "description": "Description",
+    "ownerName": "Owner",
+    "dueDate": "Due Date",
+    "closeEvidence": "Closure Evidence",
+    "close": "Close Item",
+    "reopen": "Reopen",
+    "count": "{total} in total, {open} open",
+    "closedHint": "This review round is closed: items are evidence and can no longer be changed",
+    "evidenceHint": "Closing an item requires closure evidence — it is what proves the item was closed out",
+    "descriptionRequired": "Please enter the item description",
+    "evidenceRequired": "Please enter the closure evidence",
+    "status": {
+      "open": "Open",
+      "closed": "Closed"
+    }
+  },
+  "cost": {
+    "title": "Cost Ledger",
+    "create": "Add Cost",
+    "edit": "Edit Cost",
+    "projectId": "Project",
+    "selectProject": "Select a project",
+    "projectRequired": "Please select a project first",
+    "wbsCode": "WBS Code",
+    "costType": "Cost Type",
+    "amount": "Amount",
+    "period": "Period",
+    "sourceType": "Source",
+    "sourceNo": "Source No.",
+    "note": "Note",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Project no. / WBS code / source no. / note",
+    "amountRequired": "Amount must be greater than 0",
+    "costTypeRequired": "Please select a cost type",
+    "readonlyHint": "Only manually entered rows can be edited or deleted; quote baseline / timesheet / work order / outsourcing rows are written by the collection pipeline",
+    "summary": {
+      "title": "Project Cost Summary",
+      "baseline": "Quote Baseline",
+      "actual": "Actual",
+      "total": "Total",
+      "hint": "Select a project to see its cost summary (baseline / actual / total)"
+    }
+  },
+  "closure": {
+    "title": "Project Closure",
+    "detail": "Closure Detail",
+    "create": "New Closure",
+    "edit": "Edit Closure",
+    "projectId": "Project",
+    "selectProject": "Select a project",
+    "projectRequired": "Please select a project first",
+    "closeDate": "Closure Date",
+    "archiveList": "Archive List",
+    "finalRevision": "Final Revision",
+    "archivedAt": "Archived At",
+    "archivedByName": "Archived By",
+    "rejectReason": "Rejection Reason",
+    "costSummary": "Archived Cost Snapshot",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Project no. / final revision / remark",
+    "noTransition": "No action available in the current status",
+    "submitTip": "Submitting checks the closure gates first, then starts the approval (submission is rejected when any gate fails)",
+    "status": {
+      "docs_ready": "Docs Ready",
+      "approving": "Approving",
+      "archived": "Archived"
+    },
+    "gates": {
+      "title": "Closure Gates",
+      "passed": "Passed",
+      "blocked": "Blocked",
+      "hint": "No gate to check"
+    },
+    "action": {
+      "submit": "Submit for Approval",
+      "approve": "Approve",
+      "reject": "Reject"
+    }
+  },
+  "wbs": {
+    "code": "WBS",
+    "applyTemplate": "Apply Process Template",
+    "applyHint": "When WBS rows already exist and \"Replace\" is off, the server rejects the request (99121) — existing progress is never silently wiped",
+    "template": "Process Template",
+    "templateRequired": "Please select a process template",
+    "replace": "Replace existing WBS rows",
+    "createTasks": "Create tasks as well",
+    "autoDocs": "Generate Auto Documents",
+    "autoDocsHint": "Idempotent: re-running never creates duplicates; types without a registered builder return \"Pending\" instead of failing. Selected types override each row's own declaration",
+    "docType": "Document Type",
+    "wbsCodes": "WBS Rows",
+    "docNo": "Document No.",
+    "recordProgress": "Record Progress",
+    "progressLogs": "Progress Trail",
+    "applied": {
+      "created": "Rows Created",
+      "updated": "Rows Updated",
+      "tasksCreated": "Tasks Linked",
+      "totalDays": "Total Days",
+      "spanDays": "Span Days",
+      "compressRounds": "Compression Rounds",
+      "stretched": "Stretched to Window"
+    },
+    "resultStatus": {
+      "created": "Created",
+      "skipped": "Already Exists",
+      "pending": "Pending"
+    }
+  },
+  "progressLog": {
+    "value": "Progress",
+    "note": "Note",
+    "actualDate": "Actual Date",
+    "before": "Before",
+    "after": "After",
+    "operator": "Operator",
+    "time": "Time",
+    "empty": "No progress record yet"
   }
 }

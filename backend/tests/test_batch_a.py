@@ -119,6 +119,7 @@ def test_menu_tree_biz_group(client, admin_headers):
     assert biz and biz["menuType"] == "dir", biz
     child_names = [c["name"] for c in biz["children"]]
     # 模型中心（0.34.0）：项目报价 / 费率卡 / 工艺模板 与「项目」平级（Projects 是 leaf 菜单）
+    # 模型中心（0.35.0）：项目评审 / 成本归集 / 项目结项同样与「项目」平级
     expected = [
         "Customers",
         "Contracts",
@@ -128,6 +129,9 @@ def test_menu_tree_biz_group(client, admin_headers):
         "ProjectQuotes",
         "RateCards",
         "ProcessTemplates",
+        "ProjectReviews",
+        "CostLedger",
+        "ProjectClosures",
         "Finance",
     ]
     assert child_names == expected, child_names

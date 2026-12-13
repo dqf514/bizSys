@@ -154,6 +154,8 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                     (None, "project-edit", "", "", "", "project:edit", []),
                     (None, "project-delete", "", "", "", "project:delete", []),
                     (None, "project-export", "", "", "", "project:list:export", []),
+                    # 模型中心（0.35.0）：WBS 进度录入（甘特行进度日志）
+                    (None, "project-progress-edit", "", "", "", "project:progress:edit", []),
                 ],
             ),
             # —— 模型中心（0.34.0）：项目报价 / 费率卡 / 工艺模板 ——
@@ -196,7 +198,61 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 "project/TemplateList",
                 "List",
                 "project:template:list",
-                [],
+                [
+                    # 模型中心（0.35.0）：套用模板到项目 / 触发 WBS 自动单据
+                    (None, "project-template-apply", "", "", "", "project:template:apply", []),
+                    (None, "project-template-autodoc", "", "", "", "project:template:autodoc", []),
+                ],
+            ),
+            # —— 模型中心（0.35.0）：评审 / 成本归集 / 结项 ——
+            (
+                "menu.projectReview",
+                "ProjectReviews",
+                "/project/reviews",
+                "project/ReviewList",
+                "ChatDotRound",
+                "project:review:list",
+                [
+                    (None, "project-review-create", "", "", "", "project:review:create", []),
+                    (None, "project-review-edit", "", "", "", "project:review:edit", []),
+                    (None, "project-review-delete", "", "", "", "project:review:delete", []),
+                    (None, "project-review-close", "", "", "", "project:review:close", []),
+                    (None, "project-review-transition", "", "", "", "project:review:transition", []),
+                    (None, "project-review-item-create", "", "", "", "project:reviewItem:create", []),
+                    (None, "project-review-item-edit", "", "", "", "project:reviewItem:edit", []),
+                    (None, "project-review-item-delete", "", "", "", "project:reviewItem:delete", []),
+                    (None, "project-review-item-close", "", "", "", "project:reviewItem:close", []),
+                ],
+            ),
+            (
+                "menu.costLedger",
+                "CostLedger",
+                "/project/costs",
+                "project/CostLedgerList",
+                "Coin",
+                "project:cost:list",
+                [
+                    (None, "project-cost-create", "", "", "", "project:cost:create", []),
+                    (None, "project-cost-edit", "", "", "", "project:cost:edit", []),
+                    (None, "project-cost-delete", "", "", "", "project:cost:delete", []),
+                    (None, "project-cost-export", "", "", "", "project:cost:export", []),
+                ],
+            ),
+            (
+                "menu.projectClosure",
+                "ProjectClosures",
+                "/project/closures",
+                "project/ClosureList",
+                "Stamp",
+                "project:closure:list",
+                [
+                    (None, "project-closure-create", "", "", "", "project:closure:create", []),
+                    (None, "project-closure-edit", "", "", "", "project:closure:edit", []),
+                    (None, "project-closure-delete", "", "", "", "project:closure:delete", []),
+                    (None, "project-closure-submit", "", "", "", "project:closure:submit", []),
+                    (None, "project-closure-approve", "", "", "", "project:closure:approve", []),
+                    (None, "project-closure-transition", "", "", "", "project:closure:transition", []),
+                ],
             ),
             (
                 "menu.finance",
@@ -1866,6 +1922,28 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             ("警告", "Warning", "warn"),
         ],
     ),
+    # —— 模型中心（0.35.0）：评审结论 / 成本来源 ——
+    # 评审**轮次状态**（open/closed）与评审**意见状态**（open/closed）是状态机值，
+    # 标签登记在 `modelcenter/status_canon.py`；这里只放不是状态机的业务枚举。
+    "mc_review_conclusion": (
+        "评审结论",
+        [
+            ("待确认", "Pending", "pending"),
+            ("通过", "Pass", "pass"),
+            ("有条件通过", "Conditional Pass", "conditional"),
+            ("不通过", "Fail", "fail"),
+        ],
+    ),
+    "mc_cost_source": (
+        "成本来源",
+        [
+            ("报价基线", "Quote Baseline", "quote"),
+            ("工时填报", "Timesheet", "timesheet"),
+            ("工单", "Work Order", "work_order"),
+            ("外协", "Outsourcing", "outsourcing"),
+            ("人工录入", "Manual", "manual"),
+        ],
+    ),
 }
 
 NUMBER_RULES = [
@@ -2916,6 +2994,25 @@ def _seed_flows(db: Session) -> None:
                 "approver_value": "security_officer",
             },
         ),
+    )
+    # ===== 模型中心（0.35.0）：项目报价 / 项目结项 =====
+    # 两条绑定都是 `pass_through=False` —— **未配置启用的流程定义时提交审批直接报错**
+    # （报价与结项都不允许人工直通），所以这两个定义必须随种子落库，否则功能开箱即不可用。
+    _seed_flow(
+        db,
+        code="project_quote_approve",
+        name="项目报价审批",
+        biz_type="project_quote",
+        remark="默认两级顺序审批；编制人不得自批（99105）",
+        nodes=((1, "部门负责人审批", "manager1"), (2, "分管领导审批", "leader1")),
+    )
+    _seed_flow(
+        db,
+        code="mc_closure_approve",
+        name="项目结项审批",
+        biz_type="mc_project_closure",
+        remark="结项归档默认两级顺序审批；通过后项目推进到已结项",
+        nodes=((1, "部门负责人审批", "manager1"), (2, "分管领导审批", "leader1")),
     )
 
 

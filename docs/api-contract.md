@@ -2954,7 +2954,162 @@ BI / 看板 / 数据质量 / 调度扫描端点在 0.39.0 补齐。
 
 ### 7. 迁移
 
-`nu2b3c4d5e6_mc_master_data.py`（**当前 head**，`down_revision = nt2b3c4d5e6`）：4 张新表 + 15 处既有表扩列（65 列）
+`nu2b3c4d5e6_mc_master_data.py`（`down_revision = nt2b3c4d5e6`；0.35.0 起 head 移到 `nv2b3c4d5e6_mc_project_core`）：4 张新表 + 15 处既有表扩列（65 列）
 + `hr_timesheet` 唯一键 `uq_hr_timesheet_user_date_task` → `uq_hr_timesheet_user_date_task_kind`（加 `kind`，
 同一天同一任务可既报人工工时又报机时工时）。**手写而非 autogenerate**：`alembic check` 在本批次之前即为红
 （存量 NOT NULL / 列注释 / 外键 `ondelete` 漂移），本迁移只关闭本批次自己的 diff。
+
+## 0.35.0 模型中心项目核心（S2）
+
+> 第二批：项目评审 / WBS 排期与进度 / 成本归集 / 项目结项，并把**报价与结项接入审批引擎**。
+> 架构与红线见 [`docs/model-center-architecture.md`](model-center-architecture.md)。
+> **新增端点；既有端点的路径与权限码不变**，只有报价的 `submit` / `approve` / `reject` 三条边改由审批引擎驱动。
+
+### 1. 报价：三条边改 engine-bound + 新增提交端点
+
+| 端点 | 权限 | 说明 |
+| --- | --- | --- |
+| `POST /project/quotes/{qid}/submit`（**新增**） | `project:quote:submit` | `registry.submit_flow("project_quote", …)`；`pass_through=False` → 未配置启用的流程定义时**直接报错**（不允许人工直通） |
+
+- 报价状态机 `prj_quote` 的 `submit` / `approve` / `reject` 三条边 `engine_bound=True`：
+  人工调 `POST /project/quotes/{qid}/transition` 报 **`67007`**，`GET …/transitions` **不再输出它们**。
+  仍可人工走的边只剩 `revise`（`rejected → draft`，`project:quote:edit`）与 `void`（`approved → void`，`project:quote:void`）。
+- **SoD「编制人不得自批」的位置从边守卫挪到审批钩子** `project/flow_handlers.py::on_quote_approved`
+  （`registry.apply_result` **裸调用钩子** → 钩子抛 `99105` 即整笔审批回滚，fail-closed）。
+  判定发生在**审批时**、不是提交时。
+- 报价**导出**改为按 `request.query_params` 过滤（与列表同一套检索协议），此前放请求体的筛选条件被静默忽略。
+
+### 2. 项目评审 `/project/reviews`（新表 `prj_review` + `prj_review_item`）
+
+| 端点 | 权限 |
+| --- | --- |
+| `GET /project/reviews` | `project:review:list` |
+| `GET /project/reviews/counts`（**声明在 `/{rid}` 之前**） | `project:review:list` |
+| `GET /project/reviews/{rid}` → 轮次 + `items:[ReviewItem]` | `project:review:list` |
+| `POST /project/reviews`（201） | `project:review:create` |
+| `PUT /project/reviews/{rid}` | `project:review:edit` |
+| `DELETE /project/reviews/{rid}`（**仅未关闭**；级联带意见进回收站） | `project:review:delete` |
+| `GET /project/reviews/{rid}/transitions` · `POST /project/reviews/{rid}/transition` | 任一边权限或 `project:review:transition` |
+| `POST /project/reviews/{rid}/items`（201） | `project:reviewItem:create` |
+| `PUT /project/review-items/{iid}` | `project:reviewItem:edit` |
+| `DELETE /project/review-items/{iid}` | `project:reviewItem:delete` |
+| `POST /project/review-items/{iid}/close`（**必须填 `closeEvidence`**） | `project:reviewItem:close` |
+| `POST /project/review-items/{iid}/reopen` | `project:reviewItem:close` |
+
+- 列表检索：`q` → `project_no / title / participants / revision`；`filters[status|conclusion|project_id|wbs_code]`；
+  `range[review_date|create_time]`；`sort` 白名单 `id / round_no / review_date / status / create_time / update_time`。
+- 入参 `ReviewIn`：`projectId` `roundNo`（≥1）`revision` `title` `wbsCode` `reviewDate` `participants` `conclusion`（默认 `pending`）`remark` `version`。
+  **`status` 不接受入参** —— 轮次建出来就是 `open`，关闭只能走 `close` 边。
+  同一项目同轮次唯一（重复 → `99113`）。
+- 出参：`id` `projectId` `projectNo` `roundNo` `revision` `title` `wbsCode` `reviewDate` `participants` `conclusion`
+  `status` `statusText` `remark` `closedAt` `closedBy` `closedByName` `itemCount` `openItemCount` `version`
+  `createTime` `updateTime`（详情另带 `items`）。
+- 状态机 `prj_review`：`open → closed`，只有 `close` 一条边（`project:review:close`），**带守卫「无未关闭意见」**
+  （不满足 → `99113`）；关闭时写 `closed_at / closed_by / closed_by_name`。
+- 评审意见 `open / closed`（**不走状态机**，独立端点）：`close` 必须给 `closeEvidence`（`ReviewItemCloseIn`，`min_length=1`）；
+  **已关闭的轮次即证据** —— 改 / 删轮次、新增意见、重新打开意见一律 `99113`。
+- 评审**不是审批单据**（不进审批引擎）：前端新建 / 编辑只有「保存」一个按钮。
+
+### 3. WBS 排期 / 自动单据 / 进度（`project/gantt.py` · `project/autodocs.py` · `project/wbs_router.py`）
+
+| 端点 | 权限 | 出参 |
+| --- | --- | --- |
+| `POST /project/projects/{pid}/apply-template` | `project:template:apply` | 甘特数据（`gantt_data`）+ `applied{created, updated, tasksCreated, totalDays, compressRounds, stretched, spanDays}` |
+| `POST /project/projects/{pid}/autodocs` | `project:template:autodoc` | `{items:[{docType, wbsCode, status, docNo}], total}` |
+| `POST /project/project-tasks/{tid}/progress` | `project:progress:edit` | `{log, task:{id, progress, status, actualDate}, projectProgress}` |
+| `GET /project/project-tasks/{tid}/progress-logs` | `project:list` | `{items:[ProgressLog], total}`（倒序） |
+
+- `ApplyTemplateIn`：`templateCode` `replace`（默认 `false`）`createTasks`（默认 `true`）。
+  **已有 WBS 且未传 `replace` → `99121`**（不悄悄抹掉现场进度）；`replace=True` 只重排日期与模板属性，
+  **不动已有行的进度 / 状态 / 负责人 / 关联任务**。
+- 排期算法：固定工期优先 → 柔性按权重分摊 → **最多压缩 3 轮** → 前推 `ES = max(前置 EF) + 1` →
+  跨度短于窗口时拉伸一次。
+- `AutoDocsIn`：`wbsCodes` `docTypes`（均默认空 = 全量）。
+  **显式 `docTypes` 会覆盖每行自己的 `auto_docs` 声明**；构造器由单据所属域登记，
+  **未登记的类型返回 `status='pending'` 而不报错**（批次落地顺序不该让端点 500）；**幂等靠构造器 `exists`**。
+  `status ∈ created | skipped | pending`。
+- `ProgressIn`：`progress`（0–100）`note` `actualDate`；写 `prj_task_progress_log`（`progressBefore/After`）+ 更新甘特行 + 回算项目进度。
+
+### 4. 成本归集台账 `/project/costs`（新表 `prj_cost_ledger`）
+
+| 端点 | 权限 |
+| --- | --- |
+| `GET /project/costs` | `project:cost:list` |
+| `GET /project/costs/summary?projectId=`（**声明在 `/{cid}` 之前**） | `project:cost:list` |
+| `GET /project/costs/{cid}` | `project:cost:list` |
+| `POST /project/costs`（201） | `project:cost:create` |
+| `PUT /project/costs/{cid}` | `project:cost:edit` |
+| `DELETE /project/costs/{cid}` | `project:cost:delete` |
+| `POST /project/costs/export` | `project:cost:export` |
+
+- 列表检索：`q` → `project_no / wbs_code / source_no / note`；`filters[project_id|cost_type|source_type|period|wbs_code]`；
+  `range[create_time|period]`；`sort` 白名单 `id / amount / period / cost_type / source_type / create_time / update_time`。
+  **成本表没有 `status` 列** —— 前端不下发 `status`。
+- 入参 `CostIn`：`projectId` `wbsCode` `costType` `amount`（>0）`period`（`YYYY-MM`）`sourceNo` `note` `version`。
+  新建行的 `source_type` 固定为 `manual`。
+- **只有 `source_type='manual'` 的行可人工改删**（否则 `99117`）；出参 `editable` 直接告诉前端能不能给按钮。
+- 汇总 `{byType, bySource, baseline, actual, total}` + `projectId / projectNo`：
+  `baseline` = `source_type='quote'`（报价基线），`actual` = 其余来源。
+- 成本**永不与 `fin_settlement` 合并**（成本是内部口径，结算单是对客户口径）。
+
+### 5. 项目结项 `/project/closures`（新表 `prj_closure`）
+
+| 端点 | 权限 |
+| --- | --- |
+| `GET /project/closures` | `project:closure:list` |
+| `GET /project/closures/counts`（**声明在 `/{cid}` 之前**） | `project:closure:list` |
+| `GET /project/closures/gates?projectId=`（**声明在 `/{cid}` 之前**） | `project:closure:list` |
+| `GET /project/closures/{cid}` → 单据 + `gates` | `project:closure:list` |
+| `POST /project/closures`（201） | `project:closure:create` |
+| `PUT /project/closures/{cid}` | `project:closure:edit` |
+| `DELETE /project/closures/{cid}` | `project:closure:delete` |
+| `POST /project/closures/{cid}/submit` | `project:closure:submit` |
+| `GET /project/closures/{cid}/transitions` · `POST /project/closures/{cid}/transition` | 任一边权限或 `project:closure:transition` |
+
+- 入参 `ClosureIn`：`projectId` `closeDate` `archiveList` `finalRevision` `remark` `version`。
+  **`status` 不接受入参**（建出来就是 `docs_ready`）；唯一键 `(project_id, deleted)` = 一个项目同时只有一张生效结项单。
+- 出参：`id` `projectId` `projectNo` `closeDate` `archiveList` `costSummary`（JSON 文本快照）`finalRevision`
+  `status` `statusText` `flowInstanceId` `rejectReason` `remark` `archivedAt` `archivedBy` `archivedByName`
+  `version` `createTime` `updateTime`。
+- **结项门禁注册表** `project/gates.py`：`register_gate(code, fn)` / `evaluate_gates` / `blocked_gates`（**只读**）。
+  门禁由**数据所属批次注册**，本批内置 `wbs_done`（**无 WBS 行 = 未通过**，`3 / 12 行未完成` 这类 `detail` 直接给前端）
+  与 `review_closed`；**未注册的门禁不出现在出参里**（没有数据 ≠ 已通过）。
+  出参 `[{code, label, passed, detail}]`，汇总 `{projectId, projectNo, items, passed, blocked}`。
+- `submit` **先过门禁（`99119`，消息里列出卡在哪一道）**，再 `registry.submit_flow("mc_project_closure", …)`；
+  `pass_through=False` → 未配置启用的流程定义时直接报错。
+- 状态机 `prj_closure`：`docs_ready → approving → archived`，`approving → docs_ready`（驳回 / 撤回）。
+  **三条边全部 engine-bound** → `GET …/transitions` **恒为空**，`POST …/transition` **必然 `67007`**
+  （保留它是为了让「绕过审批」有明确报错，而不是找不到端点）。
+- 审批通过后落 `close_date / archived_at / archived_by / costSummary` **快照**并把项目推进到 `closed`；
+  只有 `docs_ready` 可改删（`99120`）。
+
+### 6. 新增流程绑定（`approval/registry.py::BINDINGS` 19 → 21）
+
+| biz_type | definition_code | 要点 |
+| --- | --- | --- |
+| `project_quote` | `project_quote_approve` | `submit_from=("draft","rejected")` · `withdrawn_status="draft"` · **`pass_through=False`** · `submit_perm=project:quote:submit` · `doc_no_field="version_no"` · `on_approved=app.modules.project.flow_handlers:on_quote_approved` |
+| `mc_project_closure` | `mc_closure_approve` | `submit_from=("docs_ready",)` · `approved_status="archived"` · `rejected_status = withdrawn_status = "docs_ready"` · **`pass_through=False`** · `submit_perm=project:closure:submit` · `on_approved=…:on_closure_approved` |
+
+两个流程定义随种子落库（各 2 级顺序审批），否则功能开箱即不可用。
+
+### 7. 新错误码（双侧已登记）
+
+| 码 | 常量 | 含义 |
+| --- | --- | --- |
+| `99112` | `PROJECT_REVIEW_NOT_FOUND` | 评审轮次不存在 |
+| `99113` | `PROJECT_REVIEW_INVALID_STATE` | 当前评审状态不允许该操作（含「意见未关闭不得关闭轮次」） |
+| `99114` | `PROJECT_REVIEW_ITEM_NOT_FOUND` | 评审意见不存在 |
+| `99115` | `PROJECT_PROGRESS_INVALID` | 进度取值不合法 |
+| `99116` | `PROJECT_COST_NOT_FOUND` | 成本记录不存在 |
+| `99117` | `PROJECT_COST_INVALID` | 成本数据不合法（含「非人工行不可改删」） |
+| `99118` | `PROJECT_CLOSURE_NOT_FOUND` | 结项单不存在 |
+| `99119` | `PROJECT_CLOSURE_GATE_BLOCKED` | 结项门禁未通过 |
+| `99120` | `PROJECT_CLOSURE_INVALID_STATE` | 当前结项状态不允许该操作 |
+| `99121` | `PROJECT_TEMPLATE_APPLY_INVALID` | 套用工艺模板的数据不合法（含「已有 WBS 且未传 replace」） |
+
+### 8. 迁移
+
+`nv2b3c4d5e6_mc_project_core.py`（**当前 head**，`down_revision = nu2b3c4d5e6_mc_master_data`，手写）：
+`prj_review` · `prj_review_item` · `prj_task_progress_log` · `prj_cost_ledger` · `prj_closure`。
+5 张表全部登记进 `maintenance/service.py::_PURGE_TABLES`（子表在前）与 `recycle.py::DELETED_AS_ID_TABLES`
+（`prj_review` `(project_id, round_no, deleted)`、`prj_closure` `(project_id, deleted)`）。

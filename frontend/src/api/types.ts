@@ -391,6 +391,26 @@ export const ERR = {
   PROJECT_TEMPLATE_NOT_FOUND: 99110,
   // 工艺模板数据不合法
   PROJECT_TEMPLATE_INVALID: 99111,
+  // 评审轮次不存在
+  PROJECT_REVIEW_NOT_FOUND: 99112,
+  // 当前评审状态不允许该操作
+  PROJECT_REVIEW_INVALID_STATE: 99113,
+  // 评审意见不存在
+  PROJECT_REVIEW_ITEM_NOT_FOUND: 99114,
+  // 进度取值不合法
+  PROJECT_PROGRESS_INVALID: 99115,
+  // 成本记录不存在
+  PROJECT_COST_NOT_FOUND: 99116,
+  // 成本数据不合法
+  PROJECT_COST_INVALID: 99117,
+  // 结项单不存在
+  PROJECT_CLOSURE_NOT_FOUND: 99118,
+  // 结项门禁未通过
+  PROJECT_CLOSURE_GATE_BLOCKED: 99119,
+  // 当前结项状态不允许该操作
+  PROJECT_CLOSURE_INVALID_STATE: 99120,
+  // 套用工艺模板的数据不合法
+  PROJECT_TEMPLATE_APPLY_INVALID: 99121,
 
   /* ---------- 67xxx 模型中心统一状态机 ---------- */
   // 当前状态不允许该流转
@@ -3978,8 +3998,19 @@ export interface ProjectTask {
   weight: number
   status: 'pending' | 'doing' | 'done' | 'delayed'
   dependsOn: string
-  source: 'auto' | 'manual'
+  /** `template` = 套用工艺模板生成的 WBS 行（模型中心 0.35.0） */
+  source: 'auto' | 'manual' | 'template'
   remark: string
+  /** —— 模型中心（0.35.0）：WBS 语义（模板行才有值，手工行为空）—— */
+  wbsCode: string
+  /** 工序阶段（字典 `mc_phase`）：design / process / review / ship */
+  phase: string
+  isCritical: boolean
+  gate: boolean
+  /** 该行完成后要自动生成的业务单据类型（工单 / 检验 / 发运） */
+  autoDocs: string[]
+  templateCode: string
+  actualDate: string
 }
 
 /** 项目甘特数据（GET /project/projects/{id}/gantt） */
@@ -4092,6 +4123,188 @@ export interface ProcessTemplate {
   updateTime: string
   /** 仅 `GET /project/templates/{code}` 返回 */
   items?: ProcessTemplateItem[]
+}
+
+/* ---------------- 模型中心（0.35.0）：评审 / 成本归集 / 结项 / WBS 进度 ---------------- */
+
+/** 评审轮次状态（`prj_review` 状态机，英文码） */
+export type ReviewStatus = 'open' | 'closed'
+
+/** 评审结论（字典 `mc_review_conclusion`） */
+export type ReviewConclusion = 'pending' | 'pass' | 'conditional' | 'fail'
+
+/** 项目评审轮次：prj_review */
+export interface ProjectReview {
+  id: number
+  projectId: number
+  projectNo: string
+  roundNo: number
+  revision: string
+  title: string
+  wbsCode: string
+  reviewDate: string
+  participants: string
+  conclusion: ReviewConclusion
+  status: ReviewStatus
+  statusText: string
+  remark: string
+  closedAt: string
+  closedBy: number | null
+  closedByName: string
+  itemCount: number
+  openItemCount: number
+  version: number
+  createTime: string
+  updateTime: string
+  /** 仅 `GET /project/reviews/{id}` 返回 */
+  items?: ProjectReviewItem[]
+}
+
+/** 评审意见：prj_review_item（关闭必须填关闭证据 —— 这是评审闭环的判定依据） */
+export interface ProjectReviewItem {
+  id: number
+  reviewId: number
+  projectId: number
+  partLocation: string
+  viewName: string
+  description: string
+  ownerId: number | null
+  ownerName: string
+  dueDate: string
+  status: 'open' | 'closed'
+  closeEvidence: string
+  closedAt: string
+  closedBy: number | null
+  closedByName: string
+  createTime: string
+}
+
+/** 成本类型（字典 `mc_cost_type`） */
+export type CostType = 'labor' | 'machine' | 'material' | 'outsourced' | 'other'
+
+/** 成本来源（字典 `mc_cost_source`）：只有 `manual` 行允许人工改删 */
+export type CostSourceType = 'quote' | 'timesheet' | 'work_order' | 'outsourcing' | 'manual'
+
+/** 项目成本归集台账：prj_cost_ledger（**永不与 `fin_settlement` 合并**） */
+export interface ProjectCostLedger {
+  id: number
+  projectId: number
+  projectNo: string
+  wbsCode: string
+  costType: CostType
+  costTypeText: string
+  amount: number
+  period: string
+  sourceType: CostSourceType
+  sourceTypeText: string
+  sourceNo: string
+  note: string
+  /** 仅人工录入行可改删；归集链路写入的行服务端一律拒绝（99117） */
+  editable: boolean
+  version: number
+  createTime: string
+  updateTime: string
+}
+
+/** 项目成本汇总（`GET /project/costs/summary?projectId=`） */
+export interface ProjectCostSummary {
+  projectId: number
+  projectNo: string
+  byType: Record<string, number>
+  bySource: Record<string, number>
+  /** 报价基线（`source_type='quote'`） */
+  baseline: number
+  /** 其余来源合计（实际发生） */
+  actual: number
+  total: number
+}
+
+/** 结项单状态（`prj_closure` 状态机；三条边全部由审批引擎驱动） */
+export type ClosureStatus = 'docs_ready' | 'approving' | 'archived'
+
+/** 一道结项门禁的现状（`project/gates.py`；未注册的门禁不出现在出参里） */
+export interface ClosureGate {
+  code: string
+  label: string
+  passed: boolean
+  detail: string
+}
+
+/** 结项门禁汇总（`GET /project/closures/gates?projectId=`） */
+export interface ClosureGateStatus {
+  projectId: number
+  projectNo: string
+  items: ClosureGate[]
+  passed: boolean
+  /** 未通过的门禁 code 列表 */
+  blocked: string[]
+}
+
+/** 项目结项单：prj_closure（一个项目同时只有一张生效单） */
+export interface ProjectClosure {
+  id: number
+  projectId: number
+  projectNo: string
+  closeDate: string
+  archiveList: string
+  /** 归档时的成本汇总快照（JSON 文本；台账后续再变也不影响已归档单据） */
+  costSummary: string
+  finalRevision: string
+  status: ClosureStatus
+  statusText: string
+  flowInstanceId: number | null
+  rejectReason: string
+  remark: string
+  archivedAt: string
+  archivedBy: number | null
+  archivedByName: string
+  version: number
+  createTime: string
+  updateTime: string
+  /** 仅 `GET /project/closures/{id}` 与 `POST …/submit` 返回 */
+  gates?: ClosureGate[]
+}
+
+/** WBS 进度日志：prj_task_progress_log（轨迹；进度真相仍是 `prj_project_task.progress`） */
+export interface ProjectProgressLog {
+  id: number
+  projectTaskId: number
+  projectId: number
+  wbsCode: string
+  progressBefore: number
+  progressAfter: number
+  actualDate: string
+  note: string
+  operatorId: number | null
+  operatorName: string
+  createTime: string
+}
+
+/** 套用工艺模板的落库统计（`POST /project/projects/{id}/apply-template` 的 `applied`） */
+export interface ApplyTemplateStats {
+  created: number
+  updated: number
+  tasksCreated: number
+  totalDays: number
+  compressRounds: number
+  stretched: boolean
+  spanDays: number
+}
+
+/** 自动单据构造结果（`POST /project/projects/{id}/autodocs`；幂等，重复触发不重复建单） */
+export interface AutoDocResult {
+  docType: string
+  wbsCode: string
+  /** created / skipped / pending（未登记构造器的类型返回 pending，不报错） */
+  status: string
+  docNo: string
+}
+
+/** 录一次 WBS 进度的返回（`POST /project/project-tasks/{id}/progress`） */
+export interface ProgressRecordResult {
+  log: ProjectProgressLog
+  task: { id: number; progress: number; status: string; actualDate: string }
+  projectProgress: number
 }
 
 /* ---------------- B9 合规基线：人员授权台账 + 审计证据链 ---------------- */

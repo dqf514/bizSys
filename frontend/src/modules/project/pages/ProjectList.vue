@@ -5,7 +5,7 @@
  * 项目全生命周期：立项（可直接新建或基于已审批合同）→ 策划 → 执行 → 验收 → 结项；
  * 甘特行由「任务输入 + 已发布排期」自动生成，也可手工维护里程碑。
  */
-import { defineAsyncComponent, onMounted, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -21,6 +21,8 @@ import { useListPage } from '@/composables/useListPage'
 import { useRowBusy } from '@/composables/useRowBusy'
 import { useFlowCapability } from '@/composables/useFlowCapability'
 import {
+  applyTemplate,
+  buildAutodocs,
   createProject,
   createProjectFromContract,
   createProjectTask,
@@ -30,12 +32,22 @@ import {
   generateProjectTasks,
   getProject,
   listProjects,
+  listTemplates,
+  progressLogs,
   projectCounts,
+  recordProgress,
   submitProject,
   updateProject,
   updateProjectTask,
 } from '@/api/project'
-import type { Project, ProjectTask } from '@/api/types'
+import type {
+  ApplyTemplateStats,
+  AutoDocResult,
+  ProcessTemplate,
+  Project,
+  ProjectProgressLog,
+  ProjectTask,
+} from '@/api/types'
 
 // echarts 体积较大，甘特组件按需异步加载
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- template 中作为组件使用
@@ -84,6 +96,12 @@ async function loadCounts() {
 }
 
 onMounted(() => void loadCounts())
+
+/** 「重置」要连搜索框一起清 —— `useListPage.reset()` 只清它自己的 query，关键词在本页的 searchModel 里 */
+function onReset() {
+  searchModel.value = { q: '' }
+  list.reset()
+}
 
 const columns: ListColumn[] = [
   { prop: 'projectNo', labelKey: 'project.projectNo', width: 150, sortable: 'project_no' },
@@ -426,6 +444,159 @@ const GROUP_OPTIONS = [
   { value: 'test', labelKey: 'project.group.test' },
   { value: 'outsource', labelKey: 'project.group.outsource' },
 ]
+
+/* ---------------- WBS：套用工艺模板 / 自动单据 / 进度（模型中心 0.35.0）---------------- */
+
+const templates = ref<ProcessTemplate[]>([])
+const applyDialog = reactive({ visible: false, loading: false })
+const applyForm = reactive({ templateCode: '', replace: false, createTasks: true })
+const applied = ref<ApplyTemplateStats | null>(null)
+
+async function openApply() {
+  applyForm.replace = false
+  applyForm.createTasks = true
+  applied.value = null
+  applyDialog.visible = true
+  if (!templates.value.length) {
+    try {
+      templates.value = (await listTemplates()).items ?? []
+    } catch {
+      templates.value = []
+    }
+  }
+  applyForm.templateCode = templates.value[0]?.code ?? ''
+}
+
+async function runApply() {
+  const p = detail.project
+  if (!p) return
+  if (!applyForm.templateCode) {
+    ElMessage.warning(t('project.wbs.templateRequired'))
+    return
+  }
+  applyDialog.loading = true
+  try {
+    const data = await applyTemplate(p.id, {
+      templateCode: applyForm.templateCode,
+      replace: applyForm.replace,
+      createTasks: applyForm.createTasks,
+    })
+    ganttItems.value = data.items ?? []
+    applied.value = data.applied ?? null
+    ElMessage.success(t('common.message.operationSuccess'))
+  } catch {
+    /* http notifies */
+  } finally {
+    applyDialog.loading = false
+  }
+}
+
+/** 自动单据类型（与工艺模板行的 `autoDocs` 声明同一套编码） */
+const DOC_TYPES = ['work_order', 'inspection', 'shipment']
+const autoDialog = reactive({ visible: false, loading: false })
+const autoForm = reactive({ docTypes: [] as string[], wbsCodes: [] as string[] })
+const autoResults = ref<AutoDocResult[]>([])
+
+const wbsOptions = computed(() =>
+  ganttItems.value
+    .filter((item) => !!item.wbsCode)
+    .map((item) => ({ value: item.wbsCode, label: `${item.wbsCode} · ${item.taskName}` })),
+)
+
+function openAuto() {
+  autoForm.docTypes = []
+  autoForm.wbsCodes = []
+  autoResults.value = []
+  autoDialog.visible = true
+}
+
+async function runAuto() {
+  const p = detail.project
+  if (!p) return
+  autoDialog.loading = true
+  try {
+    const data = await buildAutodocs(p.id, {
+      // 显式 `docTypes` 会**覆盖**每行自己的声明，所以留空 = 按行声明触发
+      docTypes: autoForm.docTypes.length ? autoForm.docTypes : undefined,
+      wbsCodes: autoForm.wbsCodes.length ? autoForm.wbsCodes : undefined,
+    })
+    autoResults.value = data.items ?? []
+    ElMessage.success(t('common.message.operationSuccess'))
+  } catch {
+    /* http notifies */
+  } finally {
+    autoDialog.loading = false
+  }
+}
+
+function docTypeLabel(type: string): string {
+  const key = `project.template.autoDoc.${type}`
+  const label = t(key)
+  return label === key ? type : label
+}
+
+const progressDialog = reactive({ visible: false, loading: false, id: 0, name: '' })
+const progressForm = reactive({ progress: 0, note: '', actualDate: '' })
+
+function openProgress(item: ProjectTask) {
+  progressDialog.id = item.id
+  progressDialog.name = item.wbsCode ? `${item.wbsCode} · ${item.taskName}` : item.taskName
+  progressForm.progress = item.progress ?? 0
+  progressForm.note = ''
+  progressForm.actualDate = item.actualDate || ''
+  progressDialog.visible = true
+}
+
+async function saveProgress() {
+  progressDialog.loading = true
+  try {
+    await recordProgress(progressDialog.id, {
+      progress: progressForm.progress,
+      note: progressForm.note || undefined,
+      actualDate: progressForm.actualDate || undefined,
+    })
+    ElMessage.success(t('common.message.saveSuccess'))
+    progressDialog.visible = false
+    if (detail.project) await openDetail(detail.project)
+  } catch {
+    /* http notifies */
+  } finally {
+    progressDialog.loading = false
+  }
+}
+
+const logsDialog = reactive({ visible: false, loading: false, name: '' })
+const logs = ref<ProjectProgressLog[]>([])
+
+async function openLogs(item: ProjectTask) {
+  logsDialog.name = item.wbsCode ? `${item.wbsCode} · ${item.taskName}` : item.taskName
+  logsDialog.visible = true
+  logsDialog.loading = true
+  logs.value = []
+  try {
+    logs.value = (await progressLogs(item.id)).items ?? []
+  } catch {
+    logs.value = []
+  } finally {
+    logsDialog.loading = false
+  }
+}
+
+function rowActions(): ActionItem[] {
+  return [
+    { key: 'progress', tip: 'project.wbs.recordProgress', perm: 'project:progress:edit' },
+    { key: 'logs', tip: 'project.wbs.progressLogs', perm: 'project:list' },
+    { key: 'edit', tip: 'common.action.edit', perm: 'project:edit' },
+    { key: 'delete', tip: 'common.action.delete', perm: 'project:edit', danger: true },
+  ]
+}
+
+function onRowAction(key: string, row: ProjectTask) {
+  if (key === 'progress') openProgress(row)
+  else if (key === 'logs') void openLogs(row)
+  else if (key === 'edit') openRow(row)
+  else if (key === 'delete') void removeRow(row)
+}
 </script>
 
 <template>
@@ -441,7 +612,7 @@ const GROUP_OPTIONS = [
     </template>
 
     <template #searchBar>
-      <SearchBar v-model="searchModel" :fields="searchFields" @search="list.search" @reset="list.reset" />
+      <SearchBar v-model="searchModel" :fields="searchFields" @search="list.search" @reset="onReset" />
     </template>
 
     <template #statusTabs>
@@ -504,9 +675,20 @@ const GROUP_OPTIONS = [
         <BackButton @click="detail.visible = false" />
         <div class="detail-head-actions">
           <el-button
-            v-permission="'project:edit'"
+            v-permission="'project:template:apply'"
             size="small"
             type="primary"
+            plain
+            @click="openApply"
+          >
+            {{ t('project.wbs.applyTemplate') }}
+          </el-button>
+          <el-button v-permission="'project:template:autodoc'" size="small" @click="openAuto">
+            {{ t('project.wbs.autoDocs') }}
+          </el-button>
+          <el-button
+            v-permission="'project:edit'"
+            size="small"
             plain
             @click="openGenerate"
           >
@@ -563,6 +745,7 @@ const GROUP_OPTIONS = [
             <span class="bs-tab-count">({{ ganttItems.length }})</span>
           </template>
           <el-table :data="ganttItems" border stripe size="small">
+            <el-table-column :label="t('project.wbs.code')" prop="wbsCode" width="90" />
             <el-table-column :label="t('project.name')" prop="taskName" min-width="150" />
             <el-table-column :label="t('project.groupCode')" prop="groupText" width="90" />
             <el-table-column :label="t('project.ownerName')" prop="ownerName" width="110" />
@@ -578,20 +761,9 @@ const GROUP_OPTIONS = [
               </template>
             </el-table-column>
             <el-table-column :label="t('project.source')" prop="source" width="90" />
-            <el-table-column :label="t('common.action.operate')" width="110" fixed="right">
+            <el-table-column :label="t('common.action.operate')" width="150" fixed="right">
               <template #default="{ row }">
-                <ActionBar
-                  :actions="[
-                    { key: 'edit', tip: 'common.action.edit', perm: 'project:edit' },
-                    { key: 'delete', tip: 'common.action.delete', perm: 'project:edit', danger: true },
-                  ]"
-                  @select="
-                    (k) => {
-                      if (k === 'edit') openRow(row)
-                      else void removeRow(row)
-                    }
-                  "
-                />
+                <ActionBar :actions="rowActions()" @select="(k) => onRowAction(k, row)" />
               </template>
             </el-table-column>
           </el-table>
@@ -809,6 +981,166 @@ const GROUP_OPTIONS = [
       </el-button>
     </template>
   </el-dialog>
+
+  <!-- 套用工艺模板（WBS 排期） -->
+  <el-dialog
+    v-model="applyDialog.visible"
+    :title="t('project.wbs.applyTemplate')"
+    width="var(--bs-layout-dialog-md)"
+    append-to-body
+  >
+    <el-alert :title="t('project.wbs.applyHint')" type="info" :closable="false" class="form-hint" />
+    <el-form :model="applyForm" label-width="140px">
+      <el-form-item :label="t('project.wbs.template')">
+        <el-select v-model="applyForm.templateCode" style="width: 100%">
+          <el-option
+            v-for="tpl in templates"
+            :key="tpl.code"
+            :label="`${tpl.code} · ${tpl.name}`"
+            :value="tpl.code"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t('project.wbs.replace')">
+        <el-switch v-model="applyForm.replace" />
+      </el-form-item>
+      <el-form-item :label="t('project.wbs.createTasks')">
+        <el-switch v-model="applyForm.createTasks" />
+      </el-form-item>
+    </el-form>
+    <el-descriptions v-if="applied" :column="3" border size="small" class="wbs-applied">
+      <el-descriptions-item :label="t('project.wbs.applied.created')">{{ applied.created }}</el-descriptions-item>
+      <el-descriptions-item :label="t('project.wbs.applied.updated')">{{ applied.updated }}</el-descriptions-item>
+      <el-descriptions-item :label="t('project.wbs.applied.tasksCreated')">
+        {{ applied.tasksCreated }}
+      </el-descriptions-item>
+      <el-descriptions-item :label="t('project.wbs.applied.totalDays')">{{ applied.totalDays }}</el-descriptions-item>
+      <el-descriptions-item :label="t('project.wbs.applied.spanDays')">{{ applied.spanDays }}</el-descriptions-item>
+      <el-descriptions-item :label="t('project.wbs.applied.compressRounds')">
+        {{ applied.compressRounds }}
+      </el-descriptions-item>
+      <el-descriptions-item :label="t('project.wbs.applied.stretched')" :span="3">
+        <el-tag size="small" effect="light" round :type="applied.stretched ? 'warning' : 'info'">
+          {{ applied.stretched ? t('common.action.yes') : t('common.action.no') }}
+        </el-tag>
+      </el-descriptions-item>
+    </el-descriptions>
+    <template #footer>
+      <el-button @click="applyDialog.visible = false">{{ t('common.action.close') }}</el-button>
+      <el-button type="primary" :loading="applyDialog.loading" @click="runApply">
+        {{ t('project.wbs.applyTemplate') }}
+      </el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 生成自动单据（幂等：重复触发不重复建单） -->
+  <el-dialog
+    v-model="autoDialog.visible"
+    :title="t('project.wbs.autoDocs')"
+    width="var(--bs-layout-dialog-md)"
+    append-to-body
+  >
+    <el-alert :title="t('project.wbs.autoDocsHint')" type="info" :closable="false" class="form-hint" />
+    <el-form :model="autoForm" label-width="140px">
+      <el-form-item :label="t('project.wbs.docType')">
+        <el-select v-model="autoForm.docTypes" multiple clearable style="width: 100%">
+          <el-option
+            v-for="type in DOC_TYPES"
+            :key="type"
+            :label="docTypeLabel(type)"
+            :value="type"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t('project.wbs.wbsCodes')">
+        <el-select v-model="autoForm.wbsCodes" multiple clearable style="width: 100%">
+          <el-option
+            v-for="opt in wbsOptions"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+          />
+        </el-select>
+      </el-form-item>
+    </el-form>
+    <el-table v-if="autoResults.length" :data="autoResults" border size="small">
+      <el-table-column :label="t('project.wbs.docType')" min-width="110">
+        <template #default="{ row }">{{ docTypeLabel(row.docType) }}</template>
+      </el-table-column>
+      <el-table-column :label="t('project.wbs.code')" prop="wbsCode" width="90" />
+      <el-table-column :label="t('common.form.status')" width="100">
+        <template #default="{ row }">
+          <el-tag
+            size="small"
+            effect="light"
+            round
+            :type="row.status === 'created' ? 'success' : row.status === 'pending' ? 'warning' : 'info'"
+          >
+            {{ t(`project.wbs.resultStatus.${row.status}`) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('project.wbs.docNo')" prop="docNo" min-width="140" />
+    </el-table>
+    <template #footer>
+      <el-button @click="autoDialog.visible = false">{{ t('common.action.close') }}</el-button>
+      <el-button type="primary" :loading="autoDialog.loading" @click="runAuto">
+        {{ t('project.wbs.autoDocs') }}
+      </el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 录 WBS 进度（写进度日志 + 回算项目加权进度） -->
+  <el-dialog
+    v-model="progressDialog.visible"
+    :title="`${t('project.wbs.recordProgress')} · ${progressDialog.name}`"
+    width="var(--bs-layout-dialog-sm)"
+    append-to-body
+  >
+    <el-form :model="progressForm" label-width="110px">
+      <el-form-item :label="t('project.progressLog.value')">
+        <el-input-number v-model="progressForm.progress" :min="0" :max="100" style="width: 100%" />
+      </el-form-item>
+      <el-form-item :label="t('project.progressLog.actualDate')">
+        <el-date-picker
+          v-model="progressForm.actualDate"
+          type="date"
+          value-format="YYYY-MM-DD"
+          style="width: 100%"
+        />
+      </el-form-item>
+      <el-form-item :label="t('project.progressLog.note')">
+        <el-input v-model="progressForm.note" type="textarea" :rows="2" maxlength="500" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="progressDialog.visible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button type="primary" :loading="progressDialog.loading" @click="saveProgress">
+        {{ t('common.action.save') }}
+      </el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 进度轨迹 -->
+  <el-dialog
+    v-model="logsDialog.visible"
+    :title="`${t('project.wbs.progressLogs')} · ${logsDialog.name}`"
+    width="var(--bs-layout-dialog-md)"
+    append-to-body
+  >
+    <el-table v-loading="logsDialog.loading" :data="logs" border size="small">
+      <el-table-column :label="t('project.progressLog.before')" prop="progressBefore" width="80" />
+      <el-table-column :label="t('project.progressLog.after')" prop="progressAfter" width="80" />
+      <el-table-column :label="t('project.progressLog.actualDate')" prop="actualDate" width="110" />
+      <el-table-column :label="t('project.progressLog.note')" prop="note" min-width="160" />
+      <el-table-column :label="t('project.progressLog.operator')" prop="operatorName" width="100" />
+      <el-table-column :label="t('project.progressLog.time')" prop="createTime" width="150" />
+    </el-table>
+    <el-empty v-if="!logs.length && !logsDialog.loading" :description="t('project.progressLog.empty')" :image-size="60" />
+    <template #footer>
+      <el-button @click="logsDialog.visible = false">{{ t('common.action.close') }}</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
@@ -838,5 +1170,9 @@ const GROUP_OPTIONS = [
 
 .form-hint {
   margin-bottom: var(--bs-space-3);
+}
+
+.wbs-applied {
+  margin-top: var(--bs-space-3);
 }
 </style>

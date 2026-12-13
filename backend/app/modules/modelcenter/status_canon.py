@@ -43,6 +43,17 @@ STATE_LABELS: dict[str, dict[str, str]] = {
         "rejected": "已驳回",
         "void": "已作废",
     },
+    # 评审轮次（0.35.0）：open → closed（关闭守卫 = 无未关闭意见）
+    "prj_review": {
+        "open": "进行中",
+        "closed": "已关闭",
+    },
+    # 项目结项（0.35.0）：docs_ready → approving → archived（由审批引擎驱动）
+    "prj_closure": {
+        "docs_ready": "资料齐套",
+        "approving": "审批中",
+        "archived": "已归档",
+    },
 }
 
 

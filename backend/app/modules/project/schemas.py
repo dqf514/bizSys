@@ -90,3 +90,91 @@ class RateCardSaveIn(CamelModel):
     """批量保存费率卡（整表提交；服务端按 `(category, name)` upsert）。"""
 
     items: list[RateCardItemIn] = Field(default_factory=list)
+
+
+# ---------------- 模型中心（0.35.0）：评审 / 进度 / 成本 / 结项 / 套用模板 ----------------
+
+
+class ReviewIn(CamelModel):
+    """评审轮次入参（`prj_review`）。
+
+    `status` 不接受入参：轮次建出来就是 `open`，关闭只能走 `close` 边（带「无未关闭意见」守卫）。
+    """
+
+    project_id: int
+    round_no: int = Field(1, ge=1)
+    revision: str = Field("", max_length=32)
+    title: str = Field("", max_length=255)
+    wbs_code: str = Field("", max_length=32)
+    review_date: OptionalDate = None
+    participants: str = Field("", max_length=500)
+    conclusion: str = Field("pending", max_length=16)
+    remark: str = Field("", max_length=500)
+    version: int | None = None
+
+
+class ReviewItemIn(CamelModel):
+    """评审意见入参（`prj_review_item`）。"""
+
+    part_location: str = Field("", max_length=128)
+    view_name: str = Field("", max_length=64)
+    description: str = Field("", max_length=4000)
+    owner_id: int | None = None
+    owner_name: str = Field("", max_length=64)
+    due_date: OptionalDate = None
+
+
+class ReviewItemCloseIn(CamelModel):
+    """关闭评审意见：必须给关闭证据（这是「意见闭环」的判定依据）。"""
+
+    close_evidence: str = Field(..., min_length=1, max_length=500)
+
+
+class ProgressIn(CamelModel):
+    """WBS 进度录入（写 `prj_task_progress_log` + 更新甘特行 + 回算项目进度）。"""
+
+    progress: int = Field(..., ge=0, le=100)
+    note: str = Field("", max_length=500)
+    actual_date: OptionalDate = None
+
+
+class ApplyTemplateIn(CamelModel):
+    """套用工艺模板到项目。
+
+    `replace=True` 只重排日期与模板属性，**不动已有行的进度 / 状态 / 负责人 / 关联任务**。
+    """
+
+    template_code: str = Field(..., min_length=1, max_length=32)
+    replace: bool = False
+    create_tasks: bool = True
+
+
+class AutoDocsIn(CamelModel):
+    """触发 WBS 自动单据（工单 / 检验 / 发运；构造器由各单据所属域登记）。"""
+
+    wbs_codes: list[str] = Field(default_factory=list)
+    doc_types: list[str] = Field(default_factory=list)
+
+
+class CostIn(CamelModel):
+    """人工录入成本（`source_type` 固定为 `manual`，基线 / 工时 / 工单行不可改）。"""
+
+    project_id: int
+    wbs_code: str = Field("", max_length=32)
+    cost_type: str = Field(..., min_length=1, max_length=16)
+    amount: float = Field(..., gt=0)
+    period: str = Field("", max_length=7)
+    source_no: str = Field("", max_length=64)
+    note: str = Field("", max_length=500)
+    version: int | None = None
+
+
+class ClosureIn(CamelModel):
+    """项目结项单入参（`prj_closure`；`status` 不接受入参，建出来就是 `docs_ready`）。"""
+
+    project_id: int
+    close_date: OptionalDate = None
+    archive_list: str = Field("", max_length=8000)
+    final_revision: str = Field("", max_length=32)
+    remark: str = Field("", max_length=500)
+    version: int | None = None

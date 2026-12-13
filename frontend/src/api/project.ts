@@ -1,11 +1,21 @@
 import { request, download, toQuery } from './http'
 import type {
+  ApplyTemplateStats,
+  AutoDocResult,
+  ClosureGateStatus,
   ListQuery,
   PageResult,
   ProcessTemplate,
+  ProgressRecordResult,
   Project,
+  ProjectClosure,
+  ProjectCostLedger,
+  ProjectCostSummary,
   ProjectGantt,
+  ProjectProgressLog,
   ProjectQuote,
+  ProjectReview,
+  ProjectReviewItem,
   ProjectTask,
   RateCardItem,
   TransitionItem,
@@ -100,7 +110,8 @@ export function exportProjects(params: ListQuery) {
     {
       url: '/project/projects/export',
       method: 'post',
-      data: toQuery(params as Record<string, unknown>),
+      // 导出端点按 `request.query_params` 过滤（与列表同一套），所以筛选条件走查询串而不是请求体
+      params: toQuery(params as Record<string, unknown>),
     },
     'projects.xlsx',
   )
@@ -154,12 +165,22 @@ export function transitionQuote(id: number, action: string, values: Record<strin
   })
 }
 
+/**
+ * 提交报价审批（0.35.0：提交边交给审批引擎驱动）。
+ *
+ * 报价**不允许人工直通**（`pass_through=False`）：未配置启用的流程定义时后端直接报错。
+ * 「编制人不得自批」在审批通过钩子里判（违规 99105，整笔审批回滚）。
+ */
+export function submitQuote(id: number) {
+  return request<ProjectQuote>({ url: `/project/quotes/${id}/submit`, method: 'post' })
+}
+
 export function exportQuotes(params: ListQuery) {
   return download(
     {
       url: '/project/quotes/export',
       method: 'post',
-      data: toQuery(params as Record<string, unknown>),
+      params: toQuery(params as Record<string, unknown>),
     },
     'project-quotes.xlsx',
   )
@@ -193,4 +214,243 @@ export function listTemplates() {
 
 export function getTemplate(code: string) {
   return request<ProcessTemplate>({ url: `/project/templates/${code}`, method: 'get' })
+}
+
+/* ---------- WBS：套用模板 / 自动单据 / 进度（模型中心 0.35.0）---------- */
+
+/**
+ * 套用工艺模板：按 `project/gantt.py` 排期生成 / 重排 WBS 行。
+ *
+ * 已有 WBS 且未传 `replace` 时后端拒绝（99121）—— 不悄悄把现场进度抹掉。
+ */
+export function applyTemplate(
+  projectId: number,
+  data: { templateCode: string; replace?: boolean; createTasks?: boolean },
+) {
+  return request<ProjectGantt & { applied: ApplyTemplateStats }>({
+    url: `/project/projects/${projectId}/apply-template`,
+    method: 'post',
+    data,
+  })
+}
+
+/**
+ * 触发 WBS 行声明的自动单据（工单 / 检验 / 发运）。
+ *
+ * **幂等**：构造器自带 `exists` 判定，重复触发不会重复建单；未登记构造器的类型返回
+ * `pending` 而不报错（批次落地顺序不该让端点 500）。显式 `docTypes` 会**覆盖**每行自己的声明。
+ */
+export function buildAutodocs(
+  projectId: number,
+  data: { wbsCodes?: string[]; docTypes?: string[] } = {},
+) {
+  return request<{ items: AutoDocResult[]; total: number }>({
+    url: `/project/projects/${projectId}/autodocs`,
+    method: 'post',
+    data,
+  })
+}
+
+/** 录一次 WBS 进度（写进度日志 + 更新甘特行 + 回算项目加权进度） */
+export function recordProgress(
+  taskId: number,
+  data: { progress: number; note?: string; actualDate?: string },
+) {
+  return request<ProgressRecordResult>({
+    url: `/project/project-tasks/${taskId}/progress`,
+    method: 'post',
+    data,
+  })
+}
+
+export function progressLogs(taskId: number) {
+  return request<{ items: ProjectProgressLog[]; total: number }>({
+    url: `/project/project-tasks/${taskId}/progress-logs`,
+    method: 'get',
+  })
+}
+
+/* ---------- 项目评审 ---------- */
+
+export function listReviews(params: ListQuery) {
+  return request<PageResult<ProjectReview>>({
+    url: '/project/reviews',
+    method: 'get',
+    params: toQuery(params as Record<string, unknown>),
+  })
+}
+
+export function reviewCounts() {
+  return request<Record<string, number>>({ url: '/project/reviews/counts', method: 'get' })
+}
+
+export function getReview(id: number) {
+  return request<ProjectReview>({ url: `/project/reviews/${id}`, method: 'get' })
+}
+
+export function createReview(data: Partial<ProjectReview>) {
+  return request<ProjectReview>({ url: '/project/reviews', method: 'post', data })
+}
+
+export function updateReview(id: number, data: Partial<ProjectReview>) {
+  return request<ProjectReview>({ url: `/project/reviews/${id}`, method: 'put', data })
+}
+
+export function deleteReview(id: number) {
+  return request<void>({ url: `/project/reviews/${id}`, method: 'delete' })
+}
+
+export function reviewTransitions(id: number) {
+  return request<{ items: TransitionItem[] }>({
+    url: `/project/reviews/${id}/transitions`,
+    method: 'get',
+  })
+}
+
+export function transitionReview(id: number, action: string, values: Record<string, unknown> = {}) {
+  return request<ProjectReview>({
+    url: `/project/reviews/${id}/transition`,
+    method: 'post',
+    data: { action, values },
+  })
+}
+
+/* ---------- 评审意见 ---------- */
+
+export function createReviewItem(reviewId: number, data: Partial<ProjectReviewItem>) {
+  return request<ProjectReviewItem>({
+    url: `/project/reviews/${reviewId}/items`,
+    method: 'post',
+    data,
+  })
+}
+
+export function updateReviewItem(id: number, data: Partial<ProjectReviewItem>) {
+  return request<ProjectReviewItem>({ url: `/project/review-items/${id}`, method: 'put', data })
+}
+
+export function deleteReviewItem(id: number) {
+  return request<void>({ url: `/project/review-items/${id}`, method: 'delete' })
+}
+
+/** 关闭意见（**必须填关闭证据** —— 这是评审闭环的判定依据） */
+export function closeReviewItem(id: number, closeEvidence: string) {
+  return request<ProjectReviewItem>({
+    url: `/project/review-items/${id}/close`,
+    method: 'post',
+    data: { closeEvidence },
+  })
+}
+
+/** 重新打开意见（关闭错了 / 整改不到位；评审轮次已关闭时不允许） */
+export function reopenReviewItem(id: number) {
+  return request<ProjectReviewItem>({ url: `/project/review-items/${id}/reopen`, method: 'post' })
+}
+
+/* ---------- 成本归集台账 ---------- */
+
+export function listCosts(params: ListQuery) {
+  return request<PageResult<ProjectCostLedger>>({
+    url: '/project/costs',
+    method: 'get',
+    params: toQuery(params as Record<string, unknown>),
+  })
+}
+
+/** 项目成本汇总（`baseline` = 报价基线，`actual` = 其余来源；成本永不与结算单合并） */
+export function costSummary(projectId: number) {
+  return request<ProjectCostSummary>({
+    url: '/project/costs/summary',
+    method: 'get',
+    params: { projectId },
+  })
+}
+
+export function getCost(id: number) {
+  return request<ProjectCostLedger>({ url: `/project/costs/${id}`, method: 'get' })
+}
+
+/** 人工录入一条成本（`sourceType` 固定 `manual`） */
+export function createCost(data: Partial<ProjectCostLedger>) {
+  return request<ProjectCostLedger>({ url: '/project/costs', method: 'post', data })
+}
+
+export function updateCost(id: number, data: Partial<ProjectCostLedger>) {
+  return request<ProjectCostLedger>({ url: `/project/costs/${id}`, method: 'put', data })
+}
+
+export function deleteCost(id: number) {
+  return request<void>({ url: `/project/costs/${id}`, method: 'delete' })
+}
+
+export function exportCosts(params: ListQuery) {
+  return download(
+    {
+      url: '/project/costs/export',
+      method: 'post',
+      params: toQuery(params as Record<string, unknown>),
+    },
+    'project-costs.xlsx',
+  )
+}
+
+/* ---------- 项目结项 ---------- */
+
+export function listClosures(params: ListQuery) {
+  return request<PageResult<ProjectClosure>>({
+    url: '/project/closures',
+    method: 'get',
+    params: toQuery(params as Record<string, unknown>),
+  })
+}
+
+export function closureCounts() {
+  return request<Record<string, number>>({ url: '/project/closures/counts', method: 'get' })
+}
+
+/** 结项门禁现状（只读；未注册的门禁不出现在出参里） */
+export function closureGates(projectId: number) {
+  return request<ClosureGateStatus>({
+    url: '/project/closures/gates',
+    method: 'get',
+    params: { projectId },
+  })
+}
+
+export function getClosure(id: number) {
+  return request<ProjectClosure>({ url: `/project/closures/${id}`, method: 'get' })
+}
+
+export function createClosure(data: Partial<ProjectClosure>) {
+  return request<ProjectClosure>({ url: '/project/closures', method: 'post', data })
+}
+
+export function updateClosure(id: number, data: Partial<ProjectClosure>) {
+  return request<ProjectClosure>({ url: `/project/closures/${id}`, method: 'put', data })
+}
+
+export function deleteClosure(id: number) {
+  return request<void>({ url: `/project/closures/${id}`, method: 'delete' })
+}
+
+/** 提交结项审批：先过门禁（未通过 99119），再发起流程（`pass_through=False`，不允许人工直通） */
+export function submitClosure(id: number) {
+  return request<ProjectClosure>({ url: `/project/closures/${id}/submit`, method: 'post' })
+}
+
+/** 当前可走的边（结项三条边全部 engine-bound，这里恒为空列表 —— 保留端点只为口径一致） */
+export function closureTransitions(id: number) {
+  return request<{ items: TransitionItem[] }>({
+    url: `/project/closures/${id}/transitions`,
+    method: 'get',
+  })
+}
+
+/** 人工流转入口 —— 结项三条边都由审批引擎驱动，调用必然报 67007 */
+export function transitionClosure(id: number, action: string, values: Record<string, unknown> = {}) {
+  return request<ProjectClosure>({
+    url: `/project/closures/${id}/transition`,
+    method: 'post',
+    data: { action, values },
+  })
 }

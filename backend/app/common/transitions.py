@@ -63,6 +63,9 @@ class Edge:
         need_labels: 字段名 → 中文名，报错时拼给用户。
         guard: 前置守卫；返回非空字符串即拦截。
         guard_code: 守卫拦截时抛的错误码（默认 67003）。
+        engine_bound: 这条边**由审批引擎驱动**（`registry.submit_flow` / `apply_result`），
+            人工流转端点一律拒绝（67007），`transitions_out` 也不输出 —— 否则前端会渲染
+            一个点了必然报错的按钮。边仍要声明，是为了让状态全集与 `flow_states` 完整。
     """
 
     src: str
@@ -75,6 +78,7 @@ class Edge:
     need_labels: Mapping[str, str] = field(default_factory=dict)
     guard: Guard | None = None
     guard_code: int = R.MC_TRANSITION_GUARD_BLOCKED
+    engine_bound: bool = False
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,9 @@ def transitions_out(db: Session, obj: Any, user: Any, flow: Flow | None = None) 
 
     出参 `allowed=False` 时 `reason` 说明原因（无权限 / 缺必填 / 守卫拦截），
     前端据此置灰按钮或内联弹补齐表单。**只读**，不写库、不发事件。
+
+    **`engine_bound` 的边不输出**：它们由审批引擎驱动（提交审批 / 审批通过 / 驳回），
+    人工流转端点会直接拒绝（67007），渲染成按钮只会让用户点了报错。
     """
     fl = flow or flow_of(obj)
     if fl is None:
@@ -179,6 +186,8 @@ def transitions_out(db: Session, obj: Any, user: Any, flow: Flow | None = None) 
     cur = str(getattr(obj, fl.field, "") or "")
     out: list[dict] = []
     for e in fl.edges_from(cur):
+        if e.engine_bound:
+            continue
         missing = [f for f in e.need if not _present(_value_of(obj, f))]
         allowed = True
         reason = ""
@@ -228,7 +237,7 @@ def apply_transition(
 
     Raises:
         BizException: 67004 未登记状态机 / 67005 动作不存在 / 67001 当前状态没有这条边 /
-            20002 无权限 / 67002 缺必填 / `edge.guard_code` 守卫拦截。
+            67007 该边由审批引擎驱动 / 20002 无权限 / 67002 缺必填 / `edge.guard_code` 守卫拦截。
     """
     fl = flow or flow_of(obj)
     if fl is None:
@@ -244,6 +253,12 @@ def apply_transition(
         raise BizException(
             R.MC_TRANSITION_NOT_ALLOWED,
             f"{fl.label or fl.code} 当前状态 {cur or '-'} 不允许「{edge_label(action)}」",
+        )
+    if edge.engine_bound:
+        # 审批引擎驱动的边：人工流转等于绕过流程（提交审批 / 审批通过 / 驳回都归 registry）。
+        raise BizException(
+            R.MC_TRANSITION_ENGINE_BOUND,
+            f"{fl.label or fl.code} 的「{edge_label(action)}」由审批流程驱动，请走提交审批 / 审批中心",
         )
 
     # 1) 权限

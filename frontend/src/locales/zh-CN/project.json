@@ -145,8 +145,170 @@
       "ship": "发运"
     },
     "autoDoc": {
+      "work_order": "工单",
       "inspection": "检验单",
       "shipment": "发运单"
     }
+  },
+  "review": {
+    "title": "项目评审",
+    "detail": "评审详情",
+    "create": "新建评审",
+    "edit": "编辑评审",
+    "projectId": "所属项目",
+    "selectProject": "选择项目",
+    "projectRequired": "请先选择所属项目",
+    "roundNo": "轮次",
+    "revision": "版本",
+    "name": "评审名称",
+    "wbsCode": "WBS 编码",
+    "reviewDate": "评审日期",
+    "participants": "参与人",
+    "conclusion": "评审结论",
+    "itemCount": "意见数",
+    "openItemCount": "未关闭意见",
+    "closedAt": "关闭时间",
+    "closedByName": "关闭人",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "项目编号 / 评审名称 / 参与人 / 版本",
+    "noTransition": "当前状态下没有可执行的操作",
+    "status": {
+      "open": "进行中",
+      "closed": "已关闭"
+    },
+    "conclusionLabel": {
+      "pending": "待定",
+      "pass": "通过",
+      "conditional": "有条件通过",
+      "fail": "不通过"
+    },
+    "action": {
+      "close": "关闭评审"
+    }
+  },
+  "reviewItem": {
+    "title": "评审意见",
+    "create": "新增意见",
+    "edit": "编辑意见",
+    "partLocation": "部位",
+    "viewName": "视图",
+    "description": "意见描述",
+    "ownerName": "责任人",
+    "dueDate": "要求完成日",
+    "closeEvidence": "关闭证据",
+    "close": "关闭意见",
+    "reopen": "重新打开",
+    "count": "共 {total} 条，未关闭 {open} 条",
+    "closedHint": "评审轮次已关闭：意见是证据，不再允许变更",
+    "evidenceHint": "关闭意见必须填写关闭证据 —— 这是评审闭环的判定依据",
+    "descriptionRequired": "请填写意见描述",
+    "evidenceRequired": "请填写关闭证据",
+    "status": {
+      "open": "未关闭",
+      "closed": "已关闭"
+    }
+  },
+  "cost": {
+    "title": "成本归集台账",
+    "create": "录入成本",
+    "edit": "编辑成本",
+    "projectId": "所属项目",
+    "selectProject": "选择项目",
+    "projectRequired": "请先选择所属项目",
+    "wbsCode": "WBS 编码",
+    "costType": "成本类型",
+    "amount": "金额",
+    "period": "归集期间",
+    "sourceType": "来源",
+    "sourceNo": "来源单号",
+    "note": "说明",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "项目编号 / WBS 编码 / 来源单号 / 说明",
+    "amountRequired": "金额必须大于 0",
+    "costTypeRequired": "请选择成本类型",
+    "readonlyHint": "只有人工录入行可以修改或删除；报价基线 / 工时 / 工单 / 外协行由归集链路写入",
+    "summary": {
+      "title": "项目成本汇总",
+      "baseline": "报价基线",
+      "actual": "实际发生",
+      "total": "合计",
+      "hint": "选择项目后展示该项目的成本汇总（基线 / 实际 / 合计）"
+    }
+  },
+  "closure": {
+    "title": "项目结项",
+    "detail": "结项详情",
+    "create": "新建结项单",
+    "edit": "编辑结项单",
+    "projectId": "所属项目",
+    "selectProject": "选择项目",
+    "projectRequired": "请先选择所属项目",
+    "closeDate": "结项日期",
+    "archiveList": "归档清单",
+    "finalRevision": "最终版本",
+    "archivedAt": "归档时间",
+    "archivedByName": "归档人",
+    "rejectReason": "驳回意见",
+    "costSummary": "归档成本快照",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "项目编号 / 最终版本 / 备注",
+    "noTransition": "当前状态下没有可执行的操作",
+    "submitTip": "提交后先过结项门禁，再发起审批（门禁未全部通过会被拒绝）",
+    "status": {
+      "docs_ready": "资料齐套",
+      "approving": "审批中",
+      "archived": "已归档"
+    },
+    "gates": {
+      "title": "结项门禁",
+      "passed": "已通过",
+      "blocked": "未通过",
+      "hint": "暂无可检查的门禁"
+    },
+    "action": {
+      "submit": "提交审批",
+      "approve": "批准",
+      "reject": "驳回"
+    }
+  },
+  "wbs": {
+    "code": "WBS",
+    "applyTemplate": "套用工艺模板",
+    "applyHint": "已有 WBS 行且未勾选「覆盖」时服务端会拒绝（99121）—— 不悄悄把现场进度抹掉",
+    "template": "工艺模板",
+    "templateRequired": "请选择工艺模板",
+    "replace": "覆盖已有 WBS 行",
+    "createTasks": "同时生成任务",
+    "autoDocs": "生成自动单据",
+    "autoDocsHint": "幂等：重复触发不会重复建单；未登记构造器的类型返回「待落地」而不报错。勾选类型会覆盖每行自己的声明",
+    "docType": "单据类型",
+    "wbsCodes": "指定 WBS 行",
+    "docNo": "单号",
+    "recordProgress": "录进度",
+    "progressLogs": "进度轨迹",
+    "applied": {
+      "created": "新增行",
+      "updated": "更新行",
+      "tasksCreated": "关联任务",
+      "totalDays": "总工期（天）",
+      "spanDays": "排期跨度（天）",
+      "compressRounds": "压缩轮数",
+      "stretched": "已拉伸至窗口"
+    },
+    "resultStatus": {
+      "created": "已创建",
+      "skipped": "已存在",
+      "pending": "待落地"
+    }
+  },
+  "progressLog": {
+    "value": "进度",
+    "note": "说明",
+    "actualDate": "实际完成日",
+    "before": "变更前",
+    "after": "变更后",
+    "operator": "操作人",
+    "time": "时间",
+    "empty": "暂无进度记录"
   }
 }

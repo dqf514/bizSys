@@ -8,6 +8,41 @@
 
 ---
 
+## [0.35.0] - 2026-12-13
+
+> 模型中心（塑车云脑功能规格在 bizSys 内**原生重建**）第 2 批 / 共 6 批：**项目核心** —— 评审 / WBS 排期与进度 / 成本归集 / 结项。
+> 报价与结项两条线在本批接入审批引擎（`project_quote` / `mc_project_closure`，均 `pass_through=False`，**不允许人工直通**）；
+> 5 张新表 · 10 个新错误码 · 2 条新流程绑定 · 5 个新前端页面 + 1 个新组件。架构与六批节奏见 [`docs/model-center-architecture.md`](docs/model-center-architecture.md)。
+
+### Added
+
+- **5 张新表**（迁移 `nv2b3c4d5e6_mc_project_core.py`，**当前 head**，`down_revision = nu2b3c4d5e6_mc_master_data`，手写）：`prj_review`（评审轮次）· `prj_review_item`（评审意见）· `prj_task_progress_log`（WBS 进度日志）· `prj_cost_ledger`（成本归集台账）· `prj_closure`（结项单，唯一键 `(project_id, deleted)` = 一个项目同时只有一张生效单）。全部登记进 `maintenance/service.py::_PURGE_TABLES`（子表在前）与 `recycle.py::DELETED_AS_ID_TABLES`。
+- **项目评审**（`project/review_router.py`）：`GET/POST /project/reviews` · `GET /project/reviews/counts` · `GET/PUT/DELETE /project/reviews/{rid}` · `GET /project/reviews/{rid}/transitions` · `POST /project/reviews/{rid}/transition` · `POST /project/reviews/{rid}/items` · `PUT/DELETE /project/review-items/{iid}` · `POST /project/review-items/{iid}/close` · `POST /project/review-items/{iid}/reopen`。
+  - 轮次 `open → closed`，`close` 边带「**无未关闭意见**」守卫；**关闭意见必须填 `closeEvidence`**（这是评审闭环的判定依据）；已关闭轮次即证据，改 / 删 / 新增意见 / 重开意见一律 `99113`。删除轮次级联带意见进回收站。
+  - 评审**不是审批单据**（不进审批引擎），新建 / 编辑只有「保存」一个按钮。
+- **WBS 排期与进度**（`project/gantt.py` + `project/wbs_router.py`）：`POST /project/projects/{pid}/apply-template`（`project:template:apply`）· `POST /project/projects/{pid}/autodocs`（`project:template:autodoc`）· `POST /project/project-tasks/{tid}/progress`（`project:progress:edit`）· `GET /project/project-tasks/{tid}/progress-logs`（`project:list`）。
+  - 排期算法：固定工期优先 → 柔性按权重分摊 → **最多压缩 3 轮** → 前推 `ES = max(前置 EF) + 1` → 跨度短于窗口时拉伸一次；出参 `applied{created, updated, tasksCreated, totalDays, compressRounds, stretched, spanDays}`。**已有 WBS 且未传 `replace` 时拒绝（`99121`）** —— 不悄悄把现场进度抹掉。
+  - 自动单据注册表 `project/autodocs.py`：构造器由单据所属域登记，**未登记 → `pending` 而非 500**（批次落地顺序不该让端点崩）；**幂等靠构造器 `exists`**；显式 `docTypes` **覆盖**每行自己的 `auto_docs`。
+- **成本归集台账**（`project/cost_router.py`）：`GET/POST /project/costs` · `GET /project/costs/summary?projectId=` · `GET/PUT/DELETE /project/costs/{cid}` · `POST /project/costs/export`。**只有 `source_type='manual'` 行可人工改删**（否则 `99117`）；`baseline` = `source_type='quote'`，`actual` = 其余；汇总 `{byType, bySource, baseline, actual, total}`。成本**永不与 `fin_settlement` 合并**（内部口径 vs 对客户口径）。
+- **项目结项**（`project/gates.py` + `project/closure_router.py`）：`GET/POST /project/closures` · `GET /project/closures/counts` · `GET /project/closures/gates?projectId=` · `GET/PUT/DELETE /project/closures/{cid}` · `POST /project/closures/{cid}/submit` · `GET /project/closures/{cid}/transitions`。
+  - **结项门禁注册表** `gates.py`：内置 `wbs_done`（无 WBS 行 = 未通过）+ `review_closed`；未注册门禁（如 S5 的 `shipment_signed`）不出现在出参；出参 `{code, label, passed, detail}` + 汇总 `{projectId, projectNo, items, passed, blocked}`。
+  - `submit` **先过门禁（`99119`）** 再 `registry.submit_flow("mc_project_closure")`；通过后落 `close_date` / `archived_at` / `archived_by` / `costSummary` **快照**并把项目推进到 `closed`；只有 `docs_ready` 可改删（`99120`）。`transitions` 恒空（三条边全部 engine-bound）。
+- **2 条新 `FlowBinding`**（`BINDINGS` 19 → **21**）：`project_quote`（`project_quote_approve`）与 `mc_project_closure`（`mc_closure_approve`），均 `pass_through=False`；两个流程定义随种子落库（各 2 级顺序审批），否则功能开箱即不可用。报价 SoD「**编制人不得自批**」在 `on_quote_approved` 里判（`99105`，`registry.apply_result` **裸调用钩子** → 违规即整笔审批回滚）。
+- 新错误码 `99112`–`99121`（评审 / 进度 / 成本 / 结项 / 模板套用），`app/core/response.py` 与 `frontend/src/api/types.ts` 双侧登记。
+- 种子：3 个菜单（`ProjectReviews` `ChatDotRound` / `CostLedger` `Coin` / `ProjectClosures` `Stamp`）+ 19 个按钮权限；`project:progress:edit` 挂「项目」、`project:template:{apply,autodoc}` 挂「工艺模板」；2 个字典 `mc_review_conclusion` / `mc_cost_source`；状态标签 `prj_review` / `prj_closure` 登记进 `modelcenter/status_canon.py`。
+- **前端**：页面 `project/pages/{ReviewList,ReviewDetail,CostLedgerList,ClosureList,ClosureDetail}.vue` · 组件 `project/components/ReviewItemTable.vue` · 深链 `/project/reviews/:id` `/project/closures/:id`；`ProjectList` 详情抽屉补「套用工艺模板 / 生成自动单据」与 WBS 行「录进度 / 进度轨迹」+ `wbsCode` 列；i18n zh-CN / en-US 同步。
+- 新增测试：`tests/test_project_core.py` · `tests/test_gantt_schedule.py` · `tests/test_autodocs_idempotent.py` · `tests/test_quote_sod.py` · `tests/test_closure_flow.py`。
+
+### Changed
+
+- **报价与结项的 `submit` / `approve` / `reject` 三条边改为 engine-bound**（`Edge.engine_bound=True`）：人工调 `POST …/transition` 报 `67007`，`GET …/transitions` 不再输出它们；前端「提交审批」改为独立按钮走 `POST …/submit`（`useFlowCapability` + `v-permission`）。报价仅剩人工边 `revise`（`project:quote:edit`）与 `void`（`project:quote:void`）。
+
+### Fixed
+
+- **报价表单「提交审批」会必然失败（`67007`）**：`QuoteForm` 提交时调的是人工流转接口，而提交边已交给审批引擎驱动；现改走 `POST /project/quotes/{id}/submit`。
+- **项目 / 报价导出的筛选条件被静默忽略**：导出端点按 `request.query_params` 过滤（与列表同一套），此前却把条件放进请求体；现统一走查询串。
+- **列表「重置」按钮不清搜索框**：`SearchBar` 只 `emit('reset')`、`useListPage.reset()` 只清自己的 `query`，而关键词在页面自己的 `searchModel` 里 → 点重置后仍按旧关键词过滤。`ProjectList` / `QuoteList` 及本批新页面统一改为「先清 `searchModel` 再 `list.reset()`」。
+
 ## [0.34.0] - 2026-12-13
 
 > 模型中心（塑车云脑功能规格在 bizSys 内**原生重建**）第 1 批 / 共 6 批：**基础层**。

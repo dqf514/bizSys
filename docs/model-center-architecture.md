@@ -22,8 +22,8 @@
 
 | 批次 | 版本 | 迁移 | 内容 |
 | --- | --- | --- | --- |
-| S1 基础层 | `0.34.0` | `nu2b3c4d5e6_mc_master_data` | 统一状态机框架 + 4 张新表 + 15 处扩列 + 种子 + 3 个菜单（**本批**） |
-| S2 项目核心 | `0.35.0` | `nv2b3c4d5e6_mc_project_core` | 评审 / 进度日志 / 成本归集 / 结项 + 甘特排期 + 审批绑定 |
+| S1 基础层 | `0.34.0` | `nu2b3c4d5e6_mc_master_data` | 统一状态机框架 + 4 张新表 + 15 处扩列 + 种子 + 3 个菜单（**已落地**） |
+| S2 项目核心 | `0.35.0` | `nv2b3c4d5e6_mc_project_core` | 评审 / 进度日志 / 成本归集 / 结项 + 甘特排期 + 审批绑定（**本批**） |
 | S3 数模 + MES | `0.36.0` | `nw2b3c4d5e6_mc_digitalasset_mes` | 数模资产与版本链、CAM 刀路、扫描比对；油泥 / 工单 / 变更 / 增材 / 涂装 / 齐套 / 外协 |
 | S4 质量 + 资产运维 | `0.37.0` | `nx2b3c4d5e6_mc_quality_asset` | 检验 / 受控文件 / NCR / CAPA / 内审 / KPI；保养 / 校准 / 工装 / 许可 / 平台 / 转台 |
 | S5 EHS + 交付 + 集成 + 门户 | `0.38.0` | `ny2b3c4d5e6_mc_ehs_delivery_portal` | 环境 / 烘箱 / 危化品 / 废弃物 / 能耗 / 销毁；发运；集成桩；门户项目视图 |
@@ -125,7 +125,69 @@ BI / 数据质量 / 调度扫描端点在 S6 补齐）。
 - 共享件：`components/flow/{TransitionBar,NeedFields}.vue`（任何走统一状态机的单据都能用）
 - 深链：`/project/quotes/:id`（`router/index.ts::extraRoutes`）
 
-## 3. 后续批次要点（防止走回头路）
+## 3. S2（0.35.0）已落地
+
+### 3.1 落库（迁移 `nv2b3c4d5e6_mc_project_core`，`down_revision = nu2b3c4d5e6`，当前 head）
+
+| 表 | 说明 |
+| --- | --- |
+| `prj_review` | 评审轮次：`(project_id, round_no, deleted)` 唯一；`open → closed` |
+| `prj_review_item` | 评审意见：`open / closed`，**关闭必须填 `close_evidence`**（评审闭环的判定依据） |
+| `prj_task_progress_log` | WBS 进度日志（`progress_before` → `progress_after`，只追加式使用） |
+| `prj_cost_ledger` | 成本归集台账：`source_type` 决定能不能人工改删 |
+| `prj_closure` | 结项单：`(project_id, deleted)` 唯一 = 一个项目同时只有一张生效单 |
+
+5 张表全部登记进 `maintenance/service.py::_PURGE_TABLES`（**子表在前**）与
+`recycle.py::DELETED_AS_ID_TABLES`；不建跨域 DB 外键。
+
+### 3.2 状态机与审批绑定
+
+- 报价的 `submit` / `approve` / `reject` 与结项的**全部三条边**都改成 `Edge.engine_bound=True`：
+  人工 `POST …/transition` 报 `67007`、`GET …/transitions` 不输出它们。**评审的 `close` 边是普通边**
+  （`project:review:close` + 守卫「无未关闭意见」）—— 评审不是审批单据。
+- `approval/registry.py::BINDINGS` 19 → **21**：新增 `project_quote`（`project_quote_approve`）与
+  `mc_project_closure`（`mc_closure_approve`），均 `pass_through=False`；两个流程定义随种子落库
+  （各 2 级顺序审批），否则功能开箱即不可用。
+- **报价 SoD「编制人不得自批」在 `on_quote_approved` 钩子里判**（`99105`）：
+  `registry.apply_result` **裸调用钩子** → 违规即整笔审批回滚（fail-closed）。
+  判定发生在审批时，不是提交时。
+
+### 3.3 三个「可注册」的设计（别写死成 if）
+
+- **结项门禁** `project/gates.py`：`register_gate(code, fn)`，本批内置 `wbs_done`
+  （**无 WBS 行 = 未通过**）与 `review_closed`；**未注册的门禁不出现在出参里**
+  （没有数据 ≠ 已通过）—— S5 落地 `prj_shipment` 后注册 `shipment_signed` 即可，结项端点与前端零改动。
+- **自动单据** `project/autodocs.py`：构造器由**单据所属域**登记，未登记的类型返回 `pending` 而非 500；
+  **幂等靠构造器 `exists`**；显式 `docTypes` **覆盖**每行自己的 `auto_docs`。
+- **排期** `project/gantt.py`：固定工期优先 → 柔性按权重分摊 → **最多压缩 3 轮** →
+  前推 `ES = max(前置 EF) + 1` → 跨度短于窗口时拉伸一次；**已有 WBS 且未传 `replace` 拒绝（`99121`）**。
+
+### 3.4 成本口径
+
+- 只有 `source_type='manual'` 的行可人工改删（否则 `99117`）；出参 `editable` 直接告诉前端给不给按钮。
+- `baseline` = `source_type='quote'`（报价基线），`actual` = 其余来源；汇总 `{byType, bySource, baseline, actual, total}`。
+- 成本表**没有 `status` 列**（前端不下发 `status`）；成本**永不与 `fin_settlement` 合并**。
+
+### 3.5 端点
+
+`project/{review,wbs,cost,closure}_router.py`（与 `project/router.py` **同前缀分文件**，均在 `main.py`
+以 `prefix="/api/v1"` 挂载）。完整清单与出参形状见
+[`docs/api-contract.md`](api-contract.md) 的「0.35.0 模型中心项目核心（S2）」章节。
+
+### 3.6 前端
+
+- 页面：`modules/project/pages/{ReviewList,ReviewDetail,CostLedgerList,ClosureList,ClosureDetail}.vue`
+- 组件：`modules/project/components/ReviewItemTable.vue`
+- 深链：`/project/reviews/:id` · `/project/closures/:id`（`router/index.ts::extraRoutes`）
+- `ProjectList` 详情抽屉补「套用工艺模板 / 生成自动单据」与 WBS 行「录进度 / 进度轨迹」+ `wbsCode` 列
+- 走审批的单据（结项）页脚是「保存草稿 + 提交审批」两个按钮；评审 / 成本不是审批单据，只有「保存」
+
+### 3.7 测试
+
+`tests/test_project_core.py` · `tests/test_gantt_schedule.py` · `tests/test_autodocs_idempotent.py` ·
+`tests/test_quote_sod.py` · `tests/test_closure_flow.py`。
+
+## 4. 后续批次要点（防止走回头路）
 
 - **不做元数据驱动台账引擎**（塑车云脑那 46 张 `e_*` 动态表）：迁移链与
   `scripts/check_migration_drift.py` 看不见动态表、`tests/conftest.py` 的 `create_all` 建不出运行时表、
@@ -139,9 +201,12 @@ BI / 数据质量 / 调度扫描端点在 S6 补齐）。
   （**按权限点反查**，不是「取角色下第一个活跃用户」）。
 - 报价 / 成本 / 费率 / 内部评审永不进门户。
 
-## 4. 已知存量债（本批次不修）
+## 5. 已知存量债（本批次不修）
 
 - `alembic check` 在 0.34.0 之前即为红（存量库与模型的 NOT NULL / 列注释 / 外键 `ondelete` 漂移）；
   本批次**零新增**漂移，静态漂移检查 `scripts/check_migration_drift.py` 全绿。
 - `tests/test_maintenance.py` 的两个备份用例在 Windows 上因 `BACKUP_ROOT_DIR=/tmp`（conftest）
   与 pytest `tmp_path`（`%TEMP%`）不同根而失败 —— 环境问题，与本批次无关。
+- `tests/test_sales_quotation.py::test_quotation_default_valid_until_from_template` 在**跨零点**跑会失败：
+  期望值用模块级 `TODAY`（导入时取当天），服务端按请求时刻取当天 → 两者差一天。
+  本批次收尾时正好跨零点命中，单独重跑 20 passed。属既有测试写法问题，本批次未改。

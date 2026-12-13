@@ -4,6 +4,9 @@
  *
  * 流转动作不在前端写死：按钮由 `GET /project/quotes/{id}/transitions` 下发的边渲染
  * （`TransitionBar`），执行走 `POST …/transition`。编制人自批会被后端 SoD 守卫拦下（99105）。
+ *
+ * 0.35.0 起**提交边由审批引擎驱动**（engine-bound，不再出现在 `transitions` 里），
+ * 所以「提交审批」是独立按钮，走 `POST /project/quotes/{id}/submit`。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -12,19 +15,30 @@ import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BackButton from '@/components/common/BackButton.vue'
 import TransitionBar from '@/components/flow/TransitionBar.vue'
-import { getQuote, quoteTransitions, transitionQuote } from '@/api/project'
+import { useFlowCapability } from '@/composables/useFlowCapability'
+import { getQuote, quoteTransitions, submitQuote, transitionQuote } from '@/api/project'
 import type { ProjectQuote, TransitionItem } from '@/api/types'
 
 defineOptions({ name: 'QuoteDetail' })
 
 const { t } = useI18n()
 const route = useRoute()
+const { flowEnabled, canSubmit, loaded } = useFlowCapability()
 
 const quoteId = computed(() => Number(route.params.id))
 const loading = ref(false)
 const acting = ref(false)
+const submitting = ref(false)
 const quote = ref<ProjectQuote | null>(null)
 const transitions = ref<TransitionItem[]>([])
+
+/** 允许提交审批（能力清单未加载完时按状态兜底显示，避免按钮晚到） */
+const showSubmit = computed(() => {
+  const status = quote.value?.status
+  if (!status || !flowEnabled('project_quote')) return false
+  if (!loaded.value) return status === 'draft' || status === 'rejected'
+  return canSubmit('project_quote', status)
+})
 
 async function load() {
   if (!quoteId.value) return
@@ -56,6 +70,19 @@ async function onTransition(action: string, values: Record<string, unknown>) {
     /* http notifies */
   } finally {
     acting.value = false
+  }
+}
+
+async function onSubmit() {
+  submitting.value = true
+  try {
+    await submitQuote(quoteId.value)
+    ElMessage.success(t('common.message.submitSuccess'))
+    await load()
+  } catch {
+    /* http notifies */
+  } finally {
+    submitting.value = false
   }
 }
 </script>
@@ -108,8 +135,27 @@ async function onTransition(action: string, values: Record<string, unknown>) {
     </div>
 
     <div v-if="quote" class="bs-page-card quote-actions">
-      <TransitionBar :items="transitions" :loading="acting" @select="onTransition" />
-      <el-empty v-if="!transitions.length" :description="t('project.quote.noTransition')" :image-size="60" />
+      <div v-if="showSubmit" class="quote-submit">
+        <el-button
+          v-permission="'project:quote:submit'"
+          type="primary"
+          :loading="submitting"
+          @click="onSubmit"
+        >
+          {{ t('common.action.submitApproval') }}
+        </el-button>
+      </div>
+      <TransitionBar
+        v-if="transitions.length"
+        :items="transitions"
+        :loading="acting"
+        @select="onTransition"
+      />
+      <el-empty
+        v-else-if="!showSubmit"
+        :description="t('project.quote.noTransition')"
+        :image-size="60"
+      />
     </div>
   </div>
 </template>

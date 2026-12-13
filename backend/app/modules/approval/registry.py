@@ -339,6 +339,42 @@ BINDINGS: list[FlowBinding] = [
         doc_no_field="visit_no",
         note="访客预约由被访人/安保审批，流程节点可在「流程设置」按表单变量（被访人）动态指定",
     ),
+    # ===== 模型中心（0.35.0）：项目报价 / 项目结项 =====
+    FlowBinding(
+        biz_type="project_quote",
+        label="项目报价",
+        model_path="app.modules.project.models:ProjectQuote",
+        definition_code="project_quote_approve",
+        submit_from=("draft", "rejected"),
+        approving_status="approving",
+        approved_status="approved",
+        rejected_status="rejected",
+        withdrawn_status="draft",
+        pass_through=False,
+        on_approved="app.modules.project.flow_handlers:on_quote_approved",
+        on_rejected="app.modules.project.flow_handlers:on_quote_rejected",
+        submit_perm="project:quote:submit",
+        doc_no_field="version_no",
+        note="报价不允许人工直通（未配置流程定义时提交直接报错）；"
+        "SoD「编制人不得自批」在 on_quote_approved 里判，违规抛 99105 并回滚整笔审批",
+    ),
+    FlowBinding(
+        biz_type="mc_project_closure",
+        label="项目结项",
+        model_path="app.modules.project.models:ProjectClosure",
+        definition_code="mc_closure_approve",
+        submit_from=("docs_ready",),
+        approving_status="approving",
+        approved_status="archived",
+        rejected_status="docs_ready",
+        withdrawn_status="docs_ready",
+        pass_through=False,
+        on_approved="app.modules.project.flow_handlers:on_closure_approved",
+        on_rejected="app.modules.project.flow_handlers:on_closure_rejected",
+        submit_perm="project:closure:submit",
+        note="结项是「资料齐套 + 评审闭环 + 发运签收」之后的正式归档动作，不允许人工直通；"
+        "驳回 / 撤回都退回 docs_ready，补齐资料后可重新提交",
+    ),
 ]
 
 _bindings: dict[str, FlowBinding] = {b.biz_type: b for b in BINDINGS}

@@ -163,6 +163,30 @@ export const extraRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/project/reviews/:id',
+    name: 'ReviewDetail',
+    component: () => import('@/modules/project/pages/ReviewDetail.vue'),
+    meta: {
+      tabKey: '/project/reviews/detail',
+      titleKey: 'project.review.detail',
+      title: 'Review Detail',
+      keepAlive: false,
+      componentName: 'ReviewDetail',
+    },
+  },
+  {
+    path: '/project/closures/:id',
+    name: 'ClosureDetail',
+    component: () => import('@/modules/project/pages/ClosureDetail.vue'),
+    meta: {
+      tabKey: '/project/closures/detail',
+      titleKey: 'project.closure.detail',
+      title: 'Closure Detail',
+      keepAlive: false,
+      componentName: 'ClosureDetail',
+    },
+  },
+  {
     path: '/task/tasks/new',
     name: 'TaskEditNew',
     component: () => import('@/modules/task/pages/TaskEdit.vue'),

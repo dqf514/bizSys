@@ -9,18 +9,32 @@
 
 模型中心（0.34.0 起）追加**项目报价**的纯逻辑：合计口径（服务端唯一算法）、同项目版本号
 唯一性校验、流转后的字段副作用（审批人 / 审批时间）。费率卡目录在 `project/work_catalog.py`。
+
+模型中心（0.35.0）追加：套用工艺模板（`apply_template`，排期算法在 `project/gantt.py`）、
+WBS 进度日志（`record_progress`）、成本归集（`write_quote_baseline` / `cost_summary`）、
+结项门禁校验（`assert_closure_gates`，门禁注册表在 `project/gates.py`）。
 """
 
+import json
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.common.transitions import Edge
 from app.core import response as R
 from app.core.exceptions import BizException
-from app.modules.project.models import Project, ProjectQuote, ProjectTask
+from app.modules.project import gantt as gantt_sched
+from app.modules.project import gates as closure_gates
+from app.modules.project.models import (
+    ProcessTemplate,
+    Project,
+    ProjectCostLedger,
+    ProjectQuote,
+    ProjectTask,
+    ProjectTaskProgressLog,
+)
 from app.modules.task.models import Task
 
 # 任务类型 → 项目任务分组（CSV 18：仿真 / 模型 / 试验 / 委外）—— **单一来源**
@@ -179,6 +193,14 @@ def gantt_data(db: Session, project: Project) -> dict:
                 "dependsOn": r.depends_on,
                 "source": r.source,
                 "remark": r.remark,
+                # —— 模型中心（0.35.0）：WBS 语义（模板行才有值，手工行为空）——
+                "wbsCode": r.wbs_code or "",
+                "phase": r.phase or "",
+                "isCritical": bool(r.is_critical),
+                "gate": bool(r.gate),
+                "autoDocs": [x for x in (r.auto_docs or "").split(",") if x],
+                "templateCode": r.template_code or "",
+                "actualDate": r.actual_date.strftime("%Y-%m-%d") if r.actual_date else "",
             }
         )
     milestones = [i for i in items if i["milestone"]]
@@ -276,13 +298,307 @@ def assert_quote_version(db: Session, project_id: int, version_no: str, exclude_
 
 
 def after_quote_transition(db: Session, quote: ProjectQuote, edge: Edge, user: Any) -> None:
-    """流转后的字段副作用（**不 commit**）。
+    """人工流转后的字段副作用（**不 commit**）。
 
-    状态本身由 `transitions.apply_transition` 写；这里只补「边带不出来」的列：
-    批准时记审批人与审批时间。驳回意见由边的 `need` 直接写回 `reject_reason`。
+    0.35.0 起提交 / 批准 / 驳回三条边由审批引擎驱动，审批人与审批时间改在
+    `project/flow_handlers.py::on_quote_approved` 里写；这里只服务仍然人工的
+    `revise` / `void`（当前没有额外列要补，留作后续边副作用的落点）。
     """
-    if edge.action == "approve":
-        quote.approved_by = getattr(user, "id", None)
-        quote.approved_by_name = getattr(user, "name", "") or ""
-        quote.approved_at = now()
+    return None
+
+
+# ---------------- 模型中心（0.35.0）：套用模板 / 进度 / 成本 / 结项 ----------------
+
+#: 成本类型全集（字典 `mc_cost_type` 的取值）
+COST_TYPES: tuple[str, ...] = ("labor", "machine", "material", "outsourced", "other")
+#: 成本来源全集（字典 `mc_cost_source` 的取值）
+COST_SOURCES: tuple[str, ...] = ("quote", "timesheet", "work_order", "outsourcing", "manual")
+
+
+def wbs_task_no(project_no: str, wbs_code: str) -> str:
+    """模板行的展示单号 =「项目编号-WBS 编码」（`prj_project_task.task_no`，**非唯一列**）。
+
+    只做展示与检索，真正的身份是 `wbs_code`；列宽 32，拼接后超长则截断
+    （截断只影响展示，不影响唯一性 —— 唯一性由 `(project_id, wbs_code)` 保证）。
+    """
+    no = f"{project_no}-{wbs_code}" if project_no else (wbs_code or "")
+    return no[:32]
+
+
+def apply_template(
+    db: Session,
+    project: Project,
+    template: ProcessTemplate,
+    user: Any,
+    *,
+    replace: bool = False,
+    create_tasks: bool = True,
+) -> dict:
+    """把工艺模板排进项目窗口，生成 / 更新 WBS 行（甘特行）。
+
+    排期算法在 `project/gantt.py`（纯逻辑，不读库）。本函数只负责落库：
+
+    - 每个 WBS 行建一条 `prj_project_task`（`source='template'`、门禁行同时是里程碑）；
+    - `create_tasks=True` 时为**新建**的行各建一条 `task_task`（草稿态、**不占任务单号** ——
+      任务域的口径是「提交审批时发放，草稿不占号」，且 `task_no` 唯一索引不含软删列，
+      重排时撞已软删的号会让整批失败），让排程域能看见这些工序；
+    - `replace=True` 只重排**日期与模板属性**，不动已有行的进度 / 状态 / 负责人 / 关联任务
+      （否则重排一次就把现场进度抹了）；模板里已不存在的 WBS 行**不删除**。
+
+    Raises:
+        BizException: 模板没有工序行 → 99111；项目缺计划开始 / 交期 → 99121；
+            已套用过模板且未传 `replace` → 99121。
+    """
+    items = list(template.items)
+    if not items:
+        raise BizException(R.PROJECT_TEMPLATE_INVALID, f"工艺模板 {template.code} 没有工序行")
+    plan = gantt_sched.schedule(gantt_sched.rows_from_items(items), project.start_date, project.end_date)
+    if plan is None:
+        raise BizException(R.PROJECT_TEMPLATE_APPLY_INVALID, "项目缺少计划开始 / 计划完成日期，无法排期")
+
+    existing = {
+        r.wbs_code: r
+        for r in db.scalars(
+            select(ProjectTask).where(
+                ProjectTask.project_id == project.id,
+                ProjectTask.deleted == 0,
+                ProjectTask.wbs_code != "",
+            )
+        ).all()
+    }
+    if existing and not replace:
+        raise BizException(
+            R.PROJECT_TEMPLATE_APPLY_INVALID,
+            f"项目已有 {len(existing)} 行 WBS，如需按模板重排请传 replace",
+        )
+
+    created: list[ProjectTask] = []
+    updated: list[ProjectTask] = []
+    for seq, row in enumerate(plan.rows, start=1):
+        pt = existing.get(row.code)
+        if pt is None:
+            pt = ProjectTask(
+                project_id=project.id,
+                task_no=wbs_task_no(project.project_no, row.code),
+                task_name=row.name,
+                seq=seq,
+                owner_id=project.manager_id,
+                owner_name=project.manager_name or "",
+                progress=0,
+                status="pending",
+                source="template",
+            )
+            db.add(pt)
+            created.append(pt)
+        else:
+            pt.seq = seq
+            pt.task_name = row.name
+            updated.append(pt)
+        pt.start_date = row.start
+        pt.end_date = row.end
+        pt.depends_on = row.depends_on
+        pt.weight = row.weight
+        pt.milestone = 1 if row.gate else 0
+        pt.wbs_code = row.code
+        pt.phase = row.phase
+        pt.is_critical = 1 if row.is_critical else 0
+        pt.gate = 1 if row.gate else 0
+        pt.auto_docs = ",".join(row.auto_docs)
+        pt.template_code = template.code
+
+    db.flush()
+
+    tasks_created = 0
+    if create_tasks:
+        for pt in created:
+            if pt.task_id:
+                continue
+            task = Task(
+                task_name=pt.task_name,
+                task_type="model",
+                biz_block="model_center",
+                dept_id=project.dept_id,
+                dept_name=project.dept_name or "",
+                owner_id=project.manager_id,
+                owner_name=project.manager_name or "",
+                plan_start_date=pt.start_date,
+                plan_finish_date=pt.end_date,
+                status="draft",
+                progress=0,
+                content=f"{project.project_no} {project.name} · WBS {pt.wbs_code}",
+                create_by=getattr(user, "id", None),
+            )
+            db.add(task)
+            db.flush()
+            pt.task_id = task.id
+            tasks_created += 1
         db.flush()
+
+    recompute_progress(db, project)
+    db.flush()
+    return {
+        "created": len(created),
+        "updated": len(updated),
+        "tasksCreated": tasks_created,
+        "totalDays": plan.total_days,
+        "compressRounds": plan.compress_rounds,
+        "stretched": plan.stretched,
+        "spanDays": plan.span_days,
+    }
+
+
+def record_progress(
+    db: Session,
+    project_task: ProjectTask,
+    *,
+    progress: Any,
+    note: str = "",
+    actual_date: date | None = None,
+    user: Any = None,
+) -> ProjectTaskProgressLog:
+    """记一条 WBS 进度日志并更新甘特行（**不 commit**）。
+
+    进度本身仍是 `prj_project_task.progress`（单一真相），本表只是审计轨迹；
+    项目整体进度仍走 `recompute_progress` 的加权实现。
+
+    Raises:
+        BizException: 进度不是 0 ~ 100 的整数 → 99115。
+    """
+    try:
+        value = int(progress)
+    except (TypeError, ValueError):
+        raise BizException(R.PROJECT_PROGRESS_INVALID, "进度必须是 0 ~ 100 的整数") from None
+    if value < 0 or value > 100:
+        raise BizException(R.PROJECT_PROGRESS_INVALID, "进度必须是 0 ~ 100 的整数")
+
+    before = int(project_task.progress or 0)
+    project_task.progress = value
+    project_task.status = "done" if value >= 100 else ("doing" if value > 0 else "pending")
+    if actual_date:
+        project_task.actual_date = actual_date
+    elif value >= 100 and not project_task.actual_date:
+        project_task.actual_date = date.today()
+    if getattr(user, "id", None):
+        project_task.update_by = user.id
+
+    log = ProjectTaskProgressLog(
+        project_task_id=project_task.id,
+        project_id=project_task.project_id,
+        wbs_code=project_task.wbs_code or "",
+        progress_before=before,
+        progress_after=value,
+        actual_date=project_task.actual_date,
+        note=(note or "")[:500],
+        operator_id=getattr(user, "id", None),
+        operator_name=getattr(user, "name", "") or "",
+    )
+    db.add(log)
+    db.flush()
+
+    project = db.get(Project, project_task.project_id)
+    if project and not project.deleted:
+        recompute_progress(db, project)
+        db.flush()
+    return log
+
+
+def write_quote_baseline(db: Session, quote: ProjectQuote) -> list[ProjectCostLedger]:
+    """报价审批通过 → 幂等写「报价基线」成本行（`source_type='quote'`）。
+
+    幂等口径：`(project_id, source_no=版本号, cost_type)` 已存在就跳过 —— 同一版本号
+    重复触发（审批回滚后重跑、事件重放）不会把基线写两遍。
+    """
+    labor_hours = float(quote.labor_hours or 0) + float(quote.fixture_hours or 0) + float(quote.part_hours or 0)
+    amounts = {
+        "labor": labor_hours * float(quote.rate_labor or 0),
+        "machine": float(quote.cnc_hours or 0) * float(quote.rate_cnc or 0),
+        "material": float(quote.material_cost or 0),
+        "outsourced": float(quote.outsourced_cost or 0),
+        "other": float(quote.other_cost or 0),
+    }
+    period = (quote.approved_at or now()).strftime("%Y-%m")
+    created: list[ProjectCostLedger] = []
+    for cost_type in COST_TYPES:
+        amount = round(float(amounts.get(cost_type) or 0), 2)
+        if amount == 0:
+            continue
+        exists = db.scalar(
+            select(ProjectCostLedger.id).where(
+                ProjectCostLedger.project_id == quote.project_id,
+                ProjectCostLedger.source_type == "quote",
+                ProjectCostLedger.source_no == (quote.version_no or ""),
+                ProjectCostLedger.cost_type == cost_type,
+                ProjectCostLedger.deleted == 0,
+            )
+        )
+        if exists:
+            continue
+        row = ProjectCostLedger(
+            project_id=quote.project_id,
+            project_no=quote.project_no or "",
+            wbs_code="",
+            cost_type=cost_type,
+            amount=amount,
+            period=period,
+            source_type="quote",
+            source_no=quote.version_no or "",
+            note=f"报价基线 {quote.version_no}",
+        )
+        db.add(row)
+        created.append(row)
+    if created:
+        db.flush()
+    return created
+
+
+def cost_summary(db: Session, project_id: int) -> dict:
+    """项目成本汇总（按成本类型 / 按来源；基线 = 报价，实际 = 其它来源）。"""
+    rows = db.execute(
+        select(
+            ProjectCostLedger.cost_type,
+            ProjectCostLedger.source_type,
+            func.coalesce(func.sum(ProjectCostLedger.amount), 0),
+        )
+        .where(ProjectCostLedger.project_id == project_id, ProjectCostLedger.deleted == 0)
+        .group_by(ProjectCostLedger.cost_type, ProjectCostLedger.source_type)
+    ).all()
+    by_type: dict[str, float] = dict.fromkeys(COST_TYPES, 0.0)
+    by_source: dict[str, float] = dict.fromkeys(COST_SOURCES, 0.0)
+    baseline = 0.0
+    actual = 0.0
+    for cost_type, source_type, amount in rows:
+        value = float(amount or 0)
+        by_type[cost_type] = round(by_type.get(cost_type, 0.0) + value, 2)
+        by_source[source_type] = round(by_source.get(source_type, 0.0) + value, 2)
+        if source_type == "quote":
+            baseline += value
+        else:
+            actual += value
+    return {
+        "byType": by_type,
+        "bySource": by_source,
+        "baseline": round(baseline, 2),
+        "actual": round(actual, 2),
+        "total": round(baseline + actual, 2),
+    }
+
+
+def closure_cost_snapshot(db: Session, project: Project) -> str:
+    """结项时的成本汇总快照（JSON 文本；台账后续再变也不影响已归档的单据）。"""
+    return json.dumps(cost_summary(db, project.id), ensure_ascii=False)
+
+
+def assert_closure_gates(db: Session, project: Project) -> list[dict]:
+    """结项门禁全通过才放行（**只读**，不写库）。
+
+    Returns:
+        全部门禁的评估结果（`passed=True`）。
+
+    Raises:
+        BizException: 任一门禁未通过 → 99119（消息里列出卡在哪一道）。
+    """
+    blocked = closure_gates.blocked_gates(db, project)
+    if blocked:
+        detail = "；".join(f"{g['label']}：{g['detail']}" for g in blocked)
+        raise BizException(R.PROJECT_CLOSURE_GATE_BLOCKED, f"结项门禁未通过 —— {detail}")
+    return closure_gates.evaluate_gates(db, project)

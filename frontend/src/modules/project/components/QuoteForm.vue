@@ -3,7 +3,7 @@
  * 项目报价填报弹窗（模型中心 0.34.0）。
  *
  * 页脚两个按钮（CLAUDE.md「草稿 / 提交审批」）：左「保存草稿」只落库、右「提交审批」
- * 落库后**立即**走统一状态机的 `submit` 边。
+ * 落库后**立即**调 `POST /project/quotes/{id}/submit` 发起审批（0.35.0 起提交边由审批引擎驱动）。
  *
  * 合计**不提交**：服务端是唯一口径（`project/service.py::quote_total`），这里只做预览，
  * 提交后以服务端返回的 `totalAmount` 为准。
@@ -12,7 +12,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ProjectSelect from './ProjectSelect.vue'
-import { createQuote, transitionQuote, updateQuote } from '@/api/project'
+import { useFlowCapability } from '@/composables/useFlowCapability'
+import { createQuote, submitQuote, updateQuote } from '@/api/project'
 import type { ProjectQuote } from '@/api/types'
 
 defineOptions({ name: 'QuoteForm' })
@@ -30,6 +31,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const loading = ref(false)
+/** 流程总开关关闭时只留「保存草稿」（报价不允许人工直通，提交会被 70006 拦） */
+const { flowEnabled } = useFlowCapability()
 
 const form = reactive({
   projectId: null as number | null,
@@ -107,7 +110,8 @@ async function save(submit: boolean) {
       : await createQuote(payload)
     ElMessage.success(t('common.message.saveSuccess'))
     if (submit) {
-      saved = await transitionQuote(saved.id, 'submit')
+      // 0.35.0 起提交边由审批引擎驱动：走 `POST …/submit`（人工 transition 会报 67007）
+      saved = await submitQuote(saved.id)
       ElMessage.success(t('common.message.submitSuccess'))
     }
     emit('saved', saved, submit)
@@ -202,6 +206,7 @@ async function save(submit: boolean) {
       <el-button @click="emit('update:visible', false)">{{ t('common.action.cancel') }}</el-button>
       <el-button :loading="loading" @click="save(false)">{{ t('common.action.saveDraft') }}</el-button>
       <el-button
+        v-if="flowEnabled('project_quote')"
         v-permission="'project:quote:submit'"
         type="primary"
         :loading="loading"

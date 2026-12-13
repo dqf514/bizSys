@@ -136,7 +136,7 @@ current: User = Depends(get_current_user)              # 仅登录
 
 ### 流程注册表与事件开关（F5，全流程驱动）
 
-- `app/modules/approval/registry.py` — **流程注册表**（`FlowBinding` 冻结 dataclass + **19** 条 `BINDINGS`）：把每类单据登记为 `bizType` / 流程定义 code / 可发起状态 / 审批中·通过·驳回·撤回四个状态口径 / 发起权限 / 通过后钩子。核心 API：`submit_flow()`（发起审批）、`apply_result()`（回写状态）、`require_manual()`（人工直通守卫，流程启用时抛 70005）、`flow_enabled()`（读流程总开关）、`switch_key()`、`bindings_out()`、`capabilities_out()`。
+- `app/modules/approval/registry.py` — **流程注册表**（`FlowBinding` 冻结 dataclass + **21** 条 `BINDINGS`）：把每类单据登记为 `bizType` / 流程定义 code / 可发起状态 / 审批中·通过·驳回·撤回四个状态口径 / 发起权限 / 通过后钩子。核心 API：`submit_flow()`（发起审批）、`apply_result()`（回写状态）、`require_manual()`（人工直通守卫，流程启用时抛 70005）、`flow_enabled()`（读流程总开关）、`switch_key()`、`bindings_out()`、`capabilities_out()`。
 - **未配置启用的流程定义 → 按人工审核口径直通**（`passThrough` + `passThroughStatus`），不产生审批实例；**流程总开关关闭 → 禁止提交审批（70006），同时恢复人工直通后门**。
 - `app/modules/approval/wiring.py::install()` — 显式装配订阅（幂等），在 `main.py` 调用；不再依赖各域 service 模块级 `subscribe()` 的隐式导入。
 - `app/modules/settings/automation.py` — 「流程与事件开关」面板数据：流程总开关 `flow.<bizType>.enabled` 与事件触发开关 `event.trigger.<事件>.<处理器>` 都落 `sys_config`，写入即生效。端点 `GET/PUT /admin/automation`（`admin:automation:list` / `admin:automation:edit`）。
@@ -299,7 +299,7 @@ current: User = Depends(get_current_user)              # 仅登录
 **明文唯一出口** `GET /hr/employees/{eid}/id-no`（权限 `hr:staff:idno`），**每次访问写 `sys_audit_log`**（action `hr_employee_idno_view`）。
 证件号唯一性只能**解密后逐条比对**（密文不可 SQL 比对）。
 
-**审批接入**：`registry.py::BINDINGS` 第 **19** 条 —— `biz_type="hr_employment"` / `definition_code="hr_employment_approve"` / **`pass_through=False`**（人事事务不允许人工直通）。
+**审批接入**：`registry.py::BINDINGS` 里的 `biz_type="hr_employment"` / `definition_code="hr_employment_approve"` / **`pass_through=False`**（人事事务不允许人工直通）。**别按「第几条」定位绑定** —— 后续批次会继续往 `BINDINGS` 末尾追加，按 `biz_type` 查。
 
 **审批通过 ≠ 生效**：状态机 `draft→approving→approved→effective` / `rejected`；副作用**统一**由
 `POST /hr/employments/{id}/effect` → `hr/employment.py::effect_employment()` 触发：
@@ -542,7 +542,9 @@ current: User = Depends(get_current_user)              # 仅登录
 - 新表 `prj_quote` **独立于**销售域的 `sales_quotation`（客户报价 / 打印 / 邮件 / AI 完全不动）。
 - **报价不取单号**：单据标识 =「项目 + 版本号」，版本号唯一性由 service 校验（`99107`）。
 - **合计一律服务端算**（`(labor+fixture+part)×rateLabor + cnc×rateCnc + material+outsourced+other`），`QuoteIn` 刻意**不含 `totalAmount`**。
-- **编制人不得自批**：`approve` 边的 guard `_not_self_approval` → `99105`（`PROJECT_QUOTE_SOD`）。
+- **编制人不得自批**：`99105`（`PROJECT_QUOTE_SOD`）—— 0.34.0 在 `approve` 边的 guard 里判，**0.35.0 起挪到审批钩子
+  `project/flow_handlers.py::on_quote_approved`**（`registry.apply_result` 裸调用钩子 → 违规整笔审批回滚，fail-closed；
+  判定发生在审批时、不是提交时）。
 - `/quotes/counts` 必须声明在 `/quotes/{qid}` 之前。
 - 费率卡 `GET/PUT /project/rate-cards`：**目录派生自工艺模板工序行 `work_catalog` 并集**，未配置行 `id=0` / `configured=false`；
   保存按 `(category, name)` upsert，**`hourRate` 与列名 `hour_rate` 双收**（router 传的是 `model_dump()` 的 snake_case）。
@@ -559,10 +561,39 @@ current: User = Depends(get_current_user)              # 仅登录
 （`Projects` 是 leaf 菜单，`SideNavItem` 只渲染 `dir` 节点的子项）；导航结构断言（`tests/test_batch_a.py`、
 `tests/test_batch_e_nav.py`）已同步，`migrate_nav_zones.py` 仍须跑。
 
+**0.35.0 项目核心**（评审 / WBS 排期与进度 / 成本归集 / 结项；迁移 `nv2b3c4d5e6_mc_project_core`，**当前 head**）：
+
+- 新表 5 张：`prj_review` · `prj_review_item` · `prj_task_progress_log` · `prj_cost_ledger` · `prj_closure`，
+  已登记 `_PURGE_TABLES`（子表在前）与 `recycle.py::DELETED_AS_ID_TABLES`（`prj_review` `(project_id, round_no, deleted)`、
+  `prj_closure` `(project_id, deleted)`）。
+- 4 个同前缀 router：`project/{review,wbs,cost,closure}_router.py`（prefix `/project`，都在 `main.py` 挂 `/api/v1`）。
+  **静态路径必须声明在 `/{id}` 之前**：`/reviews/counts`、`/closures/counts`、`/closures/gates`、`/costs/summary`。
+- **engine-bound 边**：报价 `submit`/`approve`/`reject` 与结项**全部三条边**都是 `Edge(engine_bound=True)` ——
+  人工 `POST …/transition` 报 `67007`、`GET …/transitions` 不输出；前端「提交审批」是独立按钮走 `POST …/submit`。
+  **评审的 `close` 边是普通边**（评审不是审批单据，不进审批引擎）。
+- `registry.py::BINDINGS` 19 → **21**：`project_quote`（`project_quote_approve`）与 `mc_project_closure`（`mc_closure_approve`），
+  均 `pass_through=False`；两个流程定义**随种子落库**（各 2 级顺序审批），否则功能开箱即不可用。
+- **结项门禁是注册表**（`project/gates.py::register_gate`）：本批内置 `wbs_done`（**无 WBS 行 = 未通过**）与 `review_closed`；
+  **未注册的门禁不出现在出参里**（没有数据 ≠ 已通过）—— S5 落地 `prj_shipment` 后注册 `shipment_signed` 即可，端点与前端零改动。
+  `submit` **先过门禁（`99119`）**再 `registry.submit_flow`。
+- **自动单据也是注册表**（`project/autodocs.py`）：构造器由单据所属域登记，**未登记 → `pending` 而非 500**；
+  幂等靠构造器 `exists`；**显式 `docTypes` 覆盖每行自己的 `auto_docs`**。
+- **排期**（`project/gantt.py`）：固定工期优先 → 柔性按权重分摊 → **最多压缩 3 轮** → 前推 `ES = max(前置 EF)+1` →
+  跨度短于窗口时拉伸一次；**已有 WBS 且未传 `replace` → `99121`**（不悄悄抹掉现场进度）。
+- **成本口径**：只有 `source_type='manual'` 行可人工改删（否则 `99117`，出参 `editable` 直接告诉前端）；
+  `baseline` = `source_type='quote'`，`actual` = 其余；成本表**没有 `status` 列**（前端不下发 `status`）；
+  成本**永不与 `fin_settlement` 合并**。
+- **评审闭环**：轮次 `open → closed`（`close` 边带「无未关闭意见」守卫）；意见关闭**必须填 `closeEvidence`**；
+  **已关闭的轮次即证据** —— 改 / 删 / 新增意见 / 重开意见一律 `99113`。
+- 错误码 `99112`–`99121`，双侧登记。
+- 前端：`project/pages/{ReviewList,ReviewDetail,CostLedgerList,ClosureList,ClosureDetail}.vue` +
+  `project/components/ReviewItemTable.vue`；深链 `/project/reviews/:id` `/project/closures/:id`。
+  **只有结项是审批单据**（页脚「保存草稿 + 提交审批」），评审 / 成本只有「保存」。
+
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nu2b3c4d5e6_mc_master_data.py`（0.34.0 模型中心基础层；其前是 `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `nv2b3c4d5e6_mc_project_core.py`（0.35.0 模型中心项目核心；其前是 `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -821,7 +852,7 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
   - **画布/流程图**：LogicFlow 画布窄屏不可用（需横向拖拽且隐藏容器 `fitView` 会失效）—— 用「点击展开」折叠，展开时才懒初始化、折叠时销毁。
   - **签字**：触屏签名用 `components/common/SignaturePad.vue`（canvas Pointer Events），不要用 textarea 代替。
   - **安全区**：全站固定元素（底部 Dock、吸底操作条）必须加 `env(safe-area-inset-bottom)`。
-- **草稿 / 提交审批（凡走审批流程的单据表单一律如此）**：只要单据进入审批引擎（见 `app/modules/approval/registry.py::BINDINGS` 的 19 类），填报弹窗/详情页的页脚必须是**两个按钮**：左「`common.action.saveDraft`（保存草稿）」→ 只落库不发起流程；右「`common.action.submitApproval`（提交审批）」primary → 落库后**立即**调 `POST …/submit` 发起审批。参考实现：`ContractEdit` / `TaskEdit`（`saveDraft` + `saveAndSubmit`）、`QuotationEdit` / `TimesheetFill` / `PaymentCreateDialog` / `ReceiptList` / `DisposalList` / `ProjectList` / `PurchaseRequestList` / `PurchaseContractList`（`save(submit = false)` 两分支）。
+- **草稿 / 提交审批（凡走审批流程的单据表单一律如此）**：只要单据进入审批引擎（见 `app/modules/approval/registry.py::BINDINGS` 的 21 类），填报弹窗/详情页的页脚必须是**两个按钮**：左「`common.action.saveDraft`（保存草稿）」→ 只落库不发起流程；右「`common.action.submitApproval`（提交审批）」primary → 落库后**立即**调 `POST …/submit` 发起审批。参考实现：`ContractEdit` / `TaskEdit`（`saveDraft` + `saveAndSubmit`）、`QuotationEdit` / `TimesheetFill` / `PaymentCreateDialog` / `ReceiptList` / `DisposalList` / `ProjectList` / `PurchaseRequestList` / `PurchaseContractList`（`save(submit = false)` 两分支）。
   - **例外**：后端**没有草稿态**的单据（结算单 `settlement`、开票申请 `invoice`、报告用章 `report_seal`、访客登记 `visitor`）只有**一个** primary 按钮，文案必须是「提交审批」，**不得**写成含糊的「提交」或「保存」；结算单这类要在表单上方加 `el-alert` 说明"提交后立即发起审批"（`finance.settlement.submitTip`）。
   - 「提交审批」按钮按权限点隐藏（`v-permission="'<域>:<资源>:submit'"`），`v-permission` 支持**数组**表示"任一满足"（`['hr:timesheet:submit','hr:timesheet:create']`）。
   - **新增单据类型时**：先在 `registry.py::BINDINGS` 登记 `submit_from`（必须含 `draft`），再照上面加两个按钮；流程总开关关掉时只显示「保存草稿」（用 `useFlowCapability().flowEnabled(bizType)` 判断）。

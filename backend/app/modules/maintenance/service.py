@@ -133,8 +133,13 @@ from app.modules.project.models import (
     ProcessTemplate,
     ProcessTemplateItem,
     Project,
+    ProjectClosure,
+    ProjectCostLedger,
     ProjectQuote,
+    ProjectReview,
+    ProjectReviewItem,
     ProjectTask,
+    ProjectTaskProgressLog,
     RateCard,
 )
 from app.modules.recycle.models import RecycleBin
@@ -213,6 +218,14 @@ _PURGE_TABLES = [
     ProcessTemplateItem,
     ProcessTemplate,
     RateCard,
+    # 模型中心（0.35.0）：评审 / 进度日志 / 成本 / 结项 —— 意见行对轮次有外键，
+    # 轮次 / 成本 / 结项对 prj_project 有外键，进度日志对 prj_project_task 有外键，
+    # 全部必须排在 ProjectTask / Project 之前
+    ProjectReviewItem,
+    ProjectReview,
+    ProjectTaskProgressLog,
+    ProjectCostLedger,
+    ProjectClosure,
     ProjectTask,
     Project,
     # 任务扩展（B5）：工序流转 / 七维分配 / 全过程追溯

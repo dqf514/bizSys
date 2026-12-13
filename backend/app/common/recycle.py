@@ -69,6 +69,8 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
         "oa_record_set",  # (key, deleted)
         "hr_timesheet",  # (user_id, work_date, task_id, kind, deleted)
         "prj_rate_card",  # (category, name, deleted) —— 模型中心费率卡，同名可重建
+        "prj_review",  # (project_id, round_no, deleted) —— 同项目同轮次可重建
+        "prj_closure",  # (project_id, deleted) —— 一个项目同时只有一张生效结项单
         "hr_employee_control",  # (employee_id, control_type, deleted)
     }
 )

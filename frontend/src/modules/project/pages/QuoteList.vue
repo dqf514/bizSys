@@ -61,6 +61,12 @@ async function loadCounts() {
 
 onMounted(() => void loadCounts())
 
+/** 「重置」要连搜索框一起清 —— `useListPage.reset()` 只清它自己的 query，关键词在本页的 searchModel 里 */
+function onReset() {
+  searchModel.value = { q: '' }
+  list.reset()
+}
+
 const columns: ListColumn[] = [
   { prop: 'projectNo', labelKey: 'project.projectNo', width: 150 },
   { prop: 'projectName', labelKey: 'project.name', minWidth: 180 },
@@ -153,7 +159,7 @@ async function onAction(key: string, row: ProjectQuote) {
     </template>
 
     <template #searchBar>
-      <SearchBar v-model="searchModel" :fields="searchFields" @search="list.search" @reset="list.reset" />
+      <SearchBar v-model="searchModel" :fields="searchFields" @search="list.search" @reset="onReset" />
     </template>
 
     <template #statusTabs>
