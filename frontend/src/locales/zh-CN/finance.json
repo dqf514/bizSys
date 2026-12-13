@@ -57,7 +57,28 @@
     },
     "confirmHint": "结算审批通过后需发送客户确认，客户确认后方可申请开票",
     "notConfirmed": "未确认",
-    "confirmOperator": "操作人"
+    "confirmOperator": "操作人",
+    "baseAmount": "推导基数",
+    "adjustAmount": "人工调整",
+    "contractBalance": "合同可开票余额",
+    "suggestedAmount": "留空则按合同可开票余额推导：{amount} 元",
+    "suggestedAmountNone": "该任务无法从合同推导金额，请手工录入",
+    "adjust": "调整金额",
+    "adjustTitle": "调整结算金额",
+    "adjustMode": "调整方式",
+    "adjustModeAmount": "指定金额",
+    "adjustModeDelta": "增减金额",
+    "adjustDelta": "增减额",
+    "adjustReason": "调整原因",
+    "adjustReasonPlaceholder": "填写与合同可开票余额的差额原因（留痕）",
+    "adjustRecords": "金额调整留痕",
+    "adjustBefore": "调整前",
+    "adjustAfter": "调整后",
+    "adjustOperator": "操作人",
+    "adjustAction": {
+      "derive": "余额推导",
+      "manual": "人工调整"
+    }
   },
   "invoice": {
     "title": "开票申请",

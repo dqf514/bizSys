@@ -620,6 +620,7 @@ def to_contract(db: Session, current: User, qid: int) -> dict:
         contact_phone=q.contact_phone or None,
         remark=f"由报价单 {q.quote_no or q.id} 转入",
         status="draft",
+        quotation_id=q.id,  # 0.28.0：双向链（报价单 contract_id 的另一半）
     )
     c.create_by = current.id
     db.add(c)

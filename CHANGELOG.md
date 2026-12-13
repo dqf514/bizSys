@@ -8,6 +8,27 @@
 
 ---
 
+## [0.28.0] - 2026-12-13
+
+> 收敛批次第 3 步（结算金额口径）：结算金额不再纯人工录入，由「合同可开票余额」推导，人工偏差进调整留痕；合同补报价单反向链。
+
+### Added
+
+- **结算金额推导口径**：`fin_settlement` 新增 `base_amount`（推导基数 = 合同金额 − 同合同其它未驳回结算单金额合计，创建/调整时快照）与 `adjust_amount`（人工调整累计，可正可负），结算金额 = 两者之和。创建结算单**可不传 `amount`**：省略时纯推导（余额 ≤ 0 → `80004`）；传了则差额进调整留痕，**不因超出合同余额而拒绝**（偏差本身就是留痕要记的东西）。
+- **调整留痕表 `fin_settlement_adjust`**：推导（`derive`）与人工调整（`manual`）每次变化落一行（调整前/后/变化额/当时的推导基数/原因/操作人），**只新增不回改**。
+- **新端点 `POST /finance/settlements/{sid}/adjust`**（权限 `finance:settlement:adjust`，已登记进 `MENU_TREE` 与 `biz_user` 角色）：给绝对值 `amount` 或增量 `delta` 二选一 + 必填原因；仅「待开票 / 已驳回」可调，其余状态 `80001`；调整后总额 ≤ 0 → `80005`。
+- **合同 ↔ 报价单双向链**：`ctr_contract` 新增 `quotation_id`（`sales_quotation.contract_id` 的另一半），报价转合同时回填；合同入参 `quotationId` 指向不存在的报价单 → `10002`。
+- `GET /finance/settlements/{sid}` 新增 `contractBalance`（排除本单的合同可开票余额）与 `adjustRecords`；`GET /finance/settlements/task-options` 每项新增 `suggestedAmount`。
+- 前端：新建结算单金额改为可选并提示建议金额、可填调整原因；列表新增「调整金额」行内动作（待开票/已驳回）；详情抽屉新增推导基数 / 人工调整 / 合同可开票余额与「金额调整留痕」表；结算单导出补「推导基数(元)」「人工调整(元)」两列。
+- 手写迁移 `np2b3c4d5e6_settlement_amount_caliber.py`（当前 head，存量 `base_amount` / `adjust_amount` 默认 0，不回填）。
+- 错误码 `80004` / `80005`（后端 `app/core/response.py` + 前端 `src/api/types.ts` 双侧登记）。
+
+### Changed
+
+- 结算单列表与详情的出参补 `baseAmount` / `adjustAmount`。
+- `fin_settlement_adjust` 登记进「一键清空」清单（`maintenance/service.py::_PURGE_TABLES`，子表在前）。
+- 新增 i18n 键 `finance.settlement.baseAmount|adjustAmount|contractBalance|adjust*|suggestedAmount*`（中英键集同步）。
+
 ## [0.27.0] - 2026-12-13
 
 > 收敛批次第 3 步（样品三台账）：任务样品 / 样件借出 / 访客交接单向收敛到样件台账，三条流水在读取时合并成一条时间线。

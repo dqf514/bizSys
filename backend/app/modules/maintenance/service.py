@@ -69,7 +69,13 @@ from app.modules.auth.models import User, UserBankAccount, UserEmergencyContact
 from app.modules.contract.models import Contract, ContractAttachment
 from app.modules.crm.models import Customer, PartnerAttachment, PartnerContact, PartnerStaff
 from app.modules.feedback.models import Feedback, FeedbackAttachment, FeedbackRead, FeedbackReply, FeedbackVote
-from app.modules.finance.models import Invoice, Payment, Settlement, SettlementConfirmRecord
+from app.modules.finance.models import (
+    Invoice,
+    Payment,
+    Settlement,
+    SettlementAdjust,
+    SettlementConfirmRecord,
+)
 from app.modules.hr.models import (
     HrAuthorization,
     HrAuthorizationEvent,
@@ -266,6 +272,7 @@ _PURGE_TABLES = [
     ReportFile,
     Report,
     SettlementConfirmRecord,
+    SettlementAdjust,
     Invoice,
     Payment,
     Settlement,

@@ -1,4 +1,4 @@
-"""财务 4 表：fin_settlement / fin_invoice / fin_payment / fin_settlement_confirm。"""
+"""财务 5 表：fin_settlement / fin_invoice / fin_payment / fin_settlement_confirm / fin_settlement_adjust。"""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -22,7 +22,13 @@ class Settlement(BaseModel):
     customer_name: Mapped[str] = mapped_column(String(128), default="", comment="客户名冗余")
     contract_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="ctr_contract.id")
     customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="crm_customer.id")
-    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), comment="结算金额")
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), comment="结算金额（= base_amount + adjust_amount）")
+    # 金额口径（0.28.0）：结算金额不再纯人工录入 —— base_amount 由「合同可开票余额」推导，
+    # adjust_amount 是人工调整累计（可正可负），每次变化写 fin_settlement_adjust 留痕。
+    base_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), default=0, comment="推导基数（合同可开票余额，创建/调整时快照）"
+    )
+    adjust_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, comment="人工调整累计（可正可负）")
     invoiceable_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), comment="可开票金额")
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -48,6 +54,25 @@ class SettlementConfirmRecord(BaseModel):
     receiver_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="站内通知收件人（send 时）")
     receiver_name: Mapped[str] = mapped_column(String(64), default="", comment="收件人姓名冗余")
     note: Mapped[str] = mapped_column(String(500), default="", comment="说明")
+
+
+class SettlementAdjust(BaseModel):
+    """结算金额调整留痕（0.28.0）：推导（derive）与人工调整（manual）每次变化都落一行。
+
+    只新增不修改历史 —— 金额怎么从「合同可开票余额」变成最终结算金额，靠这张表回放。
+    """
+
+    __tablename__ = "fin_settlement_adjust"
+
+    settlement_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="fin_settlement.id")
+    action: Mapped[str] = mapped_column(String(16), default="manual", comment="derive 推导 / manual 人工调整")
+    before_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, comment="调整前结算金额")
+    after_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, comment="调整后结算金额")
+    delta: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, comment="本次变化额（after - before）")
+    base_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, comment="当时的推导基数（合同可开票余额）")
+    reason: Mapped[str] = mapped_column(String(500), default="", comment="调整原因")
+    operator_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="操作人")
+    operator_name: Mapped[str] = mapped_column(String(64), default="", comment="操作人姓名冗余")
 
 
 class Invoice(BaseModel):

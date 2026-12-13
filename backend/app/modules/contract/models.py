@@ -36,6 +36,10 @@ class Contract(BaseModel):
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
     flow_instance_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    # 0.28.0：报价单反向链（sales_quotation.contract_id 的另一半），形成双向可查
+    quotation_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="sales_quotation.id（由报价转合同时回填）"
+    )
 
     attachments = relationship(
         "ContractAttachment",

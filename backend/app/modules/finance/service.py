@@ -1,12 +1,103 @@
-"""财务服务：开票审批事件订阅 + 快照。"""
+"""财务服务：开票审批事件订阅 + 快照 + 结算金额口径（0.28.0）。"""
 
 import json
 from datetime import datetime
+from decimal import Decimal
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.common.events import ApprovalCompleted, ApprovalRejected, ApprovalWithdrawn, subscribe
-from app.modules.finance.models import Invoice, Settlement
+from app.core import response as R
+from app.core.exceptions import BizException
+from app.modules.finance.models import Invoice, Settlement, SettlementAdjust
+
+
+def _dec(value) -> Decimal:
+    return Decimal(str(value if value is not None else 0))
+
+
+# 供 router 复用（金额统一走 Decimal 口径，避免 float 精度漂移）
+dec = _dec
+
+
+def contract_balance(db: Session, contract_id: int | None, *, exclude_settlement_id: int | None = None) -> Decimal:
+    """合同可开票余额（0.28.0）= 合同金额 − 同合同其它结算单（未驳回）金额合计。
+
+    合同不存在 / 未填金额 → 0（调用方据此判断「能不能推导」，不要拿 0 当真余额用）。
+    已驳回的结算单不占额度（它会被重新提交或作废），当前单据自身要排除（否则调整时越减越少）。
+    """
+    if not contract_id:
+        return Decimal("0")
+    from app.modules.contract.models import Contract
+
+    c = db.get(Contract, contract_id)
+    if not c or c.deleted or c.amount is None:
+        return Decimal("0")
+    stmt = select(func.coalesce(func.sum(Settlement.amount), 0)).where(
+        Settlement.contract_id == contract_id,
+        Settlement.deleted == 0,
+        Settlement.status != "rejected",
+    )
+    if exclude_settlement_id:
+        stmt = stmt.where(Settlement.id != exclude_settlement_id)
+    balance = _dec(c.amount) - _dec(db.scalar(stmt))
+    return balance if balance > 0 else Decimal("0")
+
+
+def derive_amount(
+    db: Session,
+    *,
+    contract_id: int | None,
+    amount=None,
+    exclude_settlement_id: int | None = None,
+) -> tuple[Decimal, Decimal, Decimal]:
+    """结算金额口径：返回 ``(base 推导基数, adjust 人工调整, total 结算金额)``。
+
+    - ``amount`` 不传 → 纯推导：``total = base``，base 必须 > 0，否则 80004；
+    - ``amount`` 传了 → 人工口径：``adjust = amount - base``，差额进调整留痕。
+    两种口径都不拒绝「超出合同余额」—— 偏差本来就是调整留痕要记的东西。
+    """
+    base = contract_balance(db, contract_id, exclude_settlement_id=exclude_settlement_id)
+    if amount is None:
+        if base <= 0:
+            raise BizException(R.FINANCE_SETTLEMENT_AMOUNT_REQUIRED)
+        return base, Decimal("0"), base
+    adjust = _dec(amount) - base
+    total = base + adjust
+    if total <= 0:
+        raise BizException(R.FINANCE_SETTLEMENT_AMOUNT_INVALID)
+    return base, adjust, total
+
+
+def record_adjust(
+    db: Session,
+    s: Settlement,
+    *,
+    action: str,
+    before,
+    after,
+    base,
+    reason: str = "",
+    operator=None,
+) -> SettlementAdjust:
+    """写一条结算金额调整留痕（只新增，历史不回改）。"""
+    row = SettlementAdjust(
+        settlement_id=s.id,
+        action=action,
+        before_amount=_dec(before),
+        after_amount=_dec(after),
+        delta=_dec(after) - _dec(before),
+        base_amount=_dec(base),
+        reason=(reason or "")[:500],
+        operator_id=getattr(operator, "id", None),
+        operator_name=(getattr(operator, "name", "") or getattr(operator, "username", "") or "") if operator else "",
+        create_by=getattr(operator, "id", None),
+    )
+    db.add(row)
+    db.flush()
+    return row
+
 
 
 def snapshot(s: Settlement) -> dict:
@@ -17,6 +108,8 @@ def snapshot(s: Settlement) -> dict:
         "customerName": s.customer_name,
         "contractNo": s.contract_no,
         "amount": str(s.amount),
+        "baseAmount": str(s.base_amount),
+        "adjustAmount": str(s.adjust_amount),
         "invoiceableAmount": str(s.invoiceable_amount),
         "status": s.status,
     }

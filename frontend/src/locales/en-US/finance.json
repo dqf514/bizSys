@@ -57,7 +57,28 @@
     },
     "confirmHint": "After settlement approval, send it for customer confirmation; invoicing requires confirmation",
     "notConfirmed": "Not Confirmed",
-    "confirmOperator": "Operator"
+    "confirmOperator": "Operator",
+    "baseAmount": "Derived Base",
+    "adjustAmount": "Manual Adjustment",
+    "contractBalance": "Contract Invoiceable Balance",
+    "suggestedAmount": "Leave blank to derive from contract balance: {amount}",
+    "suggestedAmountNone": "Amount cannot be derived from the contract; please enter it manually",
+    "adjust": "Adjust Amount",
+    "adjustTitle": "Adjust Settlement Amount",
+    "adjustMode": "Adjust By",
+    "adjustModeAmount": "Absolute amount",
+    "adjustModeDelta": "Delta",
+    "adjustDelta": "Delta",
+    "adjustReason": "Reason",
+    "adjustReasonPlaceholder": "Why the amount differs from the contract balance (recorded)",
+    "adjustRecords": "Amount Adjustment Trail",
+    "adjustBefore": "Before",
+    "adjustAfter": "After",
+    "adjustOperator": "Operator",
+    "adjustAction": {
+      "derive": "Derived",
+      "manual": "Manual"
+    }
   },
   "invoice": {
     "title": "Invoices",

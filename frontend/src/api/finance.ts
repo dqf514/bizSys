@@ -11,9 +11,19 @@ import type {
 
 export interface CreateSettlementPayload {
   taskId: number
-  amount: number
+  /** 0.28.0：可省略 —— 省略时由「合同可开票余额」推导；填了则差额记入调整留痕 */
+  amount?: number
   invoiceableAmount?: number
+  adjustReason?: string
   remark?: string
+}
+
+export interface AdjustSettlementPayload {
+  /** 绝对值与增量二选一 */
+  amount?: number
+  delta?: number
+  invoiceableAmount?: number
+  reason: string
 }
 
 export interface UpdateInvoicePayload {
@@ -78,6 +88,11 @@ export function confirmSettlement(id: number, data: { action: 'confirm' | 'objec
 
 export function submitSettlement(id: number) {
   return request<void>({ url: `/finance/settlements/${id}/submit`, method: 'post' })
+}
+
+/** 0.28.0 结算金额调整（留痕） */
+export function adjustSettlement(id: number, data: AdjustSettlementPayload) {
+  return request<Settlement>({ url: `/finance/settlements/${id}/adjust`, method: 'post', data })
 }
 
 export function updateInvoice(id: number, data: UpdateInvoicePayload) {

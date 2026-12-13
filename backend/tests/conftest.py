@@ -144,6 +144,21 @@ _ensure_columns(
     },
 )
 
+# 0.28.0 结算金额口径：推导基数 + 调整留痕 + 合同报价双向链
+_ensure_columns(
+    "fin_settlement",
+    {
+        "base_amount": "base_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00 COMMENT '推导基数（合同可开票余额）'",
+        "adjust_amount": "adjust_amount NUMERIC(18,2) NOT NULL DEFAULT 0.00 COMMENT '人工调整累计（可正可负）'",
+    },
+)
+_ensure_columns(
+    "ctr_contract",
+    {
+        "quotation_id": "quotation_id BIGINT NULL COMMENT 'sales_quotation.id（由报价转合同时回填）'",
+    },
+)
+
 # B5 补充：任务字段扩展（task_task）
 _ensure_columns(
     "task_task",

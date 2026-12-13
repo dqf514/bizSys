@@ -147,6 +147,15 @@ async function doMark() {
           <el-descriptions-item :label="t('finance.settlement.invoiceableAmount')">
             {{ fmtAmount(detail as unknown as Record<string, unknown>, 'invoiceableAmount') }}
           </el-descriptions-item>
+          <el-descriptions-item :label="t('finance.settlement.baseAmount')">
+            {{ fmtAmount(detail as unknown as Record<string, unknown>, 'baseAmount') }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('finance.settlement.adjustAmount')">
+            {{ fmtAmount(detail as unknown as Record<string, unknown>, 'adjustAmount') }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('finance.settlement.contractBalance')">
+            {{ fmtAmount(detail as unknown as Record<string, unknown>, 'contractBalance') }}
+          </el-descriptions-item>
           <el-descriptions-item :label="t('common.form.status')">
             <StatusTag :status="detail.status" i18n-prefix="finance.settlement.status" />
           </el-descriptions-item>
@@ -196,6 +205,33 @@ async function doMark() {
               <template #default="{ row }">{{ row.note || '-' }}</template>
             </el-table-column>
             <el-table-column prop="createTime" :label="t('finance.settlement.createTime')" width="160" sortable />
+          </el-table>
+        </template>
+
+        <template v-if="detail.adjustRecords?.length">
+          <div class="section-title">{{ t('finance.settlement.adjustRecords') }}</div>
+          <el-table :data="detail.adjustRecords" border size="small">
+            <el-table-column prop="action" :label="t('common.form.status')" width="100">
+              <template #default="{ row }">
+                <StatusTag :status="row.action" i18n-prefix="finance.settlement.adjustAction" />
+              </template>
+            </el-table-column>
+            <el-table-column prop="beforeAmount" :label="t('finance.settlement.adjustBefore')" width="110" align="right">
+              <template #default="{ row }">{{ fmtAmount(row, 'beforeAmount') }}</template>
+            </el-table-column>
+            <el-table-column prop="afterAmount" :label="t('finance.settlement.adjustAfter')" width="110" align="right">
+              <template #default="{ row }">{{ fmtAmount(row, 'afterAmount') }}</template>
+            </el-table-column>
+            <el-table-column prop="delta" :label="t('finance.settlement.adjustDelta')" width="110" align="right">
+              <template #default="{ row }">{{ fmtAmount(row, 'delta') }}</template>
+            </el-table-column>
+            <el-table-column prop="reason" :label="t('finance.settlement.adjustReason')" min-width="160">
+              <template #default="{ row }">{{ row.reason || '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="operatorName" :label="t('finance.settlement.adjustOperator')" width="100">
+              <template #default="{ row }">{{ row.operatorName || '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="createTime" :label="t('finance.settlement.createTime')" width="160" />
           </el-table>
         </template>
 

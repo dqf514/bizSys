@@ -88,6 +88,7 @@ def _out(c: Contract) -> dict:
         "handlerId": c.handler_id,
         "handlerName": c.handler_name,
         "frameworkNo": c.framework_no,
+        "quotationId": c.quotation_id,
         "paymentOrg": c.payment_org,
         "contactPerson": c.contact_person or "",
         "contactPhone": c.contact_phone or "",
@@ -111,6 +112,17 @@ def _check_version(c: Contract, version: int | None) -> None:
         raise BizException(R.GENERIC_OPTIMISTIC_LOCK)
 
 
+def _check_quotation(db: Session, quotation_id: int | None) -> None:
+    """0.28.0：来源报价单存在性校验（给了就必须存在，不给 = 不关联）。"""
+    if not quotation_id:
+        return
+    from app.modules.sales.models import SalesQuotation
+
+    q = db.get(SalesQuotation, quotation_id)
+    if not q or q.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND, "来源报价单不存在")
+
+
 def _apply(c: Contract, body: S.ContractIn, customer_name: str) -> None:
     c.name = body.name
     c.customer_id = body.customer_id
@@ -130,6 +142,7 @@ def _apply(c: Contract, body: S.ContractIn, customer_name: str) -> None:
     c.contact_person = body.contact_person
     c.contact_phone = body.contact_phone
     c.remark = body.remark
+    c.quotation_id = body.quotation_id
 
 
 def _filtered(db: Session, request: Request, page: PageParams):
@@ -305,6 +318,7 @@ def create_contract(
     db: Session = Depends(get_db),
 ):
     customer_name = svc.load_customer_name(db, body.customer_id)
+    _check_quotation(db, body.quotation_id)
     # draft 不占正式 HT 编号：提交审批时才由编号规则发放（F3 流程驱动）
     c = Contract(contract_no=None, create_by=current.id, status="draft")
     _apply(c, body, customer_name)
@@ -331,6 +345,7 @@ def update_contract(
     svc.check_editable(c)
     _check_version(c, body.version)
     customer_name = svc.load_customer_name(db, body.customer_id)
+    _check_quotation(db, body.quotation_id)
     _apply(c, body, customer_name)
     c.version += 1
     c.update_by = current.id

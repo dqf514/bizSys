@@ -24,6 +24,7 @@ class ContractIn(CamelModel):
     contact_person: str = Field("", max_length=64)
     contact_phone: str = Field("", max_length=32)
     remark: str = Field("", max_length=2000)
+    quotation_id: int | None = None  # 0.28.0：来源报价单（双向链）
     version: int | None = None  # 乐观锁校验（可选）
 
     @model_validator(mode="after")

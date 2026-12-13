@@ -431,9 +431,11 @@
 ## 合同 /contract
 - 状态机：`draft 草稿 → approving 审批中 → approved 已通过 / rejected 已驳回（可改后重新提交）/ voided 已作废`；审批中禁止编辑。
 - `GET /contract/contracts` 分页：
-  `{id,contractNo,name,customerId,customerName,contractType,subjectType,amount,startDate,endDate,payCycle,delivery,sealType,handlerId,handlerName,frameworkNo,paymentOrg,remark,status,flowInstanceId,attachments:[{id,fileName,size}],createTime,updateTime}`
+  `{id,contractNo,name,customerId,customerName,contractType,subjectType,amount,startDate,endDate,payCycle,delivery,sealType,handlerId,handlerName,frameworkNo,quotationId,paymentOrg,remark,status,flowInstanceId,attachments:[{id,fileName,size}],createTime,updateTime}`
 - `POST /contract/contracts` · `PUT /contract/contracts/{id}`（仅 draft/rejected）· `DELETE`（仅 draft → 逻辑删）
-  校验：amount 必须 >0 且 ≤ 999999999999.99（Numeric(14,2) 口径）；endDate 不得早于 startDate（违反 422/10001）
+  校验：amount 必须 >0 且 ≤ 999999999999.99（Numeric(14,2) 口径）；endDate 不得早于 startDate（违反 422/10001）；
+  `quotationId`（0.28.0，来源报价单，与 `sales_quotation.contract_id` 双向链）给了就必须存在，否则 10002；
+  报价转合同（`sales/service.py::to_contract`）自动回填。
 - `POST /contract/contracts/{id}/submit` → 启动审批（创建 approval instance，状态→approving）
 - `POST /contract/contracts/{id}/void` → 作废（审批中需先撤回；已作废 50001）
 - `GET /contract/contracts/{id}` 详情（含附件、审批时间线可选）
@@ -778,18 +780,31 @@
 - 主链路：任务 finished → 建任务人创建结算单（任务 → settled，一任务一单）→ 发送客户确认 → 客户确认
   → 申请开票（审批流 invoice_apply）→ 审批通过生成发票行 → 财务登记发票信息 → 到账登记（累计到账 ≥ 结算金额 → paid）。
 - `GET /finance/settlements` 分页：
-  `{id,settlementNo,taskId,taskNo,customerName,contractNo,amount,invoiceableAmount,status,statusText,remark,
-    approvalInstanceId,confirmStatus,confirmBy,confirmTime,confirmNote,createBy,createTime}`
+  `{id,settlementNo,taskId,taskNo,customerName,contractNo,amount,baseAmount,adjustAmount,invoiceableAmount,
+    status,statusText,remark,approvalInstanceId,confirmStatus,confirmBy,confirmTime,confirmNote,createBy,createTime}`
   检索：`q`（settlementNo/taskNo/customerName/contractNo）、`status` 页签、`filters[confirm_status]`
 - `GET /finance/settlements/counts`（沿用 finance:settlement:list）→
   `{approving,pending,invoicing,invoiced,paid,rejected,all}`（状态页签计数）
-- `GET /finance/settlements/task-options?q=` → `[{value,label,sub}]`
-  （仅 `finished` 且无结算单的任务；value=taskId，label=任务编号，sub=客户名称/合同号）
-- `POST /finance/settlements` `{taskId,amount,invoiceableAmount?,remark?}` → 201；
+- `GET /finance/settlements/task-options?q=` → `[{value,label,sub,suggestedAmount}]`
+  （仅 `finished` 且无结算单的任务；value=taskId，label=任务编号，sub=客户名称/合同号；
+  `suggestedAmount` = 合同可开票余额，`0` = 无法推导需手工录入）
+- `POST /finance/settlements` `{taskId,amount?,invoiceableAmount?,adjustReason?,remark?}` → 201；
   仅任务创建人（或超管）可对 finished 任务创建；`settlementNo` 走 HK 编号规则；成功后任务 finished → settled。
   错误：80001 任务状态不允许结算 / 80002 该任务已有结算单 / 80003 非任务创建人
+- **金额口径（0.28.0）**：`amount = baseAmount + adjustAmount`。
+  `baseAmount` = 合同可开票余额 = 合同金额 − 同合同其它**未驳回**结算单金额合计（创建/调整时快照，不含自身）；
+  `adjustAmount` = 人工调整累计（可正可负）。
+  - **不传 `amount`** → 纯推导（`adjustAmount = 0`）；余额 ≤ 0 → `80004`。
+  - **传 `amount`** → `adjustAmount = amount − baseAmount`，差额写留痕；**不因超出合同余额而拒绝**。
+  - 两种口径都写一条 `fin_settlement_adjust`（`action=derive|manual`，`reason` 取 `adjustReason`）。
+  - `invoiceableAmount` 缺省 = 结算金额。
+- `POST /finance/settlements/{id}/adjust`（**finance:settlement:adjust**）`{amount?|delta?,invoiceableAmount?,reason}` →
+  金额调整并留痕（`action=manual`）。`amount`（绝对值）与 `delta`（增量）二选一，`reason` 必填；
+  **仅 `status ∈ {pending, rejected}` 可调**，其余 → 80001；调整后总额 ≤ 0 → 80005。
 - `GET /finance/settlements/{id}` → 详情 + `invoices[]` + `payments[]` + `paidAmount` + 开票审批 `timeline`
   + `confirmRecords[]`（确认留痕：`{id,action:send|confirm|object,operatorName,receiverName,note,createTime}`）
+  + `contractBalance`（当前合同可开票余额，排除本单）
+  + `adjustRecords[]`（金额调整留痕：`{id,action:derive|manual,beforeAmount,afterAmount,delta,baseAmount,reason,operatorName,createTime}`）
 - `POST /finance/settlements/{id}/send-confirm` `{receiverId,note?}`（finance:settlement:confirm）→
   站内通知收件人 + 留痕 + confirmStatus→pending；仅 status=pending 可发送
 - `POST /finance/settlements/{id}/confirm` `{action:confirm|object,note?}`（finance:settlement:confirm）→
@@ -813,7 +828,7 @@
   仅 invoiced 状态结算单可登记；`paymentNo` 走 DZ 编号规则；累计到账 ≥ 结算金额 → 结算单 paid
 - `GET /finance/settlements/export` · `GET /finance/invoices/export` · `GET /finance/payments/export`
   （同检索参数，返回 xlsx 流）
-- 权限码：`finance:settlement:list/create/export/confirm`、`finance:invoice:apply/edit/list/export`、
+- 权限码：`finance:settlement:list/create/export/confirm/adjust`、`finance:invoice:apply/edit/list/export`、
   `finance:payment:list/create/export`
 - 菜单：财务管理 → 结算信息（FinanceSettlements）/ 开票申请（FinanceInvoices，`/finance/invoices`）/
   到账信息（FinancePayments）

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -23,10 +23,11 @@ import {
   getSettlement,
   applyInvoice,
   submitSettlement,
+  adjustSettlement,
   updateInvoice,
   exportSettlements,
 } from '@/api/finance'
-import type { Settlement } from '@/api/types'
+import type { Settlement, SettlementTaskOption } from '@/api/types'
 
 defineOptions({ name: 'SettlementList' })
 
@@ -109,6 +110,15 @@ function rowActions(row: Settlement): ActionItem[] {
       loading: busy.isBusy(row.id),
     })
   }
+  // 0.28.0：金额调整只在「待开票 / 已驳回」可用（开票审批中及以后金额锁定）
+  if (row.status === 'pending' || row.status === 'rejected') {
+    acts.push({
+      key: 'adjust',
+      tip: 'finance.settlement.adjust',
+      icon: 'EditPen',
+      perm: 'finance:settlement:adjust',
+    })
+  }
   if (row.status === 'pending' && row.confirmStatus !== 'confirmed') {
     acts.push({ key: 'sendConfirm', tip: 'finance.settlement.sendConfirm', icon: 'Position', perm: 'finance:settlement:confirm' })
   }
@@ -125,6 +135,7 @@ function rowActions(row: Settlement): ActionItem[] {
 function onRowAction(key: string, row: Settlement) {
   if (key === 'detail') openDetail(row)
   else if (key === 'submit') void doResubmit(row)
+  else if (key === 'adjust') openAdjust(row)
   else if (key === 'sendConfirm') openDetail(row)
   else if (key === 'invoice') void doApplyInvoice(row)
   else if (key === 'registerInvoice') void openInvoiceRegister(row)
@@ -138,6 +149,7 @@ const createForm = reactive({
   taskId: null as number | null,
   amount: undefined as number | undefined,
   invoiceableAmount: undefined as number | undefined,
+  adjustReason: '',
   remark: '',
 })
 let invoiceableDirty = false
@@ -149,10 +161,19 @@ watch(
   },
 )
 
+/** 0.28.0：最近一次任务下拉的建议金额（按合同可开票余额） */
+const taskOptions = ref<SettlementTaskOption[]>([])
+const suggestedAmount = computed(() => {
+  const opt = taskOptions.value.find((o) => o.value === createForm.taskId)
+  const n = Number(opt?.suggestedAmount ?? 0)
+  return Number.isFinite(n) ? n : 0
+})
+
 async function fetchTaskOptions(q: string): Promise<RemoteOption[]> {
   try {
     const options = await settlementTaskOptions(q)
-    return (options ?? []).map((x) => ({ id: x.value, label: x.label, sub: x.sub }))
+    taskOptions.value = options ?? []
+    return taskOptions.value.map((x) => ({ id: x.value, label: x.label, sub: x.sub }))
   } catch {
     return []
   }
@@ -160,7 +181,14 @@ async function fetchTaskOptions(q: string): Promise<RemoteOption[]> {
 
 function openCreate() {
   invoiceableDirty = false
-  Object.assign(createForm, { taskId: null, amount: undefined, invoiceableAmount: undefined, remark: '' })
+  taskOptions.value = []
+  Object.assign(createForm, {
+    taskId: null,
+    amount: undefined,
+    invoiceableAmount: undefined,
+    adjustReason: '',
+    remark: '',
+  })
   createVisible.value = true
 }
 
@@ -173,9 +201,11 @@ async function saveCreate() {
   try {
     await createSettlement({
       taskId: createForm.taskId,
-      amount: Number(createForm.amount),
+      // 0.28.0：留空 = 按合同可开票余额推导（后端 80004 兜底）
+      amount: createForm.amount === undefined || createForm.amount === null ? undefined : Number(createForm.amount),
       invoiceableAmount:
         createForm.invoiceableAmount === undefined ? undefined : Number(createForm.invoiceableAmount),
+      adjustReason: createForm.adjustReason || undefined,
       remark: createForm.remark || undefined,
     })
     ElMessage.success(t('common.message.createSuccess'))
@@ -185,6 +215,53 @@ async function saveCreate() {
     /* http notifies */
   } finally {
     createSaving.value = false
+  }
+}
+
+/* ---------- adjust amount dialog (0.28.0) ---------- */
+const adjustVisible = ref(false)
+const adjustFormRef = ref<FormInstance>()
+const adjustSaving = ref(false)
+const adjustForm = reactive({
+  id: null as number | null,
+  settlementNo: '',
+  mode: 'amount' as 'amount' | 'delta',
+  amount: undefined as number | undefined,
+  delta: undefined as number | undefined,
+  reason: '',
+})
+
+function openAdjust(row: Settlement) {
+  Object.assign(adjustForm, {
+    id: row.id,
+    settlementNo: row.settlementNo,
+    mode: 'amount',
+    amount: row.amount === null || row.amount === undefined ? undefined : Number(row.amount),
+    delta: undefined,
+    reason: '',
+  })
+  adjustVisible.value = true
+}
+
+async function saveAdjust() {
+  if (!adjustFormRef.value || !adjustForm.id) return
+  const ok = await adjustFormRef.value.validate().catch(() => false)
+  if (!ok) return
+  adjustSaving.value = true
+  try {
+    await adjustSettlement(adjustForm.id, {
+      amount: adjustForm.mode === 'amount' ? Number(adjustForm.amount) : undefined,
+      delta: adjustForm.mode === 'delta' ? Number(adjustForm.delta) : undefined,
+      reason: adjustForm.reason,
+    })
+    ElMessage.success(t('common.message.updateSuccess'))
+    adjustVisible.value = false
+    list.refresh()
+    if (detailVisible.value) drawerRef.value?.reload()
+  } catch {
+    /* http notifies */
+  } finally {
+    adjustSaving.value = false
   }
 }
 
@@ -379,12 +456,22 @@ function openPaymentRegister(row: Settlement) {
       >
         <RemoteSelect v-model="createForm.taskId" :fetch="fetchTaskOptions" />
       </el-form-item>
-      <el-form-item
-        :label="t('finance.settlement.amount')"
-        prop="amount"
-        :rules="[{ required: true, type: 'number', message: t('common.form.required') }]"
-      >
+      <el-form-item :label="t('finance.settlement.amount')" prop="amount">
         <el-input-number v-model="createForm.amount" :min="0" :precision="2" style="width: 100%" />
+        <div class="field-hint">
+          {{
+            suggestedAmount > 0
+              ? t('finance.settlement.suggestedAmount', { amount: suggestedAmount.toLocaleString() })
+              : t('finance.settlement.suggestedAmountNone')
+          }}
+        </div>
+      </el-form-item>
+      <el-form-item :label="t('finance.settlement.adjustReason')">
+        <el-input
+          v-model="createForm.adjustReason"
+          :placeholder="t('finance.settlement.adjustReasonPlaceholder')"
+          maxlength="500"
+        />
       </el-form-item>
       <el-form-item :label="t('finance.settlement.invoiceableAmount')">
         <el-input-number
@@ -434,6 +521,54 @@ function openPaymentRegister(row: Settlement) {
     </template>
   </el-dialog>
 
+  <el-dialog
+    v-model="adjustVisible"
+    :title="t('finance.settlement.adjustTitle')"
+    width="var(--bs-layout-dialog-sm)"
+    append-to-body
+  >
+    <el-form ref="adjustFormRef" :model="adjustForm" label-width="110px">
+      <el-form-item :label="t('finance.settlement.settlementNo')">
+        <span>{{ adjustForm.settlementNo }}</span>
+      </el-form-item>
+      <el-form-item :label="t('finance.settlement.adjustMode')">
+        <el-radio-group v-model="adjustForm.mode">
+          <el-radio value="amount">{{ t('finance.settlement.adjustModeAmount') }}</el-radio>
+          <el-radio value="delta">{{ t('finance.settlement.adjustModeDelta') }}</el-radio>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item
+        v-if="adjustForm.mode === 'amount'"
+        :label="t('finance.settlement.amount')"
+        prop="amount"
+        :rules="[{ required: true, type: 'number', message: t('common.form.required') }]"
+      >
+        <el-input-number v-model="adjustForm.amount" :min="0" :precision="2" style="width: 100%" />
+      </el-form-item>
+      <el-form-item
+        v-else
+        :label="t('finance.settlement.adjustDelta')"
+        prop="delta"
+        :rules="[{ required: true, type: 'number', message: t('common.form.required') }]"
+      >
+        <el-input-number v-model="adjustForm.delta" :precision="2" style="width: 100%" />
+      </el-form-item>
+      <el-form-item
+        :label="t('finance.settlement.adjustReason')"
+        prop="reason"
+        :rules="[{ required: true, message: t('common.form.required') }]"
+      >
+        <el-input v-model="adjustForm.reason" type="textarea" :rows="2" maxlength="500" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="adjustVisible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button type="primary" :loading="adjustSaving" @click="saveAdjust">
+        {{ t('common.action.save') }}
+      </el-button>
+    </template>
+  </el-dialog>
+
   <PaymentCreateDialog v-model="paymentVisible" :preset="paymentPreset" @saved="list.refresh()" />
 
   <SettlementDetailDrawer ref="drawerRef" v-model="detailVisible" :settlement-id="detailId" @changed="list.refresh()" />
@@ -442,5 +577,10 @@ function openPaymentRegister(row: Settlement) {
 <style scoped>
 .create-tip {
   margin-bottom: var(--bs-space-3);
+}
+.field-hint {
+  margin-top: var(--bs-space-1);
+  font-size: var(--bs-typography-font-size-xs);
+  color: var(--bs-color-text-secondary);
 }
 </style>

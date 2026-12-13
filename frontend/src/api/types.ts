@@ -251,6 +251,10 @@ export const ERR = {
   FINANCE_SETTLEMENT_EXISTS: 80002,
   // 仅任务创建人可发起结算
   FINANCE_NOT_TASK_CREATOR: 80003,
+  // 无法从合同可开票余额推导结算金额，请手工录入
+  FINANCE_SETTLEMENT_AMOUNT_REQUIRED: 80004,
+  // 结算金额必须大于 0
+  FINANCE_SETTLEMENT_AMOUNT_INVALID: 80005,
 
   /* ---------- 9xxx 集成 ---------- */
   // 适配器未配置/未启用
@@ -1003,6 +1007,8 @@ export interface Contract {
   remark: string
   status: ContractStatus
   flowInstanceId: number | null
+  /** 0.28.0 来源报价单（与报价单 contractId 双向链） */
+  quotationId?: number | null
   attachments: Attachment[]
   /** 乐观锁版本号（后端 BaseModel.version）：编辑页必须回传，否则并发保存会静默覆盖 */
   version: number
@@ -1335,6 +1341,10 @@ export interface Settlement {
   contractId?: number | null
   contractNo: string
   amount: number | null
+  /** 0.28.0 推导基数（合同可开票余额快照） */
+  baseAmount?: number | string | null
+  /** 0.28.0 人工调整累计（可正可负） */
+  adjustAmount?: number | string | null
   invoiceableAmount: number | string
   status: SettlementStatus
   statusText?: string
@@ -1355,6 +1365,19 @@ export interface SettlementConfirmRecord {
   operatorName: string
   receiverName: string
   note: string
+  createTime: string
+}
+
+/** 0.28.0 结算金额调整留痕（derive 推导 / manual 人工调整） */
+export interface SettlementAdjustRecord {
+  id: number
+  action: 'derive' | 'manual'
+  beforeAmount: number | string | null
+  afterAmount: number | string | null
+  delta: number | string | null
+  baseAmount: number | string | null
+  reason: string
+  operatorName: string
   createTime: string
 }
 
@@ -1417,12 +1440,18 @@ export interface SettlementDetail extends Settlement {
   paidAmount?: number | null
   timeline?: TimelineRecord[]
   confirmRecords?: SettlementConfirmRecord[]
+  /** 0.28.0 当前合同可开票余额（排除本单） */
+  contractBalance?: number | string | null
+  /** 0.28.0 金额调整留痕 */
+  adjustRecords?: SettlementAdjustRecord[]
 }
 
 export interface SettlementTaskOption {
   value: number
   label: string
   sub?: string
+  /** 0.28.0 按合同可开票余额给出的建议结算金额（0 = 无法推导，需手工录入） */
+  suggestedAmount?: number | string | null
 }
 
 /** GET /contract/contracts/{id}/finance-summary */

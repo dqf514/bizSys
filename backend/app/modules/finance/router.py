@@ -24,7 +24,13 @@ from app.modules.auth.models import User
 from app.modules.finance import flow_handlers
 from app.modules.finance import schemas as S
 from app.modules.finance import service as svc
-from app.modules.finance.models import Invoice, Payment, Settlement, SettlementConfirmRecord
+from app.modules.finance.models import (
+    Invoice,
+    Payment,
+    Settlement,
+    SettlementAdjust,
+    SettlementConfirmRecord,
+)
 from app.modules.task import service as task_svc
 from app.modules.task.models import Task
 from app.services.excel import export_xlsx_styled, now_filename
@@ -77,6 +83,8 @@ SETTLEMENT_EXPORT_COLS = [
     {"key": "customerName", "label": "客户名称", "width": 26},
     {"key": "contractNo", "label": "合同号", "width": 20},
     {"key": "amount", "label": "结算金额(元)", "width": 14},
+    {"key": "baseAmount", "label": "推导基数(元)", "width": 14},
+    {"key": "adjustAmount", "label": "人工调整(元)", "width": 14},
     {"key": "invoiceableAmount", "label": "可开票金额(元)", "width": 16},
     {"key": "status", "label": "状态", "width": 12},
     {"key": "remark", "label": "备注", "width": 24},
@@ -156,6 +164,8 @@ def _settlement_out(s: Settlement, users: dict[int, str]) -> dict:
         "contractId": s.contract_id,
         "customerId": s.customer_id,
         "amount": _money(s.amount),
+        "baseAmount": _money(s.base_amount),
+        "adjustAmount": _money(s.adjust_amount),
         "invoiceableAmount": _money(s.invoiceable_amount),
         "status": s.status,
         "statusText": STATUS_CN.get(s.status, s.status),
@@ -167,6 +177,20 @@ def _settlement_out(s: Settlement, users: dict[int, str]) -> dict:
         "confirmNote": s.confirm_note or "",
         "createBy": users.get(s.create_by, "") if s.create_by else "",
         "createTime": _t(s.create_time),
+    }
+
+
+def _adjust_record_out(r: SettlementAdjust) -> dict:
+    return {
+        "id": r.id,
+        "action": r.action,
+        "beforeAmount": _money(r.before_amount),
+        "afterAmount": _money(r.after_amount),
+        "delta": _money(r.delta),
+        "baseAmount": _money(r.base_amount),
+        "reason": r.reason or "",
+        "operatorName": r.operator_name or "",
+        "createTime": _t(r.create_time),
     }
 
 
@@ -304,7 +328,14 @@ def settlement_task_options(
         stmt = stmt.where(or_(Task.task_no.like(like), Task.task_name.like(like), Task.customer_name.like(like)))
     rows = db.scalars(stmt.order_by(Task.update_time.desc()).limit(limit)).all()
     return [
-        {"value": t.id, "label": t.task_no, "sub": f"{t.customer_name}/{t.contract_no}".strip("/")} for t in rows
+        {
+            "value": t.id,
+            "label": t.task_no,
+            "sub": f"{t.customer_name}/{t.contract_no}".strip("/"),
+            # 0.28.0：按合同可开票余额给出的建议结算金额（0 = 无法推导，前端提示手工录入）
+            "suggestedAmount": _money(svc.contract_balance(db, t.contract_id)),
+        }
+        for t in rows
     ]
 
 
@@ -323,6 +354,8 @@ def create_settlement(
         raise BizException(R.FINANCE_SETTLEMENT_EXISTS, "该任务已存在结算单")
     if t.status != "finished":
         raise BizException(R.FINANCE_INVALID_STATE, f"任务状态「{t.status}」不允许发起结算（需已完成）")
+    # 0.28.0：结算金额口径 —— 不传 amount 则由合同可开票余额推导，传了则差额进调整留痕。
+    base, adjust, total = svc.derive_amount(db, contract_id=t.contract_id, amount=body.amount)
     s = Settlement(
         settlement_no=next_no(db, "settlement"),
         task_id=t.id,
@@ -331,14 +364,26 @@ def create_settlement(
         customer_name=t.customer_name,
         contract_id=t.contract_id,
         customer_id=t.customer_id,
-        amount=body.amount,
-        invoiceable_amount=body.invoiceable_amount if body.invoiceable_amount is not None else body.amount,
+        amount=total,
+        base_amount=base,
+        adjust_amount=adjust,
+        invoiceable_amount=body.invoiceable_amount if body.invoiceable_amount is not None else total,
         status="pending",
         remark=body.remark or None,
         create_by=current.id,
     )
     db.add(s)
     db.flush()
+    svc.record_adjust(
+        db,
+        s,
+        action="derive" if body.amount is None else "manual",
+        before=0,
+        after=total,
+        base=base,
+        reason=body.adjust_reason or ("按合同可开票余额推导" if body.amount is None else "创建时人工录入"),
+        operator=current,
+    )
     _submit_settlement_flow(db, s, t, current)
     audit(db, user_id=current.id, module="finance", action="settlement_create", biz_type="settlement", biz_id=s.id)
     db.commit()
@@ -388,6 +433,56 @@ def submit_settlement(
         raise BizException(R.GENERIC_NOT_FOUND, "任务不存在")
     _submit_settlement_flow(db, s, t, current)
     audit(db, user_id=current.id, module="finance", action="settlement_submit", biz_type="settlement", biz_id=sid)
+    db.commit()
+    return _settlement_out(s, _user_names(db, {s.create_by, s.confirm_by}))
+
+
+@router.post("/settlements/{sid}/adjust")
+def adjust_settlement(
+    sid: int,
+    body: S.AdjustIn,
+    current: User = Depends(require_perm("finance:settlement:adjust")),
+    db: Session = Depends(get_db),
+):
+    """结算金额调整（0.28.0）：给绝对值 ``amount`` 或增量 ``delta``，每次都写一条留痕。
+
+    只允许在「待开票 / 已驳回」状态下调整 —— 开票审批中、已开票、已到账的金额不再可变。
+    调整不校验「是否超出合同余额」：偏差本身就是要留痕的东西，但总额必须 > 0。
+    """
+    s = _load_settlement(db, sid, lock=True)
+    if s.status not in ("pending", "rejected"):
+        raise BizException(R.FINANCE_INVALID_STATE, f"状态「{s.status}」不允许调整金额（仅待开票/已驳回）")
+    before = svc.dec(s.amount)
+    after = svc.dec(body.amount) if body.amount is not None else before + svc.dec(body.delta)
+    base = svc.contract_balance(db, s.contract_id, exclude_settlement_id=s.id)
+    if after <= 0:
+        raise BizException(R.FINANCE_SETTLEMENT_AMOUNT_INVALID)
+    s.amount = after
+    s.base_amount = base
+    s.adjust_amount = after - base
+    s.invoiceable_amount = body.invoiceable_amount if body.invoiceable_amount is not None else after
+    s.version += 1
+    s.update_time = datetime.now()
+    db.flush()
+    svc.record_adjust(
+        db,
+        s,
+        action="manual",
+        before=before,
+        after=after,
+        base=base,
+        reason=body.reason,
+        operator=current,
+    )
+    audit(
+        db,
+        user_id=current.id,
+        module="finance",
+        action="settlement_adjust",
+        biz_type="settlement",
+        biz_id=sid,
+        detail={"before": str(before), "after": str(after), "base": str(base), "reason": body.reason},
+    )
     db.commit()
     return _settlement_out(s, _user_names(db, {s.create_by, s.confirm_by}))
 
@@ -451,6 +546,14 @@ def get_settlement(
         .order_by(SettlementConfirmRecord.id)
     ).all()
     data["confirmRecords"] = [_confirm_record_out(r) for r in records]
+    # 0.28.0：当前合同可开票余额（排除本单）+ 金额调整留痕
+    data["contractBalance"] = _money(svc.contract_balance(db, s.contract_id, exclude_settlement_id=s.id))
+    adjusts = db.scalars(
+        select(SettlementAdjust)
+        .where(SettlementAdjust.settlement_id == sid, SettlementAdjust.deleted == 0)
+        .order_by(SettlementAdjust.id)
+    ).all()
+    data["adjustRecords"] = [_adjust_record_out(r) for r in adjusts]
     return data
 
 
