@@ -20,6 +20,7 @@
 - **内网访客提交响应缺 `flowInstanceId`**：`_out_visit` 未回传流程实例 id，前端无法跳审批详情（门户侧仍按 P1-46② 不回传）。
 - **测试套件**：186 failed / 574 passed → **776 passed / 0 failed**。覆盖弱口令表、AI mock 签名、流程直通口径、分页/过滤参数格式、P1-12/P1-32①/P1-35/P1-46② 等上游新安全语义对齐、测试库 Redis/备份目录隔离、admin 改密测试恢复口令等。
 - **Ruff 13 处存量违规清零**（`ruff check app tests` 全绿）——上游 CI 自 `d94dca6` 起死于该步骤，pytest / alembic 已 8 天未跑。
+- **CSP 拦掉了 anti-FOUC 主题脚本**：nginx `script-src 'self'` 与注释声明的口径不符（注释说用 unsafe-inline、实现没加），index.html 的主题/密度/强调色恢复内联脚本被拦 → 暗色主题刷新闪白。按 sha256 精确放行该脚本，不引入 `unsafe-inline`。
 
 ## [0.32.0] - 2026-12-13
 
