@@ -85,6 +85,11 @@ class StockOrder(BaseModel):
     contract_no: Mapped[str] = mapped_column(String(32), default="", comment="采购合同号冗余")
     contract_name: Mapped[str] = mapped_column(String(255), default="", comment="采购合同名冗余")
     warehouse: Mapped[str] = mapped_column(String(32), default="", comment="字典 warehouse")
+    # 库存一本账（0.26.0）：台账仓库 ast_warehouse.id —— 确认时写 ast_ledger 的落点
+    warehouse_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="台账仓库 ast_warehouse.id（字典 warehouse 可解析时自动回填）"
+    )
+    warehouse_name: Mapped[str] = mapped_column(String(128), default="", comment="台账仓库名冗余")
     handler_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="经办人")
     handler_name: Mapped[str] = mapped_column(String(64), default="")
     order_date: Mapped[datetime | None] = mapped_column(Date, nullable=True, comment="出入库日期")
@@ -106,6 +111,9 @@ class StockOrderItem(BaseModel):
     __tablename__ = "pur_stock_item"
 
     order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("pur_stock_order.id"), index=True)
+    # 库存一本账（0.26.0）：确认时按 item_id 写 ast_ledger；为空表示未匹配到存货台账
+    item_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="存货 ast_item.id")
+    item_code: Mapped[str] = mapped_column(String(32), default="", comment="存货编码冗余")
     item_name: Mapped[str] = mapped_column(String(255), comment="物资名称")
     spec: Mapped[str] = mapped_column(String(255), default="", comment="规格型号")
     unit: Mapped[str] = mapped_column(String(16), default="", comment="单位")

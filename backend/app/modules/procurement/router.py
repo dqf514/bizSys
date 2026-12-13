@@ -4,7 +4,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.common import recycle
@@ -13,7 +13,7 @@ from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
 from app.core.db import get_db
-from app.core.deps import require_perm
+from app.core.deps import require_any_perm, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.approval import service as approval_svc
@@ -809,6 +809,8 @@ def _stock_out(o: StockOrder, source: dict | None = None) -> dict:
         "contractNo": o.contract_no,
         "contractName": o.contract_name,
         "warehouse": o.warehouse,
+        "warehouseId": o.warehouse_id,
+        "warehouseName": o.warehouse_name or "",
         "handlerId": o.handler_id,
         "handlerName": o.handler_name,
         "orderDate": _d(o.order_date),
@@ -818,6 +820,8 @@ def _stock_out(o: StockOrder, source: dict | None = None) -> dict:
         "items": [
             {
                 "id": i.id,
+                "itemId": i.item_id,
+                "itemCode": i.item_code or "",
                 "itemName": i.item_name,
                 "spec": i.spec,
                 "unit": i.unit,
@@ -916,23 +920,29 @@ def _stock_apply(o: StockOrder, body: S.StockOrderIn, db: Session) -> None:
         o.contract_no = ""
         o.contract_name = ""
     o.warehouse = body.warehouse
+    # 库存一本账（0.26.0）：解析台账仓库（显式 id 优先，其次按字典 code 匹配）
+    o.warehouse_id, o.warehouse_name = svc.resolve_stock_warehouse(db, body.warehouse_id, body.warehouse)
     o.handler_id = body.handler_id
     o.handler_name = body.handler_name
     o.order_date = body.order_date
     o.remark = body.remark
     # P1-48②：必须在替换明细**之前**校验（编辑时旧明细还要用来抵扣累计量）
     _assert_stock_in_within_contract(db, o, body)
-    o.items = [
-        StockOrderItem(
-            item_name=i.item_name,
-            spec=i.spec,
-            unit=i.unit,
-            quantity=i.quantity,
-            price=i.price,
-            remark=i.remark,
+    o.items = []
+    for i in body.items:
+        it = svc.resolve_stock_item(db, item_id=i.item_id, item_name=i.item_name, spec=i.spec)
+        o.items.append(
+            StockOrderItem(
+                item_id=it.id if it else None,
+                item_code=it.code if it else "",
+                item_name=i.item_name,
+                spec=i.spec,
+                unit=i.unit or (it.unit if it else ""),
+                quantity=i.quantity,
+                price=i.price,
+                remark=i.remark,
+            )
         )
-        for i in body.items
-    ]
 
 
 def _stock_filtered(db: Session, request: Request, page: PageParams):
@@ -956,6 +966,37 @@ def _stock_filtered(db: Session, request: Request, page: PageParams):
         sort_cols={"update_time", "create_time", "id", "order_no", "order_date", "status", "order_type"},
         extra_where=extra_where,
     )
+
+
+@router.get("/stock-item-options")
+def stock_item_options(
+    q: str = Query("", max_length=64),
+    user: User = Depends(require_any_perm("procurement:stock:list", "procurement:stock:create")),
+    db: Session = Depends(get_db),
+):
+    """出入库明细可选的存货台账（`ast_item`）—— 采购侧选货用，不额外要求资产域权限。
+
+    库存一本账（0.26.0）：出入库明细必须落到存货台账，确认时才写得进 `ast_ledger`。
+    """
+    from app.modules.asset.models import Item
+
+    stmt = select(Item).where(Item.deleted == 0)
+    kw = (q or "").strip()
+    if kw:
+        like = f"%{kw}%"
+        stmt = stmt.where(or_(Item.code.like(like), Item.name.like(like), Item.spec.like(like)))
+    rows = db.scalars(stmt.order_by(Item.code).limit(50)).all()
+    return [
+        {
+            "id": i.id,
+            "code": i.code,
+            "name": i.name,
+            "spec": i.spec or "",
+            "unit": i.unit or "",
+            "unitPrice": float(i.unit_price) if i.unit_price is not None else None,
+        }
+        for i in rows
+    ]
 
 
 @router.get("/stock-orders")
@@ -1065,13 +1106,17 @@ def confirm_stock_order(
     if o.source_type == svc.SOURCE_SAMPLE and o.source_id:
         # 样品出入库单：确认时回写样品 in_stock 并补写样品流水（同事务，失败整体回滚）
         svc.confirm_sample_stock(db, o, current)
+        ledger_rows = 0
+    else:
+        # 采购出入库单：确认即写库存流水 ast_ledger（库存一本账，0.26.0）
+        ledger_rows = svc.write_stock_ledger(db, o, current)
     o.status = "confirmed"
     o.version += 1
     o.update_by = current.id
     o.update_time = datetime.now()
     audit(
         db, user_id=current.id, module="procurement", action="stock_order_confirm",
-        biz_type="stock_order", biz_id=oid, detail={"orderNo": o.order_no},
+        biz_type="stock_order", biz_id=oid, detail={"orderNo": o.order_no, "ledgerRows": ledger_rows},
     )
     db.commit()
     return _stock_out(o, _stock_source_info(db, [o]).get(o.id))

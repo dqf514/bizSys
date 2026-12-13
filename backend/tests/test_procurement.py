@@ -334,6 +334,21 @@ def test_purchase_contract_countersign(client, admin_headers, manager_headers, l
     assert r["data"]["total"] >= 1
 
     # ---- 出入库 ----
+    # 库存一本账（0.26.0）：明细必须落到存货台账 ast_item，确认时才写得进 ast_ledger
+    r = client.post(
+        "/api/v1/asset/items",
+        headers=admin_headers,
+        json={
+            "code": f"PP-{UUID}",
+            "name": "压力传感器",
+            "spec": "0-1MPa",
+            "unit": "个",
+            "unit_price": 4800,
+        },
+    ).json()
+    assert r["code"] == 0, r
+    stock_item = r["data"]
+
     # 入库登记（关联已通过合同，发 RK 号）
     r = client.post(
         "/api/v1/procurement/stock-orders",
@@ -343,7 +358,16 @@ def test_purchase_contract_countersign(client, admin_headers, manager_headers, l
             "contract_id": cid,
             "warehouse": "wh1",
             "order_date": "2026-10-27",
-            "items": [{"item_name": "压力传感器", "spec": "0-1MPa", "unit": "个", "quantity": 3, "price": 4800}],
+            "items": [
+                {
+                    "item_id": stock_item["id"],
+                    "item_name": "压力传感器",
+                    "spec": "0-1MPa",
+                    "unit": "个",
+                    "quantity": 2,
+                    "price": 4800,
+                }
+            ],
         },
     ).json()
     assert r["code"] == 0, r
@@ -351,10 +375,23 @@ def test_purchase_contract_countersign(client, admin_headers, manager_headers, l
     oid = order["id"]
     assert order["orderNo"].startswith("RK") and order["status"] == "registered"
     assert order["contractNo"].startswith("CG")
+    assert order["items"][0]["itemId"] == stock_item["id"]
 
     # 确认 → confirmed；二次确认 95001；确认后禁编辑/删除
     r = client.post(f"/api/v1/procurement/stock-orders/{oid}/confirm", headers=admin_headers).json()
     assert r["code"] == 0 and r["data"]["status"] == "confirmed"
+
+    # 确认即写库存流水：存货在库数量 +2，流水带 biz_type=stock_order
+    item_detail = client.get(f"/api/v1/asset/items/{stock_item['id']}", headers=admin_headers).json()["data"]
+    assert float(item_detail["qtyOnHand"]) == 2, item_detail
+    ledger = client.get(
+        "/api/v1/asset/ledger",
+        headers=admin_headers,
+        params={"filters[biz_type]": "stock_order", "filters[item_id]": stock_item["id"]},
+    ).json()["data"]
+    assert ledger["total"] == 1, ledger
+    row = ledger["items"][0]
+    assert row["direction"] == "in" and row["bizNo"] == order["orderNo"] and float(row["quantity"]) == 2
     r = client.post(f"/api/v1/procurement/stock-orders/{oid}/confirm", headers=admin_headers).json()
     assert r["code"] == 95001
     r = client.put(

@@ -128,6 +128,24 @@ export function stockOrderCounts() {
   return request<Record<string, number>>({ url: '/procurement/stock-orders/counts', method: 'get' })
 }
 
+/** 出入库明细可选的存货台账（ast_item）—— 采购侧选货用，不要求资产域权限 */
+export interface StockItemOption {
+  id: number
+  code: string
+  name: string
+  spec: string
+  unit: string
+  unitPrice: number | null
+}
+
+export function stockItemOptions(q = '') {
+  return request<StockItemOption[]>({
+    url: '/procurement/stock-item-options',
+    method: 'get',
+    params: { q: q || undefined },
+  })
+}
+
 export function getStockOrder(id: number) {
   return request<StockOrder>({ url: `/procurement/stock-orders/${id}`, method: 'get' })
 }

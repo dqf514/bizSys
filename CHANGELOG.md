@@ -8,6 +8,25 @@
 
 ---
 
+## [0.26.0] - 2026-12-13
+
+> 收敛批次第 3 步（采购双线 + 两套库存）：采购出入库确认即写库存流水，物资采购订单可挂采购合同。
+
+### Added
+
+- **采购出入库单确认即写 `ast_ledger`（库存一本账）**：`pur_stock_order` 此前只记「纸面出入库」，与资产线（`ast_purchase_order` → `ast_receipt` → `ast_ledger`）是两本账。现在采购出入库单**确认**时逐行写库存流水（`biz_type=stock_order`、`reason=stock_in` / `stock_out`），存货在库数量只剩一个口径；出库先校验可用库存（不足 `95005`）。样品单（`source_type=sample`）不记账，仍走样品台账。
+- **出入库明细落存货台账**：`pur_stock_item` 新增 `item_id` / `item_code`（`ast_item.id`）；`pur_stock_order` 新增 `warehouse_id` / `warehouse_name`（`ast_warehouse.id`，字典 `warehouse` 的 code 可匹配时自动回填）。登记时显式 `itemId` 优先，否则按「品名 + 规格」**唯一**精确匹配；匹配不到或重名 → 确认被拒（`95004`），不允许纸面入库而账上没货。
+- **采购侧存货下拉** `GET /procurement/stock-item-options`（`procurement:stock:list` 或 `procurement:stock:create` 任一）—— 采购侧选货不必再要资产域权限。
+- **物资采购订单挂采购合同**：`ast_purchase_order` 新增 `contract_id` / `contract_no` / `contract_name`（`pur_contract.id`），列表支持 `filters[contract_id]`、检索支持合同号；`GET /asset/purchase-orders/contract-options` 给出已通过合同下拉（`asset:purchaseOrder:list`）。
+- 新错误码 `95004`（明细未匹配存货台账）/ `95005`（出库超过可用库存），前后端双侧登记。
+- 手写迁移 `nn2b3c4d5e6_stock_ledger_link.py`（当前 head）。
+
+### Changed
+
+- 出入库登记/编辑接口接受 `itemId`（明细）与 `warehouseId`（单头），出参补 `itemId` / `itemCode` / `warehouseId` / `warehouseName`；前端出入库页明细新增「存货台账」下拉（选中自动带出名称/规格/单位/单价），详情展示存货编码与台账仓库。
+- 库存流水 `reason` 新增 `stock_in` / `stock_out` 两个口径文案。
+- 修复 `tests/test_procurement.py::test_purchase_contract_countersign` 的存量失败：入库量 3 超过采购申请行 2 被累计校验拦截（该用例自 P1-48② 起一直红），改为 2 并补上库存流水断言。
+
 ## [0.25.0] - 2026-12-13
 
 > 收敛批次第 2 步（下）：门户账号双入口合并为单页单端点。

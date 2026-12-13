@@ -96,6 +96,8 @@ class PurchaseOrderItemIn(CamelModel):
 
 class PurchaseOrderIn(CamelModel):
     title: str = Field(..., min_length=1, max_length=255)
+    # 采购双线合一（0.26.0）：可挂采购合同 pur_contract.id（采购域只读引用，不建第二张合同表）
+    contract_id: int | None = None
     supplier_id: int
     dept_id: int | None = None
     order_date: OptionalDate = None

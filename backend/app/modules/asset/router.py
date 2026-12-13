@@ -188,6 +188,9 @@ REASON_CN = {
     "return": "归还入库",
     "scrap": "报废出库",
     "manual": "手工登记",
+    # 采购出入库单确认（库存一本账，0.26.0）
+    "stock_in": "采购出入库单入库",
+    "stock_out": "采购出入库单出库",
 }
 
 
@@ -1059,6 +1062,9 @@ def _po_out(po: PurchaseOrder) -> dict:
         "id": po.id,
         "orderNo": po.order_no,
         "title": po.title,
+        "contractId": po.contract_id,
+        "contractNo": po.contract_no or "",
+        "contractName": po.contract_name or "",
         "supplierId": po.supplier_id,
         "supplierName": po.supplier_name or "",
         "deptId": po.dept_id,
@@ -1099,8 +1105,8 @@ def _po_filtered(db: Session, request: Request, page: PageParams):
         request.query_params,
         db,
         page,
-        search_cols=["order_no", "title", "supplier_name"],
-        filter_cols={"status", "supplier_id", "dept_id"},
+        search_cols=["order_no", "title", "supplier_name", "contract_no"],
+        filter_cols={"status", "supplier_id", "dept_id", "contract_id"},
         range_cols={"order_date", "arrive_date", "create_time"},
         sort_cols={"update_time", "create_time", "id", "order_no", "total_amount", "order_date", "status"},
     )
@@ -1125,6 +1131,27 @@ def purchase_order_counts(
     db: Session = Depends(get_db),
 ):
     return _counts(db, PurchaseOrder, ("draft", "confirmed", "closed"))
+
+
+@router.get("/purchase-orders/contract-options")
+def purchase_order_contract_options(
+    q: str = Query("", max_length=64),
+    user: User = Depends(require_perm("asset:purchaseOrder:list")),
+    db: Session = Depends(get_db),
+):
+    """物资采购订单可选的采购合同（已通过）—— 资产侧只读引用，不要求采购域权限。"""
+    from app.modules.procurement.models import PurchaseContract
+
+    stmt = select(PurchaseContract).where(PurchaseContract.deleted == 0, PurchaseContract.status == "approved")
+    kw = (q or "").strip()
+    if kw:
+        like = f"%{kw}%"
+        stmt = stmt.where(or_(PurchaseContract.contract_no.like(like), PurchaseContract.name.like(like)))
+    rows = db.scalars(stmt.order_by(PurchaseContract.id.desc()).limit(50)).all()
+    return [
+        {"id": c.id, "contractNo": c.contract_no or "", "name": c.name, "supplierName": c.supplier_name or ""}
+        for c in rows
+    ]
 
 
 @router.get("/purchase-orders/{pid}")
@@ -1154,9 +1181,13 @@ def create_purchase_order(
     db: Session = Depends(get_db),
 ):
     supplier_name = svc.load_supplier_name(db, body.supplier_id)
+    contract_id, contract_no, contract_name = svc.load_purchase_contract(db, body.contract_id)
     po = PurchaseOrder(
         order_no=svc.next_asset_no(db, "asset_purchase_order"),
         title=body.title,
+        contract_id=contract_id,
+        contract_no=contract_no,
+        contract_name=contract_name,
         supplier_id=body.supplier_id,
         supplier_name=supplier_name,
         dept_id=body.dept_id,
@@ -1207,6 +1238,7 @@ def update_purchase_order(
     svc.check_editable(po.status, ("draft",), "仅草稿订单可编辑")
     svc.check_version(po, body.version)
     supplier_name = svc.load_supplier_name(db, body.supplier_id)
+    po.contract_id, po.contract_no, po.contract_name = svc.load_purchase_contract(db, body.contract_id)
     po.title = body.title
     po.supplier_id = body.supplier_id
     po.supplier_name = supplier_name

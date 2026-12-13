@@ -19,8 +19,10 @@ import {
   exportPurchaseOrders,
   getPurchaseOrder,
   listPurchaseOrders,
+  purchaseOrderContractOptions,
   purchaseOrderCounts,
   updatePurchaseOrder,
+  type PurchaseContractOption,
 } from '@/api/asset'
 import type { AssetPurchaseOrder, AssetPurchaseOrderItem } from '@/api/types'
 import { useDeptTree, useItemOptions, useSupplierOptions } from '../composables/useAssetOptions'
@@ -128,6 +130,7 @@ const saving = ref(false)
 const editingId = ref<number | null>(null)
 const form = reactive({
   title: '',
+  contractId: null as number | null,
   supplierId: null as number | null,
   deptId: null as number | null,
   orderDate: '',
@@ -148,6 +151,7 @@ function openCreate() {
   dialogTitle.value = t('asset.po.create')
   Object.assign(form, {
     title: '',
+    contractId: null,
     supplierId: null,
     deptId: null,
     orderDate: '',
@@ -159,6 +163,7 @@ function openCreate() {
     version: null,
   })
   void supplierOpts.search('')
+  void loadContractOptions()
   dialogVisible.value = true
 }
 
@@ -167,6 +172,7 @@ function openEdit(row: AssetPurchaseOrder) {
   dialogTitle.value = t('asset.po.edit')
   Object.assign(form, {
     title: row.title,
+    contractId: row.contractId ?? null,
     supplierId: row.supplierId ?? null,
     deptId: row.deptId ?? null,
     orderDate: row.orderDate ?? '',
@@ -177,7 +183,31 @@ function openEdit(row: AssetPurchaseOrder) {
     items: (row.items ?? []).map((i) => ({ ...i })),
     version: row.version,
   })
+  if (row.contractId) {
+    contractOpts.value = [
+      { id: row.contractId, contractNo: row.contractNo ?? '', name: row.contractName ?? '', supplierName: '' },
+    ]
+  }
+  void loadContractOptions()
   dialogVisible.value = true
+}
+
+/* ---------- 采购合同下拉（采购双线合一：物资采购订单可挂采购合同） ---------- */
+const contractOpts = ref<PurchaseContractOption[]>([])
+const contractLoading = ref(false)
+
+async function loadContractOptions(q = '') {
+  contractLoading.value = true
+  try {
+    const data = await purchaseOrderContractOptions(q)
+    // 编辑时保留已挂的合同（可能已不是「已通过」）
+    const keep = contractOpts.value.filter((o) => o.id === form.contractId)
+    contractOpts.value = [...keep, ...data.filter((o) => !keep.some((k) => k.id === o.id))]
+  } catch {
+    contractOpts.value = contractOpts.value.filter((o) => o.id === form.contractId)
+  } finally {
+    contractLoading.value = false
+  }
 }
 
 /** 选择存货后自动带出名称/规格/单位/单价 */
@@ -377,6 +407,27 @@ watch(
           </el-form-item>
         </el-col>
         <el-col :span="12">
+          <el-form-item :label="t('asset.po.contract')">
+            <el-select
+              v-model="form.contractId"
+              clearable
+              filterable
+              remote
+              :remote-method="loadContractOptions"
+              :loading="contractLoading"
+              :placeholder="t('asset.po.contractPlaceholder')"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="o in contractOpts"
+                :key="o.id"
+                :label="`${o.contractNo} ${o.name}`"
+                :value="o.id"
+              />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
           <el-form-item :label="t('asset.po.dept')">
             <el-tree-select
               v-model="form.deptId"
@@ -476,6 +527,9 @@ watch(
       <template v-if="detail">
         <el-descriptions :column="2" border size="small">
           <el-descriptions-item :label="t('asset.po.title')" :span="2">{{ detail.title }}</el-descriptions-item>
+          <el-descriptions-item :label="t('asset.po.contract')" :span="2">
+            {{ detail.contractNo ? `${detail.contractNo} ${detail.contractName ?? ''}` : '-' }}
+          </el-descriptions-item>
           <el-descriptions-item :label="t('asset.po.supplier')">{{ detail.supplierName || '-' }}</el-descriptions-item>
           <el-descriptions-item :label="t('asset.po.dept')">{{ detail.deptName || '-' }}</el-descriptions-item>
           <el-descriptions-item :label="t('asset.po.orderDate')">{{ detail.orderDate || '-' }}</el-descriptions-item>

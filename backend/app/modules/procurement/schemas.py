@@ -60,6 +60,8 @@ class GenerateContractIn(CamelModel):
 
 
 class StockItemIn(CamelModel):
+    # 存货台账 ast_item.id（0.26.0）：不传则按「品名 + 规格」唯一匹配，匹配不到确认时报错
+    item_id: int | None = None
     item_name: str = Field(..., min_length=1, max_length=255)
     spec: str = Field("", max_length=255)
     unit: str = Field("", max_length=16)
@@ -72,6 +74,8 @@ class StockOrderIn(CamelModel):
     order_type: str = Field(..., pattern="^(in|out)$")
     contract_id: int | None = None
     warehouse: str = Field("", max_length=32)
+    # 台账仓库 ast_warehouse.id（0.26.0）：不传则按字典 warehouse 的 code 匹配台账仓库
+    warehouse_id: int | None = None
     handler_id: int | None = None
     handler_name: str = Field("", max_length=64)
     order_date: OptionalDate = None

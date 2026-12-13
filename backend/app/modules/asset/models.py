@@ -90,6 +90,12 @@ class PurchaseOrder(BaseModel):
 
     order_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="订单编号 PO...")
     title: Mapped[str] = mapped_column(String(255), index=True, comment="订单标题")
+    # 采购双线合一（0.26.0）：物资采购订单可挂采购合同 pur_contract.id
+    contract_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="关联采购合同 pur_contract.id"
+    )
+    contract_no: Mapped[str] = mapped_column(String(32), default="", comment="采购合同号冗余")
+    contract_name: Mapped[str] = mapped_column(String(255), default="", comment="采购合同名冗余")
     supplier_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="供应公司 crm_customer.id")
     supplier_name: Mapped[str] = mapped_column(String(128), default="", comment="供应公司名冗余")
     dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)

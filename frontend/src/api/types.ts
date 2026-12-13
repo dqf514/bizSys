@@ -263,6 +263,10 @@ export const ERR = {
   PROCUREMENT_SUPPLIER_INVALID: 95002,
   // 采购申请未审批通过，不能生成采购合同
   PROCUREMENT_REQUEST_NOT_APPROVED: 95003,
+  // 出入库明细未匹配到存货台账，请先选择存货
+  PROCUREMENT_STOCK_ITEM_UNRESOLVED: 95004,
+  // 出库数量超过可用库存
+  PROCUREMENT_STOCK_NOT_ENOUGH: 95005,
 
   /* ---------- 96xxx 招投标 / 门户 ---------- */
   // 当前招标项目状态不允许该操作
@@ -1900,6 +1904,9 @@ export type StockOrderStatus = 'registered' | 'confirmed'
 
 export interface StockOrderItem {
   id?: number
+  /** 存货台账 ast_item.id —— 库存一本账（0.26.0）：为空则确认时被拒 */
+  itemId?: number | null
+  itemCode?: string
   itemName: string
   spec: string
   unit: string
@@ -1927,6 +1934,9 @@ export interface StockOrder {
   contractNo: string
   contractName: string
   warehouse: string
+  /** 台账仓库 ast_warehouse.id（字典 warehouse 可解析时自动回填） */
+  warehouseId?: number | null
+  warehouseName?: string
   handlerId: number | null
   handlerName: string
   orderDate: string
@@ -2731,6 +2741,10 @@ export interface AssetPurchaseOrderItem {
 export interface AssetPurchaseOrder extends AssetBase {
   orderNo: string
   title: string
+  /** 关联采购合同 pur_contract.id（采购双线合一，0.26.0） */
+  contractId?: number | null
+  contractNo?: string
+  contractName?: string
   supplierId: number | null
   supplierName: string
   deptId?: number | null

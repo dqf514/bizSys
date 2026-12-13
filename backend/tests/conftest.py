@@ -104,6 +104,30 @@ _ensure_columns(
     },
 )
 
+# 0.26.0 库存一本账：采购出入库接 ast_ledger + 物资采购订单挂采购合同
+_ensure_columns(
+    "pur_stock_order",
+    {
+        "warehouse_id": "warehouse_id BIGINT NULL COMMENT '台账仓库 ast_warehouse.id'",
+        "warehouse_name": "warehouse_name VARCHAR(128) NOT NULL DEFAULT '' COMMENT '台账仓库名冗余'",
+    },
+)
+_ensure_columns(
+    "pur_stock_item",
+    {
+        "item_id": "item_id BIGINT NULL COMMENT '存货 ast_item.id'",
+        "item_code": "item_code VARCHAR(32) NOT NULL DEFAULT '' COMMENT '存货编码冗余'",
+    },
+)
+_ensure_columns(
+    "ast_purchase_order",
+    {
+        "contract_id": "contract_id BIGINT NULL COMMENT '关联采购合同 pur_contract.id'",
+        "contract_no": "contract_no VARCHAR(32) NOT NULL DEFAULT '' COMMENT '采购合同号冗余'",
+        "contract_name": "contract_name VARCHAR(255) NOT NULL DEFAULT '' COMMENT '采购合同名冗余'",
+    },
+)
+
 # B5 补充：任务字段扩展（task_task）
 _ensure_columns(
     "task_task",

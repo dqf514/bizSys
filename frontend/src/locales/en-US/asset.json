@@ -139,6 +139,8 @@
     "orderNo": "Order No",
     "title": "Title",
     "supplier": "Supplier",
+    "contract": "Purchase contract",
+    "contractPlaceholder": "Pick an approved purchase contract (optional)",
     "dept": "Purchasing Dept",
     "orderDate": "Order Date",
     "arriveDate": "Expected Arrival",

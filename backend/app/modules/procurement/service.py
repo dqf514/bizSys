@@ -314,3 +314,127 @@ def cancel_sample_stock(db: Session, order: "StockOrder", user) -> None:
         biz_id=order.id,
         detail={"sourceType": SOURCE_SAMPLE, "sampleId": order.source_id},
     )
+
+
+# ---------------- 库存一本账（0.26.0）：采购出入库确认 → ast_ledger ----------------
+#
+# 采购线（pur_request → pur_contract → pur_stock_order）此前只记"纸面出入库"，
+# 资产线（ast_purchase_order → ast_receipt → ast_ledger）另有一套库存 —— 同一批物资
+# 两本账。0.26.0 起：采购出入库单**确认即写 ast_ledger**，存货在库数量只有一个口径。
+#
+# 口径：
+# - 样品单（source_type=sample）不记账 —— 样品是另一条台账（task_sample / ast_prototype）。
+# - 明细必须能落到存货台账（ast_item）：显式 item_id 优先，否则按「品名 + 规格」**唯一**
+#   精确匹配；匹配不到或重名 → 确认被拒（95004），不允许"纸面入库、账上没货"。
+# - 出库先校验可用库存（ast_ledger 派生），不足拒绝（95005）。
+
+
+def resolve_stock_warehouse(db: Session, warehouse_id: int | None, warehouse_code: str) -> tuple[int | None, str]:
+    """解析台账仓库：显式 id 优先，其次按字典 `warehouse` 的 code 匹配 `ast_warehouse.code`。"""
+    from app.modules.asset.models import Warehouse
+
+    if warehouse_id:
+        w = db.get(Warehouse, warehouse_id)
+        if not w or w.deleted:
+            raise BizException(R.ASSET_WAREHOUSE_INVALID)
+        return w.id, w.name
+    code = (warehouse_code or "").strip()
+    if not code:
+        return None, ""
+    w = db.scalar(select(Warehouse).where(Warehouse.code == code, Warehouse.deleted == 0))
+    return (w.id, w.name) if w else (None, "")
+
+
+def resolve_stock_item(db: Session, *, item_id: int | None, item_name: str, spec: str):
+    """解析存货台账：显式 `item_id` 优先；否则按（品名 + 规格）**唯一**精确匹配。
+
+    返回 `ast_item` 或 None —— None 表示未匹配（确认时拦截）。
+    """
+    from app.modules.asset.models import Item
+
+    if item_id:
+        it = db.get(Item, item_id)
+        if not it or it.deleted:
+            raise BizException(R.ASSET_ITEM_NOT_FOUND)
+        return it
+    name = (item_name or "").strip()
+    spec_ = (spec or "").strip()
+    if not name:
+        return None
+    rows = db.scalars(select(Item).where(Item.name == name, Item.spec == spec_, Item.deleted == 0)).all()
+    return rows[0] if len(rows) == 1 else None
+
+
+def write_stock_ledger(db: Session, order: "StockOrder", user) -> int:
+    """确认采购出入库单时写库存流水（`ast_ledger`），返回写入行数；样品单不记账。"""
+    from app.modules.asset import service as asset_svc
+    from app.modules.asset.models import Location
+
+    if order.source_type == SOURCE_SAMPLE:
+        return 0
+
+    resolved: list[tuple[StockOrderItem, object]] = []
+    unresolved: list[StockOrderItem] = []
+    for line in [i for i in (order.items or []) if not i.deleted]:
+        it = resolve_stock_item(db, item_id=line.item_id, item_name=line.item_name, spec=line.spec)
+        if it is None:
+            unresolved.append(line)
+        else:
+            resolved.append((line, it))
+    if unresolved:
+        names = "、".join(
+            sorted({(i.item_name or "").strip() + (f" / {i.spec}" if i.spec else "") for i in unresolved})
+        )
+        raise BizException(
+            R.PROCUREMENT_STOCK_ITEM_UNRESOLVED,
+            f"以下明细未匹配到存货台账，请先选择存货后再确认：{names}",
+        )
+
+    if order.order_type == "out":
+        # 同一单内同存货多行要累计校验可用库存
+        need: dict[int, float] = {}
+        for line, it in resolved:
+            need[it.id] = need.get(it.id, 0.0) + float(line.quantity or 0)
+        for item_id, qty in need.items():
+            have = asset_svc.item_stock(db, item_id)
+            if have + 0.0001 < round(qty, 2):
+                raise BizException(
+                    R.PROCUREMENT_STOCK_NOT_ENOUGH,
+                    f"存货库存不足（现存 {have}，本次出库 {round(qty, 2)}）",
+                )
+
+    written = 0
+    for line, it in resolved:
+        line.item_id = it.id
+        line.item_code = it.code
+        location_id, location_code = None, ""
+        if it.default_location_id:
+            loc = db.get(Location, it.default_location_id)
+            if loc and not loc.deleted and (not order.warehouse_id or loc.warehouse_id == order.warehouse_id):
+                location_id, location_code = loc.id, loc.code
+        price = line.price if line.price is not None else it.unit_price
+        asset_svc.write_ledger(
+            db,
+            direction=order.order_type,
+            item_id=it.id,
+            item_code=it.code,
+            item_name=it.name,
+            unit=line.unit or it.unit or "",
+            quantity=float(line.quantity or 0),
+            warehouse_id=order.warehouse_id,
+            warehouse_name=order.warehouse_name or "",
+            location_id=location_id,
+            location_code=location_code,
+            unit_price=float(price) if price is not None else None,
+            reason=f"stock_{order.order_type}",
+            biz_type="stock_order",
+            biz_id=order.id,
+            biz_no=order.order_no,
+            operator_id=user.id,
+            operator_name=user.name or user.username,
+            dept_id=getattr(user, "dept_id", None),
+            dept_name=getattr(user, "dept_name", "") or "",
+            remark=line.remark or "",
+        )
+        written += 1
+    return written

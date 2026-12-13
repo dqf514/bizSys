@@ -226,6 +226,22 @@ export function purchaseOrderCounts() {
   return request<Record<string, number>>({ url: '/asset/purchase-orders/counts', method: 'get' })
 }
 
+/** 物资采购订单可选的采购合同（已通过）—— 资产侧只读引用，不要求采购域权限 */
+export interface PurchaseContractOption {
+  id: number
+  contractNo: string
+  name: string
+  supplierName: string
+}
+
+export function purchaseOrderContractOptions(q = '') {
+  return request<PurchaseContractOption[]>({
+    url: '/asset/purchase-orders/contract-options',
+    method: 'get',
+    params: { q: q || undefined },
+  })
+}
+
 export function getPurchaseOrder(id: number) {
   return request<AssetPurchaseOrder>({ url: `/asset/purchase-orders/${id}`, method: 'get' })
 }

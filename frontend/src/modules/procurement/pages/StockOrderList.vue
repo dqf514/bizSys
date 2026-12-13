@@ -22,6 +22,8 @@ import {
   deleteStockOrder,
   exportStockOrders,
   listPurchaseContracts,
+  stockItemOptions,
+  type StockItemOption,
 } from '@/api/procurement'
 import type { PurchaseContract, StockOrder, StockOrderItem } from '@/api/types'
 
@@ -164,7 +166,37 @@ async function searchContracts(q: string) {
 }
 
 function blankItem(): StockOrderItem {
-  return { itemName: '', spec: '', unit: '', quantity: 1, price: null, remark: '' }
+  return { itemId: null, itemCode: '', itemName: '', spec: '', unit: '', quantity: 1, price: null, remark: '' }
+}
+
+/* ---------- 存货台账下拉（库存一本账：明细必须落到 ast_item，确认才写得进库存流水） ---------- */
+const itemOpts = ref<StockItemOption[]>([])
+const itemLoading = ref(false)
+
+async function loadItemOptions(q = '') {
+  itemLoading.value = true
+  try {
+    itemOpts.value = await stockItemOptions(q)
+  } catch {
+    itemOpts.value = []
+  } finally {
+    itemLoading.value = false
+  }
+}
+
+function onPickItem(row: StockOrderItem, itemId: number | null) {
+  const hit = itemOpts.value.find((o) => o.id === itemId)
+  if (!hit) {
+    row.itemId = null
+    row.itemCode = ''
+    return
+  }
+  row.itemId = hit.id
+  row.itemCode = hit.code
+  row.itemName = hit.name
+  row.spec = hit.spec
+  row.unit = hit.unit
+  if (row.price === null || row.price === undefined || row.price === '') row.price = hit.unitPrice
 }
 
 function openCreate() {
@@ -180,6 +212,7 @@ function openCreate() {
     version: null,
   })
   contractOpts.value = []
+  void loadItemOptions()
   dialogVisible.value = true
 }
 
@@ -196,6 +229,7 @@ function openEdit(row: StockOrder) {
     version: row.version ?? null,
   })
   contractOpts.value = row.contractId ? [{ value: row.contractId, label: `${row.contractNo} ${row.contractName}` }] : []
+  void loadItemOptions()
   dialogVisible.value = true
 }
 
@@ -430,6 +464,28 @@ function fmtAmount(v: unknown) {
       <el-form-item :label="t('procurement.stock.items')">
         <div class="items-editor">
           <el-table :data="form.items" border size="small">
+            <el-table-column :label="t('procurement.stock.stockItem')" min-width="190">
+              <template #default="{ row }">
+                <el-select
+                  v-model="row.itemId"
+                  clearable
+                  filterable
+                  remote
+                  :remote-method="loadItemOptions"
+                  :loading="itemLoading"
+                  :placeholder="t('procurement.stock.stockItemPlaceholder')"
+                  style="width: 100%"
+                  @change="(v: number | null) => onPickItem(row, v)"
+                >
+                  <el-option
+                    v-for="o in itemOpts"
+                    :key="o.id"
+                    :label="`${o.code} ${o.name}${o.spec ? ' / ' + o.spec : ''}`"
+                    :value="o.id"
+                  />
+                </el-select>
+              </template>
+            </el-table-column>
             <el-table-column :label="t('procurement.item.itemName')" min-width="160">
               <template #default="{ row }"><el-input v-model="row.itemName" :maxlength="255" /></template>
             </el-table-column>
@@ -485,7 +541,10 @@ function fmtAmount(v: unknown) {
       <template v-if="detail">
         <el-descriptions :column="2" border size="small">
           <el-descriptions-item :label="t('procurement.stock.orderNo')">{{ detail.orderNo }}</el-descriptions-item>
-          <el-descriptions-item :label="t('procurement.stock.warehouse')">{{ warehouseLabel(detail.warehouse) }}</el-descriptions-item>
+          <el-descriptions-item :label="t('procurement.stock.warehouse')">
+            {{ warehouseLabel(detail.warehouse) }}
+            <span v-if="detail.warehouseName" class="scope-tag">{{ detail.warehouseName }}</span>
+          </el-descriptions-item>
           <el-descriptions-item :label="t('procurement.stock.orderDate')">{{ detail.orderDate || '-' }}</el-descriptions-item>
           <el-descriptions-item :label="t('procurement.stock.handlerName')">{{ detail.handlerName || '-' }}</el-descriptions-item>
           <el-descriptions-item :label="t('procurement.stock.contract')" :span="2">
@@ -514,6 +573,9 @@ function fmtAmount(v: unknown) {
 
         <div class="section-title">{{ t('procurement.stock.items') }}</div>
         <el-table :data="detail.items" border stripe size="small">
+          <el-table-column :label="t('procurement.stock.stockItemCode')" prop="itemCode" width="130">
+            <template #default="{ row }">{{ row.itemCode || '-' }}</template>
+          </el-table-column>
           <el-table-column :label="t('procurement.item.itemName')" prop="itemName" min-width="140" />
           <el-table-column :label="t('procurement.item.spec')" prop="spec" width="120" />
           <el-table-column :label="t('procurement.item.unit')" prop="unit" width="70" />
@@ -556,5 +618,11 @@ function fmtAmount(v: unknown) {
 
 .add-item {
   margin-top: var(--bs-space-2);
+}
+
+.scope-tag {
+  margin-left: var(--bs-space-2);
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-sm);
 }
 </style>

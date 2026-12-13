@@ -138,6 +138,21 @@ def load_location(db: Session, location_id: int | None) -> tuple[int | None, str
     return loc.id, loc.code, loc.name, loc.warehouse_id
 
 
+def load_purchase_contract(db: Session, contract_id: int | None) -> tuple[int | None, str, str]:
+    """采购合同（`pur_contract`）只读引用 —— 物资采购订单挂采购合同用（采购双线合一，0.26.0）。
+
+    采购合同仍是采购域的单据，资产域只引用，不新建第二张合同表。
+    """
+    if not contract_id:
+        return None, "", ""
+    from app.modules.procurement.models import PurchaseContract
+
+    c = db.get(PurchaseContract, contract_id)
+    if not c or c.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND, "关联采购合同不存在")
+    return c.id, c.contract_no or "", c.name
+
+
 def load_item(db: Session, item_id: int | None) -> tuple[int | None, str, str, str, float | None]:
     """返回 (id, code, name, unit, unit_price)。"""
     if not item_id:

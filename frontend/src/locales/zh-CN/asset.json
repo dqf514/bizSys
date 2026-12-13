@@ -139,6 +139,8 @@
     "orderNo": "订单编号",
     "title": "订单标题",
     "supplier": "供应公司",
+    "contract": "采购合同",
+    "contractPlaceholder": "选择已通过的采购合同，可留空",
     "dept": "采购部门",
     "orderDate": "下单日期",
     "arriveDate": "预计到货日期",

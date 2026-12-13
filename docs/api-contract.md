@@ -227,10 +227,20 @@
   · `POST /{id}/confirm`（行锁，确认后只读；source_type=sample 时同事务回写样品 in_stock + 写 task_sample_flow 流水，
     样品已删/已在目标状态则 10002/60001 整体回滚）
   · `DELETE`（仅 registered）· `POST /stock-orders/export`（含来源/来源单据列）
+- **库存一本账（0.26.0）**：采购出入库单**确认即写 `ast_ledger`**（`biz_type=stock_order`、`reason=stock_in|stock_out`，
+  `biz_id`/`biz_no` 指回本单）；样品单（source_type=sample）不记账。
+  - 入参补 `warehouseId`（单头，可空）与 `itemId`（明细，可空）；出参补 `warehouseId` / `warehouseName` /
+    明细 `itemId` / `itemCode`。`warehouseId` 不传时按字典 `warehouse` 的 code 匹配 `ast_warehouse.code`。
+  - 明细解析：显式 `itemId` 优先，否则按「品名 + 规格」**唯一**精确匹配 `ast_item`；匹配不到或重名 →
+    确认被拒 **95004**（不允许纸面入库而账上没货）。出库先校验可用库存，不足 **95005**。
+  - 库位取存货 `default_location_id`（且与单头仓库一致时），否则只记到仓库级。
+- `GET /procurement/stock-item-options?q=`（`procurement:stock:list` 或 `procurement:stock:create` 任一）→
+  `[{id,code,name,spec,unit,unitPrice}]`（上限 50 条），采购侧选货不必再要资产域权限。
 - 权限码：`procurement:request:list/create/edit/submit/delete/list:export`、
   `procurement:contract:list/create/edit/submit/delete/list:export`、
   `procurement:stock:list/create/edit/confirm/delete/list:export`
-- 错误码：95001 当前采购单据状态不允许该操作 / 95002 供应商不存在或非供应商往来单位 / 95003 采购申请未审批通过
+- 错误码：95001 当前采购单据状态不允许该操作 / 95002 供应商不存在或非供应商往来单位 / 95003 采购申请未审批通过 /
+  95004 出入库明细未匹配到存货台账 / 95005 出库数量超过可用库存
 - 编号规则：purchase_request=PR、purchase_contract=CG、stock_in=RK、stock_out=CK（yyyymmdd+4 位，按日重置）
 - 字典：purchase_method（询价/单一来源/竞争性谈判/公开招标）、supply_category、warehouse
 - 种子流程 USER 节点按用户 id 引用：一键清空重建用户后由 tests/test_zz_purge.py 收尾按 approver_name 同位映射修复
@@ -867,10 +877,14 @@
 - `POST /asset/boms/export`（xlsx 流）
 
 ### 采购订单（状态机 draft → confirmed → closed）
-- `GET /asset/purchase-orders` 分页：`{id,orderNo,title,supplierId,supplierName,deptId,deptName,orderDate,arriveDate,totalAmount,handlerId,handlerName,remark,status,statusText,items[],version,createTime,updateTime}`
+- `GET /asset/purchase-orders` 分页：`{id,orderNo,title,contractId,contractNo,contractName,supplierId,supplierName,deptId,deptName,orderDate,arriveDate,totalAmount,handlerId,handlerName,remark,status,statusText,items[],version,createTime,updateTime}`
+  - 采购双线合一（0.26.0）：可挂采购合同 `pur_contract.id`（`contractId` 入参，q 检索含合同号，`filters[contract_id]` 可筛）；
+    合同不存在 → 10002。
+- `GET /asset/purchase-orders/contract-options?q=`（`asset:purchaseOrder:list`）→ 已通过采购合同下拉
+  `[{id,contractNo,name,supplierName}]`（上限 50 条）；**必须声明在 `/purchase-orders/{id}` 之前**。
 - `GET /asset/purchase-orders/counts` → `{draft,confirmed,closed,all}`
 - `GET /asset/purchase-orders/{id}`（含 `items[]` 与该单的 `receipts[]`）· `POST`（201）· `PUT` · `DELETE`
-  - 入参 `{title*,supplierId*,deptId?,orderDate?,arriveDate?,totalAmount?,handlerId?,handlerName?,remark?,items:[{itemId?,itemCode?,itemName*,spec?,unit?,quantity*,price?,remark?}],version?}`
+  - 入参 `{title*,contractId?,supplierId*,deptId?,orderDate?,arriveDate?,totalAmount?,handlerId?,handlerName?,remark?,items:[{itemId?,itemCode?,itemName*,spec?,unit?,quantity*,price?,remark?}],version?}`
   - `orderNo` 走 PO 规则；仅 `draft` 可编辑/删除，否则 97001；`closed` 不可再确认
 - `POST /asset/purchase-orders/{id}/confirm` · `POST /asset/purchase-orders/{id}/close`（状态推进）
 - `POST /asset/purchase-orders/export`
