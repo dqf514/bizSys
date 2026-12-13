@@ -186,6 +186,21 @@ export function deleteAssignment(id: number) {
   return request<void>({ url: `/task/assignments/${id}`, method: 'delete' })
 }
 
+/** 资源候选（0.32.0）：人 / 机 / 料 / 样车取自主数据，其余维度返回空数组 */
+export interface AssignmentResourceOption {
+  value: number
+  label: string
+  sub?: string
+}
+
+export function assignmentResourceOptions(dimension: string, q = '') {
+  return request<AssignmentResourceOption[]>({
+    url: '/task/assignment-options',
+    method: 'get',
+    params: { dimension, q },
+  })
+}
+
 /* ---------- B5 全过程追溯 ---------- */
 
 export function listTraces(taskId: number) {

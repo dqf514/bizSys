@@ -11,8 +11,10 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
+import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
 import { useDictOptions } from '@/composables/useDict'
 import {
+  assignmentResourceOptions,
   createAssignment,
   createProcess,
   createTrace,
@@ -198,8 +200,12 @@ async function onProcessAction(key: string, row: TaskProcess) {
 /* ---------------- 七维分配 ---------------- */
 
 const assignDialog = reactive({ visible: false, id: 0 })
+/** 有主数据可引用的维度（0.32.0）：必须从主数据里选，编码 / 名称由服务端派生 */
+const MASTER_DIMS = ['person', 'equipment', 'material', 'vehicle']
+
 const assignForm = reactive({
   dimension: 'person' as TaskAssignment['dimension'],
+  resourceId: null as number | null,
   resourceCode: '',
   resourceName: '',
   qty: 1,
@@ -209,8 +215,31 @@ const assignForm = reactive({
   remark: '',
 })
 
+const isMasterDim = computed(() => MASTER_DIMS.includes(assignForm.dimension))
+
+async function fetchResourceOptions(q: string): Promise<RemoteOption[]> {
+  const list = await assignmentResourceOptions(assignForm.dimension, q)
+  return list.map((o) => ({ id: o.value, label: o.label, sub: o.sub }))
+}
+
+function onResourceChange(_val: number | string | null, option?: RemoteOption) {
+  assignForm.resourceName = option?.label ?? ''
+  assignForm.resourceCode = option?.sub ?? ''
+}
+
+// 换维度必须清掉上一维度的资源：不同维度指向不同主数据，残留 id 会直接被服务端拒绝
+watch(
+  () => assignForm.dimension,
+  () => {
+    assignForm.resourceId = null
+    assignForm.resourceName = ''
+    assignForm.resourceCode = ''
+  },
+)
+
 function openAssign(row?: TaskAssignment) {
   assignForm.dimension = row?.dimension ?? 'person'
+  assignForm.resourceId = row?.resourceId ?? null
   assignForm.resourceCode = row?.resourceCode ?? ''
   assignForm.resourceName = row?.resourceName ?? ''
   assignForm.qty = row?.qty ?? 1
@@ -223,8 +252,13 @@ function openAssign(row?: TaskAssignment) {
 }
 
 async function saveAssign() {
+  if (isMasterDim.value && !assignForm.resourceId) {
+    ElMessage.warning(t('task.process.resourceRequired'))
+    return
+  }
   const payload = {
     dimension: assignForm.dimension,
+    resourceId: isMasterDim.value ? assignForm.resourceId : null,
     resourceCode: assignForm.resourceCode,
     resourceName: assignForm.resourceName,
     qty: assignForm.qty,
@@ -580,16 +614,29 @@ function assignTagType(status: string): 'success' | 'warning' | 'info' | 'danger
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="12">
-            <el-form-item :label="t('task.process.resourceName')">
-              <el-input v-model="assignForm.resourceName" />
+          <el-col v-if="isMasterDim" :span="24">
+            <el-form-item :label="t('task.process.resource')" required>
+              <RemoteSelect
+                v-model="assignForm.resourceId"
+                :fetch="fetchResourceOptions"
+                :placeholder="t('task.process.resourcePick')"
+                @change="onResourceChange"
+              />
+              <div class="resource-tip">{{ t('task.process.resourceTip') }}</div>
             </el-form-item>
           </el-col>
-          <el-col :span="12">
-            <el-form-item :label="t('task.process.resourceCode')">
-              <el-input v-model="assignForm.resourceCode" />
-            </el-form-item>
-          </el-col>
+          <template v-else>
+            <el-col :span="12">
+              <el-form-item :label="t('task.process.resourceName')">
+                <el-input v-model="assignForm.resourceName" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item :label="t('task.process.resourceCode')">
+                <el-input v-model="assignForm.resourceCode" />
+              </el-form-item>
+            </el-col>
+          </template>
           <el-col :span="8">
             <el-form-item :label="t('task.process.qty')">
               <el-input-number v-model="assignForm.qty" :min="0" style="width: 100%" />
@@ -720,6 +767,12 @@ function assignTagType(status: string): 'success' | 'warning' | 'info' | 'danger
 
 .flow-arrow {
   align-self: center;
+  color: var(--bs-color-fg-muted);
+}
+
+.resource-tip {
+  margin-top: var(--bs-space-1);
+  font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-muted);
 }
 </style>

@@ -112,6 +112,7 @@
     "scopeParams": "Method Parameters",
     "scopeDevice": "Equipment",
     "scopeDeviceId": "Equipment ID",
+    "scopeDevicePick": "Select from the equipment ledger (empty = any equipment)",
     "scopeDomain": "Business Domain",
     "validFrom": "Valid From",
     "validTo": "Valid To",

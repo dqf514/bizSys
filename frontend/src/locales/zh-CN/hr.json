@@ -112,6 +112,7 @@
     "scopeParams": "方法参数",
     "scopeDevice": "设备",
     "scopeDeviceId": "设备ID",
+    "scopeDevicePick": "从设备台账选择（留空 = 不限设备）",
     "scopeDomain": "业务域",
     "validFrom": "生效时间",
     "validTo": "失效时间",

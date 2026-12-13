@@ -2757,3 +2757,55 @@ Redis 键 `purge_code:{adminId}` / `purge_code_fail:{adminId}` / `purge_code_sen
 3. `sys_user.dept_name` 由 `sys_dept` 派生；主部门任职对齐（档案部门 `is_primary=1`，其余清 0）；
 4. 档案部门对应的任职行被**软删** → 复活为主部门任职（`sys_user_dept` 唯一键 `(user_id, dept_id)` 不含 `deleted`，补插会撞键）；
 5. 档案部门完全没有任职行 → 补一条主部门任职。
+
+---
+
+## 0.32.0 七维分配与授权的资源引用
+
+> `task_assignment.resource_id` 原是多态列（无外键、无存在性校验），前端只提交 `resourceName` / `resourceCode` 两段纯文本；`hr_authorization.scope_device_id` 是手敲数字。本次按维度拆出类型化引用列并**写入即校验**。**端点路径全部未变**，仅新增两个候选下拉端点与四个错误码。
+
+### 1. 维度 → 主数据
+
+| 维度 | 主数据 | 编码列 | 名称列 | 引用列 |
+| --- | --- | --- | --- | --- |
+| `person` 人 | `sys_user` | `username` | `name` | `task_assignment.person_id` |
+| `equipment` 机 | `ast_equipment` | `equipment_no` | `name` | `task_assignment.equipment_id` |
+| `material` 料 | `ast_item` | `code` | `name` | `task_assignment.material_id` |
+| `vehicle` 样车 | `ast_prototype` | `code` | `name` | `task_assignment.vehicle_id` |
+| `method` / `env` / `test` / `safety` 法 / 环 / 测 / 安 | **无主数据** | — | — | 只落 `resource_code` / `resource_name` 文本，**不接受资源 id** |
+
+解析口径统一在 `app/services/resource_refs.py`（跨域只读服务，不 commit）：`resolve()` 只认未软删的行；
+`options()` 额外排除已报废（`scrapped`）/ 停用（`disabled`）资源 —— `resolve()` **不过滤状态**，存量引用必须仍能解析。
+
+### 2. 端点变更
+
+| 端点 | 变更 |
+| --- | --- |
+| `POST /task/tasks/{tid}/assignments` | 主数据维度 `resourceId` **必填**（缺 → `60022`）且必须命中未删除主数据（否则 `60023`）；`resourceCode` / `resourceName` **由主数据派生**，请求体里的文本被忽略；无主数据维度给了 `resourceId` → `60024` |
+| `PUT /task/assignments/{aid}` | 维度 / 资源 / 文本有变化才重算引用（先清空四条类型化列再落新引用）；只改状态 / 数量不动引用。引用变更或 `status ∈ {allocated, confirmed}` 时**重跑 B9-C3 派工授权校验** |
+| `GET /task/tasks/{tid}/assignments` | 出参 `resourceId` = `ref_id`（类型化列优先、回落兼容镜像 `resource_id`），新增 `resourceLinked`（bool，是否已关联主数据） |
+| `GET /task/assignment-options` | **新增**。查询参数 `dimension`（默认 `person`）、`q`；权限 `task:assignment:edit` 或 `task:list` **任一**；返回 `[{value, label, sub}]`；无主数据维度返回 `[]` |
+| `POST /hr/authorizations` · `PUT /hr/authorizations/{aid}` | `scopeDeviceId` 存在性校验（`63020`），`scopeDeviceName` 由设备台账派生（截断 64） |
+| `GET /hr/authorizations/options/devices` | **新增**（**必须声明在 `/authorizations/{aid}` 之前**）。查询参数 `q`；权限 `hr:authorization:list`；返回 `[{value, label, sub}]` |
+
+两个候选端点刻意**挂在本域自己的权限上** —— 选一台设备不需要先去要资产域权限。
+
+### 3. 新增错误码
+
+| 码 | 常量 | 含义 |
+| --- | --- | --- |
+| `60022` | `TASK_ASSIGNMENT_REF_REQUIRED` | 主数据维度必须选择资源 |
+| `60023` | `TASK_ASSIGNMENT_REF_NOT_FOUND` | 所选资源不存在或已删除 |
+| `60024` | `TASK_ASSIGNMENT_REF_UNSUPPORTED` | 该维度没有主数据，不接受资源 id |
+| `63020` | `HR_AUTH_DEVICE_NOT_FOUND` | 授权范围指定的设备不存在或已删除 |
+
+### 4. 迁移
+
+`ns2b3c4d5e6_assignment_resource_refs.py`（**当前 head**，`down_revision = nr2b3c4d5e6`）：
+
+1. `task_assignment` 加 `person_id` / `equipment_id` / `material_id` / `vehicle_id`（BigInteger，可空）+ `ix_task_assignment_<col>` 索引；
+2. 按维度 `UPDATE task_assignment a JOIN <主数据> m ON m.id = a.resource_id AND m.deleted = 0 SET a.<dim>_id = a.resource_id WHERE a.dimension = '<dim>' AND a.resource_id IS NOT NULL AND a.deleted = 0` —— **只回填未软删主数据**，匹配不上的保持 NULL（历史行继续走兼容镜像）；
+3. `downgrade()` 先删索引再删列。
+
+**不建 DB 外键**（`ast_equipment` 在 `maintenance/service.py::_PURGE_TABLES` 里排在 `task_assignment` / `hr_authorization` 之前，外键会让「一键清空」直接报错）；
+**`hr_authorization.scope_device_id` 不做数据清洗** —— 悬空 id 在 fail-closed 口径下永远匹配不上（静默失效），但置空等于把「限某设备」放宽成「不限设备」，那是放宽权限。

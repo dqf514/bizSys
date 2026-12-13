@@ -210,6 +210,21 @@ export function searchAuthorizationUsers(q = '') {
   })
 }
 
+/** 授权作用域的设备候选（0.32.0，替代手填数字） */
+export interface AuthorizationDeviceOption {
+  value: number
+  label: string
+  sub?: string
+}
+
+export function searchAuthorizationDevices(q = '') {
+  return request<AuthorizationDeviceOption[]>({
+    url: '/hr/authorizations/options/devices',
+    method: 'get',
+    params: { q },
+  })
+}
+
 export function getAuthorization(id: number) {
   return request<HrAuthorizationDetail>({ url: `/hr/authorizations/${id}`, method: 'get' })
 }

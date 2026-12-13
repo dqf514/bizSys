@@ -382,6 +382,17 @@ _modify_column(
     "DATETIME(3) NULL DEFAULT NULL COMMENT '生效时间（毫秒精度）'",
 )
 
+# 0.32.0 七维分配的类型化资源引用列（人 / 机 / 料 / 样车）
+_ensure_columns(
+    "task_assignment",
+    {
+        "person_id": "person_id BIGINT NULL COMMENT '人员 sys_user.id'",
+        "equipment_id": "equipment_id BIGINT NULL COMMENT '设备 ast_equipment.id'",
+        "material_id": "material_id BIGINT NULL COMMENT '物料 ast_item.id'",
+        "vehicle_id": "vehicle_id BIGINT NULL COMMENT '样车 ast_prototype.id'",
+    },
+)
+
 # 0.30.0 全站统一附件：AI 知识库条目的附件列已下线（附件落 sys_attachment）
 # 老测试库残留的 NOT NULL 列会让种子插入报 1364，必须显式删掉。
 _drop_columns("ai_knowledge", ["attachment_path", "attachment_name"])

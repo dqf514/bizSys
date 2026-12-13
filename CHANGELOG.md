@@ -8,6 +8,34 @@
 
 ---
 
+## [0.32.0] - 2026-12-13
+
+> 收敛批次第 5 步（资源引用）：七维分配的资源此前是**纯文本**（前端只提交 `resourceName` / `resourceCode`，`resource_id` 永远是 NULL），授权台账的设备 id 是**手敲数字**。后果有三：排程的「时段独占」按 `(dimension, resource_id)` 占用 → id 为空等于**不占资源**；B9-C3「派『机』要持有覆盖该设备的授权」因没有设备 id 而**形同虚设**；手敲的设备 id 可以指向不存在的设备（fail-closed 口径下永远匹配不上 = 静默失效）。本次按维度拆出类型化引用列并**写入即校验**。
+
+### Added
+
+- **`app/services/resource_refs.py`（跨域只读服务）**：把「某个维度上的 id 到底指向哪张主数据表」收成一处 —— 人 → `sys_user`（`username` / `name`）、机 → `ast_equipment`（`equipment_no` / `name`）、料 → `ast_item`（`code` / `name`）、样车 → `ast_prototype`（`code` / `name`）。`resolve()` 只认未软删的行；`options()` 给前端选择器用（设备 / 样车排除 `scrapped`、物料排除 `disabled`，而 `resolve()` **不过滤状态** —— 已关联的存量引用必须仍能解析，否则历史单据会突然「查不到资源」）。与 `app/services/sample_movements.py` 同规格：只读、不 commit。
+- **`task_assignment` 四条类型化引用列** `person_id` / `equipment_id` / `material_id` / `vehicle_id`（BigInteger，可空，带索引）；`task/models.py::MASTER_DIMENSIONS` 声明有主数据的维度，`ref_id`（类型化列优先、回落 `resource_id` 兼容镜像）与 `ref_linked` 是**唯一读取口径**。
+- 候选下拉端点 `GET /task/assignment-options`（`task:assignment:edit` 或 `task:list` 任一）与 `GET /hr/authorizations/options/devices`（`hr:authorization:list`）—— **挂在本域自己的权限上**，不让用户为了选台设备去要资产域权限。
+- 新错误码 `60022`（主数据维度必须选资源）/ `60023`（资源不存在或已删除）/ `60024`（无主数据的维度不接受资源 id）/ `63020`（授权设备不存在），双侧登记（`app/core/response.py` + `frontend/src/api/types.ts`）。
+- 手写迁移 `ns2b3c4d5e6_assignment_resource_refs.py`（**当前 head**，`down_revision = nr2b3c4d5e6`）：加 4 列 + 索引，按维度 `UPDATE ... JOIN` 只回填**未软删**的主数据；`downgrade()` 先删索引再删列。
+- 新增测试 `backend/tests/test_assignment_resource_refs.py`（5 例：主数据维度必填 / 存在性 / 编码名称派生 / 自由文本维度拒收 id / 换维度重校验并清空旧引用 / 候选端点 / 授权设备写入即校验）。
+
+### Changed
+
+- **写入即校验**（`task/extension.py::apply_resource`）：人 / 机 / 料 / 样车四维 `resourceId` 必填且必须命中主数据，`resourceCode` / `resourceName` **一律由主数据派生**（客户端传的文本被忽略 —— 这正是「纯文本输入」要堵的口子）；法 / 环 / 测 / 安四维没有主数据，只接受文本，**给了 id 直接报 60024**（避免「在方法维度上挂了一个人员 id」这种静默错配）。换维度时先清空四条类型化列，不留上一维度的 id。
+- **B9-C3 派工授权校验从「只在创建时跑」扩到编辑 / 确认**：`task/process_router.py::_assert_assignment_auth` 读 `row.ref_id`（不再读请求体），引用变更或状态进入 `allocated` / `confirmed` 时重跑。
+- 排程域 14 处 `a.resource_id` 全部改读 `a.ref_id`（`production/service.py`）—— 此前 id 为空的分配行在「时段独占」里等于不存在。
+- 授权台账 `scope_device_id` 在创建 / 编辑时校验存在性（`63020`），`scope_device_name` 由设备台账派生（截断 64）；**存量悬空 id 不做数据清洗** —— 置空等于把「限某设备」放宽成「不限设备」，那是**放宽权限**，迁移绝不能做。
+- 前端：分配弹窗主数据维度改用 `RemoteSelect` 远程选择（`TaskProcessPanel.vue`），无主数据维度保留纯文本输入；授权台账的设备改用 `RemoteSelect`（`AuthorizationList.vue`），手填设备名的输入框删除。
+
+### Fixed
+
+- 分配行出参 `resourceId` 此前恒为 NULL（前端不提交）→ 排程时段独占与派工授权校验两处口径**同时失效**；现由 `ref_id` 统一输出，并新增 `resourceLinked` 标明是否已关联主数据（兼容镜像只对历史行回落）。
+- 派工授权校验此前**只在创建接口里跑、且读的是请求体里的 id** —— 编辑接口完全没有这道闸门（换维度、换资源、置 `confirmed` 都不校验）；现新建与编辑共用 `_assert_assignment_auth`，且读落库后的 `row.ref_id`。
+
+---
+
 ## [0.31.0] - 2026-12-13
 
 > 收敛批次第 4 步（员工主数据）：`sys_user` 与 `hr_employee` 重叠 7 个业务字段，此前只同步 `employee_no` / `hire_date`，其余 5 个各写各的、会漂移 —— 审批链（`DEPT_LEADER` / `SUPERVISOR_CHAIN`）、工时归属与 B9 授权台账认的都是「人」，两侧不一致时认错人。本次把 **HR 档案定为唯一真相源**，账号侧同名列降级为派生副本。

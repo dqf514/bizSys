@@ -31,6 +31,7 @@ from app.modules.auth.models import User
 from app.modules.hr import authorization as auth_svc
 from app.modules.hr import schemas as S
 from app.modules.hr.models import HrAuthorization
+from app.services import resource_refs
 from app.services.excel import export_xlsx_styled, now_filename
 from app.services.numbering import next_no
 
@@ -118,6 +119,24 @@ def _user_dept(db: Session, user_id: int) -> tuple[int | None, str]:
     if not u:
         return None, ""
     return u.dept_id, u.dept_name or ""
+
+
+def _resolve_device(db: Session, device_id: int | None, device_name: str) -> tuple[int | None, str]:
+    """授权作用域的设备引用（0.32.0）：手填数字 → 校验存在 + 名称由台账派生。
+
+    以前 `scope_device_id` 是手敲的，`scope_device_name` 是手填的 —— 两者可以互相矛盾，
+    而匹配口径是 fail-closed 的精确比较（`hr/authorization.py::_scope_match`），
+    于是指向不存在设备的授权**永远匹配不上**（静默失效）。现在写入即校验：
+    设备不存在 / 已软删直接 63020，名称一律取台账（客户端文本忽略）。
+
+    不传设备 id = 不限设备（保持既有语义，不做收紧）。
+    """
+    if device_id is None:
+        return None, device_name or ""
+    ref = resource_refs.resolve(db, "equipment", device_id)
+    if ref is None:
+        raise BizException(R.HR_AUTH_DEVICE_NOT_FOUND, f"设备（id={device_id}）不存在或已删除")
+    return ref.id, ref.name[:64]
 
 
 def _auth_out(a: HrAuthorization) -> dict:
@@ -235,6 +254,16 @@ def authorization_user_options(
     ]
 
 
+@router.get("/authorizations/options/devices")
+def authorization_device_options(
+    q: str = Query("", max_length=64),
+    current: User = Depends(require_perm("hr:authorization:list")),
+    db: Session = Depends(get_db),
+):
+    """授权作用域的设备候选（0.32.0，替代手填数字）。已报废设备不出现在候选里。"""
+    return resource_refs.options(db, "equipment", q.strip())
+
+
 @router.get("/authorizations/{aid}")
 def get_authorization(
     aid: int,
@@ -281,6 +310,7 @@ def create_authorization(
 ):
     """新建授权（草稿）。授权须经审批确认后方可生效。"""
     dept_id, dept_name = _user_dept(db, body.user_id)
+    device_id, device_name = _resolve_device(db, body.scope_device_id, body.scope_device_name)
     a = HrAuthorization(
         auth_no=next_no(db, "hr_authorization"),
         user_id=body.user_id,
@@ -291,8 +321,8 @@ def create_authorization(
         role_code=body.role_code,
         scope_method=body.scope_method,
         scope_params=body.scope_params,
-        scope_device_id=body.scope_device_id,
-        scope_device_name=body.scope_device_name,
+        scope_device_id=device_id,
+        scope_device_name=device_name,
         scope_domain=body.scope_domain,
         scope_json="",
         valid_from=body.valid_from,
@@ -343,6 +373,7 @@ def update_authorization(
     a = _load_auth(db, aid)
     if a.status not in (auth_svc.STATUS_DRAFT, auth_svc.STATUS_REJECTED):
         raise BizException(R.HR_AUTH_INVALID_STATE, f"状态「{a.status}」不允许编辑授权")
+    device_id, device_name = _resolve_device(db, body.scope_device_id, body.scope_device_name)
     a.user_id = body.user_id
     a.user_name = _user_name(db, body.user_id)
     a.dept_id, a.dept_name = _user_dept(db, body.user_id)
@@ -350,8 +381,8 @@ def update_authorization(
     a.role_code = body.role_code
     a.scope_method = body.scope_method
     a.scope_params = body.scope_params
-    a.scope_device_id = body.scope_device_id
-    a.scope_device_name = body.scope_device_name
+    a.scope_device_id = device_id
+    a.scope_device_name = device_name
     a.scope_domain = body.scope_domain
     a.valid_from = body.valid_from
     a.valid_to = body.valid_to

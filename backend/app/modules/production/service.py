@@ -173,13 +173,13 @@ def find_slot(
         blocked_until: datetime | None = None
         blocker_name = ""
         for a in resources:
-            if a.resource_id is None:
+            if a.ref_id is None:
                 continue
-            for (s, e) in occupied.get((a.dimension, a.resource_id), []):
+            for (s, e) in occupied.get((a.dimension, a.ref_id), []):
                 if s < end and start < e:  # 区间重叠
                     if blocked_until is None or e > blocked_until:
                         blocked_until = e
-                        blocker_name = a.resource_name or a.resource_code or str(a.resource_id)
+                        blocker_name = a.resource_name or a.resource_code or str(a.ref_id)
         if blocked_until is None:
             return start, end, []  # 找到空档：顺延成功，不算冲突
         notes.append(f"资源 {blocker_name} 时段冲突")
@@ -213,10 +213,10 @@ def generate_plan(
 
     assignments = task_assignments(db, [t.id for t in tasks])
     material_ids = [
-        a.resource_id
+        a.ref_id
         for rows in assignments.values()
         for a in rows
-        if a.dimension == "material" and a.resource_id
+        if a.dimension == "material" and a.ref_id
     ]
     stock = on_hand_map(db, material_ids)
     items = item_map(db, material_ids)
@@ -235,18 +235,18 @@ def generate_plan(
 
         shortage: list[str] = []
         for a in materials:
-            if a.resource_id is None:
+            if a.ref_id is None:
                 continue
-            available = stock.get(a.resource_id, 0.0)
+            available = stock.get(a.ref_id, 0.0)
             need = _f(a.qty)
             if need > available:
-                item = items.get(a.resource_id)
-                name_txt = item.name if item else (a.resource_name or str(a.resource_id))
+                item = items.get(a.ref_id)
+                name_txt = item.name if item else (a.resource_name or str(a.ref_id))
                 shortage.append(f"物料 {name_txt} 缺料（需 {need}{a.unit or ''}，可用 {available}{a.unit or ''}）")
             # **必须扣减已分配量**：物料是「数量占用」型资源，同一次排程里前面的任务
             # 已经把库存吃掉一部分。旧实现只读一次 on_hand_map 从不扣减，
             # 于是 3 个任务各需 10 件、库存 15 件时全部判「不缺料」。
-            stock[a.resource_id] = available - need
+            stock[a.ref_id] = available - need
         # 时段冲突只影响独占型资源（人 / 机 / 样车），缺料只影响物料行；
         # 任务级冲突计数按任务去重。
         time_conflict = bool(notes)
@@ -268,7 +268,7 @@ def generate_plan(
                 task_no=task.task_no or "",
                 task_name=task.task_name,
                 resource_type=a.dimension,
-                resource_id=a.resource_id,
+                resource_id=a.ref_id,
                 resource_code=a.resource_code or "",
                 resource_name=a.resource_name or "",
                 quantity=_f(a.qty),
@@ -284,8 +284,8 @@ def generate_plan(
             )
             db.add(row)
             created.append(row)
-            if a.resource_id is not None and not time_conflict:
-                occupied.setdefault((a.dimension, a.resource_id), []).append((start, end))
+            if a.ref_id is not None and not time_conflict:
+                occupied.setdefault((a.dimension, a.ref_id), []).append((start, end))
         for a in materials:
             seq += 1
             row = ProdSchedule(
@@ -296,7 +296,7 @@ def generate_plan(
                 task_no=task.task_no or "",
                 task_name=task.task_name,
                 resource_type="material",
-                resource_id=a.resource_id,
+                resource_id=a.ref_id,
                 resource_code=a.resource_code or "",
                 resource_name=a.resource_name or "",
                 quantity=_f(a.qty),

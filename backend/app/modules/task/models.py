@@ -120,6 +120,10 @@ class TaskProcess(BaseModel):
     )
 
 
+#: 有主数据可引用的维度（0.32.0）—— 落库到对应的类型化引用列，见 `app/services/resource_refs.py`
+MASTER_DIMENSIONS: tuple[str, ...] = ("person", "equipment", "material", "vehicle")
+
+
 class TaskAssignment(BaseModel):
     """任务分配（B5 CSV 20）：人 / 机 / 料 / 法 / 环 / 测 / 安 七维资源分配。
 
@@ -127,6 +131,17 @@ class TaskAssignment(BaseModel):
     method 方法 · env 环境 · test 试验条件 · safety 安全措施 · vehicle 样车。
     排程（production 域）会读取本表的 equipment / person / vehicle（时段独占）
     与 material（数量占用）维度做资源占用。
+
+    **资源引用（0.32.0）**：`resource_id` 原本是多态列（同一个 id 在不同维度指向
+    不同表），前端又只提交纯文本 → 排程的时段独占与 B9-C3 派工授权校验全部落空。
+    现在人 / 机 / 料 / 样车四维各有一条**类型化引用列**，写入时由服务端校验存在性
+    并从主数据派生 `resource_code` / `resource_name`；`method` / `env` / `test` /
+    `safety` 四维没有主数据，保持纯文本且**不接受**资源 id。
+
+    `resource_id` 保留为**兼容镜像**（主数据维度恒等于对应 `*_id`），读取一律走
+    `ref_id`（类型化列优先，存量未回填的行回落 `resource_id`）。
+    **不建 DB 外键**：跨域引用会把回收站彻底删除与「一键清空」的删除顺序绑死
+    （`ast_equipment` 在清空清单里排在 `task_assignment` 之前），存在性由写入校验保证。
     """
 
     __tablename__ = "task_assignment"
@@ -136,6 +151,14 @@ class TaskAssignment(BaseModel):
     resource_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     resource_code: Mapped[str] = mapped_column(String(64), default="")
     resource_name: Mapped[str] = mapped_column(String(128), default="")
+    person_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="人员 sys_user.id")
+    equipment_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="设备 ast_equipment.id"
+    )
+    material_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="物料 ast_item.id")
+    vehicle_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="样车 ast_prototype.id"
+    )
     qty: Mapped[float] = mapped_column(Numeric(12, 2), default=0, comment="需求量")
     unit: Mapped[str] = mapped_column(String(16), default="")
     status: Mapped[str] = mapped_column(
@@ -146,6 +169,19 @@ class TaskAssignment(BaseModel):
     planned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     remark: Mapped[str] = mapped_column(String(500), default="")
+
+    @property
+    def ref_id(self) -> int | None:
+        """本行实际指向的资源 id（类型化列优先，存量行回落兼容镜像）。"""
+        if self.dimension in MASTER_DIMENSIONS:
+            typed = getattr(self, f"{self.dimension}_id", None)
+            return typed if typed is not None else self.resource_id
+        return self.resource_id
+
+    @property
+    def ref_linked(self) -> bool:
+        """资源是否已关联到主数据（类型化引用列有值）。"""
+        return self.dimension in MASTER_DIMENSIONS and getattr(self, f"{self.dimension}_id", None) is not None
 
 
 class TaskTrace(BaseModel):

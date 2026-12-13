@@ -223,6 +223,7 @@ export const ERR = {
   HR_DELEGATE_INVALID_STATE: 63018,
   // 账号已绑定员工档案：姓名/部门/手机/邮箱/工号/入职日期由 HR 档案维护，账号侧只读
   HR_ACCOUNT_DERIVED: 63019,
+  HR_AUTH_DEVICE_NOT_FOUND: 63020,
 
   /* ---------- 64xxx 销售 ---------- */
   // 当前报价单状态不允许该操作
@@ -349,6 +350,9 @@ export const ERR = {
   TASK_PROCESS_INVALID_STATE: 60020,
   // 无权访问该角色分组的任务
   TASK_ROLE_GROUP_DENIED: 60021,
+  TASK_ASSIGNMENT_REF_REQUIRED: 60022,
+  TASK_ASSIGNMENT_REF_NOT_FOUND: 60023,
+  TASK_ASSIGNMENT_REF_UNSUPPORTED: 60024,
 
   /* ---------- 99xxx 生产排程 / 项目 ---------- */
   // 当前排程单据状态不允许该操作
@@ -1117,6 +1121,8 @@ export interface TaskAssignment {
   dimension: 'person' | 'equipment' | 'material' | 'method' | 'env' | 'test' | 'safety' | 'vehicle'
   dimensionText?: string
   resourceId: number | null
+  /** 资源是否已关联主数据（0.32.0：人 / 机 / 料 / 样车必须关联） */
+  resourceLinked?: boolean
   resourceCode: string
   resourceName: string
   qty: number

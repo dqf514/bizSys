@@ -28,6 +28,27 @@ def _create_task(client, headers, **overrides):
     return r["data"]
 
 
+def _mk_equipment(client, headers, name: str) -> dict:
+    """建一台真实设备（0.32.0 起「机」维度必须关联设备台账）。"""
+    body = {
+        "equipmentNo": f"EQ{uuid.uuid4().hex[:8]}",
+        "name": name,
+        "category": "wind_tunnel",
+        "status": "idle",
+    }
+    r = client.post("/api/v1/asset/equipments", headers=headers, json=body).json()
+    assert r["code"] == 0, r
+    return r["data"]
+
+
+def _mk_item(client, headers, name: str) -> dict:
+    """建一条真实存货（无库存 → 排程时判缺料）。"""
+    body = {"code": f"MAT{uuid.uuid4().hex[:8]}", "name": name, "unit": "件"}
+    r = client.post("/api/v1/asset/items", headers=headers, json=body).json()
+    assert r["code"] == 0, r
+    return r["data"]
+
+
 # ---------------- 任务字段扩展与角色分组 ----------------
 
 
@@ -144,14 +165,16 @@ def test_task_assignment_crud(client, admin_headers):
     task = _create_task(client, admin_headers, task_type="cfd")
     tid = task["id"]
 
+    eq = _mk_equipment(client, admin_headers, f"1号风洞_{UUID}")
     a = client.post(
         f"/api/v1/task/tasks/{tid}/assignments",
         headers=admin_headers,
         json={
             "dimension": "equipment",
-            "resource_id": 7001,
+            "resource_id": eq["id"],
+            # 编码 / 名称由服务端从设备台账派生，客户端文本被忽略
             "resource_code": "WT-01",
-            "resource_name": "1号风洞",
+            "resource_name": "客户端乱填的名字",
             "qty": 1,
             "unit": "台",
         },
@@ -159,6 +182,10 @@ def test_task_assignment_crud(client, admin_headers):
     assert a["code"] == 0, a
     aid = a["data"]["id"]
     assert a["data"]["dimensionText"]
+    assert a["data"]["resourceId"] == eq["id"], a["data"]
+    assert a["data"]["resourceLinked"] is True, a["data"]
+    assert a["data"]["resourceCode"] == eq["equipmentNo"], a["data"]
+    assert a["data"]["resourceName"] == eq["name"], a["data"]
 
     r = client.put(
         f"/api/v1/task/assignments/{aid}",
@@ -237,10 +264,7 @@ def test_role_group_visibility(client, admin_headers):
 # ---------------- 智能排程 ----------------
 
 # 测试库跨次运行残留，资源 id 必须每次运行唯一，否则会撞上历史已发布排期
-RESOURCE_ID = 700000 + int(UUID[:5], 16)
-
-
-def _make_schedulable_task(client, headers, resource_id: int, start_date: str, name: str):
+def _make_schedulable_task(client, headers, equipment: dict, start_date: str, name: str):
     task = _create_task(
         client,
         headers,
@@ -254,9 +278,7 @@ def _make_schedulable_task(client, headers, resource_id: int, start_date: str, n
         headers=headers,
         json={
             "dimension": "equipment",
-            "resource_id": resource_id,
-            "resource_code": f"EQ-{resource_id}",
-            "resource_name": f"设备{resource_id}",
+            "resource_id": equipment["id"],
             "qty": 1,
             "unit": "台",
         },
@@ -274,7 +296,8 @@ def test_auto_schedule_publish_and_conflict(client, admin_headers):
     ).json()
     assert r["code"] == 99005, r
 
-    task1 = _make_schedulable_task(client, admin_headers, RESOURCE_ID, "2026-01-05", f"排程任务1_{UUID}")
+    eq1 = _mk_equipment(client, admin_headers, f"排程设备_{UUID}")
+    task1 = _make_schedulable_task(client, admin_headers, eq1, "2026-01-05", f"排程任务1_{UUID}")
     r = client.post(
         "/api/v1/production/plans/auto",
         headers=admin_headers,
@@ -301,7 +324,7 @@ def test_auto_schedule_publish_and_conflict(client, admin_headers):
     assert detail["planStartDate"] == "2026-01-05"
 
     # 第二个方案撞同一资源：自动顺延到空档，顺延成功不算冲突
-    task2 = _make_schedulable_task(client, admin_headers, RESOURCE_ID, "2026-01-05", f"排程任务2_{UUID}")
+    task2 = _make_schedulable_task(client, admin_headers, eq1, "2026-01-05", f"排程任务2_{UUID}")
     r = client.post(
         "/api/v1/production/plans/auto",
         headers=admin_headers,
@@ -321,7 +344,7 @@ def test_auto_schedule_publish_and_conflict(client, admin_headers):
         headers=admin_headers,
         json={
             "resource_type": "equipment",
-            "resource_id": RESOURCE_ID,
+            "resource_id": eq1["id"],
             "plan_start": plan["schedules"][0]["planStart"],
             "plan_end": plan["schedules"][0]["planEnd"],
             "version": row2["version"],
@@ -340,7 +363,7 @@ def test_auto_schedule_publish_and_conflict(client, admin_headers):
     # 资源占用视图只统计已发布 / 已确认
     occ = client.get("/api/v1/production/resources/occupancy", headers=admin_headers).json()
     assert occ["code"] == 0, occ
-    assert any(o["resourceName"] == f"设备{RESOURCE_ID}" for o in occ["data"]["items"]), occ
+    assert any(o["resourceName"] == eq1["name"] for o in occ["data"]["items"]), occ
 
 
 def test_material_shortage_marks_conflict(client, admin_headers):
@@ -352,20 +375,20 @@ def test_material_shortage_marks_conflict(client, admin_headers):
         duration_hours=4,
         task_name=f"缺料任务_{UUID}",
     )
-    # 引用不存在的物料 → 可用量 0 → 缺料冲突
+    # 物料存在但没有任何库存 → 可用量 0 → 缺料冲突
+    item = _mk_item(client, admin_headers, f"缺料物料_{UUID}")
     r = client.post(
         f"/api/v1/task/tasks/{task['id']}/assignments",
         headers=admin_headers,
         json={
             "dimension": "material",
-            "resource_id": RESOURCE_ID + 1,
-            "resource_code": "MAT-X",
-            "resource_name": "缺料物料",
+            "resource_id": item["id"],
             "qty": 5,
             "unit": "件",
         },
     ).json()
     assert r["code"] == 0, r
+    assert r["data"]["resourceCode"] == item["code"], r["data"]
 
     r = client.post(
         "/api/v1/production/plans/auto",

@@ -6,14 +6,14 @@
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.common import recycle
 from app.common.audit import record as audit
 from app.core import response as R
 from app.core.db import get_db
-from app.core.deps import require_perm
+from app.core.deps import require_any_perm, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
@@ -21,7 +21,7 @@ from app.modules.hr import authorization as hr_auth
 from app.modules.task import extension as ext
 from app.modules.task import schemas as S
 from app.modules.task import service as svc
-from app.modules.task.models import Task, TaskAssignment, TaskProcess, TaskTrace
+from app.modules.task.models import MASTER_DIMENSIONS, Task, TaskAssignment, TaskProcess, TaskTrace
 
 router = APIRouter(prefix="/task", tags=["task"], route_class=EnvelopeRoute)
 
@@ -231,6 +231,53 @@ def list_assignments(
     return {"items": [ext.assignment_out(r) for r in rows], "total": len(rows)}
 
 
+def _assert_assignment_auth(db: Session, task: Task, row: TaskAssignment, current: User) -> None:
+    """B9-C3 派工授权校验（新建与编辑**共用**，0.32.0 起编辑也要过）。
+
+    - 派「人」→ 受派人须持有该任务依据标准的 test_item 授权；
+    - 派「机」→ 派工人须持有覆盖该设备的 device 授权（无授权不得把设备纳入任务资源）。
+
+    读 `row.ref_id`（类型化引用列）而不是入参 —— 0.32.0 之前前端从不提交 `resourceId`，
+    这道闸门对「纯文本派工」实际上一直没生效。
+    """
+    ref_id = row.ref_id
+    if row.dimension == "person" and ref_id:
+        assignee = db.get(User, ref_id)
+        if assignee:
+            hr_auth.assert_authorized(
+                db,
+                assignee,
+                auth_type=hr_auth.AUTH_TYPE_TEST_ITEM,
+                methods=svc.task_standards(db, task.id),
+                label=f"承接任务 {task.task_no}",
+            )
+    elif row.dimension == "equipment" and ref_id:
+        hr_auth.assert_authorized(
+            db,
+            current,
+            auth_type=hr_auth.AUTH_TYPE_DEVICE,
+            device_id=ref_id,
+            label=f"调度设备 {row.resource_name or ref_id}",
+        )
+
+
+@router.get("/assignment-options")
+def assignment_options(
+    dimension: str = Query("person", max_length=16),
+    q: str = Query("", max_length=64),
+    current: User = Depends(require_any_perm("task:assignment:edit", "task:list")),
+    db: Session = Depends(get_db),
+):
+    """七维分配的资源候选（0.32.0）。
+
+    挂在任务域自己的权限上：选个设备 / 物料不需要先去要资产域的权限。
+    无主数据的维度（法 / 环 / 测 / 安）返回空数组。
+    """
+    if dimension not in MASTER_DIMENSIONS:
+        return []
+    return ext.assignment_resource_options(db, dimension, q.strip())
+
+
 @router.post("/tasks/{tid}/assignments", status_code=201)
 def create_assignment(
     tid: int,
@@ -241,33 +288,9 @@ def create_assignment(
 ):
     task = _load_task(db, tid)
     ext.assert_task_visible(db, task, current)
-    # B9-C3 派工授权校验：
-    # - 派「人」→ 受派人须持有该任务依据标准的 test_item 授权；
-    # - 派「机」→ 派工人须持有覆盖该设备的 device 授权（无授权不得把设备纳入任务资源）。
-    if body.dimension == "person" and body.resource_id:
-        assignee = db.get(User, body.resource_id)
-        if assignee:
-            hr_auth.assert_authorized(
-                db,
-                assignee,
-                auth_type=hr_auth.AUTH_TYPE_TEST_ITEM,
-                methods=svc.task_standards(db, tid),
-                label=f"承接任务 {task.task_no}",
-            )
-    elif body.dimension == "equipment" and body.resource_id:
-        hr_auth.assert_authorized(
-            db,
-            current,
-            auth_type=hr_auth.AUTH_TYPE_DEVICE,
-            device_id=body.resource_id,
-            label=f"调度设备 {body.resource_name or body.resource_id}",
-        )
     row = TaskAssignment(
         task_id=tid,
         dimension=body.dimension,
-        resource_id=body.resource_id,
-        resource_code=body.resource_code,
-        resource_name=body.resource_name,
         qty=body.qty,
         unit=body.unit,
         status=body.status or "pending",
@@ -276,6 +299,9 @@ def create_assignment(
         planned_at=body.planned_at,
         remark=body.remark,
     )
+    # 资源引用：主数据维度校验存在性并派生编码 / 名称，其余维度只落文本
+    ext.apply_resource(db, row, body.resource_id, body.resource_name, body.resource_code)
+    _assert_assignment_auth(db, task, row, current)
     db.add(row)
     db.flush()
     audit(
@@ -299,14 +325,20 @@ def update_assignment(
     row = _load_assignment(db, aid)
     task = _load_task(db, row.task_id)
     ext.assert_task_visible(db, task, current)
-    if body.dimension:
-        row.dimension = body.dimension
-    if body.resource_id is not None:
-        row.resource_id = body.resource_id
-    if body.resource_code:
-        row.resource_code = body.resource_code
-    if body.resource_name:
-        row.resource_name = body.resource_name
+    new_dim = body.dimension or row.dimension
+    dim_changed = new_dim != row.dimension
+    # 资源引用只在「换了维度 / 给了 id / 改了文本」时重算；只改状态 / 数量不动引用
+    ref_touched = (
+        dim_changed
+        or body.resource_id is not None
+        or body.resource_name is not None
+        or body.resource_code is not None
+    )
+    if ref_touched:
+        row.dimension = new_dim
+        name = body.resource_name if body.resource_name is not None else row.resource_name
+        code = body.resource_code if body.resource_code is not None else row.resource_code
+        ext.apply_resource(db, row, body.resource_id, name, code)
     if body.qty is not None:
         row.qty = body.qty
     if body.unit:
@@ -319,6 +351,10 @@ def update_assignment(
         row.planned_at = body.planned_at
     if body.remark is not None:
         row.remark = body.remark
+    # 资源 / 维度变了，或本次要把分配推进到「已分配 / 已确认」（真正生效的派工动作）
+    # → 重跑 B9-C3 授权校验（授权被撤销后不得继续派工 / 确认）
+    if ref_touched or body.status in ("allocated", "confirmed"):
+        _assert_assignment_auth(db, task, row, current)
     db.flush()
     audit(
         db, user_id=current.id, module="task", action="assignment_update",

@@ -119,6 +119,7 @@ HR_POSITION_NOT_FOUND = 63017
 HR_DELEGATE_INVALID_STATE = 63018
 # 员工主数据单一真相源（0.31.0）：账号已绑档案，主数据只能由 HR 档案维护
 HR_ACCOUNT_DERIVED = 63019
+HR_AUTH_DEVICE_NOT_FOUND = 63020
 
 # 64xxx 销售系统（AI 报价）
 SALES_QUOTE_INVALID_STATE = 64001
@@ -195,6 +196,10 @@ SAFETY_INVALID_STATE = 98021
 # 60xxx 任务扩展（B5：工序流转 / 七维分配 / 角色分组）
 TASK_PROCESS_INVALID_STATE = 60020
 TASK_ROLE_GROUP_DENIED = 60021
+# 七维分配的资源引用（0.32.0：人 / 机 / 料 / 样车必须关联主数据）
+TASK_ASSIGNMENT_REF_REQUIRED = 60022
+TASK_ASSIGNMENT_REF_NOT_FOUND = 60023
+TASK_ASSIGNMENT_REF_UNSUPPORTED = 60024
 
 # 99xxx 生产排程与项目管理（B5）
 PRODUCTION_INVALID_STATE = 99001
@@ -312,6 +317,7 @@ DEFAULT_MESSAGES: dict[int, str] = {
     HR_EMP_CONFLICT: "存在雇佣冲突（兼职冲突 / 黑名单限制）",
     HR_POSITION_NOT_FOUND: "岗位不存在",
     HR_DELEGATE_INVALID_STATE: "当前代理配置状态不允许该操作",
+    HR_AUTH_DEVICE_NOT_FOUND: "所选设备不存在或已删除",
     SALES_QUOTE_INVALID_STATE: "当前报价单状态不允许该操作",
     SALES_TEMPLATE_NOT_PUBLISHED: "报价模板未发布或已停用",
     SALES_TEMPLATE_CONFLICT: "模板标识+版本已存在",
@@ -367,6 +373,9 @@ DEFAULT_MESSAGES: dict[int, str] = {
     SAFETY_INVALID_STATE: "当前安全巡检单据状态不允许该操作",
     TASK_PROCESS_INVALID_STATE: "当前工序状态不允许该操作",
     TASK_ROLE_GROUP_DENIED: "无权访问该角色分组的任务",
+    TASK_ASSIGNMENT_REF_REQUIRED: "人 / 机 / 料 / 样车维度必须选择主数据",
+    TASK_ASSIGNMENT_REF_NOT_FOUND: "所选资源不存在或已删除",
+    TASK_ASSIGNMENT_REF_UNSUPPORTED: "该维度没有主数据，不能指定资源",
     PRODUCTION_INVALID_STATE: "当前排程单据状态不允许该操作",
     PRODUCTION_PLAN_NOT_FOUND: "排程计划不存在",
     PRODUCTION_SCHEDULE_NOT_FOUND: "排程明细不存在",

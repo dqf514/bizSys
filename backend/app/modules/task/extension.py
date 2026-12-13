@@ -19,7 +19,8 @@ from app.core.deps import SUPER_ROLE
 from app.core.exceptions import BizException
 from app.modules.admin.models import DictItem, Role, UserRole
 from app.modules.auth.models import User
-from app.modules.task.models import Task, TaskAssignment, TaskProcess, TaskTrace
+from app.modules.task.models import MASTER_DIMENSIONS, Task, TaskAssignment, TaskProcess, TaskTrace
+from app.services import resource_refs
 
 # 任务类型 → 角色分组
 TYPE_TO_GROUP = {
@@ -268,6 +269,49 @@ def list_assignments(db: Session, task_id: int) -> list[TaskAssignment]:
     )
 
 
+def apply_resource(
+    db: Session,
+    row: TaskAssignment,
+    ref_id: int | None,
+    name: str = "",
+    code: str = "",
+) -> None:
+    """按维度落资源引用（0.32.0）：主数据维度校验存在性并派生编码 / 名称。
+
+    - 人 / 机 / 料 / 样车：`ref_id` **必填**且必须命中未删除的主数据，
+      `resource_code` / `resource_name` 一律由主数据派生（客户端传的文本被忽略 ——
+      这正是「纯文本输入」要堵的口子）；
+    - 法 / 环 / 测 / 安：没有主数据，只接受文本，**给了 id 直接报错**（避免
+      「在方法维度上挂了一个人员 id」这种静默错配）。
+
+    先清空四条类型化引用列，保证换维度后不会残留上一维度的 id。
+    """
+    dim = row.dimension
+    for col in ("person_id", "equipment_id", "material_id", "vehicle_id"):
+        setattr(row, col, None)
+    if dim in MASTER_DIMENSIONS:
+        if ref_id is None:
+            raise BizException(R.TASK_ASSIGNMENT_REF_REQUIRED, f"维度「{_text(DIMENSION_CN, dim)}」必须选择主数据")
+        ref = resource_refs.resolve(db, dim, ref_id)
+        if ref is None:
+            raise BizException(R.TASK_ASSIGNMENT_REF_NOT_FOUND, f"所选资源（id={ref_id}）不存在或已删除")
+        setattr(row, f"{dim}_id", ref.id)
+        row.resource_id = ref.id  # 兼容镜像：主数据维度恒等于对应 *_id
+        row.resource_code = ref.code
+        row.resource_name = ref.name
+    else:
+        if ref_id is not None:
+            raise BizException(R.TASK_ASSIGNMENT_REF_UNSUPPORTED, f"维度「{_text(DIMENSION_CN, dim)}」没有主数据")
+        row.resource_id = None
+        row.resource_code = code or ""
+        row.resource_name = name or ""
+
+
+def assignment_resource_options(db: Session, dimension: str, q: str = "") -> list[dict]:
+    """分配弹窗的资源候选（跨域只读，见 `app/services/resource_refs.py`）。"""
+    return resource_refs.options(db, dimension, q)
+
+
 # ---------------- 全过程追溯 ----------------
 
 
@@ -383,7 +427,8 @@ def assignment_out(a: TaskAssignment) -> dict:
         "taskId": a.task_id,
         "dimension": a.dimension,
         "dimensionText": _text(DIMENSION_CN, a.dimension),
-        "resourceId": a.resource_id,
+        "resourceId": a.ref_id,
+        "resourceLinked": a.ref_linked,
         "resourceCode": a.resource_code,
         "resourceName": a.resource_name,
         "qty": float(a.qty or 0),

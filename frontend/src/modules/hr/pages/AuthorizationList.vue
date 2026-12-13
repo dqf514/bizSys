@@ -9,6 +9,7 @@ import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
+import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useRowBusy } from '@/composables/useRowBusy'
 import { useFlowCapability } from '@/composables/useFlowCapability'
@@ -23,6 +24,7 @@ import {
   listAuthorizations,
   resumeAuthorization,
   revokeAuthorization,
+  searchAuthorizationDevices,
   searchAuthorizationUsers,
   submitAuthorization,
   suspendAuthorization,
@@ -273,7 +275,6 @@ const form = reactive({
   scopeMethod: '',
   scopeParams: '',
   scopeDeviceId: null as number | null,
-  scopeDeviceName: '',
   scopeDomain: '',
   validFrom: null as string | null,
   validTo: null as string | null,
@@ -294,6 +295,12 @@ async function searchUsers(q = '') {
   }
 }
 
+/** 授权作用域的设备候选（0.32.0：设备 id 不再手填，名称由台账派生） */
+async function fetchDeviceOptions(q: string): Promise<RemoteOption[]> {
+  const list = await searchAuthorizationDevices(q)
+  return list.map((o) => ({ id: o.value, label: o.label, sub: o.sub }))
+}
+
 function resetForm() {
   Object.assign(form, {
     userId: null,
@@ -302,7 +309,6 @@ function resetForm() {
     scopeMethod: '',
     scopeParams: '',
     scopeDeviceId: null,
-    scopeDeviceName: '',
     scopeDomain: '',
     validFrom: null,
     validTo: null,
@@ -327,8 +333,7 @@ function openEdit(row: HrAuthorization) {
     roleCode: row.roleCode || '',
     scopeMethod: row.scopeMethod || '',
     scopeParams: row.scopeParams || '',
-    scopeDeviceId: row.scopeDeviceId,
-    scopeDeviceName: row.scopeDeviceName || '',
+    scopeDeviceId: row.scopeDeviceId ?? null,
     scopeDomain: row.scopeDomain || '',
     validFrom: row.validFrom || null,
     validTo: row.validTo || null,
@@ -551,12 +556,11 @@ function eventTagType(e: HrAuthorizationEvent): 'success' | 'warning' | 'danger'
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('hr.authorization.scopeDevice')">
-            <el-input v-model="form.scopeDeviceName" :maxlength="64" />
-          </el-form-item>
-        </el-col>
-        <el-col :span="12">
-          <el-form-item :label="t('hr.authorization.scopeDeviceId')">
-            <el-input-number v-model="form.scopeDeviceId" :min="1" :controls="false" style="width: 100%" />
+            <RemoteSelect
+              v-model="form.scopeDeviceId"
+              :fetch="fetchDeviceOptions"
+              :placeholder="t('hr.authorization.scopeDevicePick')"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="12">

@@ -148,7 +148,7 @@ current: User = Depends(get_current_user)              # 仅登录
 ### 任务扩展 / 工序流转 / 排程 / 项目（B5）
 
 - `app/modules/task/extension.py` — 任务扩展的**纯逻辑层**（不依赖 router）：角色分组派生 `role_group_of`、按任务类型解析默认负责人 `resolve_owner`（字典 `task_owner_rule`）、分组可见性 `visible_role_groups` / `assert_task_visible`、工序与分配的读写与 `process_out` / `assignment_out` / `trace_out`、全过程追溯与操作流程图 `operation_flow`。
-- `app/modules/task/process_router.py` — 工序流转 / 七维分配 / 全过程追溯 / 操作流程图 / 负责人推荐的路由（prefix `/task`）。**同一任务同时只允许一道工序进行中**（否则 60020）。
+- `app/modules/task/process_router.py` — 工序流转 / 七维分配 / 全过程追溯 / 操作流程图 / 负责人推荐的路由（prefix `/task`）。**同一任务同时只允许一道工序进行中**（否则 60020）。七维分配的资源引用口径见下文「七维分配与授权的资源引用（0.32.0）」。
 - `app/modules/production/` — 智能排程（`prd_plan` + `prd_schedule`，`PL`/`SC` 单号）：规则式贪心排期，设备/人员/样车**时段独占**、物料**数量占用**。**能顺延到空档就算正常排期（`scheduled`），只有排不下或物料缺量才 `conflict`**；发布时二次校验冲突（99004）并回写任务计划日期。
 - `app/modules/project/` — 项目与项目任务（甘特行）（`prj_project` + `prj_project_task`，`PJ` 单号）：项目状态机 `draft→planning→executing→accepting→closed`（仅 draft/cancelled 可删，99101）；甘特行可从任务自动生成（起止日期优先取已发布排程），进度按权重加权回算。
 - 三者**已通过流程注册表接入审批引擎**（项目立项、工时填报、回款复核、到货验收、资产处置均有 `POST .../submit`；见上文「流程注册表与事件开关」）。
@@ -198,7 +198,7 @@ current: User = Depends(get_current_user)              # 仅登录
   `saf_hazard` `open → rectify → rectifying → rectify → verified → verify(pass) → closed`（verify 不通过退回 `rectifying`）。
 - **巡检记录提交时按异常项自动生成隐患**（`POST /safety/inspections/{id}/submit` 返回 `{record, hazards:[id]}`）。
 - 单号 `JH`（计划）/ `XJ`（记录）/ `YH`（隐患），由 `NUMBER_RULES` 登记；软删编号不复用。
-- 迁移 `nh2b3c4d5e6_safety_inspection.py`（手写；当前迁移链 head）。
+- 迁移 `nh2b3c4d5e6_safety_inspection.py`（手写）。
 - 权限码 `safety:inspection:{list,create,edit,delete,submit}` + `safety:hazard:{list,create,rectify,verify}`，角色 `security_officer` 已带全。
 
 **作业申请流程**（B8 CSV 32）—— **不新建模块**，复用 OA 域：单据落 `oa_instance`（`category='work_apply'`），
@@ -324,7 +324,32 @@ current: User = Depends(get_current_user)              # 仅登录
 - **账号侧只读**：admin `PUT /admin/users/{uid}` 对已绑档案的账号**忽略请求体里的派生字段**（`job_level` / `status` / 角色 / 密码照常生效）；本人 `PATCH /auth/profile` 改电话 / 邮箱 → `63019`（`HR_ACCOUNT_DERIVED`）。出参 `employeeBound` / `employeeId`（`GET /admin/users`、导出、`GET /auth/profile`），前端「用户管理」与个人档案据此置灰。
 - `PUT /admin/users/{uid}` 同时改为**合并语义**（`UserUpdateIn` 全字段可选，按 `model_fields_set`）：前端「启停用」只发 `{status}` 不再 422，也不再把姓名 / 部门 / 手机 / 邮箱 / 工号 / 入职日期重置成 schema 默认值。
 - 组织架构维护**写穿到档案**：`PUT /admin/depts/{did}/members` 把主部门变更同步进 `hr_employee.dept_id` 并写一条 `hr_org_change` 快照。
-- 数据迁移 `nr2b3c4d5e6_employee_master_data.py`（**当前 head**，纯数据、`downgrade()` 为空）：回填档案空值 → 档案派生到账号 → `dept_name` 派生 + 主部门任职对齐（软删的任职行**复活**，因为 `sys_user_dept` 唯一键 `(user_id, dept_id)` 不含 `deleted`，补插会撞键）+ 缺失任职补建。
+- 数据迁移 `nr2b3c4d5e6_employee_master_data.py`（`down_revision = nq2b3c4d5e6`，纯数据、`downgrade()` 为空）：回填档案空值 → 档案派生到账号 → `dept_name` 派生 + 主部门任职对齐（软删的任职行**复活**，因为 `sys_user_dept` 唯一键 `(user_id, dept_id)` 不含 `deleted`，补插会撞键）+ 缺失任职补建。
+
+### 七维分配与授权的资源引用（0.32.0）
+
+> `task_assignment.resource_id` 是一条**多态列**（同一个 id 在不同维度指向不同表，既无外键也无存在性校验），前端又只提交 `resourceName` / `resourceCode` 两段纯文本、`resource_id` 永远是 NULL；`hr_authorization.scope_device_id` 是手敲数字。后果：排程「时段独占」按 `(dimension, resource_id)` 占用 → id 为空等于**不占资源**；B9-C3「派『机』要持有覆盖该设备的授权」**形同虚设**；手敲的设备 id 可以指向不存在的设备（fail-closed 下永远匹配不上 = 静默失效）。
+
+**维度 → 主数据**（`app/services/resource_refs.py`，**跨域只读服务**，与 `sample_movements.py` 同规格：只读、不 commit）：
+
+| 维度 | 主数据 | 编码列 | 名称列 |
+| --- | --- | --- | --- |
+| `person` 人 | `sys_user` | `username` | `name` |
+| `equipment` 机 | `ast_equipment` | `equipment_no` | `name` |
+| `material` 料 | `ast_item` | `code` | `name` |
+| `vehicle` 样车 | `ast_prototype` | `code` | `name` |
+
+`method` / `env` / `test` / `safety`（法 / 环 / 测 / 安）**没有主数据**，保持纯文本、**不接受资源 id**（给了 → `60024`，避免「在方法维度上挂了一个人员 id」这种静默错配）。
+
+**核心口径**：
+
+- `task_assignment` 新增四条**类型化引用列** `person_id` / `equipment_id` / `material_id` / `vehicle_id`（`task/models.py::MASTER_DIMENSIONS`）；读取一律走 `row.ref_id`（类型化列优先、回落 `resource_id` **兼容镜像**）与 `row.ref_linked` —— **不要再直接读 `a.resource_id`**（排程域 14 处已改）。
+- **不建 DB 外键**：跨域引用（task → asset / auth）加外键会把回收站彻底删除与「一键清空」的删除顺序绑死 —— `ast_equipment` 在 `maintenance/service.py::_PURGE_TABLES` 里排在 `task_assignment` **之前**。存在性改由**写入时校验**（`task/extension.py::apply_resource` / `hr/authorization_router.py::_resolve_device`）。
+- **编码 / 名称一律由主数据派生**，客户端传的 `resourceCode` / `resourceName` 被忽略（主数据维度）；换维度时先清空四条类型化列，不留上一维度的 id。错误码 `60022`（主数据维度必须选资源）/ `60023`（资源不存在或已删除）。
+- **B9-C3 派工授权校验新建与编辑共用**：`task/process_router.py::_assert_assignment_auth` 读 `row.ref_id`（不读请求体），引用变更或状态进入 `allocated` / `confirmed` 时重跑 —— 编辑接口此前**完全没有**这道闸门。
+- 候选下拉 `GET /task/assignment-options`（`task:assignment:edit` 或 `task:list` **任一**）/ `GET /hr/authorizations/options/devices`（`hr:authorization:list`）—— **挂在本域自己的权限上**，别让用户为了选台设备去要资产域权限。`options()` 排除已报废（`scrapped`）/ 停用（`disabled`）资源，但 `resolve()` **不过滤状态**（存量引用必须仍能解析）。
+- `hr_authorization.scope_device_id` 写入 / 编辑即校验（`63020`），`scope_device_name` 由台账派生（截断 64）；**存量悬空 id 不做数据清洗** —— 置空等于把「限某设备」放宽成「不限设备」，那是**放宽权限**。
+- 迁移 `ns2b3c4d5e6_assignment_resource_refs.py`（**当前 head**，`down_revision = nr2b3c4d5e6`）：加 4 列 + 索引，按维度 `UPDATE ... JOIN` 只回填**未软删**主数据；`downgrade()` 先删索引再删列。
 
 ### 企业微信审批移植（E1）
 
@@ -442,7 +467,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **删除统一**：软删走 `recycle.soft_delete`（`meta={"domain": ...}`）且**不删盘**；文件在回收站彻底删除时由 `PURGE_HOOKS["sys_attachment"]` 清理。`recycle.COMPOSITE_KEY_TABLES` 让复合主键行可恢复 / 可彻底删除。
 - **绑定鉴权**：绑定时拒绝他人上传的附件（`bind` 校验归属），前端不得跨用户引用附件 id。
 - 模块 API：`create` / `save_upload` / `get` / `require` / `list_of` / `map_of` / `bind` / `base_out` / `file_response` / `soft_delete` / `purge_attachment`。
-- 迁移 `nq2b3c4d5e6_unified_attachments.py`（**当前 head**）回填 7 个来源、逐域校验行数一致后删旧表旧列；`downgrade()` 重建旧表并搬回。**端点路径、权限码与出参形状全部未变**，前端零改动。
+- 迁移 `nq2b3c4d5e6_unified_attachments.py`（`down_revision = np2b3c4d5e6`）回填 7 个来源、逐域校验行数一致后删旧表旧列；`downgrade()` 重建旧表并搬回。**端点路径、权限码与出参形状全部未变**，前端零改动。
 - **未纳入（仍是列存路径，勿当成已统一）**：招投标报名 / 投标附件（`procurement/tender_router.py` + `portal/router.py` 的 registrations）、门户 `portal/service.py::save_upload`、用户头像。
 
 ### AI 能力
@@ -484,7 +509,7 @@ current: User = Depends(get_current_user)              # 仅登录
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nr2b3c4d5e6_employee_master_data.py`（0.31.0 员工主数据；其前是 `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `ns2b3c4d5e6_assignment_resource_refs.py`（0.32.0 资源引用；其前是 `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -534,7 +559,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **B11 新表迁移为手写**（`ne2b3c4d5e6_knowledge_recycle.py`），`alembic/env.py` 现已导入知识库/回收站模型。`sys_recycle_bin` 要登记进 `maintenance/service.py::_PURGE_TABLES`；`kb_link_log` 是只追加的合规留痕，登记进 `RETAINED_AUDIT_TABLES`（**不清空**）。
 - **`ListTable` 不透出 `#cell` 具名槽**（B8）：`ListTable` 内部把 `ResponsiveTable` 的 `cell` 槽翻译成**按列名派发**的具名槽（名字 = `col.slot || col.prop`），所以页面里写 `<template #cell="{ row, col }">` 会被**静默忽略**（既不报错也不渲染）。自定义单元格要用**列名槽**：`<template #planNo="{ row }">…</template>`，或给列加 `slot: 'xxx'` 后用 `#xxx`。`#cell` 只有直接用 `ResponsiveTable` 时才有效。
 - **`/counts` 这类静态路径必须注册在 `/{id}` 之前**（B8）：FastAPI 按**声明顺序**匹配，先声明 `/{id}` 会把 `counts` 当路径参数解析 → 422。设备台账 / 巡检 / 隐患 / 作业申请四个列表都踩过这个坑。
-- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `nr2b3c4d5e6_employee_master_data.py`。
+- **设备与安全域模型现已纳入 `alembic/env.py`**（独立 `equipment_models.py` / `safety/models.py`）；对应手写迁移为 `ng2b3c4d5e6_equipment_ledger.py` / `nh2b3c4d5e6_safety_inspection.py`。0.15.0 OA/TPC 对齐迁移为 `ni2b3c4d5e6_oa_tpc_form_parity.py`，当前 head = `ns2b3c4d5e6_assignment_resource_refs.py`。
 - **产能看板读 `ast_equipment` 必须能降级**（B7）：`production/capacity_router.py` 用 SAVEPOINT 包裹查询，表未建时回滚到保存点并按「无台账数据」降级，**不要改成直接抛错** —— 否则设备台账批次没上线时整个看板 500。
 - **`biz_block` 只在 `task_task` 上**（B7）：合同表与结算单都没有业务线列。归类必须走「合同 → 任务 → `biz_block`」，且三口径（合同额/结算额/回款额）用**同一套归类规则**，否则同一笔业务在三个口径里落到不同桶。字典真实取值是 `consulting_dept` / `model_center` / `windtunnel_dept` / `cfd`。
 - **安全巡检的 `itemsJson` 是 camelCase 别名**（B8）：逐项结果字段在接口层叫 `itemsJson`（库列 `items_json`），计划巡检项清单叫 `checkItems` —— multipart / 表单字段用 snake_case、查询参数才用 camelCase，本仓惯例别混。
@@ -565,6 +590,10 @@ current: User = Depends(get_current_user)              # 仅登录
 - **员工主数据只能从 HR 档案改**（0.31.0）：`name` / `dept_id` / `mobile` / `email` / `employee_no` / `hire_date` 六列的真相源是 `hr_employee`，`sys_user` 侧是派生副本 —— **不要在 admin / auth 侧另开写入口**，也不要把 admin PUT 改回全量覆盖（`UserUpdateIn` 的合并语义同时修了「启停用只发 `{status}` 把其它字段重置成默认值」的老坑）。已绑档案的账号本人改电话 / 邮箱一律 `63019`。
 - **绑定时只补空、不覆盖**（0.31.0）：`link_user` → `_backfill_archive_from_account` 只填档案**为空**的字段；`hr_employee.employee_no` 的唯一索引**含软删行**，账号工号已被别的档案占用时**不回填**（宁可让账号冗余列被档案空值覆盖，也不撞唯一键）。
 - **`status` 不参与主数据收敛**（0.31.0）：账号启停用 / 离职禁号 / 返聘恢复仍由账号生命周期维护，**别把它加进 `DERIVED_USER_FIELDS`** —— 档案 `status`（档案启用与否）与账号状态语义不同。
+- **资源引用一律读 `row.ref_id`，别读 `resource_id`**（0.32.0）：`task_assignment` 的 `resource_id` 现在只是**兼容镜像**（主数据维度恒等于对应 `person_id` / `equipment_id` / `material_id` / `vehicle_id`），新代码读 `ref_id` / `ref_linked`；新增引用维度要先在 `task/models.py::MASTER_DIMENSIONS` 与 `app/services/resource_refs.py::_master` **两处同时登记**，否则 `resolve()` 返回 None → 60023。
+- **跨域资源引用不建 DB 外键**（0.32.0）：`ast_equipment` 在 `_PURGE_TABLES` 里排在 `task_assignment` / `hr_authorization` **之前**，加外键会让「一键清空」直接报外键约束错误；存在性由写入时校验保证 —— **不要为了「数据干净」补外键**，也别把历史悬空的 `scope_device_id` 置空（那是放宽权限）。
+- **资源候选端点挂本域权限**（0.32.0）：`GET /task/assignment-options` 与 `GET /hr/authorizations/options/devices` 刻意**不**要求资产域权限，别「顺手」改成 `asset:equipment:list`。
+- **法 / 环 / 测 / 安四维不接受资源 id**（0.32.0）：给了就报 `60024`；这四维没有主数据，前端保留纯文本输入 —— 别为了「统一」给它们也挂选择器。
 
 ## 合规基线（B9）
 
