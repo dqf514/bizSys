@@ -9,7 +9,7 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Index, Integer, Numeric, String
+from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.common.models import BaseModel
@@ -41,6 +41,13 @@ class ProdPlan(BaseModel):
     schedules = relationship(
         "ProdSchedule", foreign_keys="ProdSchedule.plan_id", cascade="all, delete-orphan", lazy="selectin"
     )
+    # --- 模型中心扩列（0.34.0）：排程方案的项目归属与齐套检查 ---
+    project_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="所属项目 prj_project.id"
+    )
+    check_item: Mapped[str | None] = mapped_column(Text, nullable=True, comment="齐套/产能检查项 JSON 文本")
+    check_result: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_check_result（pass/fail/warn）")
+    check_detail: Mapped[str | None] = mapped_column(Text, nullable=True, comment="检查明细")
 
 
 class ProdSchedule(BaseModel):

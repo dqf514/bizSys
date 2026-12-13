@@ -2850,3 +2850,111 @@ Redis 键 `purge_code:{adminId}` / `purge_code_fail:{adminId}` / `purge_code_sen
 `nt2b3c4d5e6_drop_partner_staff_visitor_id.py`（**当前 head**，`down_revision = ns2b3c4d5e6`）：inspector 守卫下删 `crm_partner_staff.visitor_id` 列与 `ix_crm_partner_staff_visitor_id` 索引（列已不存在则直接返回，幂等）；`downgrade()` 把列（BigInteger，可空）与索引加回来。
 
 > `approval/registry.py` 里 `settlement` 的 `submit_from` 与 `invoice` 的 `model_path` 经勘察已是修正后的状态，本批次未改动。
+
+## 0.34.0 模型中心基础层（S1）
+
+> 塑车云脑（汽车模型加工中心运营系统）功能规格在 bizSys 内**原生重建**的第一批：统一单据状态机框架 +
+> 项目报价 / 费率卡 / 工艺模板。架构与红线见 [`docs/model-center-architecture.md`](model-center-architecture.md)。
+> **新增端点，不改既有端点的路径与权限码。**
+
+### 1. 统一状态机（`app/common/transitions.py`）
+
+每类走状态机的单据由各域 `flows.py` 声明 `Flow`（状态全集 + 边全集），经 `approval/wiring.py::install()`
+显式幂等注册；统一暴露两个端点：
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET <资源>/{id}/transitions` | → `{id, status, statusText, items:[TransitionItem]}` |
+| `POST <资源>/{id}/transition` | 请求体 `TransitionIn {action, values}`；`values` 只收该边声明的 `need` 字段，**列名与 camelCase 别名双收**（`reject_reason` / `rejectReason`），多余键忽略 |
+
+`TransitionItem` = `{action, from, to, label, labelKey, perm, needFields, needLabels, missingFields, allowed, reason}`
+—— 前端 `components/flow/TransitionBar.vue` 据此渲染按钮、按 `allowed` 置灰（`reason='need_fields'` 时点击弹
+`NeedFields.vue` 补齐必填）。
+
+**入口权限宽、边权限严**：入口用 `require_any_perm(*该 Flow 全部边权限 + "<域>:<资源>:transition")`，
+具体那条边的权限仍由 `apply_transition` 单独校验。顺序固定：**校验边 → 权限 → need 必填 → guard →
+写 status/version → `db.flush()` → `publish(DocumentStatusChanged)`**；**不 commit、不写审计**（归 router）。
+
+| 码 | 常量 | 含义 |
+| --- | --- | --- |
+| `67001` | `MC_TRANSITION_NOT_ALLOWED` | 当前状态没有这条边 |
+| `67002` | `MC_TRANSITION_NEED_FIELDS` | 流转必填字段缺失 |
+| `67003` | `MC_TRANSITION_GUARD_BLOCKED` | 前置守卫未通过 |
+| `67004` | `MC_FLOW_NOT_REGISTERED` | 该单据类型没登记状态机 |
+| `67005` | `MC_TRANSITION_ACTION_UNKNOWN` | 动作码不存在 |
+| `67006` | `MC_STATUS_LABEL_MISSING` | 状态没登记中文标签（字典缺口） |
+| `67007` | `MC_TRANSITION_ENGINE_BOUND` | 该流转由审批引擎驱动，不接受人工流转 |
+
+### 2. 项目报价 `/project/quotes`（新表 `prj_quote`）
+
+| 端点 | 权限 |
+| --- | --- |
+| `GET /project/quotes` | `project:quote:list` |
+| `GET /project/quotes/counts`（**声明在 `/{qid}` 之前**） | `project:quote:list` |
+| `GET /project/quotes/{qid}` | `project:quote:list` |
+| `POST /project/quotes`（201） | `project:quote:create` |
+| `PUT /project/quotes/{qid}` | `project:quote:edit` |
+| `DELETE /project/quotes/{qid}` | `project:quote:delete` |
+| `POST /project/quotes/export` | `project:quote:export` |
+| `GET /project/quotes/{qid}/transitions` · `POST /project/quotes/{qid}/transition` | 任一边权限或 `project:quote:transition` |
+
+入参 `QuoteIn`（camelCase 别名）：`projectId` `versionNo` `laborHours` `cncHours` `fixtureHours` `partHours`
+`rateLabor` `rateCnc` `materialCost` `outsourcedCost` `otherCost` `note` `version`。
+**入参不含 `totalAmount`** —— 合计一律服务端算：`(labor + fixture + part) × rateLabor + cnc × rateCnc + material + outsourced + other`。
+
+出参：`id` `projectId` `projectNo` `projectName` `versionNo` `laborHours` `cncHours` `fixtureHours` `partHours`
+`rateLabor` `rateCnc` `materialCost` `outsourcedCost` `otherCost` `totalAmount` `status` `statusText` `note`
+`createBy` `createByName` `approvedBy` `approvedByName` `approvedAt` `rejectReason` `flowInstanceId` `version`
+`createTime` `updateTime`。
+
+状态机 `prj_quote`（`project/flows.py`）：`draft → approving → approved / rejected`；`rejected → draft`（重新编制）；
+`approved → void`。边权限：`submit` = `project:quote:submit`、`approve` / `reject` = `project:quote:approve`、
+`revise` = `project:quote:edit`、`void` = `project:quote:void`。`reject` 必填 `reject_reason`（写回 `prj_quote.reject_reason`）；
+**`approve` 带 SoD 守卫：编制人不得审批自己的报价（`99105`）**。
+
+报价**不取单号**：单据标识 =「项目 + 版本号」，版本号唯一性由 service 校验（`99107`）。
+
+| 码 | 常量 | 含义 |
+| --- | --- | --- |
+| `99104` | `PROJECT_QUOTE_NOT_FOUND` | 报价不存在 |
+| `99105` | `PROJECT_QUOTE_SOD` | 编制人不得自批 |
+| `99106` | `PROJECT_QUOTE_INVALID_STATE` | 当前状态不允许该操作 |
+| `99107` | `PROJECT_QUOTE_VERSION_DUPLICATE` | 同一项目下版本号重复 |
+
+### 3. 费率卡 `/project/rate-cards`（新表 `prj_rate_card`）
+
+| 端点 | 权限 | 说明 |
+| --- | --- | --- |
+| `GET /project/rate-cards` | `project:rateCard:list` | → `{items:[{id,category,name,hourRate,note,configured}],total}`；**目录派生自工艺模板工序行的 `work_catalog` 并集**，未配置的行 `id=0` / `configured=false` |
+| `PUT /project/rate-cards` | `project:rateCard:edit` | 请求体 `{items:[{category,name,hourRate,note}]}`，整表提交、按 `(category, name)` upsert → `{items,total,created,updated}`。**`hourRate` 与列名 `hour_rate` 双收** |
+
+错误码 `99108` `PROJECT_RATE_CARD_NOT_FOUND` · `99109` `PROJECT_RATE_CARD_INVALID`（费率不是数字）。
+
+### 4. 工艺模板 `/project/templates`（新表 `prj_process_template` + `prj_process_template_item`）
+
+| 端点 | 权限 |
+| --- | --- |
+| `GET /project/templates` → `{items,total}` | `project:template:list` |
+| `GET /project/templates/{code}` → 模板 + `items:[{id,seq,code,name,days,weight,dependsOn,isCritical,gate,phase,autoDocs,workCatalog}]` | `project:template:list` |
+
+错误码 `99110` `PROJECT_TEMPLATE_NOT_FOUND` · `99111` `PROJECT_TEMPLATE_INVALID`。
+模板是**种子数据**（3 个内置模板 / 32 条工序行，`app/seeds/process_templates.py`，幂等）。
+
+### 5. 平台自检
+
+`GET /modelcenter/ping`（**仅登录**）→ `{status,flowCount,stateLabelCount}`：确认统一状态机与状态词表已装配。
+BI / 看板 / 数据质量 / 调度扫描端点在 0.39.0 补齐。
+
+### 6. 统一信封的一处修正（影响全站）
+
+`app/core/route.py::_is_wrappable`：FastAPI 0.143 对**带返回注解**的端点（如 `def ping() -> dict`）序列化后
+产出的是普通 `Response` + `media_type=application/json`，不是 `JSONResponse` —— 旧判定（只认 `JSONResponse`）
+会让这类端点**静默绕过信封**（前端按 `code === 0` 拆封，拿到裸 dict 直接崩）。现按「非流式 + JSON 媒体类型 +
+有 body」判定；同时**带 `Content-Disposition` 的响应一律原样放行**（文件下载，流程包导出就是 JSON 媒体类型的下载）。
+
+### 7. 迁移
+
+`nu2b3c4d5e6_mc_master_data.py`（**当前 head**，`down_revision = nt2b3c4d5e6`）：4 张新表 + 15 处既有表扩列（65 列）
++ `hr_timesheet` 唯一键 `uq_hr_timesheet_user_date_task` → `uq_hr_timesheet_user_date_task_kind`（加 `kind`，
+同一天同一任务可既报人工工时又报机时工时）。**手写而非 autogenerate**：`alembic check` 在本批次之前即为红
+（存量 NOT NULL / 列注释 / 外键 `ondelete` 漂移），本迁移只关闭本批次自己的 diff。

@@ -78,6 +78,11 @@ class Item(BaseModel):
     stagnant_days: Mapped[int] = mapped_column(Integer, default=90, comment="呆滞预警阈值（天，0=不预警）")
     remark: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(16), default="enabled", index=True)
+    # --- 模型中心扩列（0.34.0）：检验状态与冻结 ---
+    inspect_status: Mapped[str] = mapped_column(
+        String(16), default="none", comment="字典 mc_inspect_status（none/pending/inspecting/judged）"
+    )
+    frozen_flag: Mapped[int] = mapped_column(Integer, default=0, comment="冻结 0/1（冻结物料不可出库）")
 
 
 # ---------------- 采购订单 ----------------
@@ -114,6 +119,15 @@ class PurchaseOrder(BaseModel):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    # --- 模型中心扩列（0.34.0）：采购申请溯源与计价口径 ---
+    request_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="来源采购申请 pur_request.id"
+    )
+    request_no: Mapped[str] = mapped_column(String(32), default="", comment="来源采购申请号冗余")
+    price_unit: Mapped[str] = mapped_column(
+        String(16), default="", comment="字典 mc_price_source（单价来源：agreement/inquiry/single_source）"
+    )
+    actual_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="实际到货日期")
 
 
 class PurchaseOrderItem(BaseModel):
@@ -302,6 +316,13 @@ class PrototypeLoan(BaseModel):
     handler_name: Mapped[str] = mapped_column(String(64), default="")
     remark: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(16), default="borrowed", index=True)
+    # --- 模型中心扩列（0.34.0）：样件借出的项目归属与归还检查 ---
+    project_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="所属项目 prj_project.id"
+    )
+    approver_name: Mapped[str] = mapped_column(String(64), default="", comment="审批人姓名")
+    return_check: Mapped[str | None] = mapped_column(Text, nullable=True, comment="归还检查结论")
+    overdue: Mapped[int] = mapped_column(Integer, default=0, comment="逾期标记 0/1（每日扫描落库）")
 
 
 # ---------------- 资产与折旧 ----------------
@@ -403,6 +424,19 @@ class Tool(BaseModel):
     value: Mapped[float | None] = mapped_column(Numeric(14, 2), nullable=True, comment="价值")
     remark: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(16), default="in_stock", index=True)
+    # --- 模型中心扩列（0.34.0）：刀具/工装台账的切削参数与寿命 ---
+    tool_type: Mapped[str] = mapped_column(
+        String(32), default="", comment="字典 mc_tool_type（mill/drill/grind/other）"
+    )
+    diameter: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True, comment="直径 mm")
+    length: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True, comment="刃长/总长 mm")
+    coating: Mapped[str] = mapped_column(String(64), default="", comment="涂层")
+    vendor: Mapped[str] = mapped_column(String(128), default="", comment="供应商名称")
+    life_threshold: Mapped[float] = mapped_column(Numeric(12, 2), default=0, comment="寿命阈值（h）")
+    life_used: Mapped[float] = mapped_column(Numeric(12, 2), default=0, comment="已用寿命（h）")
+    bind_machine: Mapped[str] = mapped_column(String(64), default="", comment="绑定设备编号")
+    gauge_result: Mapped[str] = mapped_column(String(64), default="", comment="最近一次检定/校准结论")
+    replaced_by: Mapped[str] = mapped_column(String(32), default="", comment="被哪把刀替换（tool_no）")
 
 
 class ToolLoan(BaseModel):
@@ -455,6 +489,11 @@ class Bom(BaseModel):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    # --- 模型中心扩列（0.34.0） ---
+    bom_type: Mapped[str] = mapped_column(String(32), default="", comment="字典 mc_bom_type")
+    project_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="所属项目 prj_project.id"
+    )
 
 
 class BomLine(BaseModel):
@@ -473,3 +512,10 @@ class BomLine(BaseModel):
     ref_designator: Mapped[str] = mapped_column(String(128), default="", comment="位号")
     position: Mapped[str] = mapped_column(String(64), default="", comment="装配位置/工序")
     remark: Mapped[str] = mapped_column(String(500), default="")
+    # --- 模型中心扩列（0.34.0）：材料与工艺追溯 ---
+    material_grade: Mapped[str] = mapped_column(String(64), default="", comment="材料牌号")
+    heat_lot_no: Mapped[str] = mapped_column(String(64), default="", comment="炉批号")
+    source_type: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_source_type")
+    proc_route_no: Mapped[str] = mapped_column(String(64), default="", comment="工艺路线号")
+    sop_doc_id: Mapped[str] = mapped_column(String(64), default="", comment="作业指导书受控文件号")
+    is_temp: Mapped[int] = mapped_column(Integer, default=0, comment="临时替代料 0/1")

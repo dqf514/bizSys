@@ -156,6 +156,48 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                     (None, "project-export", "", "", "", "project:list:export", []),
                 ],
             ),
+            # —— 模型中心（0.34.0）：项目报价 / 费率卡 / 工艺模板 ——
+            # 刻意与「项目管理」**平级**而不是挂在它下面：`SideNavItem` 只渲染 `dir` 节点的子项，
+            # 挂在 menu 节点下的叶子不会出现在侧栏；而把 Projects 改成 dir 会让管理员自建角色的
+            # `sys_role_menu` 授权指向一个不再承载 `project:list` 的行（关系表按 menu_id 授权）。
+            (
+                "menu.projectQuote",
+                "ProjectQuotes",
+                "/project/quotes",
+                "project/QuoteList",
+                "Tickets",
+                "project:quote:list",
+                [
+                    (None, "project-quote-create", "", "", "", "project:quote:create", []),
+                    (None, "project-quote-edit", "", "", "", "project:quote:edit", []),
+                    (None, "project-quote-delete", "", "", "", "project:quote:delete", []),
+                    (None, "project-quote-export", "", "", "", "project:quote:export", []),
+                    (None, "project-quote-transition", "", "", "", "project:quote:transition", []),
+                    (None, "project-quote-submit", "", "", "", "project:quote:submit", []),
+                    (None, "project-quote-approve", "", "", "", "project:quote:approve", []),
+                    (None, "project-quote-void", "", "", "", "project:quote:void", []),
+                ],
+            ),
+            (
+                "menu.rateCard",
+                "RateCards",
+                "/project/rate-cards",
+                "project/RateCardList",
+                "Money",
+                "project:rateCard:list",
+                [
+                    (None, "rate-card-edit", "", "", "", "project:rateCard:edit", []),
+                ],
+            ),
+            (
+                "menu.processTemplate",
+                "ProcessTemplates",
+                "/project/templates",
+                "project/TemplateList",
+                "List",
+                "project:template:list",
+                [],
+            ),
             (
                 "menu.finance",
                 "Finance",
@@ -1568,6 +1610,8 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             ("备品备件", "Spare Part", "spare"),
             ("耗材", "Consumable", "consumable"),
             ("包装材料", "Packing Material", "packing"),
+            # 模型中心（0.34.0）：样件 / 零件类存货
+            ("样件", "Part", "part"),
             ("其他", "Other", "other"),
         ],
     ),
@@ -1620,6 +1664,208 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             ("调拨", "Transfer", "transfer"),
         ],
     ),
+    # —— 模型中心（0.34.0）——
+    # 取值一律**英文码 + 中文标签**：规格里的中文枚举（`设计/数模`、`绿区`、`让步接收` …）
+    # 只作标签来源，绝不落库 —— 中文枚举值一旦漂移（规格里就有 `完成` / `待接收` 这类
+    # 字典中根本不存在的词）就无法用机械手段发现。
+    "mc_secrecy_level": (
+        "保密等级",
+        [
+            ("公开", "Public", "public"),
+            ("内部", "Internal", "internal"),
+            ("机密", "Confidential", "secret"),
+            ("高密", "Top Secret", "top_secret"),
+        ],
+    ),
+    "mc_project_type": (
+        "模型中心项目类型",
+        [
+            ("整车油泥模型制作", "Full Clay Model", "clay_full"),
+            ("展车改制", "Show Car Modification", "showcar_mod"),
+            ("样件制作", "Prototype Part", "prototype_part"),
+        ],
+    ),
+    "mc_cooperation_status": (
+        "客户合作状态",
+        [
+            ("合作中", "Active", "active"),
+            ("暂停", "Suspended", "suspended"),
+            ("已终止", "Terminated", "terminated"),
+        ],
+    ),
+    "mc_supplier_admit_status": (
+        "供应商准入状态",
+        [
+            ("待准入", "Pending", "pending"),
+            ("合格", "Qualified", "qualified"),
+            ("限用", "Limited", "limited"),
+            ("停用", "Disabled", "disabled"),
+        ],
+    ),
+    "mc_phase": (
+        "工序阶段",
+        [
+            ("设计/数模", "Design / CAD", "design"),
+            ("加工/制作", "Machining / Making", "process"),
+            ("评审/整改", "Review / Rectification", "review"),
+            ("发运", "Shipment", "ship"),
+        ],
+    ),
+    "mc_rate_category": (
+        "费率类别",
+        [("人员", "Personnel", "person"), ("设备", "Equipment", "equipment")],
+    ),
+    "mc_cost_type": (
+        "成本类型",
+        [
+            ("人工", "Labor", "labor"),
+            ("机时", "Machine", "machine"),
+            ("材料", "Material", "material"),
+            ("外协", "Outsourced", "outsourced"),
+            ("其他", "Other", "other"),
+        ],
+    ),
+    "mc_bom_type": (
+        "BOM 类型",
+        [
+            ("基础车", "Base Vehicle", "base_vehicle"),
+            ("改制件", "Modified Part", "mod_part"),
+            ("外购样件", "Purchased Sample", "purchased_sample"),
+            ("试制 BOM", "Trial BOM", "trial"),
+        ],
+    ),
+    "mc_source_type": (
+        "BOM 行来源",
+        [
+            ("通用件", "Common Part", "common"),
+            ("替换件", "Replacement", "replacement"),
+            ("定制件", "Custom Part", "custom"),
+        ],
+    ),
+    "mc_inspect_status": (
+        "物料检验状态",
+        [
+            ("未检", "Not Inspected", "none"),
+            ("待检", "Pending", "pending"),
+            ("检验中", "Inspecting", "inspecting"),
+            ("已判定", "Judged", "judged"),
+        ],
+    ),
+    "mc_tool_type": (
+        "刀具类型",
+        [
+            ("铣刀", "End Mill", "mill"),
+            ("钻头", "Drill", "drill"),
+            ("磨具", "Grinding Tool", "grind"),
+            ("其他", "Other", "other"),
+        ],
+    ),
+    "mc_inspection_type": (
+        "检验类型",
+        [
+            ("来料", "Incoming (IQC)", "iqc"),
+            ("首件", "First Article", "first_article"),
+            ("过程", "In Process", "process"),
+            ("终检", "Final", "final"),
+            ("三坐标", "CMM", "cmm"),
+        ],
+    ),
+    "mc_disposition": (
+        "不合格处置方式",
+        [
+            ("返工", "Rework", "rework"),
+            ("返修", "Repair", "repair"),
+            ("让步接收", "Concession", "concession"),
+            ("降级使用", "Downgrade", "downgrade"),
+            ("报废", "Scrap", "scrap"),
+        ],
+    ),
+    "mc_zone_level": (
+        "安全分区",
+        [
+            ("绿区", "Green Zone", "green"),
+            ("黄区", "Yellow Zone", "yellow"),
+            ("红区", "Red Zone", "red"),
+            ("白区", "White Zone", "white"),
+        ],
+    ),
+    "mc_access_method": (
+        "准入方式",
+        [
+            ("刷卡", "Card", "card"),
+            ("人脸", "Face", "face"),
+            ("指纹", "Fingerprint", "fingerprint"),
+            ("双人验证", "Dual Verification", "dual"),
+        ],
+    ),
+    "mc_device_surrender": (
+        "手机/相机管控",
+        [
+            ("必须寄存", "Must Deposit", "must_deposit"),
+            ("镜头遮盖", "Lens Cover", "lens_cover"),
+            ("无需", "Not Required", "none"),
+        ],
+    ),
+    "mc_device_deposited": (
+        "手机寄存",
+        [("是", "Yes", "yes"), ("否", "No", "no")],
+    ),
+    "mc_price_source": (
+        "单价来源",
+        [
+            ("协议价", "Agreement Price", "agreement"),
+            ("询价", "Inquiry", "inquiry"),
+            ("单一来源", "Single Source", "single_source"),
+        ],
+    ),
+    "mc_demand_source": (
+        "采购需求来源",
+        [
+            ("项目 WBS", "Project WBS", "project_wbs"),
+            ("齐套缺口", "Kitting Gap", "kitting_gap"),
+            ("安全库存", "Safety Stock", "safety_stock"),
+            ("临时急件", "Urgent", "urgent"),
+        ],
+    ),
+    "mc_material_category": (
+        "物料类别",
+        [
+            ("油泥", "Clay", "clay"),
+            ("泡沫料", "Foam", "foam"),
+            ("木芯料", "Wood Core", "wood_core"),
+            ("铝板", "Aluminum Sheet", "aluminum"),
+            ("涂料", "Paint", "paint"),
+            ("标准件", "Standard Part", "standard"),
+            ("刀具", "Tool", "tool"),
+            ("耗材", "Consumable", "consumable"),
+        ],
+    ),
+    "mc_waste_type": (
+        "危废类型",
+        [
+            ("废油泥", "Waste Clay", "clay"),
+            ("废漆渣", "Paint Sludge", "paint"),
+            ("废溶剂", "Waste Solvent", "solvent"),
+            ("除尘粉料", "Dust Powder", "dust"),
+        ],
+    ),
+    "mc_energy_scope": (
+        "能耗分项",
+        [
+            ("电", "Electricity", "electricity"),
+            ("水", "Water", "water"),
+            ("气", "Gas", "gas"),
+            ("压缩空气", "Compressed Air", "compressed_air"),
+        ],
+    ),
+    "mc_check_result": (
+        "校验结果",
+        [
+            ("通过", "Pass", "pass"),
+            ("不通过", "Fail", "fail"),
+            ("警告", "Warning", "warn"),
+        ],
+    ),
 }
 
 NUMBER_RULES = [
@@ -1669,6 +1915,31 @@ NUMBER_RULES = [
     ("safety_hazard", "", "YH", 4, 2, 2, 4, 1, "", "daily", "YH202611260001"),
     # 用户反馈单号（B13，每条反馈一个 case）
     ("feedback_post", "", "FB", 4, 2, 2, 4, 1, "", "daily", "FB202612120001"),
+    # —— 模型中心（0.34.0）：22 条，格式统一为「前缀-两位年-四位流水」→ AF-26-0001 ——
+    # 前缀与既有 37 条逐一核对过，无冲突（SC 已被排程占用 → 扫描比对用 SM；
+    # SH 已被访客交接占用 → 发运用 FY）。门禁流水（AC）与所有物理/工件编码**不发号**。
+    ("asset_file", "", "AF", 2, 0, 0, 4, 1, "-", "yearly", "AF-26-0001"),
+    ("scan_check", "", "SM", 2, 0, 0, 4, 1, "-", "yearly", "SM-26-0001"),
+    ("clay_batch", "", "CB", 2, 0, 0, 4, 1, "-", "yearly", "CB-26-0001"),
+    ("work_order", "", "WO", 2, 0, 0, 4, 1, "-", "yearly", "WO-26-0001"),
+    ("qms_inspection", "", "QC", 2, 0, 0, 4, 1, "-", "yearly", "QC-26-0001"),
+    ("qms_inspection", "iqc", "IQC", 2, 0, 0, 4, 1, "-", "yearly", "IQC-26-0001"),
+    ("change_request", "", "ECR", 2, 0, 0, 4, 1, "-", "yearly", "ECR-26-0001"),
+    ("am_job", "", "AM", 2, 0, 0, 4, 1, "-", "yearly", "AM-26-0001"),
+    ("coat_job", "", "CJ", 2, 0, 0, 4, 1, "-", "yearly", "CJ-26-0001"),
+    ("kitting", "", "KT", 2, 0, 0, 4, 1, "-", "yearly", "KT-26-0001"),
+    ("outsourcing", "", "OS", 2, 0, 0, 4, 1, "-", "yearly", "OS-26-0001"),
+    ("customer", "supplier", "SUP", 2, 0, 0, 4, 1, "-", "yearly", "SUP-26-0001"),
+    ("maint_order", "", "MT", 2, 0, 0, 4, 1, "-", "yearly", "MT-26-0001"),
+    ("turntable_job", "", "TT", 2, 0, 0, 4, 1, "-", "yearly", "TT-26-0001"),
+    ("nonconformity", "", "NCR", 2, 0, 0, 4, 1, "-", "yearly", "NCR-26-0001"),
+    ("capa", "", "CAPA", 2, 0, 0, 4, 1, "-", "yearly", "CAPA-26-0001"),
+    ("internal_audit", "", "IA", 2, 0, 0, 4, 1, "-", "yearly", "IA-26-0001"),
+    ("shipment", "", "FY", 2, 0, 0, 4, 1, "-", "yearly", "FY-26-0001"),
+    ("destroy_record", "", "DS", 2, 0, 0, 4, 1, "-", "yearly", "DS-26-0001"),
+    ("oven_record", "", "OV", 2, 0, 0, 4, 1, "-", "yearly", "OV-26-0001"),
+    ("waste_record", "", "WR", 2, 0, 0, 4, 1, "-", "yearly", "WR-26-0001"),
+    ("energy_record", "", "ER", 2, 0, 0, 4, 1, "-", "yearly", "ER-26-0001"),
 ]
 
 # (name, code, parent_code)：总经办为根，演示上下级多级审批
@@ -1826,6 +2097,105 @@ FEEDBACK_PERMS = [
     "feedback:reply:create",
     "feedback:internal:view",
     "feedback:item:delete",
+]
+
+
+# 模型中心角色（0.34.0）：**只建角色、不绑用户** —— 规格里那 9 个测试账号
+# （admin / pm01 / clay01 / cnc01 / qc01 / wh01 / eq01 / front01 / cust01，口令 Init@1234）
+# 不得种子化；人员由管理员在「系统管理 → 用户」里挂角色。
+#
+# 授权分两类：
+# ① `perms` 显式权限码 —— 写错/未登记会被种子**告警**（不是静默跳过）；
+# ② `prefixes` 权限码前缀 —— 批量授权（与 biz_user 的 `asset:` 前缀同一口径），
+#    后续批次新增菜单后重跑种子即自动挂上；前缀今天匹配不到任何菜单是正常的。
+# (code, name, data_scope, perms, prefixes)
+MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
+    (
+        "mc_director",
+        "模型中心主任",
+        "all",
+        ("workbench:view", "project:list", "hr:timesheet:stats"),
+        ("project:", "modelcenter:", "digitalasset:", "mes:", "quality:", "ehs:", "integration:"),
+    ),
+    (
+        "mc_pm",
+        "模型中心项目经理",
+        "all",
+        (
+            "workbench:view",
+            "task:list",
+            "task:edit",
+            "crm:customer:list",
+            "hr:timesheet:list",
+            "hr:timesheet:create",
+            "hr:timesheet:submit",
+        ),
+        ("project:",),
+    ),
+    (
+        "mc_clay",
+        "油泥师",
+        "dept",
+        ("workbench:view", "hr:timesheet:list", "hr:timesheet:create", "hr:timesheet:submit"),
+        ("mes:clayBatch:", "mes:clayMaterial:", "mes:workOrder:"),
+    ),
+    (
+        "mc_cnc",
+        "CNC 操作工",
+        "dept",
+        ("workbench:view", "hr:timesheet:list", "hr:timesheet:create", "hr:timesheet:submit"),
+        ("mes:workOrder:", "mes:amJob:"),
+    ),
+    (
+        "mc_qc",
+        "模型中心质检员",
+        "all",
+        ("workbench:view", "hr:timesheet:list", "hr:timesheet:create", "hr:timesheet:submit"),
+        ("quality:",),
+    ),
+    (
+        "mc_warehouse",
+        "模型中心仓管",
+        "dept",
+        ("workbench:view",),
+        ("asset:item:", "asset:receipt:", "asset:stockCount:", "mes:kitting:", "mes:outsourcing:"),
+    ),
+    (
+        "mc_equipment",
+        "设备管理员",
+        "all",
+        ("workbench:view",),
+        (
+            "asset:equipment:",
+            "asset:tool:",
+            "asset:maintOrder:",
+            "asset:calibration:",
+            "asset:fixture:",
+            "asset:softwareLicense:",
+            "asset:plateLog:",
+            "asset:turntableJob:",
+        ),
+    ),
+    (
+        "mc_reception",
+        "前台接待",
+        "dept",
+        (
+            "workbench:view",
+            # 只给接待岗的最小权限：登记 / 签到 / 凭证核验 / 交接 / NDA 签署。
+            # **不给** 审批（visitor:visit:review）、区域维护、黑名单、审计导出 —— 那是安保员职责。
+            "visitor:visit:list",
+            "visitor:visit:create",
+            "visitor:visit:checkin",
+            "visitor:credential:list",
+            "visitor:credential:verify",
+            "visitor:handover:list",
+            "visitor:handover:create",
+            "visitor:nda:list",
+            "visitor:nda:sign",
+        ),
+        (),
+    ),
 ]
 
 
@@ -2135,6 +2505,37 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
         db.add(pending_role)
         db.flush()
     db.query(RoleMenu).filter(RoleMenu.role_id == pending_role.id).delete()
+
+    # —— 模型中心角色（0.34.0）：只建角色、不绑用户（见 MC_ROLE_GRANTS 的说明）——
+    unknown_mc_perms: list[str] = []
+    for code, name, scope, perms, prefixes in MC_ROLE_GRANTS:
+        mc_role = db.scalar(select(Role).where(Role.code == code, Role.deleted == 0))
+        if not mc_role:
+            mc_role = Role(
+                code=code,
+                name=name,
+                data_scope=scope,
+                remark="模型中心（0.34.0）角色，默认不绑定任何账号",
+            )
+            db.add(mc_role)
+            db.flush()
+        db.query(RoleMenu).filter(RoleMenu.role_id == mc_role.id).delete()
+        granted: set[int] = set()
+        for p in perms:
+            mid = perm_to_id.get(p)
+            if mid is None:
+                # 显式权限码写错/未登记必须**告警**，不能像前缀那样静默跳过
+                unknown_mc_perms.append(f"{code}:{p}")
+                continue
+            if mid not in granted:
+                granted.add(mid)
+                db.add(RoleMenu(role_id=mc_role.id, menu_id=mid))
+        for perm, mid in perm_to_id.items():
+            if prefixes and perm.startswith(prefixes) and mid not in granted:
+                granted.add(mid)
+                db.add(RoleMenu(role_id=mc_role.id, menu_id=mid))
+    if unknown_mc_perms:
+        print(f"[seed] WARN 模型中心角色引用了未登记的权限码（已跳过）：{unknown_mc_perms}")
     return super_role
 
 
@@ -3082,10 +3483,16 @@ def main() -> None:
 
         wa_summary = work_apply_forms.import_work_apply_forms(db)
         db.commit()
+        # 模型中心（0.34.0）：3 个内置工艺模板 / 32 行工序（幂等，已存在整模板跳过）
+        from app.seeds import process_templates  # noqa: PLC0415 避免种子与模块加载循环
+
+        pt_summary = process_templates.import_process_templates(db)
+        db.commit()
         print(
             f"seed ok: menus={len(perm_to_id)} perms, dicts={len(DICTS)}, rules={len(NUMBER_RULES)}, "
             f"wecom_org={wc_summary}, wecom_templates={wt_summary}, "
-            f"equipment={eq_summary}, safety={sf_summary}, work_apply={wa_summary}"
+            f"equipment={eq_summary}, safety={sf_summary}, work_apply={wa_summary}, "
+            f"process_templates={pt_summary}"
         )
     except Exception:
         db.rollback()

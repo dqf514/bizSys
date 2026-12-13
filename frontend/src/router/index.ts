@@ -149,6 +149,19 @@ export const extraRoutes: RouteRecordRaw[] = [
       componentName: 'ContractDetail',
     },
   },
+  // 模型中心（0.34.0）：项目报价详情走深链，列表页为菜单路由
+  {
+    path: '/project/quotes/:id',
+    name: 'QuoteDetail',
+    component: () => import('@/modules/project/pages/QuoteDetail.vue'),
+    meta: {
+      tabKey: '/project/quotes/detail',
+      titleKey: 'project.quote.detail',
+      title: 'Quote Detail',
+      keepAlive: false,
+      componentName: 'QuoteDetail',
+    },
+  },
   {
     path: '/task/tasks/new',
     name: 'TaskEditNew',

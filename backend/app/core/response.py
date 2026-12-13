@@ -214,6 +214,24 @@ PRODUCTION_CAPACITY_NOT_FOUND = 99006
 PROJECT_INVALID_STATE = 99101
 PROJECT_NOT_FOUND = 99102
 PROJECT_TASK_NOT_FOUND = 99103
+# 模型中心（0.34.0 起）：项目报价 / 费率卡 / 工艺模板
+PROJECT_QUOTE_NOT_FOUND = 99104
+PROJECT_QUOTE_SOD = 99105  # 编制人不得自批
+PROJECT_QUOTE_INVALID_STATE = 99106
+PROJECT_QUOTE_VERSION_DUPLICATE = 99107
+PROJECT_RATE_CARD_NOT_FOUND = 99108
+PROJECT_RATE_CARD_INVALID = 99109
+PROJECT_TEMPLATE_NOT_FOUND = 99110
+PROJECT_TEMPLATE_INVALID = 99111
+
+# 67xxx 模型中心统一状态机（`app/common/transitions.py`）
+MC_TRANSITION_NOT_ALLOWED = 67001  # 当前状态没有这条边
+MC_TRANSITION_NEED_FIELDS = 67002  # 流转必填字段缺失
+MC_TRANSITION_GUARD_BLOCKED = 67003  # 前置守卫未通过
+MC_FLOW_NOT_REGISTERED = 67004  # 该单据类型没登记状态机
+MC_TRANSITION_ACTION_UNKNOWN = 67005  # 动作码不存在
+MC_STATUS_LABEL_MISSING = 67006  # 状态没登记中文标签（字典缺口）
+MC_TRANSITION_ENGINE_BOUND = 67007  # 该流转由审批引擎驱动，不接受人工流转
 
 # 94xxx 知识库与文档中心（企业文档共享）
 KNOWLEDGE_NOT_FOUND = 94001
@@ -319,6 +337,9 @@ DEFAULT_MESSAGES: dict[int, str] = {
     HR_EMP_CONFLICT: "存在雇佣冲突（兼职冲突 / 黑名单限制）",
     HR_POSITION_NOT_FOUND: "岗位不存在",
     HR_DELEGATE_INVALID_STATE: "当前代理配置状态不允许该操作",
+    # 0.34.0 补登记：此前只定义了常量、没有默认文案，`check_error_code_mirror.py` 的
+    # 「DEFAULT_MESSAGES 全覆盖」自检一直因此报红（该脚本当时不在 CI 里，债留到现在）。
+    HR_ACCOUNT_DERIVED: "该字段由员工档案维护，不能在账号侧修改",
     HR_AUTH_DEVICE_NOT_FOUND: "所选设备不存在或已删除",
     SALES_QUOTE_INVALID_STATE: "当前报价单状态不允许该操作",
     SALES_TEMPLATE_NOT_PUBLISHED: "报价模板未发布或已停用",
@@ -388,6 +409,21 @@ DEFAULT_MESSAGES: dict[int, str] = {
     PROJECT_INVALID_STATE: "当前项目状态不允许该操作",
     PROJECT_NOT_FOUND: "项目不存在",
     PROJECT_TASK_NOT_FOUND: "项目任务不存在",
+    PROJECT_QUOTE_NOT_FOUND: "项目报价不存在",
+    PROJECT_QUOTE_SOD: "报价编制人不得审批自己的报价",
+    PROJECT_QUOTE_INVALID_STATE: "当前报价状态不允许该操作",
+    PROJECT_QUOTE_VERSION_DUPLICATE: "该项目已存在同版本号的报价",
+    PROJECT_RATE_CARD_NOT_FOUND: "费率卡不存在",
+    PROJECT_RATE_CARD_INVALID: "费率取值不合法",
+    PROJECT_TEMPLATE_NOT_FOUND: "工艺模板不存在",
+    PROJECT_TEMPLATE_INVALID: "工艺模板数据不合法",
+    MC_TRANSITION_NOT_ALLOWED: "当前状态不允许该流转",
+    MC_TRANSITION_NEED_FIELDS: "缺少流转必填字段",
+    MC_TRANSITION_GUARD_BLOCKED: "前置条件未满足，无法流转",
+    MC_FLOW_NOT_REGISTERED: "该单据类型未登记状态机",
+    MC_TRANSITION_ACTION_UNKNOWN: "流转动作不存在",
+    MC_STATUS_LABEL_MISSING: "状态未登记中文标签",
+    MC_TRANSITION_ENGINE_BOUND: "该流转由审批引擎驱动，不接受人工流转",
     KNOWLEDGE_NOT_FOUND: "文档/目录不存在",
     KNOWLEDGE_PERMISSION_DENIED: "没有该文档的操作权限",
     KNOWLEDGE_FILE_TYPE_UNSUPPORTED: "不支持该文件格式",

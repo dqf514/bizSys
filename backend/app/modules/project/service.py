@@ -6,14 +6,21 @@
 - **自动生成甘特**：从任务输入（task_task）与已发布排程（prd_schedule）推导项目任务的
   起止日期与分组，形成"任务输入 → 排期 → 项目甘特"的闭环；
 - 进度回写：项目整体进度 = 各项目任务按权重加权平均。
+
+模型中心（0.34.0 起）追加**项目报价**的纯逻辑：合计口径（服务端唯一算法）、同项目版本号
+唯一性校验、流转后的字段副作用（审批人 / 审批时间）。费率卡目录在 `project/work_catalog.py`。
 """
 
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.modules.project.models import Project, ProjectTask
+from app.common.transitions import Edge
+from app.core import response as R
+from app.core.exceptions import BizException
+from app.modules.project.models import Project, ProjectQuote, ProjectTask
 from app.modules.task.models import Task
 
 # 任务类型 → 项目任务分组（CSV 18：仿真 / 模型 / 试验 / 委外）—— **单一来源**
@@ -193,3 +200,89 @@ def gantt_data(db: Session, project: Project) -> dict:
 
 def now() -> datetime:
     return datetime.now()
+
+
+# ---------------- 模型中心（0.34.0）：项目报价 ----------------
+
+#: 允许编辑 / 删除的报价状态（其余状态由状态机或审批引擎驱动，改内容等于绕过流程）
+QUOTE_EDITABLE_STATUSES: tuple[str, ...] = ("draft", "rejected")
+QUOTE_DELETABLE_STATUSES: tuple[str, ...] = ("draft", "rejected", "void")
+
+
+def quote_total(
+    *,
+    labor_hours: float = 0,
+    cnc_hours: float = 0,
+    fixture_hours: float = 0,
+    part_hours: float = 0,
+    rate_labor: float = 0,
+    rate_cnc: float = 0,
+    material_cost: float = 0,
+    outsourced_cost: float = 0,
+    other_cost: float = 0,
+) -> float:
+    """报价合计（**服务端唯一口径**，前端不另算）。
+
+    ``total = (labor + fixture + part) × rate_labor + cnc × rate_cnc + material + outsourced + other``
+
+    手工工时 / 改制工位工时 / 样件工序工时共用**人时费率**，CNC 工时用**机时费率** ——
+    与规格一致；这也是 `prj_quote` 不建明细行的原因（规格本身就没有明细行）。
+    """
+    labor = (float(labor_hours or 0) + float(fixture_hours or 0) + float(part_hours or 0)) * float(rate_labor or 0)
+    total = (
+        labor
+        + float(cnc_hours or 0) * float(rate_cnc or 0)
+        + float(material_cost or 0)
+        + float(outsourced_cost or 0)
+        + float(other_cost or 0)
+    )
+    return round(total, 2)
+
+
+def quote_total_of(quote: ProjectQuote) -> float:
+    """按报价单当前字段重算合计（写回 `total_amount`）。"""
+    return quote_total(
+        labor_hours=quote.labor_hours,
+        cnc_hours=quote.cnc_hours,
+        fixture_hours=quote.fixture_hours,
+        part_hours=quote.part_hours,
+        rate_labor=quote.rate_labor,
+        rate_cnc=quote.rate_cnc,
+        material_cost=quote.material_cost,
+        outsourced_cost=quote.outsourced_cost,
+        other_cost=quote.other_cost,
+    )
+
+
+def assert_quote_version(db: Session, project_id: int, version_no: str, exclude_id: int = 0) -> str:
+    """同项目内版本号唯一（**service 校验，不建 DB 唯一键** —— 软删后同版本可重建）。
+
+    Raises:
+        BizException: 版本号为空 → `GENERIC_PARAM`；重复 → 99107。
+    """
+    version_no = (version_no or "").strip()
+    if not version_no:
+        raise BizException(R.GENERIC_PARAM, "报价版本号不能为空")
+    stmt = select(ProjectQuote.id).where(
+        ProjectQuote.project_id == project_id,
+        ProjectQuote.version_no == version_no,
+        ProjectQuote.deleted == 0,
+    )
+    if exclude_id:
+        stmt = stmt.where(ProjectQuote.id != exclude_id)
+    if db.scalar(stmt):
+        raise BizException(R.PROJECT_QUOTE_VERSION_DUPLICATE, f"该项目已存在版本号 {version_no} 的报价")
+    return version_no
+
+
+def after_quote_transition(db: Session, quote: ProjectQuote, edge: Edge, user: Any) -> None:
+    """流转后的字段副作用（**不 commit**）。
+
+    状态本身由 `transitions.apply_transition` 写；这里只补「边带不出来」的列：
+    批准时记审批人与审批时间。驳回意见由边的 `need` 直接写回 `reject_reason`。
+    """
+    if edge.action == "approve":
+        quote.approved_by = getattr(user, "id", None)
+        quote.approved_by_name = getattr(user, "name", "") or ""
+        quote.approved_at = now()
+        db.flush()

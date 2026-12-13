@@ -104,6 +104,7 @@
     "disabled": "Disabled"
   },
   "message": {
+    "operationSuccess": "Operation succeeded",
     "saveSuccess": "Saved",
     "deleteSuccess": "Deleted",
     "createSuccess": "Created",
@@ -275,5 +276,11 @@
       "action_borrow": "Borrowed",
       "action_return": "Returned",
       "action_handover": "Handed over"
-    }
+    },
+  "flow": {
+    "forbidden": "No permission for this action",
+    "blocked": "Conditions not met, cannot proceed",
+    "needFields": "More information required",
+    "needFieldsTitle": "Fill in required fields"
+  }
 }

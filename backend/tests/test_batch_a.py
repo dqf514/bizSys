@@ -118,7 +118,18 @@ def test_menu_tree_biz_group(client, admin_headers):
     biz = find(tree, "BizSystem")
     assert biz and biz["menuType"] == "dir", biz
     child_names = [c["name"] for c in biz["children"]]
-    expected = ["Customers", "Contracts", "Tasks", "Reports", "Projects", "Finance"]
+    # 模型中心（0.34.0）：项目报价 / 费率卡 / 工艺模板 与「项目」平级（Projects 是 leaf 菜单）
+    expected = [
+        "Customers",
+        "Contracts",
+        "Tasks",
+        "Reports",
+        "Projects",
+        "ProjectQuotes",
+        "RateCards",
+        "ProcessTemplates",
+        "Finance",
+    ]
     assert child_names == expected, child_names
     finance = find(tree, "Finance")
     fin_names = [c["name"] for c in finance["children"]]

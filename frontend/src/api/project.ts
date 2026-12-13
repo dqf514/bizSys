@@ -1,5 +1,15 @@
 import { request, download, toQuery } from './http'
-import type { ListQuery, PageResult, Project, ProjectGantt, ProjectTask } from './types'
+import type {
+  ListQuery,
+  PageResult,
+  ProcessTemplate,
+  Project,
+  ProjectGantt,
+  ProjectQuote,
+  ProjectTask,
+  RateCardItem,
+  TransitionItem,
+} from './types'
 
 /* ---------- 项目 ---------- */
 
@@ -94,4 +104,93 @@ export function exportProjects(params: ListQuery) {
     },
     'projects.xlsx',
   )
+}
+
+/* ---------- 项目报价（模型中心 0.34.0）---------- */
+
+export function listQuotes(params: ListQuery) {
+  return request<PageResult<ProjectQuote>>({
+    url: '/project/quotes',
+    method: 'get',
+    params: toQuery(params as Record<string, unknown>),
+  })
+}
+
+export function quoteCounts() {
+  return request<Record<string, number>>({ url: '/project/quotes/counts', method: 'get' })
+}
+
+export function getQuote(id: number) {
+  return request<ProjectQuote>({ url: `/project/quotes/${id}`, method: 'get' })
+}
+
+/** 合计由服务端算（请求里的 totalAmount 被忽略） */
+export function createQuote(data: Partial<ProjectQuote>) {
+  return request<ProjectQuote>({ url: '/project/quotes', method: 'post', data })
+}
+
+export function updateQuote(id: number, data: Partial<ProjectQuote>) {
+  return request<ProjectQuote>({ url: `/project/quotes/${id}`, method: 'put', data })
+}
+
+export function deleteQuote(id: number) {
+  return request<void>({ url: `/project/quotes/${id}`, method: 'delete' })
+}
+
+/** 当前状态下可走的边（前端 TransitionBar 的数据源） */
+export function quoteTransitions(id: number) {
+  return request<{ items: TransitionItem[] }>({
+    url: `/project/quotes/${id}/transitions`,
+    method: 'get',
+  })
+}
+
+/** 执行一次状态流转；`values` 里放该边 `need` 声明的必填字段 */
+export function transitionQuote(id: number, action: string, values: Record<string, unknown> = {}) {
+  return request<ProjectQuote>({
+    url: `/project/quotes/${id}/transition`,
+    method: 'post',
+    data: { action, values },
+  })
+}
+
+export function exportQuotes(params: ListQuery) {
+  return download(
+    {
+      url: '/project/quotes/export',
+      method: 'post',
+      data: toQuery(params as Record<string, unknown>),
+    },
+    'project-quotes.xlsx',
+  )
+}
+
+/* ---------- 费率卡（目录由工艺模板派生）---------- */
+
+export function listRateCards() {
+  return request<{ items: RateCardItem[]; total: number }>({
+    url: '/project/rate-cards',
+    method: 'get',
+  })
+}
+
+export function saveRateCards(items: Partial<RateCardItem>[]) {
+  return request<{ items: RateCardItem[]; total: number; created: number; updated: number }>({
+    url: '/project/rate-cards',
+    method: 'put',
+    data: { items },
+  })
+}
+
+/* ---------- 工艺模板 ---------- */
+
+export function listTemplates() {
+  return request<{ items: ProcessTemplate[]; total: number }>({
+    url: '/project/templates',
+    method: 'get',
+  })
+}
+
+export function getTemplate(code: string) {
+  return request<ProcessTemplate>({ url: `/project/templates/${code}`, method: 'get' })
 }

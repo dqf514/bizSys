@@ -129,7 +129,14 @@ from app.modules.procurement.models import (
     TenderRegistration,
 )
 from app.modules.production.models import ProdPlan, ProdSchedule
-from app.modules.project.models import Project, ProjectTask
+from app.modules.project.models import (
+    ProcessTemplate,
+    ProcessTemplateItem,
+    Project,
+    ProjectQuote,
+    ProjectTask,
+    RateCard,
+)
 from app.modules.recycle.models import RecycleBin
 from app.modules.report.models import Report
 from app.modules.safety.models import SafetyHazard, SafetyInspection, SafetyInspectionPlan
@@ -200,6 +207,12 @@ _PURGE_TABLES = [
     # 生产排程 / 项目与甘特域（B5，子表在前）
     ProdSchedule,
     ProdPlan,
+    # 模型中心（0.34.0）：报价 / 费率卡 / 工艺模板 —— prj_quote 对 prj_project 有外键，
+    # 工艺模板工序行对模板主表有外键，必须排在父表之前
+    ProjectQuote,
+    ProcessTemplateItem,
+    ProcessTemplate,
+    RateCard,
     ProjectTask,
     Project,
     # 任务扩展（B5）：工序流转 / 七维分配 / 全过程追溯

@@ -34,6 +34,15 @@ class PurchaseRequest(BaseModel):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    # --- 模型中心扩列（0.34.0）：需求来源与项目归属 ---
+    demand_source: Mapped[str] = mapped_column(String(32), default="", comment="字典 mc_demand_source")
+    material_category: Mapped[str] = mapped_column(String(32), default="", comment="字典 mc_material_category")
+    project_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="所属项目 prj_project.id"
+    )
+    supplier_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="拟定供应商 crm_customer.id"
+    )
 
 
 class PurchaseRequestItem(BaseModel):

@@ -57,6 +57,11 @@ docs/风洞数字化解决方案V1.docx
 _wecom_text.txt
 WW_verify_*.txt
 
+# 模型中心业务规格来源（**功能规格参考，代码/数据/前端一律不搬**）
+# data/ops.db 含真实客户名与合同金额，logs/ storage/ deps/wheels-* _verify/ 全是本地产物。
+# bizSys 侧是**原生重新开发**（0.34.0 起），本目录永不入库 —— CI 有 `git ls-files 塑车云脑` 非空即失败的闸门。
+塑车云脑/
+
 # Playwright（后端一路新建了 e2e 骨架；报告与失败产物不入库）
 frontend/playwright-report/
 frontend/test-results/

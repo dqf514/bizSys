@@ -39,6 +39,13 @@ def install() -> None:
 
     from app.modules.approval import registry
 
+    # 0) 统一状态机（模型中心 0.34.0 起，`app/common/transitions.py`）。
+    #    与事件订阅同理：**显式注册**，漏一个域就意味着那类单据的 `…/transition`
+    #    端点一律 67004（未登记状态机），而不是悄悄按旧逻辑放行。
+    from app.modules.project.flows import register_project_flows as _register_project_flows
+
+    _register_project_flows()
+
     # 1) 各域自管的审批处理器（先装：它们以 status == approving 为守卫）
     from app.modules.contract.service import register_flow_handlers as _contract_handlers
     from app.modules.finance.service import register_flow_handlers as _finance_handlers

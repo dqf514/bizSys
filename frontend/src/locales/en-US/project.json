@@ -58,5 +58,95 @@
     "model": "Model",
     "test": "Test",
     "outsource": "Outsourced"
+  },
+  "quote": {
+    "title": "Project Quotes",
+    "detail": "Quote Detail",
+    "create": "New Quote",
+    "edit": "Edit Quote",
+    "projectId": "Project",
+    "selectProject": "Select a project",
+    "projectRequired": "Please select a project first",
+    "versionNo": "Version",
+    "versionRequired": "Please enter the version",
+    "laborHours": "Manual Hours",
+    "cncHours": "CNC Hours",
+    "fixtureHours": "Modification Hours",
+    "partHours": "Prototype Hours",
+    "rateLabor": "Labor Rate",
+    "rateCnc": "Machine Rate",
+    "materialCost": "Material Cost",
+    "outsourcedCost": "Outsourced Cost",
+    "otherCost": "Other Cost",
+    "totalAmount": "Total",
+    "totalHint": "The total is computed by the server (labor hours × labor rate + CNC hours × machine rate + costs); the saved value is authoritative",
+    "note": "Note",
+    "createByName": "Prepared By",
+    "approvedByName": "Approved By",
+    "approvedAt": "Approved At",
+    "rejectReason": "Rejection Reason",
+    "noTransition": "No action available in the current status",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Project no. / name / version / preparer",
+    "action": {
+      "submit": "Submit for Approval",
+      "approve": "Approve",
+      "reject": "Reject",
+      "revise": "Revise",
+      "void": "Void"
+    },
+    "status": {
+      "draft": "Draft",
+      "approving": "Approving",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "void": "Void"
+    }
+  },
+  "rateCard": {
+    "title": "Rate Cards",
+    "name": "Role / Equipment",
+    "searchPlaceholder": "Filter by name",
+    "hourRate": "Hourly Rate",
+    "configured": "Configured",
+    "notConfigured": "Not configured",
+    "save": "Save Rates",
+    "saveHint": "The catalog is derived from process templates; fill in the hourly rate only. Saving upserts by category + name, and empty rows are not stored",
+    "category": {
+      "title": "Category",
+      "person": "Person",
+      "equipment": "Equipment"
+    }
+  },
+  "template": {
+    "title": "Process Templates",
+    "preview": "Operations",
+    "code": "Template Code",
+    "name": "Template Name",
+    "searchPlaceholder": "Filter by code / name",
+    "projectType": "Project Type",
+    "itemCount": "Operations",
+    "fixedDays": "Fixed Days",
+    "itemCode": "Operation Code",
+    "itemName": "Operation",
+    "days": "Days",
+    "weight": "Weight",
+    "dependsOn": "Depends On",
+    "flags": "Flags",
+    "critical": "Critical Path",
+    "gate": "Gate",
+    "autoDocs": "Auto Documents",
+    "workCatalog": "Roles / Equipment",
+    "phase": {
+      "title": "Phase",
+      "design": "Design",
+      "process": "Machining",
+      "review": "Review",
+      "ship": "Shipment"
+    },
+    "autoDoc": {
+      "inspection": "Inspection",
+      "shipment": "Shipment"
+    }
   }
 }

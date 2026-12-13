@@ -375,6 +375,38 @@ export const ERR = {
   PROJECT_NOT_FOUND: 99102,
   // 项目任务不存在
   PROJECT_TASK_NOT_FOUND: 99103,
+  // 项目报价不存在
+  PROJECT_QUOTE_NOT_FOUND: 99104,
+  // 报价编制人不得审批自己的报价
+  PROJECT_QUOTE_SOD: 99105,
+  // 当前报价状态不允许该操作
+  PROJECT_QUOTE_INVALID_STATE: 99106,
+  // 该项目已存在同版本号的报价
+  PROJECT_QUOTE_VERSION_DUPLICATE: 99107,
+  // 费率卡不存在
+  PROJECT_RATE_CARD_NOT_FOUND: 99108,
+  // 费率取值不合法
+  PROJECT_RATE_CARD_INVALID: 99109,
+  // 工艺模板不存在
+  PROJECT_TEMPLATE_NOT_FOUND: 99110,
+  // 工艺模板数据不合法
+  PROJECT_TEMPLATE_INVALID: 99111,
+
+  /* ---------- 67xxx 模型中心统一状态机 ---------- */
+  // 当前状态不允许该流转
+  MC_TRANSITION_NOT_ALLOWED: 67001,
+  // 缺少流转必填字段
+  MC_TRANSITION_NEED_FIELDS: 67002,
+  // 前置条件未满足，无法流转
+  MC_TRANSITION_GUARD_BLOCKED: 67003,
+  // 该单据类型未登记状态机
+  MC_FLOW_NOT_REGISTERED: 67004,
+  // 流转动作不存在
+  MC_TRANSITION_ACTION_UNKNOWN: 67005,
+  // 状态未登记中文标签
+  MC_STATUS_LABEL_MISSING: 67006,
+  // 该流转由审批引擎驱动，不接受人工流转
+  MC_TRANSITION_ENGINE_BOUND: 67007,
 
   /* ---------- 66xxx 用户反馈 BBS ---------- */
   // 反馈不存在
@@ -3963,6 +3995,103 @@ export interface ProjectGantt {
   milestones: ProjectTask[]
   total: number
   created?: number
+}
+
+/* ---------------- 模型中心（0.34.0）：项目报价 / 费率卡 / 工艺模板 ---------------- */
+
+/** 统一状态机的一条可走边（GET …/{id}/transitions） */
+export interface TransitionItem {
+  action: string
+  from: string
+  to: string
+  /** 后端兜底中文名（界面文案一律走 i18n，优先用 labelKey） */
+  label: string
+  labelKey: string
+  perm: string
+  needFields: string[]
+  needLabels: Record<string, string>
+  missingFields: string[]
+  allowed: boolean
+  /** forbidden / need_fields / 守卫拦截原因 */
+  reason: string
+}
+
+/** 项目报价状态（`prj_quote` 状态机，英文码） */
+export type QuoteStatus = 'draft' | 'approving' | 'approved' | 'rejected' | 'void'
+
+/** 项目报价单：prj_quote（单据标识 = 项目 + 版本号，不取单号） */
+export interface ProjectQuote {
+  id: number
+  projectId: number
+  projectNo: string
+  projectName: string
+  versionNo: string
+  laborHours: number
+  cncHours: number
+  fixtureHours: number
+  partHours: number
+  rateLabor: number
+  rateCnc: number
+  materialCost: number
+  outsourcedCost: number
+  otherCost: number
+  /** 服务端唯一口径算出的合计（前端传值被忽略） */
+  totalAmount: number
+  status: QuoteStatus
+  statusText: string
+  note: string
+  createBy: number | null
+  createByName: string
+  approvedBy: number | null
+  approvedByName: string
+  approvedAt: string
+  rejectReason: string
+  flowInstanceId: number | null
+  version: number
+  createTime: string
+  updateTime: string
+}
+
+/** 费率卡目录项（目录由工艺模板派生，`configured=false` = 尚未配费率） */
+export interface RateCardItem {
+  id: number
+  category: 'person' | 'equipment'
+  name: string
+  hourRate: number
+  note: string
+  configured: boolean
+}
+
+/** 工艺模板工序行 */
+export interface ProcessTemplateItem {
+  id: number
+  seq: number
+  code: string
+  name: string
+  days: number
+  weight: number
+  dependsOn: string
+  isCritical: boolean
+  gate: boolean
+  phase: string
+  autoDocs: string[]
+  workCatalog: { name: string; category: string }[]
+}
+
+/** 工艺模板：prj_process_template */
+export interface ProcessTemplate {
+  id: number
+  code: string
+  name: string
+  projectType: string
+  itemCount: number
+  fixedDays: number
+  remark: string
+  status: string
+  createTime: string
+  updateTime: string
+  /** 仅 `GET /project/templates/{code}` 返回 */
+  items?: ProcessTemplateItem[]
 }
 
 /* ---------------- B9 合规基线：人员授权台账 + 审计证据链 ---------------- */

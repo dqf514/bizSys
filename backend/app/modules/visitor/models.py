@@ -67,6 +67,15 @@ class VisitorZone(BaseModel):
     capacity: Mapped[int] = mapped_column(Integer, default=0, comment="同时在场人数上限，0 不限")
     status: Mapped[str] = mapped_column(String(16), default="enabled", index=True, comment="enabled/disabled")
     remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
+    # --- 模型中心扩列（0.34.0）：TISAX 区域分级与管控 ---
+    zone_level: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_zone_level")
+    access_method: Mapped[str] = mapped_column(
+        String(16), default="", comment="字典 mc_access_method（card/face/fingerprint/dual）"
+    )
+    cam_retention_days: Mapped[int] = mapped_column(Integer, default=0, comment="监控录像保留天数，0=不录像")
+    device_surrender: Mapped[str] = mapped_column(
+        String(16), default="", comment="字典 mc_device_surrender（must_deposit/lens_cover/none）"
+    )
 
 
 class VisitorVisit(BaseModel):
@@ -177,6 +186,10 @@ class VisitorAccessLog(AppendOnlyModel):
     operator_name: Mapped[str] = mapped_column(String(64), default="", comment="操作人")
     happened_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True, comment="事件时间")
     detail: Mapped[str] = mapped_column(Text, default="", comment="明细")
+    # --- 模型中心扩列（0.34.0）：只追加表同样扩列，不提供任何改删接口 ---
+    zone_level: Mapped[str] = mapped_column(String(16), default="", comment="当时区域分级快照")
+    escort_name: Mapped[str] = mapped_column(String(64), default="", comment="陪同人姓名")
+    device_surrender: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_device_deposited（yes/no）")
 
 
 class VisitorNda(BaseModel):

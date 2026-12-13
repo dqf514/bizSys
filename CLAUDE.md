@@ -516,10 +516,53 @@ current: User = Depends(get_current_user)              # 仅登录
 - **属地在读取时计算，不落库** —— `sys_audit_log` 是只追加的（BEFORE UPDATE/DELETE 触发器），落库属地要回填历史行 → 不可行；读取时算（内存向量索引 + 二分查找，µs 级 + `lru_cache`）顺带让**历史记录立即就有属地**，也不用给审计表加列 / 加迁移。新增展示属地的接口一律在出参里拼 `ipRegion`，**不要往审计表加属地列**。
 - 出参口径：`GET /admin/audit-logs`（列表 / 证据详情 / 导出都含 `ipRegion`）、`GET /admin/login-logs`（`sys_login_log` 此前**没有任何查询端点**，本次新增，沿用 `admin:audit:list` 权限，不另设权限码）。
 
+### 模型中心（0.34.0 起，塑车云脑功能规格原生重建）
+
+> 架构、红线与六批节奏见 [`docs/model-center-architecture.md`](docs/model-center-architecture.md)。
+> **不整合、不移植**：塑车云脑只作功能规格，代码 / `data/ops.db` / 原生 JS 前端都不搬，**不做数据导入**；
+> `塑车云脑/` 目录永不入库（`.gitignore` + CI 检查 `git ls-files 塑车云脑` 非空即失败）；
+> 其 9 个测试账号（`admin`/`pm01`/`clay01`/…）**不得种子化** —— 种子只建 8 个 `mc_*` 角色、**不建用户**。
+
+**统一单据状态机** `app/common/transitions.py`（跨域基建）：
+
+- `Edge(src, dst, action, label, label_key, perm, need, need_labels, guard, guard_code)` · `Flow(code, model, label, field, states, edges, doc_no_field)`；
+  各域在自己的 `flows.py` 里声明 `Flow`，经 `approval/wiring.py::install()` **显式幂等注册**（不靠模块级 import 的隐式副作用）。
+- 两个统一端点：`GET <资源>/{id}/transitions`（前端 `components/flow/TransitionBar.vue` 按 `allowed` 置灰、
+  `reason='need_fields'` 时弹 `NeedFields.vue` 补齐必填）· `POST <资源>/{id}/transition`（请求体 `modelcenter.schemas.TransitionIn(action, values)`）。
+- **`apply_transition` 顺序固定**：校验边 → 权限 → `need` 必填 → guard → 写 status/version → `db.flush()` → `publish(DocumentStatusChanged)`；
+  **不 commit、不写审计**（事务边界与 `audit.record` 归 router）。
+- **入口权限宽、边权限严**：入口用 `require_any_perm(*该 Flow 全部边权限 + "<域>:<资源>:transition")`，具体那条边的权限仍由 `apply_transition` 单独校验。
+- `need` 字段既校验也**写回对象同名列**（没有该列就只校验不落库）；`values` 是自由字典（不走 `CamelModel` 别名），
+  **列名与 camelCase 别名双收**（`reject_reason` / `rejectReason`），归一只在 `apply_transition` 这一处做。
+- **状态值一律英文码**，中文只做标签（`modelcenter/status_canon.py` + `tests/test_status_canon.py` 机械校验）。
+- 错误码 `67001`–`67007`（`MC_TRANSITION_*` / `MC_FLOW_NOT_REGISTERED` / `MC_STATUS_LABEL_MISSING` / `MC_TRANSITION_ENGINE_BOUND`）。
+
+**项目报价** `project/quote_router.py`（与 `project/router.py` **同前缀分文件**，prefix `/project`）：
+
+- 新表 `prj_quote` **独立于**销售域的 `sales_quotation`（客户报价 / 打印 / 邮件 / AI 完全不动）。
+- **报价不取单号**：单据标识 =「项目 + 版本号」，版本号唯一性由 service 校验（`99107`）。
+- **合计一律服务端算**（`(labor+fixture+part)×rateLabor + cnc×rateCnc + material+outsourced+other`），`QuoteIn` 刻意**不含 `totalAmount`**。
+- **编制人不得自批**：`approve` 边的 guard `_not_self_approval` → `99105`（`PROJECT_QUOTE_SOD`）。
+- `/quotes/counts` 必须声明在 `/quotes/{qid}` 之前。
+- 费率卡 `GET/PUT /project/rate-cards`：**目录派生自工艺模板工序行 `work_catalog` 并集**，未配置行 `id=0` / `configured=false`；
+  保存按 `(category, name)` upsert，**`hourRate` 与列名 `hour_rate` 双收**（router 传的是 `model_dump()` 的 snake_case）。
+- 工艺模板 `GET /project/templates` / `/{code}`：种子数据（`app/seeds/process_templates.py`，3 模板 32 行，幂等）。
+- 错误码 `99104`–`99111`，双侧登记。
+
+**统一信封的一处修正（影响全站）**：`core/route.py::_is_wrappable` —— FastAPI 0.143 对**带返回注解**的端点
+（如 `def ping() -> dict`）序列化后产出的是**普通 `Response` + `media_type=application/json`**，不是 `JSONResponse`；
+旧判定（只认 `JSONResponse`）会让这类端点**静默绕过信封**，前端按 `code === 0` 拆封拿到裸 dict 直接崩。
+现在按「非流式 + JSON 媒体类型 + 有 body」判定，同时**带 `Content-Disposition` 的响应一律原样放行**
+（文件下载 —— 流程包导出正是 JSON 媒体类型的下载，包信封会破坏内容）。
+
+**菜单口径**：`ProjectQuotes` / `RateCards` / `ProcessTemplates` 与「项目」**平级**挂在业务中心下
+（`Projects` 是 leaf 菜单，`SideNavItem` 只渲染 `dir` 节点的子项）；导航结构断言（`tests/test_batch_a.py`、
+`tests/test_batch_e_nav.py`）已同步，`migrate_nav_zones.py` 仍须跑。
+
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nt2b3c4d5e6_drop_partner_staff_visitor_id.py`（0.33.0 死列下线；其前是 `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `nu2b3c4d5e6_mc_master_data.py`（0.34.0 模型中心基础层；其前是 `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。

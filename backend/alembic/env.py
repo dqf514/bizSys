@@ -22,6 +22,7 @@ from app.modules.finance import models as finance_models  # noqa: F401
 from app.modules.feedback import models as feedback_models  # noqa: F401
 from app.modules.hr import models as hr_models  # noqa: F401
 from app.modules.knowledge import models as knowledge_models  # noqa: F401
+from app.modules.modelcenter import models as modelcenter_models  # noqa: F401
 from app.modules.oa import models as oa_models  # noqa: F401
 from app.modules.portal import models as portal_models  # noqa: F401
 from app.modules.procurement import models as procurement_models  # noqa: F401

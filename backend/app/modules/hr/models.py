@@ -28,8 +28,14 @@ class HrTimesheet(BaseModel):
     """工时填报行：每日按任务填报一次，允许多条不同任务。"""
 
     __tablename__ = "hr_timesheet"
+    # 0.34.0：唯一键加 `kind` —— 模型中心的工时日报按「工种 / 设备」分行
+    # （`kind` = 费率卡目录里的工种/设备名称，如「油泥师（粗雕）」「五轴加工中心」，
+    # `category` = person / equipment），同一天同一任务可以既报人工工时又报机时工时。
+    # 旧键 uq_hr_timesheet_user_date_task 随迁移 nu2b3c4d5e6_mc_master_data 一并 DROP → CREATE。
     __table_args__ = (
-        UniqueConstraint("user_id", "work_date", "task_id", "deleted", name="uq_hr_timesheet_user_date_task"),
+        UniqueConstraint(
+            "user_id", "work_date", "task_id", "kind", "deleted", name="uq_hr_timesheet_user_date_task_kind"
+        ),
     )
 
     user_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="填报人 sys_user.id")
@@ -52,6 +58,21 @@ class HrTimesheet(BaseModel):
         BigInteger, nullable=True, index=True, comment="工时审批实例 approval_instance.id"
     )
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="最近提交时间")
+    # --- 模型中心扩列（0.34.0）：工时归属到项目 / WBS，并按工种或设备分行 ---
+    # 唯一约束同步由 uq_hr_timesheet_user_date_task 换成 uq_hr_timesheet_user_date_task_kind
+    # （同一天同一任务可以既报人工工时又报机时工时）。
+    project_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="所属项目 prj_project.id"
+    )
+    wbs_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="所属 WBS 行 prj_project_task.id"
+    )
+    kind: Mapped[str] = mapped_column(
+        String(64), default="", comment="工种/设备名称（来自费率卡目录 project/work_catalog.py，非枚举）"
+    )
+    category: Mapped[str] = mapped_column(
+        String(16), default="person", comment="字典 mc_rate_category：person/equipment"
+    )
 
 
 class HrAuthorization(BaseModel):

@@ -412,6 +412,188 @@ _drop_columns("ai_knowledge", ["attachment_path", "attachment_name"])
 # 0.33.0 客户方人员备案的死列（全仓无任何写入）：模型已删，残留测试库要同步删列
 _drop_columns("crm_partner_staff", ["visitor_id"])
 
+# ---------------------------------------------------------------------------
+# 0.34.0 模型中心基础层：15 处扩列（65 列）+ 10 个新索引 + hr_timesheet 唯一键换列
+# 测试库用 create_all 建表：4 张新表（prj_quote / prj_rate_card / prj_process_template /
+# prj_process_template_item）自动建出，但**已存在的表不会补列**，必须显式补齐（幂等）。
+# ---------------------------------------------------------------------------
+_ensure_columns(
+    "ast_bom",
+    {
+        "bom_type": "bom_type VARCHAR(32) NOT NULL DEFAULT '' COMMENT '字典 mc_bom_type'",
+        "project_id": "project_id BIGINT NULL COMMENT '所属项目 prj_project.id'",
+    },
+)
+_ensure_columns(
+    "ast_bom_line",
+    {
+        "material_grade": "material_grade VARCHAR(64) NOT NULL DEFAULT '' COMMENT '材料牌号'",
+        "heat_lot_no": "heat_lot_no VARCHAR(64) NOT NULL DEFAULT '' COMMENT '炉批号'",
+        "source_type": "source_type VARCHAR(16) NOT NULL DEFAULT '' COMMENT '字典 mc_source_type'",
+        "proc_route_no": "proc_route_no VARCHAR(64) NOT NULL DEFAULT '' COMMENT '工艺路线号'",
+        "sop_doc_id": "sop_doc_id VARCHAR(64) NOT NULL DEFAULT '' COMMENT '作业指导书受控文件号'",
+        "is_temp": "is_temp INT NOT NULL DEFAULT 0 COMMENT '临时替代料 0/1'",
+    },
+)
+_ensure_columns(
+    "ast_equipment",
+    {
+        "source": "source VARCHAR(16) NOT NULL DEFAULT 'manual' COMMENT 'manual 手工 / sync 集成同步'",
+    },
+)
+_ensure_columns(
+    "ast_item",
+    {
+        "inspect_status": "inspect_status VARCHAR(16) NOT NULL DEFAULT 'none' "
+        "COMMENT '字典 mc_inspect_status（none/pending/inspecting/judged）'",
+        "frozen_flag": "frozen_flag INT NOT NULL DEFAULT 0 COMMENT '冻结 0/1（冻结物料不可出库）'",
+    },
+)
+_ensure_columns(
+    "ast_prototype_loan",
+    {
+        "project_id": "project_id BIGINT NULL COMMENT '所属项目 prj_project.id'",
+        "approver_name": "approver_name VARCHAR(64) NOT NULL DEFAULT '' COMMENT '审批人姓名'",
+        "return_check": "return_check TEXT NULL COMMENT '归还检查结论'",
+        "overdue": "overdue INT NOT NULL DEFAULT 0 COMMENT '逾期标记 0/1（每日扫描落库）'",
+    },
+)
+_ensure_columns(
+    "ast_purchase_order",
+    {
+        "request_id": "request_id BIGINT NULL COMMENT '来源采购申请 pur_request.id'",
+        "request_no": "request_no VARCHAR(32) NOT NULL DEFAULT '' COMMENT '来源采购申请号冗余'",
+        "price_unit": "price_unit VARCHAR(16) NOT NULL DEFAULT '' "
+        "COMMENT '字典 mc_price_source（agreement/inquiry/single_source）'",
+        "actual_date": "actual_date DATE NULL COMMENT '实际到货日期'",
+    },
+)
+_ensure_columns(
+    "ast_tool",
+    {
+        "tool_type": "tool_type VARCHAR(32) NOT NULL DEFAULT '' COMMENT '字典 mc_tool_type'",
+        "diameter": "diameter NUMERIC(10,2) NULL COMMENT '直径 mm'",
+        "length": "length NUMERIC(10,2) NULL COMMENT '刃长/总长 mm'",
+        "coating": "coating VARCHAR(64) NOT NULL DEFAULT '' COMMENT '涂层'",
+        "vendor": "vendor VARCHAR(128) NOT NULL DEFAULT '' COMMENT '供应商名称'",
+        "life_threshold": "life_threshold NUMERIC(12,2) NOT NULL DEFAULT 0.00 COMMENT '寿命阈值（h）'",
+        "life_used": "life_used NUMERIC(12,2) NOT NULL DEFAULT 0.00 COMMENT '已用寿命（h）'",
+        "bind_machine": "bind_machine VARCHAR(64) NOT NULL DEFAULT '' COMMENT '绑定设备编号'",
+        "gauge_result": "gauge_result VARCHAR(64) NOT NULL DEFAULT '' COMMENT '最近一次检定/校准结论'",
+        "replaced_by": "replaced_by VARCHAR(32) NOT NULL DEFAULT '' COMMENT '被哪把刀替换（tool_no）'",
+    },
+)
+_ensure_columns(
+    "crm_customer",
+    {
+        "secrecy_level": "secrecy_level VARCHAR(16) NOT NULL DEFAULT '' COMMENT '字典 mc_secrecy_level'",
+        "spec_note": "spec_note TEXT NULL COMMENT '保密/技术要求说明'",
+        "cooperation_status": "cooperation_status VARCHAR(16) NOT NULL DEFAULT '' "
+        "COMMENT '字典 mc_cooperation_status'",
+        "admit_status": "admit_status VARCHAR(16) NOT NULL DEFAULT '' COMMENT '字典 mc_supplier_admit_status'",
+        "nda_valid_to": "nda_valid_to DATE NULL COMMENT '保密协议有效期至'",
+    },
+)
+_ensure_columns(
+    "hr_timesheet",
+    {
+        "project_id": "project_id BIGINT NULL COMMENT '所属项目 prj_project.id'",
+        "wbs_id": "wbs_id BIGINT NULL COMMENT '所属 WBS 行 prj_project_task.id'",
+        "kind": "kind VARCHAR(64) NOT NULL DEFAULT '' COMMENT '工种/设备名称（费率卡目录，非枚举）'",
+        "category": "category VARCHAR(16) NOT NULL DEFAULT 'person' COMMENT '字典 mc_rate_category'",
+    },
+)
+_ensure_columns(
+    "prd_plan",
+    {
+        "project_id": "project_id BIGINT NULL COMMENT '所属项目 prj_project.id'",
+        "check_item": "check_item TEXT NULL COMMENT '齐套/产能检查项 JSON 文本'",
+        "check_result": "check_result VARCHAR(16) NOT NULL DEFAULT '' COMMENT '字典 mc_check_result（pass/fail/warn）'",
+        "check_detail": "check_detail TEXT NULL COMMENT '检查明细'",
+    },
+)
+_ensure_columns(
+    "prj_project",
+    {
+        "secrecy_level": "secrecy_level VARCHAR(16) NOT NULL DEFAULT '' COMMENT '字典 mc_secrecy_level'",
+        "project_type": "project_type VARCHAR(32) NOT NULL DEFAULT '' COMMENT '字典 mc_project_type'",
+        "budget_man_hour": "budget_man_hour NUMERIC(12,2) NOT NULL DEFAULT 0.00 COMMENT '预算人工工时（人时）'",
+        "budget_cnc_hour": "budget_cnc_hour NUMERIC(12,2) NOT NULL DEFAULT 0.00 COMMENT '预算 CNC 工时（机时）'",
+        "current_revision": "current_revision VARCHAR(32) NOT NULL DEFAULT 'R0' COMMENT '当前数模/方案版本号'",
+    },
+)
+_ensure_columns(
+    "prj_project_task",
+    {
+        "wbs_code": "wbs_code VARCHAR(32) NOT NULL DEFAULT '' COMMENT 'WBS 编码（如 0100）'",
+        "phase": "phase VARCHAR(32) NOT NULL DEFAULT '' COMMENT '字典 mc_phase'",
+        "is_critical": "is_critical INT NOT NULL DEFAULT 0 COMMENT '关键路径 0/1'",
+        "gate": "gate INT NOT NULL DEFAULT 0 COMMENT '门禁节点 0/1'",
+        "auto_docs": "auto_docs VARCHAR(255) NOT NULL DEFAULT '' COMMENT '自动生成单据类型，逗号分隔'",
+        "template_code": "template_code VARCHAR(32) NOT NULL DEFAULT '' COMMENT '来源工艺模板 code'",
+        "actual_date": "actual_date DATE NULL COMMENT '实际完成日期'",
+    },
+)
+_ensure_columns(
+    "pur_request",
+    {
+        "demand_source": "demand_source VARCHAR(32) NOT NULL DEFAULT '' COMMENT '字典 mc_demand_source'",
+        "material_category": "material_category VARCHAR(32) NOT NULL DEFAULT '' COMMENT '字典 mc_material_category'",
+        "project_id": "project_id BIGINT NULL COMMENT '所属项目 prj_project.id'",
+        "supplier_id": "supplier_id BIGINT NULL COMMENT '拟定供应商 crm_customer.id'",
+    },
+)
+_ensure_columns(
+    "vis_access_log",
+    {
+        "zone_level": "zone_level VARCHAR(16) NOT NULL DEFAULT '' COMMENT '当时区域分级快照'",
+        "escort_name": "escort_name VARCHAR(64) NOT NULL DEFAULT '' COMMENT '陪同人姓名'",
+        "device_surrender": "device_surrender VARCHAR(16) NOT NULL DEFAULT '' "
+        "COMMENT '字典 mc_device_deposited（yes/no）'",
+    },
+)
+_ensure_columns(
+    "vis_zone",
+    {
+        "zone_level": "zone_level VARCHAR(16) NOT NULL DEFAULT '' COMMENT '字典 mc_zone_level'",
+        "access_method": "access_method VARCHAR(16) NOT NULL DEFAULT '' COMMENT '字典 mc_access_method'",
+        "cam_retention_days": "cam_retention_days INT NOT NULL DEFAULT 0 COMMENT '监控录像保留天数，0=不录像'",
+        "device_surrender": "device_surrender VARCHAR(16) NOT NULL DEFAULT '' COMMENT '字典 mc_device_surrender'",
+    },
+)
+
+# 扩列后模型带 index=True 的列（create_all 不会给已存在的表补索引）
+for _table, _col in (
+    ("ast_bom", "project_id"),
+    ("ast_prototype_loan", "project_id"),
+    ("ast_purchase_order", "request_id"),
+    ("hr_timesheet", "project_id"),
+    ("hr_timesheet", "wbs_id"),
+    ("prd_plan", "project_id"),
+    ("prj_project", "project_type"),
+    ("prj_project_task", "wbs_code"),
+    ("pur_request", "project_id"),
+    ("pur_request", "supplier_id"),
+):
+    _ensure_indexes(
+        _table,
+        {f"ix_{_table}_{_col}": f"CREATE INDEX ix_{_table}_{_col} ON {_table} ({_col})"},
+    )
+
+# hr_timesheet 唯一键换列：旧键（用户+日期+任务）→ 新键（加 kind 工种/设备）。
+# 新键是旧键的超集（多一列），不会比旧键更严格，存量行不会因此冲突。
+with engine.begin() as conn:
+    _keys = {r[2] for r in conn.execute(text("SHOW INDEX FROM hr_timesheet")).all()}
+    if "uq_hr_timesheet_user_date_task" in _keys:
+        conn.execute(text("ALTER TABLE hr_timesheet DROP INDEX uq_hr_timesheet_user_date_task"))
+    if "uq_hr_timesheet_user_date_task_kind" not in _keys:
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX uq_hr_timesheet_user_date_task_kind "
+                "ON hr_timesheet (user_id, work_date, task_id, kind, deleted)"
+            )
+        )
+
 from app.seeds import init_data as seed  # noqa: E402
 
 _seed_session = SessionLocal()

@@ -58,6 +58,7 @@ MODEL_MODULES = [
     "app.modules.feedback.models",
     "app.modules.hr.models",
     "app.modules.knowledge.models",
+    "app.modules.modelcenter.models",
     "app.modules.oa.models",
     "app.modules.portal.models",
     "app.modules.procurement.models",

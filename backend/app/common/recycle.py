@@ -67,7 +67,8 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
         "sales_quote_template",  # (key, tpl_version, deleted)
         "oa_form",  # (key, form_version, deleted)
         "oa_record_set",  # (key, deleted)
-        "hr_timesheet",  # (user_id, work_date, task_id, deleted)
+        "hr_timesheet",  # (user_id, work_date, task_id, kind, deleted)
+        "prj_rate_card",  # (category, name, deleted) —— 模型中心费率卡，同名可重建
         "hr_employee_control",  # (employee_id, control_type, deleted)
     }
 )

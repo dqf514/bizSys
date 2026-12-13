@@ -2,7 +2,8 @@
 
 - 异常处理路径（BizException/校验错误/未知异常）已由 exception handler 直接产出信封，不经过此处。
 - 已带 code+message 的响应（如 /health）不重复包裹。
-- 非 JSONResponse（xlsx 流、204 等）原样放行。
+- 非 JSON 响应（xlsx 流、文件流、204 等）原样放行；带返回注解的端点产出的普通
+  `Response`（media_type=application/json）同样要包 —— 见 `_is_wrappable`。
 
 性能（P1-59）：旧实现对**每个** JSON 响应做 `json.loads(response.body)` + 重新序列化，
 而 `response.body` 本身已经是 FastAPI 序列化好的字节 —— 等于一次多余的 dump + 一次
@@ -39,13 +40,38 @@ def _looks_enveloped(head: bytes) -> bool:
     return b'"code"' in head and b'"message"' in head
 
 
+def _is_wrappable(response: Response) -> bool:
+    """要不要走信封包装。
+
+    不止 `JSONResponse`：FastAPI 0.143 对**带返回注解**的端点（如 `def ping() -> dict`）
+    序列化后产出的是**普通 `Response` + `media_type=application/json`**，不是 `JSONResponse`
+    —— 只判 `isinstance(JSONResponse)` 会让这类端点**静默绕过信封**（前端 `http.ts` 按
+    `code === 0` 拆封，拿到裸 dict 直接崩）。所以按「有 body 且媒体类型是 JSON」判定。
+
+    两类原样放行：
+    - 流式响应（`StreamingResponse` / `FileResponse`）与空 body（204）。
+    - **带 `Content-Disposition` 的响应 = 文件下载**，哪怕媒体类型是 JSON（流程包导出
+      `/approval/packages/export-all`、`/definitions/{code}/package`、`/oa/admin/forms/{id}/package`
+      就是手写 `Response(media_type="application/json; charset=utf-8")` 的下载）—— 包信封会
+      破坏下载内容，调用方按裸 JSON 解析 schema。
+    """
+    if getattr(response, "body_iterator", None) is not None:  # 流式响应不碰
+        return False
+    if any(key.lower() == "content-disposition" for key, _ in response.headers.items()):
+        return False  # 文件下载原样放行
+    if isinstance(response, JSONResponse):
+        return True
+    media = (getattr(response, "media_type", None) or "").split(";")[0].strip().lower()
+    return media == "application/json" and getattr(response, "body", None) is not None
+
+
 class EnvelopeRoute(APIRoute):
     def get_route_handler(self):
         original = super().get_route_handler()
 
         async def custom(request: Request) -> Response:
             response = await original(request)
-            if not isinstance(response, JSONResponse):
+            if not _is_wrappable(response):
                 return response
             trace_id = getattr(request.state, "trace_id", "")
             headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}

@@ -58,5 +58,95 @@
     "model": "模型",
     "test": "试验",
     "outsource": "委外"
+  },
+  "quote": {
+    "title": "项目报价",
+    "detail": "报价详情",
+    "create": "新建报价",
+    "edit": "编辑报价",
+    "projectId": "所属项目",
+    "selectProject": "选择项目",
+    "projectRequired": "请先选择所属项目",
+    "versionNo": "版本号",
+    "versionRequired": "请填写版本号",
+    "laborHours": "手工工时",
+    "cncHours": "CNC 工时",
+    "fixtureHours": "改制工时",
+    "partHours": "样件工时",
+    "rateLabor": "人时费率",
+    "rateCnc": "机时费率",
+    "materialCost": "材料费",
+    "outsourcedCost": "外协费",
+    "otherCost": "其他费用",
+    "totalAmount": "合计",
+    "totalHint": "合计由服务端统一计算（人工工时 × 人时费率 + CNC 工时 × 机时费率 + 各项费用），以保存后的结果为准",
+    "note": "备注",
+    "createByName": "编制人",
+    "approvedByName": "审批人",
+    "approvedAt": "审批时间",
+    "rejectReason": "驳回意见",
+    "noTransition": "当前状态下没有可执行的操作",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "项目编号 / 名称 / 版本号 / 编制人",
+    "action": {
+      "submit": "提交审批",
+      "approve": "批准",
+      "reject": "驳回",
+      "revise": "重新编制",
+      "void": "作废"
+    },
+    "status": {
+      "draft": "草稿",
+      "approving": "审批中",
+      "approved": "已批准",
+      "rejected": "已驳回",
+      "void": "已作废"
+    }
+  },
+  "rateCard": {
+    "title": "费率卡",
+    "name": "工种 / 设备",
+    "searchPlaceholder": "按名称筛选",
+    "hourRate": "小时费率",
+    "configured": "已配置",
+    "notConfigured": "未配置",
+    "save": "保存费率",
+    "saveHint": "目录由工艺模板派生，只需填写费率；保存时按「类别 + 名称」覆盖，未填写的行不会落库",
+    "category": {
+      "title": "类别",
+      "person": "人员",
+      "equipment": "设备"
+    }
+  },
+  "template": {
+    "title": "工艺模板",
+    "preview": "工序预览",
+    "code": "模板编码",
+    "name": "模板名称",
+    "searchPlaceholder": "按编码 / 名称筛选",
+    "projectType": "适用项目类型",
+    "itemCount": "工序数",
+    "fixedDays": "固定工期",
+    "itemCode": "工序编码",
+    "itemName": "工序名称",
+    "days": "工期",
+    "weight": "权重",
+    "dependsOn": "前置工序",
+    "flags": "标记",
+    "critical": "关键路径",
+    "gate": "门禁",
+    "autoDocs": "自动单据",
+    "workCatalog": "工种 / 设备",
+    "phase": {
+      "title": "阶段",
+      "design": "设计",
+      "process": "加工",
+      "review": "评审",
+      "ship": "发运"
+    },
+    "autoDoc": {
+      "inspection": "检验单",
+      "shipment": "发运单"
+    }
   }
 }

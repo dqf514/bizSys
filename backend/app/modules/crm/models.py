@@ -80,6 +80,12 @@ class Customer(BaseModel):
     )
     supplier_rating: Mapped[str] = mapped_column(String(8), default="", comment="复用字典 customer_grade（供应商评级）")
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # --- 模型中心扩列（0.34.0）：客户保密等级 + 供应商准入 ---
+    secrecy_level: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_secrecy_level")
+    spec_note: Mapped[str | None] = mapped_column(Text, nullable=True, comment="保密/技术要求说明")
+    cooperation_status: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_cooperation_status")
+    admit_status: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_supplier_admit_status")
+    nda_valid_to: Mapped[date | None] = mapped_column(Date, nullable=True, comment="保密协议有效期至")
 
 
 class PartnerContact(BaseModel):

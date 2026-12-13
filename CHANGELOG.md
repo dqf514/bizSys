@@ -8,6 +8,41 @@
 
 ---
 
+## [0.34.0] - 2026-12-13
+
+> 模型中心（塑车云脑功能规格在 bizSys 内**原生重建**）第 1 批 / 共 6 批：**基础层**。
+> 不整合、不移植 —— 塑车云脑只作功能规格，其代码 / SQLite 库 / 原生 JS 前端一律不搬，**不做数据导入**；
+> `塑车云脑/` 目录永不入库。本批交付：统一单据状态机框架 + 项目报价 / 费率卡 / 工艺模板 + 15 处扩列 + 种子。
+> 架构与六批节奏见 [`docs/model-center-architecture.md`](docs/model-center-architecture.md)。
+
+### Added
+
+- **统一单据状态机框架 `app/common/transitions.py`**（跨域基建）：`Edge`（源 → 目标 + 动作码 + 权限点 + 必填字段 + 前置守卫）与 `Flow`（状态全集 + 边全集），`register_flows` / `flow_of` / `edges_from` / `transitions_out` / `apply_transition` / `flow_states` / `iter_edges`。各域在自己的 `flows.py` 声明 `Flow`，经 `approval/wiring.py::install()` **显式幂等注册**（不靠模块级 import 的隐式副作用）。两个统一端点 `GET <资源>/{id}/transitions`（前端 `TransitionBar.vue` 据此渲染按钮、按 `allowed` 置灰、缺字段时弹 `NeedFields.vue` 补齐）与 `POST <资源>/{id}/transition`（请求体 `TransitionIn(action, values)`）。
+  - `apply_transition` 顺序固定：**校验边 → 权限 → `need` 必填 → guard → 写 status/version → `db.flush()` → `publish(DocumentStatusChanged)`**；**不 commit、不写审计**（归 router）。
+  - 入口权限宽、边权限严：入口 `require_any_perm(*该 Flow 全部边权限 + "<域>:<资源>:transition")`，具体那条边的权限仍由 `apply_transition` 单独校验。
+  - `need` 字段既校验也**写回对象同名列**；`values` 的**列名与 camelCase 别名双收**（`reject_reason` / `rejectReason`）。
+  - 新错误码 `67001`–`67007`（`MC_TRANSITION_NOT_ALLOWED` / `MC_TRANSITION_NEED_FIELDS` / `MC_TRANSITION_GUARD_BLOCKED` / `MC_FLOW_NOT_REGISTERED` / `MC_TRANSITION_ACTION_UNKNOWN` / `MC_STATUS_LABEL_MISSING` / `MC_TRANSITION_ENGINE_BOUND`），双侧登记。
+- **项目报价**（新表 `prj_quote`，**独立于**销售域 `sales_quotation`）：`GET/POST /project/quotes` · `GET /project/quotes/counts` · `GET/PUT/DELETE /project/quotes/{qid}` · `POST /project/quotes/export` · `GET /project/quotes/{qid}/transitions` · `POST /project/quotes/{qid}/transition`。报价**不取单号**（标识 =「项目 + 版本号」，唯一性 `99107`）；**合计一律服务端算**（`QuoteIn` 不含 `totalAmount`）；**编制人不得自批**（SoD 守卫 `99105`）。新错误码 `99104`–`99107`。
+- **费率卡**（新表 `prj_rate_card`）：`GET/PUT /project/rate-cards` —— 目录**派生自工艺模板工序行 `work_catalog` 并集**，未配置行 `id=0` / `configured=false`，保存按 `(category, name)` upsert。错误码 `99108`–`99109`。
+- **工艺模板**（新表 `prj_process_template` + `prj_process_template_item`）：`GET /project/templates` · `GET /project/templates/{code}`；种子 `app/seeds/process_templates.py`（3 模板 / 32 条工序行，幂等）。错误码 `99110`–`99111`。
+- **`app/modules/modelcenter/`**：`GET /modelcenter/ping`（仅登录，平台自检）、`status_canon.py`（状态词表，机械禁止中文枚举值）、`recipients.py`（**按权限点反查**收件人再走 `notify()`，优于「取角色下第一个活跃用户」）。
+- **种子**：23 个 `mc_*` 字典 · 22 条编号规则 · 8 个 `mc_*` 角色（**只建角色、不建用户**）· 3 个菜单（`ProjectQuotes` / `RateCards` / `ProcessTemplates`，与「项目」平级挂在业务中心下）。
+- **迁移 `nu2b3c4d5e6_mc_master_data.py`**（**当前 head**，`down_revision = nt2b3c4d5e6`）：4 张新表 + **15 处既有表扩列（65 列）** + `hr_timesheet` 唯一键 `uq_hr_timesheet_user_date_task` → `uq_hr_timesheet_user_date_task_kind`（加 `kind`，同一天同一任务可既报人工工时又报机时工时）。**手写而非 autogenerate**（`alembic check` 在本批次之前即为红，迁移只关闭本批次自己的 diff）；NOT NULL 扩列一律带 `server_default`，JSON 文本列 `nullable=True`（MySQL TEXT 不能带 DEFAULT）；跨域引用**不建 DB 外键**。
+- **前端**：页面 `project/pages/{QuoteList,QuoteDetail,RateCardList,TemplateList}.vue` · 组件 `project/components/{QuoteForm,TemplatePreview,ProjectSelect}.vue` · 共享件 `components/flow/{TransitionBar,NeedFields}.vue`（任何走统一状态机的单据都能用）· 深链 `/project/quotes/:id`。
+- 新增测试：`tests/test_transitions.py` · `tests/test_status_canon.py` · `tests/test_process_templates.py` · `tests/test_numbering_mc.py`。
+- 文档：`docs/model-center-architecture.md`（新增）· `docs/api-contract.md`（0.34.0 章节）。
+
+### Fixed
+
+- **带返回注解的端点此前会静默绕过统一信封**：FastAPI 0.143 对 `def ping() -> dict` 这类端点序列化后产出的是**普通 `Response` + `media_type=application/json`**，不是 `JSONResponse`；`EnvelopeRoute` 只认 `JSONResponse` 就原样放行，前端按 `code === 0` 拆封拿到裸 dict 直接崩。现按「非流式 + JSON 媒体类型 + 有 body」判定；同时**带 `Content-Disposition` 的响应一律原样放行**（文件下载 —— 流程包导出正是 JSON 媒体类型的下载）。
+- 费率卡保存此前只认 `hourRate`：router 传的是 `CamelModel.model_dump()`（snake_case `hour_rate`），会把费率**静默存成 0**；现两个键双收。
+
+### Security
+
+- `塑车云脑/`（含真实客户名与合同金额的 `data/ops.db`）加入 `.gitignore`，并加 CI 检查 `git ls-files 塑车云脑` 非空即失败；塑车云脑的 9 个测试账号**不种子化**；**不做数据导入**（真实项目与客户手工重建）。
+
+---
+
 ## [0.33.0] - 2026-12-13
 
 > 收敛批次第 6 步（其余低危项）：四类「两份真相 / 死代码」的历史遗留 —— 任务分组字典在任务域与项目域**各抄一份**、`sys_notify` 有 7 处**绕过统一入口**直接 `db.add(Notify(...))`、`crm_partner_staff.visitor_id` 是一个**全仓无写入**的死列、追溯的「报告输出」节点只存一段**自由文本**（与 `rpt_report` 各说各话）。另：流程注册表里 `settlement` 的 `submit_from` 与 `invoice` 的 `model_path` 经勘察**已是修正后的状态**，本批次无需改动。

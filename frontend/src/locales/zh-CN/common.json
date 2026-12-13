@@ -104,6 +104,7 @@
     "disabled": "停用"
   },
   "message": {
+    "operationSuccess": "操作成功",
     "saveSuccess": "保存成功",
     "deleteSuccess": "删除成功",
     "createSuccess": "新增成功",
@@ -275,5 +276,11 @@
       "action_borrow": "借出",
       "action_return": "归还",
       "action_handover": "交接"
-    }
+    },
+  "flow": {
+    "forbidden": "没有权限执行该操作",
+    "blocked": "当前条件未满足，无法执行",
+    "needFields": "需要补充信息",
+    "needFieldsTitle": "补充必填信息"
+  }
 }

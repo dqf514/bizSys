@@ -1,0 +1,105 @@
+"""状态词表单一来源 —— **机械性禁止中文枚举值**。
+
+背景
+----
+塑车云脑（功能规格来源）的 34 个状态机用的是中文状态值（`草稿` / `待审批` / `已批准` /
+`完成` / `待接收` …）。直接照搬会踩三个坑：
+
+1. **状态词漂移**：`完成` / `待接收` 这类词在字典里根本不存在，改一处漏一处就出现
+   「同一状态两个写法」，列表筛不出来、统计口径对不上。
+2. **无法机械校验**：中文值散在几十处，CI 拦不住。
+3. **前端要自己维护一份中文 → i18n 映射**，中英切换直接断。
+
+所以本仓的规矩是：**状态值一律英文码（`draft` / `approving` / `approved`），中文只做标签**，
+标签统一登记在本模块（按 flow code 分组）。`assert_canon_coverage()` 在测试里跑
+（`tests/test_status_canon.py`），任何一条不满足即失败：
+
+- 已注册的状态机必须有词表条目；
+- 状态机里出现的每个状态（`states` 与边的两端）都必须有非空标签；
+- **状态码必须是 ASCII 小写下划线**（出现中文即报错 —— 这条就是「禁止中文枚举值」的闸门）；
+- 词表里不能有状态机里不存在的状态（挡住手滑写错的键）。
+
+新增单据状态机的步骤：① 在所属域的 `flows.py` 声明 `Flow`；② 在 `STATE_LABELS` 登记
+它的状态标签；③ 跑 `uv run pytest -q tests/test_status_canon.py`。
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+
+from app.common.transitions import Flow, flow_states, registered_flows
+
+#: 状态码格式：ASCII 小写字母开头，只允许小写字母 / 数字 / 下划线。
+CODE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+
+#: flow.code -> {状态码: 中文标签}。**唯一的中文状态标签登记处。**
+STATE_LABELS: dict[str, dict[str, str]] = {
+    # 项目报价（project/flows.py）
+    "prj_quote": {
+        "draft": "草稿",
+        "approving": "审批中",
+        "approved": "已批准",
+        "rejected": "已驳回",
+        "void": "已作废",
+    },
+}
+
+
+def is_canon_code(code: str) -> bool:
+    """状态码是否合规（ASCII 小写下划线）。"""
+    return bool(CODE_RE.match(code or ""))
+
+
+def assert_ascii_code(value: str, what: str = "状态") -> str:
+    """运行期守卫：枚举值必须是英文码。返回原值，不合规直接抛 ``ValueError``。"""
+    if not is_canon_code(value):
+        raise ValueError(f"{what}必须是英文码（ASCII 小写下划线），收到：{value!r}")
+    return value
+
+
+def collect_states(flows: Iterable[Flow] | None = None) -> dict[str, tuple[str, ...]]:
+    """每个已注册状态机的状态全集（`states` ∪ 边的两端）。"""
+    return {fl.code: flow_states(fl) for fl in (flows if flows is not None else registered_flows())}
+
+
+def canon_labels() -> dict[str, dict[str, str]]:
+    """已登记的状态标签（flow code -> {状态码: 中文}）。"""
+    return {code: dict(labels) for code, labels in STATE_LABELS.items()}
+
+
+def label_of(flow_code: str, state: str) -> str:
+    """状态码 → 中文标签（各域出参的 `statusText` 用）。
+
+    **未登记时回落状态码本身、不抛错**：展示口径不该让整个列表 500；
+    完整性由 `assert_canon_coverage()` 在测试里机械把关。
+    """
+    return (STATE_LABELS.get(flow_code) or {}).get(state or "", "") or (state or "")
+
+
+def assert_canon_coverage(flows: Iterable[Flow] | None = None) -> None:
+    """断言状态词表完整且无中文枚举值。不满足时抛 ``ValueError``（列出全部问题）。"""
+    states = collect_states(flows)
+    labels = canon_labels()
+    problems: list[str] = []
+
+    for code, fl_states in states.items():
+        table = labels.get(code)
+        if table is None:
+            problems.append(f"{code}：未在 STATE_LABELS 登记词表（状态：{', '.join(fl_states) or '-'}）")
+            continue
+        for st in fl_states:
+            if not is_canon_code(st):
+                problems.append(f"{code}.{st}：状态码不是英文码（禁止中文枚举值）")
+            if not (table.get(st) or "").strip():
+                problems.append(f"{code}.{st}：缺中文标签")
+        for st in table:
+            if st not in fl_states:
+                problems.append(f"{code}.{st}：词表里有、状态机里没有（多半是手滑）")
+
+    for code in labels:
+        if code not in states:
+            problems.append(f"{code}：词表登记了、但没有已注册的状态机用这个 code")
+
+    if problems:
+        raise ValueError("状态词表不完整：\n  - " + "\n  - ".join(problems))

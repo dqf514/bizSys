@@ -58,6 +58,8 @@ class Equipment(BaseModel):
     next_maintain_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True, comment="下次保养日期")
     run_hours: Mapped[float] = mapped_column(Numeric(12, 2), default=0, comment="累计运行工时")
     remark: Mapped[str] = mapped_column(String(500), default="", comment="备注")
+    # --- 模型中心扩列（0.34.0）：台账来源 ---
+    source: Mapped[str] = mapped_column(String(16), default="manual", comment="manual 手工 / sync 集成同步")
 
 
 # ---------------- 能耗 / 运行数据 ----------------
