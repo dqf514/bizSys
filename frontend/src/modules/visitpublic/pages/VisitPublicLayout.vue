@@ -64,7 +64,14 @@ watchEffect(() => {
 
 <style scoped>
 .vp-shell {
-  min-height: 100vh;
+  /* 公开页没有后台壳的内部滚动容器，而 reset.css 给 body 设了 overflow:hidden ——
+     这里必须自己做滚动容器，否则长表单超出 100vh 的部分直接被裁掉（无法下滑）。
+     用 100dvh 兼容移动端地址栏伸缩；flex 子项必须允许撑开（见 .vp-main 的 flex:1 0 auto）。 */
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   background: var(--bs-color-bg-app);
@@ -118,7 +125,8 @@ watchEffect(() => {
 }
 
 .vp-main {
-  flex: 1;
+  /* `flex: 1 0 auto`：允许在内容多时撑开而不是被压扁（压扁后溢出部分不可见） */
+  flex: 1 0 auto;
   width: 100%;
   max-width: var(--bs-layout-form-max-width);
   margin: 0 auto;
@@ -128,6 +136,7 @@ watchEffect(() => {
 }
 
 .vp-footer {
+  flex: none;
   padding: var(--bs-space-4) var(--bs-layout-content-padding);
   text-align: center;
   font-size: var(--bs-typography-font-size-xs);
