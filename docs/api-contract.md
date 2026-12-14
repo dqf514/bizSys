@@ -4144,3 +4144,67 @@ S1–S6 共 42 张新表全覆盖 `_PURGE_TABLES` 或 `RETAINED_AUDIT_TABLES`、
 
 `modelcenter/scan.py` 新增 `crm_expiry`（`ast_crm_batch` active 且 30 天内到期）与
 `check_overdue`（`ast_check_record` 未闭环且 30 天内到期）；两者只提醒、不改状态。
+
+---
+
+## 0.47.0 资源总控（B2）与资产合规（B3）
+
+### 1. 资源总控 `/asset/resources`
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/asset/resources` | `asset:resource:list` | q / filters[object_type,status,dept_id,company_code] / range / sort |
+| GET | `/asset/resources/counts` | `:list` | `all` + `byObjectType` + `byStatus` |
+| GET | `/asset/resources/{rid}` | `:list` | 一物一档 + `eventItems` + `instrumentItems` |
+| PUT | `/asset/resources/{rid}` | `:edit` | 只改分类 / 归属 / 位置 / 状态 / 备注 |
+| POST | `/asset/resources/{rid}/code` | `:edit` | `{rebuild}`；生成 / 重建 17 位统一码 |
+| POST | `/asset/resources/sync` | `:edit` | 物料/工具/工装/软件/危化品/样件 → 注册表（幂等） |
+| POST | `/asset/resources/backfill-codes` | `:edit` | 批量补码 |
+| GET | `/asset/resources/aliases?q=` | `:list` | 旧码 → 主码 |
+| GET | `/asset/resource-categories?q=&limit=` | `:list` | GB/T 14885 分类（216 条种子） |
+
+统一码：`属性1-大类2-小类2-公司2-部门2-年份4-序号4`（如 `G-JS-02-FD-01-2026-0001`），
+取号走 `ast_resource_code_seq` 行锁；旧码自动登记 `ast_resource_alias`。
+
+### 2. 检测任务 / 报告登记
+
+| 方法 | 路径 | 权限 |
+| --- | --- | --- |
+| GET | `/asset/detection-tasks` | `asset:metrologyDetection:list` |
+| GET | `/asset/detection-tasks/counts` | `:list` |
+| POST | `/asset/detection-tasks` | `:create` |
+| GET/DELETE | `/asset/detection-tasks/{tid}` | `:list` / `:delete` |
+| POST | `/asset/detection-tasks/{tid}/report` | `:edit` |
+| GET | `/asset/usable-resources?project=` | `:list` |
+
+登记即拦截：设备 `sealed/scrapped/to_scrap/repairing/to_repair/to_accept/renovating`、
+计量停用 / 无合格结论 / 校准超期、限用越界 → **97025**；拦截尝试以 `status=blocked`
++ `blockReason` **落库**（router 在 97025 时先 commit 再抛错）。
+
+### 3. 影响追溯 / 证据包
+
+| 方法 | 路径 | 权限 |
+| --- | --- | --- |
+| GET | `/asset/impact-traces` / `counts` | `asset:metrologyImpact:list` |
+| POST | `/asset/impact-traces` | `:create` |
+| GET | `/asset/impact-traces/{iid}` | `:list` |
+| POST | `/asset/impact-traces/{iid}/close` | `:edit` |
+| GET | `/asset/evidence/{rid}` | `asset:metrologyDetection:list` |
+
+创建追溯时按 `windowFrom/windowTo` 自动带出该资源窗口内**已登记报告**的检测任务为明细；
+关闭必须给 `conclusion` ∈ `no_impact/remeasure/partial`，`affectedReports` 命中的明细标 `affected`。
+证据包返回资源 / 器具 / 最新证书 / 期间核查 / 检测任务 / 追溯 / 安装验证（JSON，不生成 PDF）。
+
+### 4. 安装验证 / 改装单（Ledger）
+
+`/asset/install-records`（`asset:metrologyLifecycle:*`，`AZ` 取号，状态 `pending/pass/fail`）·
+`/asset/modification-orders`（`GG` 取号，`draft→approved→doing→done` / `cancelled`）。
+
+### 5. 报告签章闸门
+
+`report/service.py::sign_seal` 盖章前调用 `assert_report_usable(db, reportNo)`：
+该报告号已登记检测任务、设备当前不合规 → **97025**，拒绝盖章（fail-closed）。
+
+### 6. 错误码
+
+`97025 DETECTION_TASK_BLOCKED` —— 设备状态 / 计量有效性不满足，检测登记或报告签章被拦截。

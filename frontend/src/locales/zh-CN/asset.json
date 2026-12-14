@@ -1347,5 +1347,228 @@
     "requiredEdge": "请选择上下级节点",
     "deleteNodeConfirm": "确认删除该节点？被溯源边引用时不允许删除。",
     "deleteEdgeConfirm": "确认删除该溯源边？"
+  },
+  "resource": {
+    "title": "资源总控",
+    "detail": "一物一档",
+    "edit": "编辑资源",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "统一码 / 旧码 / 名称 / 分类 / 部门",
+    "action": {
+      "sync": "同步资源",
+      "backfill": "批量补码",
+      "alias": "查旧码",
+      "categories": "分类树",
+      "generateCode": "生成/重建统一码"
+    },
+    "field": {
+      "code": "统一码",
+      "legacy_code": "旧码/业务码",
+      "object_type": "对象类型",
+      "category": "资产大类",
+      "sub_category": "资产小类",
+      "location": "安置地点",
+      "custodian": "责任人",
+      "status": "状态",
+      "metrology": "计量状态",
+      "instrument_no": "器具编号",
+      "instrument_name": "器具名称",
+      "instrument_status": "计量状态",
+      "next_date": "下次到期",
+      "name": "名称",
+      "remark": "备注",
+      "full_code": "分类码",
+      "gate": "门类",
+      "mid": "中类",
+      "sub": "小类",
+      "meter": "计量",
+      "dept_name": "使用部门"
+    },
+    "type": {
+      "equipment": "设备",
+      "fixed_asset": "固定资产",
+      "material": "物料",
+      "tool": "工具",
+      "fixture": "工装",
+      "software": "软件",
+      "chemical": "危化品",
+      "sample": "样件",
+      "other": "其他"
+    },
+    "status": {
+      "in_use": "在用",
+      "idle": "闲置",
+      "repairing": "维修中",
+      "sealed": "停用/封存",
+      "scrapped": "已报废",
+      "limited": "准用",
+      "to_repair": "待修",
+      "planned_maint": "计划维保",
+      "to_calibrate": "待校准",
+      "to_accept": "待验收",
+      "renovating": "改造中",
+      "to_scrap": "待报废"
+    },
+    "codeDone": "统一码已生成：{code}",
+    "syncDone": "同步完成：物料 {item} / 工具 {tool} / 工装 {fixture} / 软件 {software} / 危化品 {chemical} / 样件 {prototype}",
+    "backfillDone": "扫描 {scanned} 条，补码 {created} 条",
+    "aliasPrompt": "输入旧码或业务码",
+    "aliasTitle": "查旧码",
+    "aliasPlaceholder": "如 ZC0001 / EQ-001",
+    "aliasMiss": "未找到该旧码",
+    "aliasHit": "旧码 {aliasCode} → 主码 {resourceCode}",
+    "instruments": "关联计量器具",
+    "events": "生命周期事件",
+    "categoriesTitle": "GB/T 14885 资产分类"
+  },
+  "metrologyDetection": {
+    "title": "检测任务与报告登记",
+    "create": "登记检测任务",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "任务号 / 资源编码 / 项目 / 报告号",
+    "status": {
+      "open": "进行中",
+      "closed": "已关闭",
+      "blocked": "已拦截"
+    },
+    "action": {
+      "report": "登记报告号"
+    },
+    "field": {
+      "resource_code": "设备 / 资源",
+      "project": "项目/委托",
+      "param_scope": "本次使用参数",
+      "started_at": "开始日期",
+      "ended_at": "结束日期",
+      "remark": "备注",
+      "report_no": "报告号"
+    },
+    "required": "请选择设备 / 资源",
+    "requiredReport": "请填写报告号",
+    "deleteConfirm": "确认删除该检测任务？已登记报告的任务不能删除。",
+    "tip": "登记时会校验设备状态与计量有效性；不合规将拦截并留下 blocked 记录。",
+    "paramPlaceholder": "如 压力=5;温度=30"
+  },
+  "metrologyImpact": {
+    "title": "影响追溯",
+    "create": "新建追溯",
+    "detail": "追溯详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "追溯单号 / 资源 / 来源单号 / 负责人",
+    "status": {
+      "open": "进行中",
+      "closed": "已关闭"
+    },
+    "action": {
+      "close": "判定关闭"
+    },
+    "source": {
+      "fault": "故障",
+      "check": "核查",
+      "nonconformity": "不合格",
+      "other": "其他"
+    },
+    "conclusion": {
+      "no_impact": "无影响",
+      "remeasure": "需复测",
+      "partial": "部分影响"
+    },
+    "field": {
+      "resource_code": "设备 / 资源",
+      "source_type": "来源类型",
+      "source_ref": "来源单号",
+      "window_from": "影响窗口起",
+      "window_to": "影响窗口止",
+      "owner": "负责人",
+      "remark": "备注",
+      "conclusion": "结论",
+      "affected_reports": "受影响报告",
+      "report_no": "报告号",
+      "task_no": "任务号",
+      "decision": "判定",
+      "window": "影响窗口"
+    },
+    "items": "窗口内报告",
+    "required": "请选择设备 / 资源",
+    "affectedPlaceholder": "多个报告号用逗号分隔"
+  },
+  "metrologyLifecycle": {
+    "tabInstall": "安装验证 IQ/OQ/PQ",
+    "tabModification": "改装单",
+    "install": {
+      "title": "安装验证",
+      "create": "新建验证",
+      "edit": "编辑验证",
+      "detail": "验证详情",
+      "searchLabel": "关键词",
+      "searchPlaceholder": "验证单号 / 资源 / 报告号",
+      "status": {
+        "pending": "待验证",
+        "pass": "通过",
+        "fail": "不通过"
+      },
+      "action": {
+        "pass": "通过",
+        "fail": "不通过",
+        "retry": "重新验证"
+      },
+      "field": {
+        "install_no": "验证单号",
+        "resource_code": "设备 / 资源",
+        "stage": "验证阶段",
+        "plan_date": "计划日期",
+        "execute_date": "执行日期",
+        "conclusion": "结论",
+        "report_no": "验证报告号",
+        "content": "验证内容",
+        "executed_by": "执行人",
+        "reviewed_by": "复核人",
+        "reviewed_at": "复核日期",
+        "remark": "备注"
+      },
+      "option": {
+        "stage": {
+          "IQ": "IQ",
+          "OQ": "OQ",
+          "PQ": "PQ"
+        },
+        "conclusion": {
+          "pending": "待验证",
+          "pass": "通过",
+          "fail": "不通过"
+        }
+      }
+    },
+    "modification": {
+      "title": "改装单",
+      "create": "新建改装单",
+      "edit": "编辑改装单",
+      "detail": "改装单详情",
+      "searchLabel": "关键词",
+      "searchPlaceholder": "改装单号 / 资源 / 原因",
+      "status": {
+        "draft": "草稿",
+        "approved": "已批准",
+        "doing": "改装中",
+        "done": "已完成",
+        "cancelled": "已取消"
+      },
+      "action": {
+        "approve": "批准",
+        "start": "开始改装",
+        "complete": "完成",
+        "cancel": "取消"
+      },
+      "field": {
+        "mod_no": "改装单号",
+        "resource_code": "设备 / 资源",
+        "reason": "改装原因",
+        "content": "改装内容",
+        "plan_date": "计划日期",
+        "complete_date": "完成日期",
+        "approver": "批准人",
+        "remark": "备注"
+      }
+    }
   }
 }

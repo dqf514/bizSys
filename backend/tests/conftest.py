@@ -613,6 +613,14 @@ for _table, _col in (
     )
 
 # 0.41.0 导航收藏夹扩容：sys_user_pref.pref_value 255 → 1024（create_all 不改既有列）
+_ensure_columns(
+    "ast_install_record",
+    {"status": "status VARCHAR(16) NOT NULL DEFAULT 'pending' COMMENT 'pending/pass/fail'"},
+)
+_ensure_indexes(
+    "ast_install_record",
+    {"ix_ast_install_record_status": "CREATE INDEX ix_ast_install_record_status ON ast_install_record (status)"},
+)
 _modify_column("sys_user_pref", "pref_value", "VARCHAR(1024) NOT NULL DEFAULT ''")
 # 0.45.0：资源统一码在 B2 才生成，B1 阶段必须允许 NULL（唯一键 (code, deleted) 靠 MySQL
 # 「多个 NULL 不冲突」放过存量行；写成空串会让所有资源撞同一个唯一键）。

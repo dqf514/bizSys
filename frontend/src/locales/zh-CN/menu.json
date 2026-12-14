@@ -177,5 +177,9 @@
   "metrologyChecks": "期间核查",
   "metrologyUncertainty": "测量不确定度",
   "metrologyCrm": "标准物质",
-  "metrologyTrace": "量值溯源链"
+  "metrologyTrace": "量值溯源链",
+  "resourceConsole": "资源总控",
+  "metrologyDetection": "检测任务登记",
+  "metrologyImpact": "影响追溯",
+  "metrologyLifecycle": "安装验证与改装"
 }

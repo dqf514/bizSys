@@ -758,6 +758,48 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "mt-trace-delete", "", "", "", "asset:metrologyTrace:delete", []),
                         ],
                     ),
+                    (
+                        "menu.metrologyDetection",
+                        "MetrologyDetection",
+                        "/asset/metrology/detection",
+                        "asset/MetrologyDetectionList",
+                        "DataAnalysis",
+                        "asset:metrologyDetection:list",
+                        [
+                            (None, "mt-det-create", "", "", "", "asset:metrologyDetection:create", []),
+                            (None, "mt-det-edit", "", "", "", "asset:metrologyDetection:edit", []),
+                            (None, "mt-det-delete", "", "", "", "asset:metrologyDetection:delete", []),
+                            (None, "mt-det-export", "", "", "", "asset:metrologyDetection:export", []),
+                        ],
+                    ),
+                    (
+                        "menu.metrologyImpact",
+                        "MetrologyImpact",
+                        "/asset/metrology/impact",
+                        "asset/MetrologyImpactList",
+                        "Connection",
+                        "asset:metrologyImpact:list",
+                        [
+                            (None, "mt-imp-create", "", "", "", "asset:metrologyImpact:create", []),
+                            (None, "mt-imp-edit", "", "", "", "asset:metrologyImpact:edit", []),
+                            (None, "mt-imp-export", "", "", "", "asset:metrologyImpact:export", []),
+                        ],
+                    ),
+                    (
+                        "menu.metrologyLifecycle",
+                        "MetrologyLifecycle",
+                        "/asset/metrology/lifecycle",
+                        "asset/MetrologyLifecycleList",
+                        "Setting",
+                        "asset:metrologyLifecycle:list",
+                        [
+                            (None, "mt-life-create", "", "", "", "asset:metrologyLifecycle:create", []),
+                            (None, "mt-life-edit", "", "", "", "asset:metrologyLifecycle:edit", []),
+                            (None, "mt-life-delete", "", "", "", "asset:metrologyLifecycle:delete", []),
+                            (None, "mt-life-export", "", "", "", "asset:metrologyLifecycle:export", []),
+                            (None, "mt-life-transition", "", "", "", "asset:metrologyLifecycle:transition", []),
+                        ],
+                    ),
                 ],
             ),
         ],
@@ -771,6 +813,18 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
         "Coin",
         "",
         [
+            (
+                "menu.resourceConsole",
+                "ResourceConsole",
+                "/asset/resources",
+                "asset/ResourceConsole",
+                "Coin",
+                "asset:resource:list",
+                [
+                    (None, "res-edit", "", "", "", "asset:resource:edit", []),
+                    (None, "res-export", "", "", "", "asset:resource:export", []),
+                ],
+            ),
             (
                 "menu.stockMgmt",
                 "StockManagement",
@@ -3052,6 +3106,10 @@ NUMBER_RULES = [
     ("calibration_exemption", "", "MC", 2, 0, 0, 4, 1, "-", "yearly", "MC-26-0001"),
     ("check_record", "", "HC", 2, 0, 0, 4, 1, "-", "yearly", "HC-26-0001"),
     ("check_template", "", "MB", 2, 0, 0, 4, 1, "-", "yearly", "MB-26-0001"),
+    ("detection_task", "", "DT", 2, 0, 0, 4, 1, "-", "yearly", "DT-26-0001"),
+    ("impact_trace", "", "YX", 2, 0, 0, 4, 1, "-", "yearly", "YX-26-0001"),
+    ("install_record", "", "AZ", 2, 0, 0, 4, 1, "-", "yearly", "AZ-26-0001"),
+    ("modification_order", "", "GG", 2, 0, 0, 4, 1, "-", "yearly", "GG-26-0001"),
     ("uncertainty", "", "BD", 2, 0, 0, 4, 1, "-", "yearly", "BD-26-0001"),
     ("crm_issue", "", "CQ", 2, 0, 0, 4, 1, "-", "yearly", "CQ-26-0001"),
     ("asset_resource", "", "RS", 2, 0, 0, 4, 1, "-", "yearly", "RS-26-0001"),
@@ -3397,6 +3455,7 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
             "asset:calibration:",
             # 0.45.0 计量与校准（设备管理员同时是计量器具的日常责任人）
             "asset:metrology",
+            "asset:resource",
             "asset:fixture:",
             "asset:softwareLicense:",
             "asset:plateLog:",
@@ -3415,7 +3474,7 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
         "all",
         ("workbench:view", "asset:equipment:list"),
         # 前缀展开：全部 asset:metrology* + 既有校准台账（证书库复用 asset:calibration:*）
-        ("asset:metrology", "asset:calibration:"),
+        ("asset:metrology", "asset:calibration:", "asset:resource"),
     ),
     (
         "mc_reception",
@@ -4859,11 +4918,17 @@ def main() -> None:
 
         ms_summary = metrology_standards.seed_strong_standards(db)
         db.commit()
+        # 0.47.0 资源总控：GB/T 14885 分类 216 条（幂等，按 full_code）
+        from app.seeds import asset_categories  # noqa: PLC0415
+
+        ac_summary = asset_categories.seed_asset_categories(db)
+        db.commit()
         print(
             f"seed ok: menus={len(perm_to_id)} perms, dicts={len(DICTS)}, rules={len(NUMBER_RULES)}, "
             f"wecom_org={wc_summary}, wecom_templates={wt_summary}, "
             f"equipment={eq_summary}, safety={sf_summary}, work_apply={wa_summary}, "
-            f"process_templates={pt_summary}, strong_standards={ms_summary}, intg_links={intg_links}"
+            f"process_templates={pt_summary}, strong_standards={ms_summary}, "
+            f"asset_categories={ac_summary}, intg_links={intg_links}"
         )
     except Exception:
         db.rollback()

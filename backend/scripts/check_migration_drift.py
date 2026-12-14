@@ -53,6 +53,8 @@ MODEL_MODULES = [
     "app.modules.asset.equipment_models",
     "app.modules.asset.maint_models",
     "app.modules.asset.metrology_models",
+    "app.modules.asset.compliance_models",
+    "app.modules.asset.resource_models",
     "app.modules.auth.models",
     "app.modules.contract.models",
     "app.modules.crm.models",

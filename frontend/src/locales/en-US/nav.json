@@ -22,6 +22,9 @@
     "MetrologyChecks": "period check,check",
     "MetrologyUncertainty": "uncertainty",
     "MetrologyCrm": "reference material,crm",
-    "MetrologyTrace": "traceability,trace chain"
+    "MetrologyTrace": "traceability,trace chain",
+    "MetrologyDetection": "detection,report registration",
+    "MetrologyImpact": "impact trace",
+    "MetrologyLifecycle": "installation validation,IQ,OQ,PQ,modification"
   }
 }

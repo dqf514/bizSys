@@ -144,6 +144,9 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "MetrologyUncertainty",
         "MetrologyCrm",
         "MetrologyTrace",
+        "MetrologyDetection",
+        "MetrologyImpact",
+        "MetrologyLifecycle",
     ]
     samples_dir = _find(tree, "AssetsSamples")
     # 「物料台账」（Materials）已下线：与库存物料（InventoryItems）是同一张表的两个页面，
@@ -153,7 +156,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
 
     # 库存与资产：进出库管理（仓储/库存）+ 资产财务（折旧/处置/工具）
     stock = _find(tree, "StockAsset")
-    assert _children(stock) == ["StockManagement", "AssetFinance"]
+    assert _children(stock) == ["ResourceConsole", "StockManagement", "AssetFinance"]
     assert _children(_find(tree, "StockManagement")) == [
         "PurchaseOrders",
         "Receipts",

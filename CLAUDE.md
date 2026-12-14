@@ -889,6 +889,21 @@ current: User = Depends(get_current_user)              # 仅登录
 - 前端新增 `MetrologyStrongList` / `MetrologyCheckList` / `MetrologyUncertaintyList` /
   `MetrologyCrmList` / `MetrologyTraceList`；菜单「计量与校准」共 10 页。
 
+**B2 资源总控 / B3 资产合规（0.47.0）**：
+
+- **资源总控**：`resource_models.py`（`ast_resource_code_seq` / `ast_resource_alias` / `ast_asset_category`）+
+  `resource_code.py`（17 位 7 段码 / 别名 / 跨域同步）+ `resource_router.py`（prefix `/asset`）。
+  统一码 `属性1-大类2-小类2-公司2-部门2-年份4-序号4`，段内流水走 `ast_resource_code_seq` 行锁；
+  旧码自动登记别名；`POST /resources/sync` 把物料/工具/工装/软件/危化品/样件同步进注册表（幂等）。
+  分类 216 条种子在 `app/seeds/data/asset_categories.json`（无个人数据）。
+- **资产合规（B3）**：`compliance_models.py`（检测任务 / 影响追溯 + 明细 / 安装验证 / 改装单）+
+  `compliance_service.py` + `compliance_router.py` + `compliance_flows.py`。
+  **检测登记即拦截**：设备停用 / 计量停用 / 超期 / 限用越界 → `97025`，**blocked 行先落库**
+  （router 在 97025 时 commit 再抛）。**报告签章前置闸门**在 `report/service.py::sign_seal`
+  （`assert_report_usable`，fail-closed）。证据包 `GET /asset/evidence/{rid}` 返回 JSON（不生成 PDF）。
+- 前端：`ResourceConsole`（库存与资产 → 资源总控）· `MetrologyDetectionList` / `MetrologyImpactList` /
+  `MetrologyLifecycleList`（计量与校准下）。
+
 ### 已知坑
 
 - **证书修订绝不能原地改行**（0.45.0）：`ast_calibration_cert` 同号每次修订**新建一行**
@@ -927,6 +942,14 @@ current: User = Depends(get_current_user)              # 仅登录
   `test_mc_scan_idempotent` 的 kinds 断言是子集，BI / QC 的 `live` 数量断言已同步为 8。
 - **不确定度前端只做预览**（0.46.0）：`MetrologyUncertaintyList.vue` 的 u_c/U 是本地估算，
   **以服务端 `metrology_service._calc_uncertainty` 为准**；改公式必须两边同步。
+- **检测登记被拦截也必须留痕**（0.47.0）：`create_detection` 先 `db.flush()` 出 `blocked` 行，
+  router 捕获 `97025` 后 `db.commit()` **再抛错**；改成直接抛错会把拦截尝试一起回滚。
+- **报告签章必须先过资产合规闸门**（0.47.0）：`sign_seal` 调 `assert_report_usable`；
+  设备停用 / 超期 / 限用越界时拒绝盖章（97025），**不要为了「能盖章」去掉它**。
+- **统一码段内流水只认 `ast_resource_code_seq`**（0.47.0）：`sys_number_seq` 是「前缀+日期+流水」，
+  不支持 7 段码；`_next_seq` 用 `with_for_update()` 行锁，别改成 `MAX(seq)+1`（并发会重号）。
+- **`modelcenter/refs.py` 的 `resource` 引用同时匹配 `code` 与 `legacy_code`**（0.47.0）：
+  新主码与旧业务码都能解析；新增对象域同步时先登记 `legacy_type` / `legacy_code`，否则别名反查不到。
 - **`alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
 - 迁移链单线无分支，当前 head = `q2b3c4d5e6_asset_resource_metrology.py`（0.45.0 计量与校准；其前是 `p2b3c4d5e6_visitor_public_apply` → `o2b3c4d5e6_nav_pref_widen` → `nz2b3c4d5e6_mc_scan_log` → `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。

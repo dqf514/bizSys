@@ -22,6 +22,9 @@
     "MetrologyChecks": "期间核查,核查",
     "MetrologyUncertainty": "不确定度,测量不确定度",
     "MetrologyCrm": "标准物质,CRM,标物",
-    "MetrologyTrace": "溯源,溯源链,量值溯源"
+    "MetrologyTrace": "溯源,溯源链,量值溯源",
+    "MetrologyDetection": "检测登记,检测任务,报告登记",
+    "MetrologyImpact": "影响追溯,追溯",
+    "MetrologyLifecycle": "安装验证,IQ,OQ,PQ,改装"
   }
 }

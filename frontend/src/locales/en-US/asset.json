@@ -1347,5 +1347,228 @@
     "requiredEdge": "Select lower and upper nodes",
     "deleteNodeConfirm": "Delete this node? Nodes referenced by edges cannot be deleted.",
     "deleteEdgeConfirm": "Delete this edge?"
+  },
+  "resource": {
+    "title": "Resource Console",
+    "detail": "Asset File",
+    "edit": "Edit Resource",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Unified code / legacy code / name / category / dept",
+    "action": {
+      "sync": "Sync Resources",
+      "backfill": "Backfill Codes",
+      "alias": "Resolve Alias",
+      "categories": "Categories",
+      "generateCode": "Generate Code"
+    },
+    "field": {
+      "code": "Unified Code",
+      "legacy_code": "Legacy Code",
+      "object_type": "Object Type",
+      "category": "Category",
+      "sub_category": "Subcategory",
+      "location": "Location",
+      "custodian": "Custodian",
+      "status": "Status",
+      "metrology": "Metrology",
+      "instrument_no": "Instrument No.",
+      "instrument_name": "Instrument",
+      "instrument_status": "Metrology Status",
+      "next_date": "Next Due",
+      "name": "Name",
+      "remark": "Remark",
+      "full_code": "Category Code",
+      "gate": "Gate",
+      "mid": "Mid Class",
+      "sub": "Sub Class",
+      "meter": "Metered",
+      "dept_name": "Department"
+    },
+    "type": {
+      "equipment": "Equipment",
+      "fixed_asset": "Fixed Asset",
+      "material": "Material",
+      "tool": "Tool",
+      "fixture": "Fixture",
+      "software": "Software",
+      "chemical": "Chemical",
+      "sample": "Sample",
+      "other": "Other"
+    },
+    "status": {
+      "in_use": "In Use",
+      "idle": "Idle",
+      "repairing": "Repairing",
+      "sealed": "Sealed",
+      "scrapped": "Scrapped",
+      "limited": "Limited",
+      "to_repair": "To Repair",
+      "planned_maint": "Planned Maintenance",
+      "to_calibrate": "To Calibrate",
+      "to_accept": "To Accept",
+      "renovating": "Renovating",
+      "to_scrap": "To Scrap"
+    },
+    "codeDone": "Unified code generated: {code}",
+    "syncDone": "Synced: items {item} / tools {tool} / fixtures {fixture} / software {software} / chemicals {chemical} / samples {prototype}",
+    "backfillDone": "Scanned {scanned}, generated {created}",
+    "aliasPrompt": "Enter legacy or business code",
+    "aliasTitle": "Resolve Alias",
+    "aliasPlaceholder": "e.g. ZC0001 / EQ-001",
+    "aliasMiss": "Alias not found",
+    "aliasHit": "Alias {aliasCode} -> {resourceCode}",
+    "instruments": "Metrology Instruments",
+    "events": "Lifecycle Events",
+    "categoriesTitle": "GB/T 14885 Categories"
+  },
+  "metrologyDetection": {
+    "title": "Detection Tasks & Reports",
+    "create": "New Detection Task",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Task No. / resource code / project / report No.",
+    "status": {
+      "open": "Open",
+      "closed": "Closed",
+      "blocked": "Blocked"
+    },
+    "action": {
+      "report": "Register Report"
+    },
+    "field": {
+      "resource_code": "Equipment / Resource",
+      "project": "Project",
+      "param_scope": "Usage Parameters",
+      "started_at": "Start Date",
+      "ended_at": "End Date",
+      "remark": "Remark",
+      "report_no": "Report No."
+    },
+    "required": "Select an equipment / resource",
+    "requiredReport": "Report No. is required",
+    "deleteConfirm": "Delete this detection task? Tasks with a report cannot be deleted.",
+    "tip": "Equipment status and metrology validity are checked; non-compliant attempts are blocked and persisted.",
+    "paramPlaceholder": "e.g. pressure=5;temperature=30"
+  },
+  "metrologyImpact": {
+    "title": "Impact Trace",
+    "create": "New Trace",
+    "detail": "Trace Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Trace No. / resource / source No. / owner",
+    "status": {
+      "open": "Open",
+      "closed": "Closed"
+    },
+    "action": {
+      "close": "Close"
+    },
+    "source": {
+      "fault": "Fault",
+      "check": "Check",
+      "nonconformity": "Nonconformity",
+      "other": "Other"
+    },
+    "conclusion": {
+      "no_impact": "No Impact",
+      "remeasure": "Remeasure",
+      "partial": "Partial Impact"
+    },
+    "field": {
+      "resource_code": "Equipment / Resource",
+      "source_type": "Source Type",
+      "source_ref": "Source No.",
+      "window_from": "Window From",
+      "window_to": "Window To",
+      "owner": "Owner",
+      "remark": "Remark",
+      "conclusion": "Conclusion",
+      "affected_reports": "Affected Reports",
+      "report_no": "Report No.",
+      "task_no": "Task No.",
+      "decision": "Decision",
+      "window": "Window"
+    },
+    "items": "Reports in Window",
+    "required": "Select an equipment / resource",
+    "affectedPlaceholder": "Comma-separated report numbers"
+  },
+  "metrologyLifecycle": {
+    "tabInstall": "Installation IQ/OQ/PQ",
+    "tabModification": "Modification Orders",
+    "install": {
+      "title": "Installation Validation",
+      "create": "New Validation",
+      "edit": "Edit Validation",
+      "detail": "Validation Detail",
+      "searchLabel": "Keyword",
+      "searchPlaceholder": "Validation No. / resource / report No.",
+      "status": {
+        "pending": "Pending",
+        "pass": "Pass",
+        "fail": "Fail"
+      },
+      "action": {
+        "pass": "Pass",
+        "fail": "Fail",
+        "retry": "Retry"
+      },
+      "field": {
+        "install_no": "Validation No.",
+        "resource_code": "Equipment / Resource",
+        "stage": "Stage",
+        "plan_date": "Plan Date",
+        "execute_date": "Execute Date",
+        "conclusion": "Conclusion",
+        "report_no": "Report No.",
+        "content": "Content",
+        "executed_by": "Executed By",
+        "reviewed_by": "Reviewed By",
+        "reviewed_at": "Reviewed At",
+        "remark": "Remark"
+      },
+      "option": {
+        "stage": {
+          "IQ": "IQ",
+          "OQ": "OQ",
+          "PQ": "PQ"
+        },
+        "conclusion": {
+          "pending": "Pending",
+          "pass": "Pass",
+          "fail": "Fail"
+        }
+      }
+    },
+    "modification": {
+      "title": "Modification Orders",
+      "create": "New Modification",
+      "edit": "Edit Modification",
+      "detail": "Modification Detail",
+      "searchLabel": "Keyword",
+      "searchPlaceholder": "Mod No. / resource / reason",
+      "status": {
+        "draft": "Draft",
+        "approved": "Approved",
+        "doing": "In Progress",
+        "done": "Done",
+        "cancelled": "Cancelled"
+      },
+      "action": {
+        "approve": "Approve",
+        "start": "Start",
+        "complete": "Complete",
+        "cancel": "Cancel"
+      },
+      "field": {
+        "mod_no": "Mod No.",
+        "resource_code": "Equipment / Resource",
+        "reason": "Reason",
+        "content": "Content",
+        "plan_date": "Plan Date",
+        "complete_date": "Complete Date",
+        "approver": "Approver",
+        "remark": "Remark"
+      }
+    }
   }
 }

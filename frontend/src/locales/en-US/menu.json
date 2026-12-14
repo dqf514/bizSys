@@ -177,5 +177,9 @@
   "metrologyChecks": "Period Checks",
   "metrologyUncertainty": "Measurement Uncertainty",
   "metrologyCrm": "Reference Materials",
-  "metrologyTrace": "Traceability Chain"
+  "metrologyTrace": "Traceability Chain",
+  "resourceConsole": "Resource Console",
+  "metrologyDetection": "Detection Tasks",
+  "metrologyImpact": "Impact Trace",
+  "metrologyLifecycle": "Installation & Modification"
 }

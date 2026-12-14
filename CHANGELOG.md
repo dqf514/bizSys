@@ -8,6 +8,51 @@
 
 ---
 
+## [0.47.0] - 2026-12-14
+
+> **资源总控（B2）+ 资产合规（B3）** —— 把「一物一档 / 17 位统一码 / 别名」和
+> 「检测登记拦截 / 影响追溯 / 证据包 / 安装验证 / 改装单」落到 bizSys。
+> 2 个迁移（`s2b3c4d5e6_resource_master` / `t2b3c4d5e6_compliance_trace`）· 8 张新表 · 4 个页面 · 1 个新错误码。
+
+### Added
+
+- **资源总控（B2）**：
+  - `ast_resource_code_seq`（7 段码段内流水，行锁取号）· `ast_resource_alias`（旧码 → 主码）·
+    `ast_asset_category`（GB/T 14885-2022，**216 条种子**，`app/seeds/data/asset_categories.json`）。
+  - **17 位统一码** `属性1-大类2-小类2-公司2-部门2-年份4-序号4`；`POST /asset/resources/{rid}/code`
+    生成 / 重建，旧码自动登记别名；`/resources/aliases?q=` 反查。
+  - **资源同步** `POST /asset/resources/sync`：物料 / 工具 / 工装 / 软件 / 危化品 / 样件 → 资源注册表（幂等）；
+    `POST /resources/backfill-codes` 批量补码。
+  - 前端「库存与资产 → 资源总控」：一物一档详情（生命周期事件 + 关联计量器具）、分类筛选、分类树抽屉。
+- **资产合规（B3）**：
+  - `ast_detection_task`（`DT` 取号）：登记「哪台设备何时出了哪份报告」，**登记即拦截**——
+    设备停用 / 计量停用 / 校准超期 / 限用越界 → `97025`，**拦截尝试以 `blocked` 行落库**。
+  - `ast_impact_trace` + `ast_impact_trace_item`（`YX` 取号）：按影响窗口自动带出已登记报告，判定
+    无影响 / 需复测 / 部分影响。
+  - `GET /asset/evidence/{rid}`：单台资源合规证据包（资源 / 器具 / 最新证书 / 期间核查 / 检测任务 / 追溯 / 安装验证）。
+  - `ast_install_record`（`AZ` 取号，IQ/OQ/PQ）与 `ast_modification_order`（`GG` 取号，draft→approved→doing→done）
+    走 Ledger 九件套。
+  - **报告签章前置闸门**：`report/service.py::sign_seal` 先调 `assert_report_usable` ——
+    已登记检测任务的报告，设备当前不合规时 `97025` 拒绝盖章。
+- 前端 3 页：`MetrologyDetectionList` / `MetrologyImpactList` / `MetrologyLifecycleList`；
+  菜单「计量与校准」共 13 页。
+- 错误码 `97025`（`DETECTION_TASK_BLOCKED`）双侧登记。
+
+### Changed
+
+- 资源注册表新增统一码 / 别名 / 分类三块；`resource_code` 解析同时匹配 `code` 与 `legacy_code`。
+- 角色 `metrology_admin` / `mc_equipment` 追加 `asset:resource` 前缀；`biz_user` 仍排除计量 / 资源域专业权限。
+- 新增编号规则 `detection_task`（DT）/ `impact_trace`（YX）/ `install_record`（AZ）/ `modification_order`（GG）。
+
+### Security
+
+- 检测登记拦截尝试**必须留痕**：`create_detection` 先 flush `blocked` 行，router 在 `97025` 时提交事务再抛错。
+- 报告签章闸门 fail-closed：设备停用 / 超期 / 限用越界时不得盖章。
+- `资域智管系统/`（移植来源，**含真实人名**）加入 `.gitignore`，并新增 CI 红线闸门
+  `git ls-files 资域智管系统` 非空即失败 —— 入库的只有脱敏后的 216 条分类树种子。
+
+---
+
 ## [0.46.0] - 2026-12-14
 
 > **资产计量 B1b：期间核查 / 测量不确定度 / 标准物质 / 量值溯源链** —— 补齐 0.45.0 的计量合规纵深。

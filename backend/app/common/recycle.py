@@ -110,6 +110,13 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
         "ast_uncertainty_record",  # (record_no, deleted)
         "ast_crm_batch",  # (batch_no, deleted)
         "ast_crm_issue",  # (issue_no, deleted)
+        "ast_resource_code_seq",  # (segment_key, year, deleted)
+        "ast_resource_alias",  # (alias_code, deleted)
+        "ast_asset_category",  # (full_code, deleted)
+        "ast_detection_task",  # (task_no, deleted)
+        "ast_impact_trace",  # (trace_no, deleted)
+        "ast_install_record",  # (install_no, deleted)
+        "ast_modification_order",  # (mod_no, deleted)
         # 模型中心 0.38.0：EHS + 交付 + 集成（8 张，唯一键均含 deleted；
         # `intg_job` 无业务唯一键，**刻意不登记**）
         "ehs_env_record",  # (point_code, record_date, shift, deleted)

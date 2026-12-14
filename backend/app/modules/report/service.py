@@ -300,7 +300,14 @@ def seal_sign_payload(r: Report) -> dict:
 
 
 def sign_seal(db: Session, r: Report, sealed_by_name: str) -> None:
-    """签章后落签名（内容哈希 + HMAC 签名），落在同一事务内。"""
+    """签章后落签名（内容哈希 + HMAC 签名），落在同一事务内。
+
+    0.47.0 起先过资产合规闸门：若该报告号已登记检测任务、且设备当前不合规
+    （停用 / 超期 / 限用越界），直接 `97025` 拒绝盖章。
+    """
+    from app.modules.asset.compliance_service import assert_report_usable  # noqa: PLC0415
+
+    assert_report_usable(db, r.report_no or "")
     r.seal_by_name = sealed_by_name or ""
     r.seal_content_hash = compute_content_hash(db, r)
     r.seal_signature = signature.sign(seal_sign_payload(r), signature.REPORT_SEAL_FIELDS)

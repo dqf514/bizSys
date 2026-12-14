@@ -52,6 +52,7 @@ PERM_PREFIXES = (
     "asset:metrologyStrong",
     "asset:metrologyCheck",
     "asset:metrologyCrm",
+    "asset:metrologyLifecycle",
     # 0.38.0 EHS + 交付
     "ehs:env",
     "ehs:oven",

@@ -252,6 +252,8 @@ def register_asset_maint_flows() -> None:
         TURNTABLE_JOB_FLOW,
     )
     # B1a 计量与校准：器具 / 计划 / 机构（证书库无状态机）
+    from app.modules.asset.compliance_flows import register_compliance_flows
     from app.modules.asset.metrology_flows import register_metrology_flows
 
     register_metrology_flows()
+    register_compliance_flows()

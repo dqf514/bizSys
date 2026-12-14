@@ -62,6 +62,12 @@ WW_verify_*.txt
 # bizSys 侧是**原生重新开发**（0.34.0 起），本目录永不入库 —— CI 有 `git ls-files 塑车云脑` 非空即失败的闸门。
 塑车云脑/
 
+# 资产计量与校准的业务规格来源（**选择性移植，代码/数据/前端一律不搬**）
+# source/backend/src/main/resources/seed-assets.json 含**真实人名**，整个目录永不入库；
+# 入库的只有脱敏后的 backend/app/seeds/data/asset_categories.json（216 条分类树，无个人数据）。
+# CI 有 `git ls-files 资域智管系统` 非空即失败的闸门。
+资域智管系统/
+
 # Playwright（后端一路新建了 e2e 骨架；报告与失败产物不入库）
 frontend/playwright-report/
 frontend/test-results/

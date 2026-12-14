@@ -341,6 +341,8 @@ export const ERR = {
   METROLOGY_CRM_INVALID: 97022,
   METROLOGY_TRACE_INVALID: 97023,
   METROLOGY_UNCERTAINTY_INVALID: 97024,
+  // 设备不合规，检测任务 / 报告登记被拦截
+  DETECTION_TASK_BLOCKED: 97025,
 
   /* ---------- 98xxx 访客与安全 ---------- */
   // 当前访客单据状态不允许该操作
@@ -6204,4 +6206,138 @@ export interface TraceEdgeRow {
   calDate: string
   validTo: string
   primaryEdge: boolean
+}
+
+/* ---------------- 资源总控（0.47.0） ---------------- */
+
+export interface ResourceRow {
+  id: number
+  code: string
+  legacyCode: string
+  name: string
+  objectType: string
+  legacyType: string
+  source: string
+  categoryCode: string
+  categoryName: string
+  subCategoryCode: string
+  subCategoryName: string
+  gateCode: string
+  gateName: string
+  companyCode: string
+  deptId: number | null
+  deptName: string
+  siteCode: string
+  location: string
+  custodianId: number | null
+  custodianName: string
+  status: string
+  metrologyRequired: boolean
+  metrologyStatus: string
+  lastCalibrationDate: string
+  nextCalibrationDate: string
+  originalValue: number | null
+  netValue: number | null
+  purchaseDate: string
+  enableDate: string
+  instruments: number
+  events: number
+  remark: string
+  version: number
+  createTime: string
+  updateTime: string
+}
+
+export interface ResourceEventRow {
+  id: number
+  eventType: string
+  refType: string
+  refNo: string
+  summary: string
+  detail: string
+  operatorName: string
+  createTime: string
+}
+
+export interface ResourceInstrumentRow {
+  id: number
+  instrumentNo: string
+  instrumentName: string
+  status: string
+  nextDate: string
+}
+
+export interface ResourceCategoryRow {
+  id: number
+  fullCode: string
+  gateCode: string
+  gateName: string
+  midCode: string
+  midName: string
+  subCode: string
+  subName: string
+  deptName: string
+  meter: string
+  status: string
+}
+
+/* ---------------- 资产合规（0.47.0） ---------------- */
+
+export interface DetectionTaskRow extends LedgerRow {
+  taskNo: string
+  resourceId: number | null
+  resourceCode: string
+  resourceName: string
+  project: string
+  paramScope: string
+  startedAt: string
+  endedAt: string
+  reportNo: string
+  blockReason: string
+  createdByName: string
+}
+
+export interface ImpactTraceItemRow {
+  id: number
+  reportNo: string
+  taskNo: string
+  decision: string
+  remark: string
+}
+
+export interface ImpactTraceRow extends LedgerRow {
+  traceNo: string
+  resourceId: number | null
+  resourceCode: string
+  resourceName: string
+  sourceType: string
+  sourceRef: string
+  windowFrom: string
+  windowTo: string
+  owner: string
+  conclusion: string
+  affectedReports: string
+  items: ImpactTraceItemRow[]
+}
+
+export interface InstallRecordRow extends LedgerRow {
+  installNo: string
+  resourceCode: string
+  resourceName: string
+  stage: string
+  planDate: string
+  executeDate: string
+  reportNo: string
+  executedBy: string
+  reviewedBy: string
+}
+
+export interface ModificationOrderRow extends LedgerRow {
+  modNo: string
+  resourceCode: string
+  resourceName: string
+  reason: string
+  planDate: string
+  completeDate: string
+  approver: string
 }

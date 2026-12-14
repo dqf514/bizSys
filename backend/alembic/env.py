@@ -17,6 +17,8 @@ from app.modules.asset import models as asset_models  # noqa: F401
 from app.modules.asset import equipment_models  # noqa: F401
 from app.modules.asset import maint_models as asset_maint_models  # noqa: F401
 from app.modules.asset import metrology_models as asset_metrology_models  # noqa: F401
+from app.modules.asset import compliance_models as asset_compliance_models  # noqa: F401
+from app.modules.asset import resource_models as asset_resource_models  # noqa: F401
 from app.modules.auth import models as auth_models  # noqa: F401
 from app.modules.contract import models as contract_models  # noqa: F401
 from app.modules.crm import models as crm_models  # noqa: F401

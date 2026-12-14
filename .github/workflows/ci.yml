@@ -38,6 +38,20 @@ jobs:
           fi
           echo "OK：塑车云脑/ 未被纳入版本库"
 
+      - name: 红线：资域智管系统目录不得入库
+        # 资域智管系统/ 是资产计量与校准的功能规格来源（其 seed-assets.json 含真实人名）。
+        # bizSys 侧是选择性移植，只搬业务规则与分类枚举 —— 目录一旦入库即视为泄密事故。
+        run: |
+          set -euo pipefail
+          TRACKED=$(git ls-files -- '资域智管系统' || true)
+          if [ -n "$TRACKED" ]; then
+            echo "::error::检测到 资域智管系统/ 目录被纳入版本库："
+            printf '%s\n' "$TRACKED"
+            echo "::error::该目录含真实人员数据，永不入库。请 git rm -r --cached 资域智管系统 并确认 .gitignore 已含该条目。"
+            exit 1
+          fi
+          echo "OK：资域智管系统/ 未被纳入版本库"
+
       - name: 功能性改动必须同步 CHANGELOG.md
         run: |
           set -euo pipefail

@@ -194,6 +194,7 @@ METROLOGY_CHECK_INVALID = 97021  # B1b：期间核查数据 / 判定非法
 METROLOGY_CRM_INVALID = 97022  # B1b：标准物质批次 / 领用非法
 METROLOGY_TRACE_INVALID = 97023  # B1b：溯源链层级 / 边非法
 METROLOGY_UNCERTAINTY_INVALID = 97024  # B1b：不确定度分量 / 计算非法
+DETECTION_TASK_BLOCKED = 97025  # B3：设备不合规，检测任务 / 报告登记被拦截
 
 # 98xxx 访客与安全（B3）
 VISITOR_INVALID_STATE = 98001
@@ -468,6 +469,7 @@ DEFAULT_MESSAGES: dict[int, str] = {
     METROLOGY_CRM_INVALID: "标准物质批次或领用非法",
     METROLOGY_TRACE_INVALID: "量值溯源链层级或边非法",
     METROLOGY_UNCERTAINTY_INVALID: "测量不确定度分量或计算非法",
+    DETECTION_TASK_BLOCKED: "设备当前状态 / 计量有效性不满足要求，检测任务或报告登记被拦截",
     VISITOR_INVALID_STATE: "当前访客单据状态不允许该操作",
     VISITOR_NOT_FOUND: "访客记录不存在",
     VISITOR_ZONE_NOT_FOUND: "区域不存在或已停用",

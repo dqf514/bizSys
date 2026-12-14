@@ -162,10 +162,12 @@ from app.modules.aicenter.router import cap_router as ai_cap_router  # noqa: E40
 from app.modules.aicenter.router import router as aicenter_router  # noqa: E402
 from app.modules.approval.router import router as approval_router  # noqa: E402
 from app.modules.asset.bom_router import router as asset_bom_router  # noqa: E402  BOM 物料清单（B4）
+from app.modules.asset.compliance_router import compliance_router  # noqa: E402  资产合规（0.47.0）
 from app.modules.asset.equipment_router import equipment_router  # noqa: E402  设备台账/能耗/预警（B6）
 from app.modules.asset.finance_router import router as asset_finance_router  # noqa: E402
 from app.modules.asset.maint_router import maint_router  # noqa: E402  资产运维六台账（0.37.0）
 from app.modules.asset.metrology_router import metrology_router  # noqa: E402  计量与校准（0.45.0）
+from app.modules.asset.resource_router import resource_router  # noqa: E402  资源总控（0.47.0）
 from app.modules.asset.router import router as asset_router  # noqa: E402
 from app.modules.auth.router import router as auth_router  # noqa: E402
 from app.modules.auth.wecom import router as wecom_router  # noqa: E402
@@ -273,6 +275,8 @@ app.include_router(mes_router, prefix="/api/v1")
 app.include_router(quality_router, prefix="/api/v1")
 app.include_router(maint_router, prefix="/api/v1")
 app.include_router(metrology_router, prefix="/api/v1")
+app.include_router(resource_router, prefix="/api/v1")
+app.include_router(compliance_router, prefix="/api/v1")
 app.include_router(ehs_router, prefix="/api/v1")
 app.include_router(project_shipment_router, prefix="/api/v1")
 app.include_router(integration_router, prefix="/api/v1")

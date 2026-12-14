@@ -69,6 +69,14 @@ NEW_EXTRA = {
     "ast_crm_issue",
     "ast_trace_node",
     "ast_trace_edge",
+    "ast_resource_code_seq",
+    "ast_resource_alias",
+    "ast_asset_category",
+    "ast_detection_task",
+    "ast_impact_trace",
+    "ast_impact_trace_item",
+    "ast_install_record",
+    "ast_modification_order",
 }
 
 #: 四张合规证据表（回收站级联清理不许碰）
@@ -90,8 +98,8 @@ def _unique_with_deleted(table_name: str) -> bool:
 
 
 def test_new_table_count_is_stable():
-    """58 张（0.45.0 计量 B1a +8 / B1b +8）—— 数量变了说明本文件的口径该跟着改。"""
-    assert len(NEW_TABLES) == 58, NEW_TABLES
+    """66 张（0.45.0 B1a/B1b 各 +8；0.47.0 资源总控 +3、合规 +5）—— 数量变了口径该跟着改。"""
+    assert len(NEW_TABLES) == 66, NEW_TABLES
 
 
 def test_every_new_table_is_purge_or_retained():
