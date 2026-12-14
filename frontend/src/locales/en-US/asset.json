@@ -1088,5 +1088,264 @@
     "exemptRequired": "Select an instrument and enter a reason",
     "noExemptions": "No active exemptions",
     "cancel": "Cancel"
+  },
+  "metrologyStrong": {
+    "title": "Mandatory Inspection Standards",
+    "create": "New Category",
+    "edit": "Edit Category",
+    "detail": "Category Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Category code / name / legal body",
+    "tabLedger": "Mandatory Instruments",
+    "tabStandard": "Category Standards",
+    "status": {
+      "enabled": "Enabled",
+      "disabled": "Disabled"
+    },
+    "action": {
+      "disable": "Disable",
+      "enable": "Enable"
+    },
+    "field": {
+      "category_code": "Category Code",
+      "category_name": "Category Name",
+      "examples": "Examples",
+      "cycle_months": "Legal Cycle (months)",
+      "legal_org": "Legal Body",
+      "legal_org_code": "Body Code",
+      "basis": "Basis",
+      "remark": "Remark"
+    }
+  },
+  "metrologyCheck": {
+    "title": "Period Check Records",
+    "create": "New Check",
+    "edit": "Edit Check",
+    "detail": "Check Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Check No. / instrument / parameter / handler",
+    "tabRecord": "Check Records",
+    "tabTemplate": "Method Templates",
+    "status": {
+      "pending": "Pending",
+      "processing": "Processing",
+      "closed": "Closed",
+      "enabled": "Enabled",
+      "disabled": "Disabled"
+    },
+    "action": {
+      "close": "Close",
+      "handle": "Handle",
+      "reopen": "Reopen",
+      "disableTemplate": "Disable Template",
+      "enableTemplate": "Enable Template",
+      "disable": "Disable",
+      "enable": "Enable"
+    },
+    "field": {
+      "instrument_no": "Instrument",
+      "template_no": "Template",
+      "check_date": "Check Date",
+      "next_date": "Next Check",
+      "judge_mode": "Judge Mode",
+      "param_name": "Parameter",
+      "measured_value": "Measured",
+      "reference_value": "Reference",
+      "sdr": "SDR",
+      "env_temp": "Temperature",
+      "env_humidity": "Humidity",
+      "env_pressure": "Pressure / Other",
+      "deviation_desc": "Deviation",
+      "deviation_action": "Action",
+      "handler": "Handler",
+      "conclusion": "Conclusion",
+      "remark": "Remark",
+      "name": "Template Name",
+      "instrument_type": "Instrument Type",
+      "cycle_months": "Cycle (months)",
+      "apply_scope": "Scope",
+      "env_requirement": "Environment"
+    },
+    "option": {
+      "result": {
+        "pass": "Pass",
+        "deviate": "Deviate",
+        "fail": "Fail"
+      },
+      "judge_mode": {
+        "auto": "Auto",
+        "manual": "Manual"
+      },
+      "instrument_type": {
+        "verify": "Verification",
+        "calibrate": "Calibration",
+        "check": "Check",
+        "general": "General"
+      }
+    },
+    "deviation": {
+      "none": "None",
+      "open": "Open",
+      "doing": "Doing",
+      "closed": "Closed"
+    },
+    "required": "Select an instrument",
+    "deleteConfirm": "Delete this check record?"
+  },
+  "metrologyUncertainty": {
+    "title": "Measurement Uncertainty",
+    "create": "New Evaluation",
+    "edit": "Edit Evaluation",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Record No. / instrument / parameter",
+    "status": {
+      "draft": "Draft",
+      "reviewing": "Reviewing",
+      "effective": "Effective",
+      "void": "Void"
+    },
+    "action": {
+      "submit": "Submit",
+      "approve": "Approve",
+      "withdraw": "Withdraw",
+      "restore": "Restore",
+      "void": "Void"
+    },
+    "field": {
+      "instrument_no": "Instrument",
+      "parameter": "Parameter",
+      "measure_range": "Range",
+      "measured_value": "Result",
+      "unit": "Unit",
+      "coverage_factor": "Coverage Factor k",
+      "confidence": "Confidence",
+      "eval_date": "Evaluation Date",
+      "evaluator": "Evaluator",
+      "reviewer": "Reviewer",
+      "status": "Status",
+      "comp_name": "Component",
+      "comp_type": "Type",
+      "comp_value": "Value",
+      "divisor": "Divisor",
+      "sensitivity": "Sensitivity",
+      "std_u": "u_i"
+    },
+    "components": "Uncertainty Components",
+    "addComponent": "Add Component",
+    "required": "Select an instrument and enter a parameter",
+    "requiredComponent": "At least one component is required",
+    "deleteConfirm": "Delete this evaluation?"
+  },
+  "metrologyCrm": {
+    "batchTitle": "Reference Material Batches",
+    "issueTitle": "Reference Material Issues",
+    "tabBatch": "Batches",
+    "tabIssue": "Issue Review",
+    "createBatch": "New Batch",
+    "editBatch": "Edit Batch",
+    "createIssue": "Issue",
+    "status": {
+      "active": "Active",
+      "expired": "Expired",
+      "disabled": "Disabled"
+    },
+    "review": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected"
+    },
+    "expiryLevel": {
+      "expired": "Expired",
+      "disabled": "Disabled",
+      "critical": "Within 7 days",
+      "warn": "Within 30 days",
+      "notice": "Within 90 days",
+      "normal": "Normal"
+    },
+    "action": {
+      "issue": "Issue",
+      "review": "Review",
+      "expire": "Expire",
+      "disable": "Disable",
+      "enable": "Enable",
+      "approve": "Approve",
+      "reject": "Reject"
+    },
+    "field": {
+      "batch_no": "Batch No.",
+      "material_name": "Material",
+      "expiry_date": "Expiry",
+      "stock_qty": "Stock",
+      "min_stock": "Safety Stock",
+      "unit": "Unit",
+      "manufacturer": "Manufacturer",
+      "storage": "Storage",
+      "cert_no": "Certificate No.",
+      "qty": "Quantity",
+      "used_by": "Used By",
+      "purpose": "Purpose",
+      "issue_date": "Issue Date",
+      "review_result": "Review Result",
+      "review_remark": "Review Remark"
+    },
+    "stat": {
+      "total": "Batches",
+      "expiring": "Expiring in 90d",
+      "expired": "Expired",
+      "pending": "Pending Review"
+    },
+    "requiredBatch": "Batch No. and material are required",
+    "requiredIssue": "Select a batch and enter quantity",
+    "deleteBatchConfirm": "Delete this batch? Batches with stock or pending issues cannot be deleted.",
+    "deleteIssueConfirm": "Delete this issue?"
+  },
+  "metrologyTrace": {
+    "title": "Traceability Chain",
+    "edgeTitle": "Traceability Edges",
+    "tabNode": "Nodes",
+    "tabEdge": "Edges",
+    "tabIntegrity": "Integrity",
+    "createNode": "New Node",
+    "editNode": "Edit Node",
+    "createEdge": "New Edge",
+    "importCerts": "Import from Certificates",
+    "importDone": "{newNodes} node(s), {newEdges} edge(s) created, {skipped} skipped",
+    "field": {
+      "node_type": "Node Type",
+      "instrument": "Instrument",
+      "name": "Node Name",
+      "cnas_no": "CNAS/CMA No.",
+      "org_type": "Organization Type",
+      "cert_no": "Certificate No.",
+      "valid_to": "Valid To",
+      "from_node": "Lower Node",
+      "to_node": "Upper Node",
+      "cal_date": "Calibration Date"
+    },
+    "type": {
+      "instrument": "Instrument",
+      "org": "Organization",
+      "std": "Public Standard",
+      "national": "National Standard"
+    },
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "primary": "Primary",
+    "ok": "Complete",
+    "notOk": "Gaps",
+    "missing": "Missing levels",
+    "chainComplete": "Chain is complete",
+    "chainIncomplete": "Chain is incomplete",
+    "statTotal": "Instrument Nodes",
+    "statComplete": "Complete",
+    "statIncomplete": "Incomplete",
+    "statRisky": "Risky",
+    "action": {
+      "chain": "View Chain"
+    },
+    "requiredNode": "Node name is required",
+    "requiredEdge": "Select lower and upper nodes",
+    "deleteNodeConfirm": "Delete this node? Nodes referenced by edges cannot be deleted.",
+    "deleteEdgeConfirm": "Delete this edge?"
   }
 }

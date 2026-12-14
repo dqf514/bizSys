@@ -6088,3 +6088,120 @@ export interface MetrologyActionResult {
   detail?: Array<Record<string, unknown>>
   [key: string]: unknown
 }
+
+/* ---------------- 计量 B1b（0.45.0） ---------------- */
+
+export interface CheckTemplateRow extends LedgerRow {
+  templateNo: string
+  name: string
+  instrumentType: string
+  applyScope: string
+  cycleMonths: number
+  sdr: number | null
+  tplVersion: number
+}
+
+export interface CheckRecordRow extends LedgerRow {
+  checkNo: string
+  instrumentNo: string
+  instrumentName: string
+  templateName: string
+  checkDate: string
+  nextDate: string
+  paramName: string
+  measuredValue: number | null
+  referenceValue: number | null
+  sdr: number | null
+  deviationRatio: number | null
+  result: string
+  resultText: string
+  deviationStatus: string
+  deviationAction: string
+  handler: string
+  closeDate: string
+}
+
+export interface UncertaintyComponentRow {
+  id?: number
+  name: string
+  source: string
+  type: string
+  distribution: string
+  compValue: number
+  divisor: number
+  sensitivity: number
+  stdU?: number | null
+  contribution?: number | null
+  freedom?: number | null
+  remark?: string
+}
+
+export interface UncertaintyRow extends LedgerRow {
+  recordNo: string
+  instrumentNo: string
+  instrumentName: string
+  parameter: string
+  method: string
+  measureRange: string
+  measuredValue: string
+  unit: string
+  uc: number | null
+  expandedU: number | null
+  coverageFactor: number
+  confidence: string
+  relativeU: number | null
+  evalDate: string
+  evaluator: string
+  reviewer: string
+  components: UncertaintyComponentRow[]
+}
+
+export interface CrmBatchRow extends LedgerRow {
+  batchNo: string
+  materialName: string
+  level: string
+  expiryDate: string
+  days: number | null
+  expiryLevel: string
+  stockQty: number
+  unit: string
+  minStock: number
+  lowStock: boolean
+}
+
+export interface CrmIssueRow extends LedgerRow {
+  issueNo: string
+  batchNo: string
+  materialName: string
+  qty: number
+  unit: string
+  usedBy: string
+  issueDate: string
+  reviewStatusText: string
+  reviewer: string
+  stockBefore: number | null
+  stockAfter: number | null
+}
+
+export interface TraceNodeRow {
+  id: number
+  nodeType: string
+  nodeTypeText: string
+  level: number
+  code: string
+  name: string
+  orgType: string
+  cnasNo: string
+  validTo: string
+  enabled: boolean
+}
+
+export interface TraceEdgeRow {
+  id: number
+  fromNodeId: number
+  toNodeId: number
+  certNo: string
+  calDate: string
+  validTo: string
+  primaryEdge: boolean
+}

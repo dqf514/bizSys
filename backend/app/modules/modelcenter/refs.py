@@ -83,6 +83,12 @@ KINDS: dict[str, RefKind] = {
     "metrology_agency": RefKind(
         "metrology_agency", "计量机构", "ast_metrology_agency", "code", blocked=("disabled",)
     ),
+    "check_template": RefKind(
+        "check_template", "期间核查模板", "ast_check_template", "template_no", blocked=("disabled",)
+    ),
+    "crm_batch": RefKind(
+        "crm_batch", "标准物质批次", "ast_crm_batch", "batch_no", blocked=("expired", "disabled")
+    ),
 }
 
 

@@ -139,6 +139,11 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "Calibrations",
         "MetrologyAlerts",
         "MetrologyAgencies",
+        "MetrologyStrong",
+        "MetrologyChecks",
+        "MetrologyUncertainty",
+        "MetrologyCrm",
+        "MetrologyTrace",
     ]
     samples_dir = _find(tree, "AssetsSamples")
     # 「物料台账」（Materials）已下线：与库存物料（InventoryItems）是同一张表的两个页面，

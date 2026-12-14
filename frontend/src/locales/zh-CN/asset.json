@@ -1088,5 +1088,264 @@
     "exemptRequired": "请选择器具并填写豁免理由",
     "noExemptions": "暂无有效豁免单",
     "cancel": "作废"
+  },
+  "metrologyStrong": {
+    "title": "强检类别标准",
+    "create": "新建类别",
+    "edit": "编辑类别",
+    "detail": "类别详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "类别码 / 类别名称 / 法定机构",
+    "tabLedger": "强检器具",
+    "tabStandard": "类别标准",
+    "status": {
+      "enabled": "启用",
+      "disabled": "停用"
+    },
+    "action": {
+      "disable": "停用",
+      "enable": "启用"
+    },
+    "field": {
+      "category_code": "类别码",
+      "category_name": "类别名称",
+      "examples": "典型器具",
+      "cycle_months": "法定周期(月)",
+      "legal_org": "法定机构",
+      "legal_org_code": "机构授权码",
+      "basis": "法规依据",
+      "remark": "备注"
+    }
+  },
+  "metrologyCheck": {
+    "title": "期间核查记录",
+    "create": "新建核查",
+    "edit": "编辑核查",
+    "detail": "核查详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "核查单号 / 器具 / 参数 / 处理人",
+    "tabRecord": "核查记录",
+    "tabTemplate": "方法模板",
+    "status": {
+      "pending": "待处理",
+      "processing": "处理中",
+      "closed": "已闭环",
+      "enabled": "启用",
+      "disabled": "停用"
+    },
+    "action": {
+      "close": "闭环",
+      "handle": "开始处理",
+      "reopen": "重新处理",
+      "disableTemplate": "停用模板",
+      "enableTemplate": "启用模板",
+      "disable": "停用",
+      "enable": "启用"
+    },
+    "field": {
+      "instrument_no": "器具",
+      "template_no": "核查模板",
+      "check_date": "核查日期",
+      "next_date": "下次核查",
+      "judge_mode": "判定方式",
+      "param_name": "参数名",
+      "measured_value": "实测值",
+      "reference_value": "参考值",
+      "sdr": "SDR",
+      "env_temp": "环境温度",
+      "env_humidity": "环境湿度",
+      "env_pressure": "气压/其他",
+      "deviation_desc": "偏差描述",
+      "deviation_action": "偏差处置",
+      "handler": "处理人",
+      "conclusion": "说明",
+      "remark": "备注",
+      "name": "模板名称",
+      "instrument_type": "器具类型",
+      "cycle_months": "建议周期(月)",
+      "apply_scope": "适用范围",
+      "env_requirement": "环境要求"
+    },
+    "option": {
+      "result": {
+        "pass": "合格",
+        "deviate": "偏离",
+        "fail": "不合格"
+      },
+      "judge_mode": {
+        "auto": "自动",
+        "manual": "人工"
+      },
+      "instrument_type": {
+        "verify": "检定",
+        "calibrate": "校准",
+        "check": "验证",
+        "general": "通用"
+      }
+    },
+    "deviation": {
+      "none": "无偏差",
+      "open": "待处理",
+      "doing": "处理中",
+      "closed": "已闭环"
+    },
+    "required": "请选择器具",
+    "deleteConfirm": "确认删除该核查记录？"
+  },
+  "metrologyUncertainty": {
+    "title": "测量不确定度",
+    "create": "新建评定",
+    "edit": "编辑评定",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "评定单号 / 器具 / 参数",
+    "status": {
+      "draft": "草稿",
+      "reviewing": "审核中",
+      "effective": "已生效",
+      "void": "已作废"
+    },
+    "action": {
+      "submit": "提交审核",
+      "approve": "批准生效",
+      "withdraw": "退回草稿",
+      "restore": "恢复草稿",
+      "void": "作废"
+    },
+    "field": {
+      "instrument_no": "器具",
+      "parameter": "被测量/参数",
+      "measure_range": "测量范围",
+      "measured_value": "测量结果",
+      "unit": "单位",
+      "coverage_factor": "包含因子 k",
+      "confidence": "置信概率",
+      "eval_date": "评定日期",
+      "evaluator": "评定人",
+      "reviewer": "审核人",
+      "status": "状态",
+      "comp_name": "分量名称",
+      "comp_type": "类型",
+      "comp_value": "分量值",
+      "divisor": "除数",
+      "sensitivity": "灵敏系数",
+      "std_u": "u_i"
+    },
+    "components": "不确定度分量",
+    "addComponent": "添加分量",
+    "required": "请选择器具并填写参数",
+    "requiredComponent": "至少需要一个分量",
+    "deleteConfirm": "确认删除该评定记录？"
+  },
+  "metrologyCrm": {
+    "batchTitle": "标准物质批次",
+    "issueTitle": "标准物质领用",
+    "tabBatch": "批次台账",
+    "tabIssue": "领用复核",
+    "createBatch": "新建批次",
+    "editBatch": "编辑批次",
+    "createIssue": "发起领用",
+    "status": {
+      "active": "正常",
+      "expired": "已过期",
+      "disabled": "停用"
+    },
+    "review": {
+      "pending": "待复核",
+      "approved": "已通过",
+      "rejected": "已驳回"
+    },
+    "expiryLevel": {
+      "expired": "已过期",
+      "disabled": "停用",
+      "critical": "7 天内",
+      "warn": "30 天内",
+      "notice": "90 天内",
+      "normal": "正常"
+    },
+    "action": {
+      "issue": "领用",
+      "review": "复核",
+      "expire": "标记过期",
+      "disable": "停用",
+      "enable": "启用",
+      "approve": "复核通过",
+      "reject": "驳回"
+    },
+    "field": {
+      "batch_no": "批次号",
+      "material_name": "标准物质",
+      "expiry_date": "有效期至",
+      "stock_qty": "库存",
+      "min_stock": "安全库存",
+      "unit": "单位",
+      "manufacturer": "研制/生产单位",
+      "storage": "储存条件",
+      "cert_no": "证书号",
+      "qty": "领用数量",
+      "used_by": "领用人",
+      "purpose": "用途",
+      "issue_date": "领用日期",
+      "review_result": "复核结果",
+      "review_remark": "复核意见"
+    },
+    "stat": {
+      "total": "批次总数",
+      "expiring": "90 天内到期",
+      "expired": "已过期",
+      "pending": "待复核"
+    },
+    "requiredBatch": "请填写批次号与标准物质名称",
+    "requiredIssue": "请选择批次并填写数量",
+    "deleteBatchConfirm": "确认删除该批次？有库存或待复核领用单时不允许删除。",
+    "deleteIssueConfirm": "确认删除该领用单？"
+  },
+  "metrologyTrace": {
+    "title": "量值溯源链",
+    "edgeTitle": "溯源边",
+    "tabNode": "节点台账",
+    "tabEdge": "溯源边",
+    "tabIntegrity": "完整性校验",
+    "createNode": "新建节点",
+    "editNode": "编辑节点",
+    "createEdge": "新建溯源边",
+    "importCerts": "从证书导入",
+    "importDone": "新增节点 {newNodes} 个、边 {newEdges} 条，跳过 {skipped} 条",
+    "field": {
+      "node_type": "节点类型",
+      "instrument": "器具",
+      "name": "节点名称",
+      "cnas_no": "CNAS/CMA 编号",
+      "org_type": "机构类型",
+      "cert_no": "证书号",
+      "valid_to": "有效期至",
+      "from_node": "下级节点",
+      "to_node": "上级节点",
+      "cal_date": "校准日期"
+    },
+    "type": {
+      "instrument": "器具",
+      "org": "校准机构",
+      "std": "社会公用标准",
+      "national": "国家基准"
+    },
+    "enabled": "启用",
+    "disabled": "停用",
+    "primary": "主链",
+    "ok": "完整",
+    "notOk": "有缺口",
+    "missing": "缺失层级",
+    "chainComplete": "链路完整",
+    "chainIncomplete": "链路不完整",
+    "statTotal": "器具节点",
+    "statComplete": "完整",
+    "statIncomplete": "不完整",
+    "statRisky": "有风险",
+    "action": {
+      "chain": "查看链路"
+    },
+    "requiredNode": "请填写节点名称",
+    "requiredEdge": "请选择上下级节点",
+    "deleteNodeConfirm": "确认删除该节点？被溯源边引用时不允许删除。",
+    "deleteEdgeConfirm": "确认删除该溯源边？"
   }
 }

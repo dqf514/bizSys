@@ -4071,3 +4071,76 @@ S1–S6 共 42 张新表全覆盖 `_PURGE_TABLES` 或 `RETAINED_AUDIT_TABLES`、
   `ref_no = instrument_no`、跳转 `/asset/metrology/instruments`。
 - `mes/guards.py::calibration_valid` 先查器具台账（`resource_code = machine_id`，`next_date < 今天`）；
   该机台无器具行时回落旧 `ast_calibration`（B5 再删回落）。
+
+---
+
+## 0.46.0 资产计量 B1b（期间核查 / 不确定度 / 标准物质 / 溯源链）
+
+> 设计见 `docs/metrology-design.md`。全部端点仍在 `/api/v1/asset`。
+
+### 1. 期间核查
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET/POST | `/asset/metrology/check-templates` | `asset:metrologyCheck:{list,create}` | 方法模板（`MB` 取号，Ledger） |
+| GET/POST | `/asset/metrology/check-records` | `asset:metrologyCheck:{list,create}` | 核查记录（`HC` 取号，Ledger） |
+| PUT | `/asset/metrology/check-records/{cid}/close` | `asset:metrologyCheck:close` | `{action, handler, conclusion}`；偏差必须填处置 |
+| GET | `/asset/metrology/check-templates/options` | `asset:metrologyCheck:list` | 模板候选 |
+
+自动判定：`|实测 - 参考| / SDR`；`<=0.8` pass、`0.8~1.0` deviate（suspect）、`>1` fail。
+缺实测/参考/SDR → `97021`。
+
+### 2. 测量不确定度（定制）
+
+| 方法 | 路径 | 权限 |
+| --- | --- | --- |
+| GET | `/asset/metrology/uncertainties` | `asset:metrologyUncertainty:list` |
+| POST | `/asset/metrology/uncertainties` | `:create` |
+| GET/PUT/DELETE | `/asset/metrology/uncertainties/{uid}` | `:list` / `:edit` / `:delete` |
+| GET | `/asset/metrology/uncertainties/summary` | `:list` |
+| GET | `/asset/metrology/uncertainties/{uid}/transitions` | `:list` |
+| POST | `/asset/metrology/uncertainties/{uid}/transition` | `:edit` |
+
+入参含 `components: [{name, source, type, distribution, compValue, divisor, sensitivity}]`；
+服务端计算 `u_i = |值/除数|×灵敏系数`、`u_c = sqrt(Σu_i²)`、`U = u_c×k`、相对不确定度。
+状态机 `draft / reviewing / effective / void`。
+
+### 3. 标准物质
+
+| 方法 | 路径 | 权限 |
+| --- | --- | --- |
+| GET/POST | `/asset/metrology/crm-batches` | `asset:metrologyCrm:{list,create}`（Ledger） |
+| GET/POST | `/asset/metrology/crm-issues` | `asset:metrologyCrm:{list,create}`（Ledger） |
+| POST | `/asset/metrology/crm-issues/{iid}/review` | `asset:metrologyCrm:edit` |
+| GET | `/asset/metrology/crm/summary` | `asset:metrologyCrm:list` |
+| GET | `/asset/metrology/crm-batches/options` | `asset:metrologyCrm:list` |
+
+复核 `{approve, remark}`：仅 `pending`；复核人不能为空且 **≠ 领用人**（`97022`）；
+通过校验库存并扣减、写 `stockBefore/After`；驳回必须填原因。
+
+### 4. 量值溯源链
+
+| 方法 | 路径 | 权限 |
+| --- | --- | --- |
+| GET/POST | `/asset/metrology/trace/nodes` | `asset:metrologyTrace:{list,create}` |
+| PUT/DELETE | `/asset/metrology/trace/nodes/{nid}` | `:edit` / `:delete` |
+| GET/POST | `/asset/metrology/trace/edges` | `:list` / `:create` |
+| DELETE | `/asset/metrology/trace/edges/{eid}` | `:delete` |
+| GET | `/asset/metrology/trace/chain/{nid}` | `:list` |
+| GET | `/asset/metrology/trace/graph?rootId=` | `:list` |
+| GET | `/asset/metrology/trace/integrity` | `:list` |
+| POST | `/asset/metrology/trace/import-certs` | `:create` |
+| GET | `/asset/metrology/trace-nodes/options` | `:list` |
+
+层级固定 `instrument(1) → org(2) → std(3) → national(4)`；边只能连相邻层级（`97023`）；
+同一节点只保留一条 `primaryEdge`；完整性返回缺口 / 风险（机构缺 CNAS、证书或资质过期、边缺证书号）。
+
+### 5. 强检
+
+`GET /asset/metrology/strong/ledger`（`asset:metrologyStrong:list`，`mandatory=true` 器具，支持 q/filters/range/sort）
+· `GET /asset/metrology/strong/ledger/counts` · `/asset/metrology/strong-standards`（Ledger，20 类种子）。
+
+### 6. 扫描
+
+`modelcenter/scan.py` 新增 `crm_expiry`（`ast_crm_batch` active 且 30 天内到期）与
+`check_overdue`（`ast_check_record` 未闭环且 30 天内到期）；两者只提醒、不改状态。

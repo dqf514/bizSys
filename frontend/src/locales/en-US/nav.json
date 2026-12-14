@@ -17,6 +17,11 @@
     "MetrologyPlans": "calibration,plan",
     "Calibrations": "certificate,calibration",
     "MetrologyAlerts": "alert,expiry,due",
-    "MetrologyAgencies": "agency,calibration body"
+    "MetrologyAgencies": "agency,calibration body",
+    "MetrologyStrong": "mandatory,strong inspection",
+    "MetrologyChecks": "period check,check",
+    "MetrologyUncertainty": "uncertainty",
+    "MetrologyCrm": "reference material,crm",
+    "MetrologyTrace": "traceability,trace chain"
   }
 }

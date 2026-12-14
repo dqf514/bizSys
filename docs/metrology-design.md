@@ -15,7 +15,7 @@
 
 | 批次 | 内容 |
 | --- | --- |
-| B1b | 强检页面、期间核查、测量不确定度、标准物质（CRM）、量值溯源链 |
+| B1b（0.46.0） | **已落地**：强检器具/类别标准、期间核查、测量不确定度、标准物质（CRM）、量值溯源链 |
 | B2 | 17 位 7 段统一码、别名表、资源总控台、GB/T 14885 分类树、其他对象域同步 |
 | B3 | 检测任务登记与报告用章拦截、影响追溯、合规看板、证据包、IQ/OQ/PQ、证书审核/电子签名 |
 | B5 | 旧 `ast_calibration` 表与端点收敛、标签二维码 / 扫码盘点 |
@@ -32,6 +32,10 @@
 | `ast_metrology_agency` | 合格机构名录：资质类型 / 证书号 / 有效期 / 评级 |
 | `ast_calibration_exemption` | 超期降级豁免单 |
 | `ast_strong_inspect_standard` | 强检类别标准（20 类种子） |
+| `ast_check_template` / `ast_check_record` | 期间核查方法模板 / 记录（自动判定 + 偏差闭环） |
+| `ast_uncertainty_record` / `ast_uncertainty_component` | 测量不确定度评定 / A-B 类分量 |
+| `ast_crm_batch` / `ast_crm_issue` | 标准物质批次 / 领用（双人复核，通过才扣库存） |
+| `ast_trace_node` / `ast_trace_edge` | 量值溯源链节点 / 相邻层级边 |
 
 两列：`ast_equipment.resource_id`、`ast_asset.resource_id`（资源锚点，nullable）。
 

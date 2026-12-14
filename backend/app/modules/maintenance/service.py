@@ -58,11 +58,19 @@ from app.modules.asset.metrology_models import (
     CalibrationCert,
     CalibrationExemption,
     CalibrationPlan,
+    CheckRecord,
+    CheckTemplate,
+    CrmBatch,
+    CrmIssue,
     MetrologyAgency,
     MetrologyInstrument,
     Resource,
     ResourceEvent,
     StrongInspectStandard,
+    TraceEdge,
+    TraceNode,
+    UncertaintyComponent,
+    UncertaintyRecord,
 )
 from app.modules.asset.models import (
     Bom,
@@ -308,6 +316,15 @@ _PURGE_TABLES = [
     MetrologyAgency,
     StrongInspectStandard,
     Resource,
+    # 0.45.0 B1b：期间核查 / 不确定度 / 标准物质 / 溯源链（子表在前）
+    TraceEdge,
+    TraceNode,
+    CrmIssue,
+    CrmBatch,
+    UncertaintyComponent,
+    UncertaintyRecord,
+    CheckRecord,
+    CheckTemplate,
     # 模型中心（0.38.0）：EHS + 集成（表间只有软引用、无外键，顺序不受约束；
     # OV / WR / ER / DS 单号计数器 sys_number_seq 会一起归零，漏登记会让下次取号撞唯一键）。
     # **ehs_destroy_record 不参与清空** —— 销毁留痕是合规证据，见 RETAINED_AUDIT_TABLES。

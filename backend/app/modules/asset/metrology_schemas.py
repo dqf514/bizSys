@@ -95,3 +95,61 @@ class CertMetaIn(CamelModel):
     limit_scope: str | None = None
     agency_name: str | None = None
     remark: str | None = None
+
+
+# ---------------- B1b 动作 / 定制端点 ----------------
+
+
+class CheckCloseIn(CamelModel):
+    action: str = ""
+    handler: str = ""
+    conclusion: str = ""
+
+
+class CrmReviewIn(CamelModel):
+    approve: bool
+    remark: str = ""
+
+
+class UncertaintyIn(CamelModel):
+    instrument_no: str
+    parameter: str
+    method: str = ""
+    measure_range: str = ""
+    measured_value: str = ""
+    unit: str = ""
+    template_name: str = ""
+    coverage_factor: float = 2
+    confidence: str = "95%"
+    eval_date: date | None = None
+    evaluator: str = ""
+    reviewer: str = ""
+    remark: str = ""
+    components: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TraceNodeIn(CamelModel):
+    node_type: str
+    instrument_no: str = ""
+    code: str = ""
+    name: str
+    org_type: str = ""
+    cnas_no: str = ""
+    scope: str = ""
+    address: str = ""
+    contact: str = ""
+    cert_no: str = ""
+    valid_from: date | None = None
+    valid_to: date | None = None
+    remark: str = ""
+
+
+class TraceEdgeIn(CamelModel):
+    from_node_id: int
+    to_node_id: int
+    cert_no: str = ""
+    cal_date: date | None = None
+    valid_to: date | None = None
+    measure_range: str = ""
+    uncertainty: str = ""
+    remark: str = ""

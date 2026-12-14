@@ -130,7 +130,8 @@ def seeded():
 def test_first_scan_writes_one_row_per_finding(client, admin_headers, seeded):
     data = _scan(client, admin_headers)
     assert data["scanDate"] == TODAY.isoformat()
-    assert set(data["kinds"]) == set(REF_NOS)
+    # 0.45.0 起扫描类型增加到 8 类（CRM / 期间核查）；本文件只断言自己造的数据
+    assert set(REF_NOS) <= set(data["kinds"])
 
     mine = {i["refNo"]: i for i in _mine(data)}
     assert set(mine) == MY_NOS, mine

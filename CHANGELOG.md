@@ -8,6 +8,45 @@
 
 ---
 
+## [0.46.0] - 2026-12-14
+
+> **资产计量 B1b：期间核查 / 测量不确定度 / 标准物质 / 量值溯源链** —— 补齐 0.45.0 的计量合规纵深。
+> 1 个迁移（`r2b3c4d5e6_metrology_compliance`）· 8 张新表 · 5 个页面 · 2 类新扫描（CRM 临期 / 核查逾期）。
+
+### Added
+
+- **期间核查**：`ast_check_template`（方法模板，`MB` 取号）+ `ast_check_record`（`HC` 取号）；
+  自动判定 `|实测-参考|/SDR`（<=0.8 合格 / <=1 偏离 / >1 不合格），偏差必须闭环
+  （`PUT /check-records/{id}/close` 强制处置措施）。
+- **测量不确定度**：`ast_uncertainty_record`（`BD` 取号）+ `ast_uncertainty_component`；
+  A/B 类分量自动计算 `u_c` / `U` / 相对不确定度，状态机 `draft→reviewing→effective`
+  （作废 / 恢复）；证书/器具关联走 `instrument_id`。
+- **标准物质 CRM**：`ast_crm_batch` + `ast_crm_issue`（`CQ` 取号）；批次效期分级
+  （7/30/90 天）、安全库存；领用**双人复核**（复核人 ≠ 领用人），通过才扣库存。
+- **量值溯源链**：`ast_trace_node` + `ast_trace_edge`；层级固定
+  器具→机构→社会公用标准→国家基准，**边只能连相邻层级**、同一节点只保留一条主链边；
+  链路 / 完整性校验 / 图谱 / **从校准证书一键导入**。
+- **强检器具页**：`GET /asset/metrology/strong/ledger` + 类别标准 Ledger（20 类种子）。
+- 每日扫描新增 `crm_expiry`（标准物质临期）与 `check_overdue`（期间核查逾期）两类，写入
+  `mc_scan_log` 并按 `metrology_admin` 岗位通知。
+- 前端 5 页：`MetrologyStrongList` / `MetrologyCheckList` / `MetrologyUncertaintyList` /
+  `MetrologyCrmList` / `MetrologyTraceList`；菜单「生产资源 → 计量与校准」扩为 10 页。
+
+### Changed
+
+- 计量菜单新增 `MetrologyStrong` / `MetrologyChecks` / `MetrologyUncertainty` /
+  `MetrologyCrm` / `MetrologyTrace` 五个叶子（权限 `asset:metrology{Strong,Check,Uncertainty,Crm,Trace}:*`）。
+- `mc_scan_log` 扫描类型 6 → 8；BI / QC 的 `live` 口径同步为 8 类。
+- 新增字典 `metrology_check_result` / `metrology_uncertainty_status` / `metrology_crm_status` /
+  `metrology_trace_type` / `metrology_distribution`；新增编号规则 `check_template`（`MB`）。
+
+### Fixed
+
+- 期间核查自动判定缺 SDR / 实测 / 参考时明确报 `97021`，不再静默按合格处理。
+- 标准物质领用复核人 = 领用人时拒绝（`97022`），符合 ISO 17025 双人复核要求。
+
+---
+
 ## [0.45.0] - 2026-12-14
 
 > **资产计量与校准核心闭环（B1a）** —— 把「资域智管系统」的计量能力选择性移植进 bizSys：

@@ -40,7 +40,12 @@ from sqlalchemy.orm import Session
 
 from app.common.events import DocumentStatusChanged, publish
 from app.modules.asset.maint_models import MaintOrder, SoftwareLicense
-from app.modules.asset.metrology_models import MetrologyInstrument, Resource
+from app.modules.asset.metrology_models import (
+    CheckRecord,
+    CrmBatch,
+    MetrologyInstrument,
+    Resource,
+)
 from app.modules.asset.models import PrototypeLoan
 from app.modules.modelcenter.models import ScanLog
 from app.modules.modelcenter.recipients import notify_by_role
@@ -59,6 +64,8 @@ KIND_LABELS: dict[str, str] = {
     "maint_delayed": "保养延迟",
     "capa_overdue": "CAPA 逾期",
     "doc_due": "文件到期",
+    "crm_expiry": "标准物质临期",
+    "check_overdue": "期间核查逾期",
 }
 
 #: 全部扫描类型（顺序即执行顺序）
@@ -72,6 +79,8 @@ KIND_ROLES: dict[str, str] = {
     "capa_overdue": "mc_qc",
     "doc_due": "mc_qc",
     "loan_overdue": "mc_warehouse",
+    "crm_expiry": "metrology_admin",
+    "check_overdue": "metrology_admin",
 }
 
 #: 通知里的跳转链接（与菜单 path 一致）
@@ -82,6 +91,8 @@ KIND_LINKS: dict[str, str] = {
     "capa_overdue": "/modelcenter/capas",
     "doc_due": "/modelcenter/controlled-docs",
     "loan_overdue": "/asset/prototype-loans",
+    "crm_expiry": "/asset/metrology/crm",
+    "check_overdue": "/asset/metrology/checks",
 }
 
 #: 保养工单「计划日期已过」自动标记延迟时补的兜底原因（人工 `delay` 边必填，扫描不能留空）
@@ -203,6 +214,24 @@ def _doc_live(today: date) -> tuple[Any, ...]:
     )
 
 
+def _crm_live(today: date) -> tuple[Any, ...]:
+    return (
+        CrmBatch.deleted == 0,
+        CrmBatch.status == "active",
+        CrmBatch.expiry_date.is_not(None),
+        CrmBatch.expiry_date <= today + timedelta(days=WARN_DAYS),
+    )
+
+
+def _check_live(today: date) -> tuple[Any, ...]:
+    return (
+        CheckRecord.deleted == 0,
+        CheckRecord.status != "closed",
+        CheckRecord.next_date.is_not(None),
+        CheckRecord.next_date <= today + timedelta(days=WARN_DAYS),
+    )
+
+
 #: 扫描类型 → 「当前风险」谓词（`live_counts` 用）
 _LIVE_PREDICATES = {
     "calibration_due": (_calibration_live, MetrologyInstrument),
@@ -211,6 +240,8 @@ _LIVE_PREDICATES = {
     "maint_delayed": (_maint_live, MaintOrder),
     "capa_overdue": (_capa_live, Capa),
     "doc_due": (_doc_live, ControlledDoc),
+    "crm_expiry": (_crm_live, CrmBatch),
+    "check_overdue": (_check_live, CheckRecord),
 }
 
 
@@ -392,6 +423,54 @@ def _collect_doc(db: Session, today: date) -> list[Finding]:
     return out
 
 
+def _collect_crm(db: Session, today: date) -> list[Finding]:
+    """标准物质临期 / 过期（`ast_crm_batch`，只提醒、不改状态）。"""
+    rows = db.scalars(select(CrmBatch).where(*_crm_live(today))).all()
+    out: list[Finding] = []
+    for row in rows:
+        expired = row.expiry_date < today
+        out.append(
+            Finding(
+                kind="crm_expiry",
+                ref_table="ast_crm_batch",
+                ref_no=row.batch_no,
+                ref_id=row.id,
+                due_date=row.expiry_date,
+                severity="critical" if expired else "warn",
+                title=f"标准物质 {row.batch_no} {'已过期' if expired else '临期'}",
+                detail=(
+                    f"{row.material_name or '未填'}（{row.level or '未定级'}）有效期至 "
+                    f"{row.expiry_date.isoformat()}，库存 {float(row.stock_qty or 0)} {row.unit or ''}。"
+                ),
+            )
+        )
+    return out
+
+
+def _collect_check(db: Session, today: date) -> list[Finding]:
+    """期间核查临期 / 逾期（`ast_check_record` 未闭环且有下次核查日期）。"""
+    rows = db.scalars(select(CheckRecord).where(*_check_live(today))).all()
+    out: list[Finding] = []
+    for row in rows:
+        overdue = row.next_date < today
+        out.append(
+            Finding(
+                kind="check_overdue",
+                ref_table="ast_check_record",
+                ref_no=row.check_no,
+                ref_id=row.id,
+                due_date=row.next_date,
+                severity="critical" if overdue else "warn",
+                title=f"期间核查 {row.check_no} {'已逾期' if overdue else '临期'}",
+                detail=(
+                    f"器具 {row.instrument_no or '未填'}（{row.instrument_name or '未填'}）"
+                    f"下次核查 {row.next_date.isoformat()}，状态 {row.status}。"
+                ),
+            )
+        )
+    return out
+
+
 _COLLECTORS = {
     "calibration_due": _collect_calibration,
     "license_due": _collect_license,
@@ -399,6 +478,8 @@ _COLLECTORS = {
     "maint_delayed": _collect_maint,
     "capa_overdue": _collect_capa,
     "doc_due": _collect_doc,
+    "crm_expiry": _collect_crm,
+    "check_overdue": _collect_check,
 }
 
 

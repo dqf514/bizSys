@@ -172,5 +172,10 @@
   "metrologyPlans": "Calibration Plans",
   "metrologyCerts": "Certificate Library",
   "metrologyAlerts": "Expiry & Alerts",
-  "metrologyAgencies": "Qualified Agencies"
+  "metrologyAgencies": "Qualified Agencies",
+  "metrologyStrong": "Mandatory Inspection",
+  "metrologyChecks": "Period Checks",
+  "metrologyUncertainty": "Measurement Uncertainty",
+  "metrologyCrm": "Reference Materials",
+  "metrologyTrace": "Traceability Chain"
 }

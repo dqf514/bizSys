@@ -353,3 +353,15 @@ class StrongInspectStandard(BaseModel):
     basis: Mapped[str] = mapped_column(String(256), default="", comment="法规/规程依据")
     status: Mapped[str] = mapped_column(String(16), default="enabled", index=True, comment="enabled/disabled")
     remark: Mapped[str] = mapped_column(String(500), default="")
+
+# B1b 表在独立文件里声明；这里 import 保证 `Base.metadata` / `alembic/env.py` 能看到。
+from app.modules.asset.metrology_b1b_models import (  # noqa: E402,F401
+    CheckRecord,
+    CheckTemplate,
+    CrmBatch,
+    CrmIssue,
+    TraceEdge,
+    TraceNode,
+    UncertaintyComponent,
+    UncertaintyRecord,
+)

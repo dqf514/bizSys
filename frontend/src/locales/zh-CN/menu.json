@@ -172,5 +172,10 @@
   "metrologyPlans": "检定/校准计划",
   "metrologyCerts": "证书库",
   "metrologyAlerts": "有效期与预警",
-  "metrologyAgencies": "合格机构名录"
+  "metrologyAgencies": "合格机构名录",
+  "metrologyStrong": "强检器具",
+  "metrologyChecks": "期间核查",
+  "metrologyUncertainty": "测量不确定度",
+  "metrologyCrm": "标准物质",
+  "metrologyTrace": "量值溯源链"
 }

@@ -214,6 +214,17 @@ STATE_LABELS: dict[str, dict[str, str]] = {
         "suspended": "暂停",
         "disabled": "停用",
     },
+    "ast_check_template": {"enabled": "启用", "disabled": "停用"},
+    "ast_check_record": {"pending": "待处理", "processing": "处理中", "closed": "已闭环"},
+    "ast_uncertainty_record": {
+        "draft": "草稿",
+        "reviewing": "审核中",
+        "effective": "已生效",
+        "void": "已作废",
+    },
+    "ast_crm_batch": {"active": "正常", "expired": "已过期", "disabled": "停用"},
+    "ast_crm_issue": {"pending": "待复核", "approved": "已通过", "rejected": "已驳回"},
+    "ast_strong_inspect_standard": {"enabled": "启用", "disabled": "停用"},
     # ---------- 0.38.0 EHS（ehs/flows.py） ----------
     # 环境 / 烘箱 / 能耗三条是「确认」二元机：现场补录后由 EHS 岗确认即可。
     "ehs_env_record": {

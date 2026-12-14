@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from calendar import monthrange
 from datetime import date, datetime, timedelta
@@ -25,12 +26,13 @@ from io import BytesIO
 from typing import Any
 
 from pydantic.alias_generators import to_camel
-from sqlalchemy import or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.common import attachments as att
 from app.common import recycle
 from app.common.audit import record as audit
+from app.common.filters import apply_list_filters
 from app.common.notify import notify, users_with_perm
 from app.common.pagination import PageParams, page_result
 from app.core import response as R
@@ -39,17 +41,31 @@ from app.core.redis import get_redis
 from app.modules.asset import resource_registry as registry
 from app.modules.asset.metrology_flows import (
     CALIBRATION_PLAN_FLOW,
+    CHECK_RECORD_FLOW,
+    CHECK_TEMPLATE_FLOW,
+    CRM_BATCH_FLOW,
+    CRM_ISSUE_FLOW,
     METROLOGY_AGENCY_FLOW,
     METROLOGY_INSTRUMENT_FLOW,
+    STRONG_STANDARD_FLOW,
+    UNCERTAINTY_FLOW,
 )
 from app.modules.asset.metrology_models import (
     CalibrationCert,
     CalibrationExemption,
     CalibrationPlan,
+    CheckRecord,
+    CheckTemplate,
+    CrmBatch,
+    CrmIssue,
     MetrologyAgency,
     MetrologyInstrument,
     Resource,
     StrongInspectStandard,
+    TraceEdge,
+    TraceNode,
+    UncertaintyComponent,
+    UncertaintyRecord,
 )
 from app.modules.modelcenter.crud import apply_values, assert_unique, bump
 from app.modules.modelcenter.fieldspec import Field, validate_fields
@@ -1675,3 +1691,1250 @@ def strong_standard_options(db: Session) -> dict:
         )
     ).all()
     return {"items": [strong_standard_out(r) for r in rows]}
+
+
+# ==================== B1b：期间核查 / 不确定度 / 标准物质 / 溯源链 ====================
+
+CHECK_RESULT_CN = {"pass": "合格", "deviate": "偏离", "fail": "不合格"}
+CHECK_STATUS_CN = {"pending": "待处理", "processing": "处理中", "closed": "已闭环"}
+DIST_CN = {"normal": "正态", "rect": "矩形", "triangular": "三角形", "u_shape": "U 形", "other": "其他"}
+UNC_STATUS_CN = {"draft": "草稿", "reviewing": "审核中", "effective": "已生效", "void": "已作废"}
+CRM_STATUS_CN = {"active": "正常", "expired": "已过期", "disabled": "停用"}
+CRM_REVIEW_CN = {"pending": "待复核", "approved": "已通过", "rejected": "已驳回"}
+TRACE_TYPE_CN = {"instrument": "器具", "org": "校准机构", "std": "社会公用标准", "national": "国家基准"}
+
+TRACE_LEVEL = {"instrument": 1, "org": 2, "std": 3, "national": 4}
+
+CHECK_TEMPLATE_FIELDS = (
+    Field("template_no", "模板编号", max_len=32),
+    Field("name", "模板名称", required=True, max_len=128),
+    Field(
+        "instrument_type",
+        "器具类型",
+        kind="select",
+        options={"verify": "检定", "calibrate": "校准", "check": "验证", "general": "通用"},
+    ),
+    Field("apply_scope", "适用范围", max_len=128),
+    Field("method", "核查方法", kind="textarea"),
+    Field("env_requirement", "环境要求", max_len=255),
+    Field("criteria", "判定依据", kind="textarea"),
+    Field("cycle_months", "建议周期(月)", kind="int"),
+    Field("sdr", "SDR", kind="number"),
+    Field("tpl_version", "模板版本", kind="int"),
+    Field("remark", "备注", max_len=500),
+)
+
+CHECK_RECORD_FIELDS = (
+    Field("check_no", "核查单号", max_len=32),
+    Field("instrument_no", "器具", kind="ref_select", ref="metrology_instrument", required=True, max_len=32),
+    Field("template_no", "核查模板", kind="ref_select", ref="check_template", max_len=32),
+    Field("check_date", "核查日期", kind="date"),
+    Field("next_date", "下次核查日期", kind="date"),
+    Field(
+        "trigger_type",
+        "触发来源",
+        kind="select",
+        options={
+            "manual": "手工",
+            "maint_done": "维修完成",
+            "location": "移位",
+            "modify": "改装",
+            "env_limit": "环境超限",
+        },
+    ),
+    Field("env_temp", "环境温度", kind="number"),
+    Field("env_humidity", "环境湿度", kind="number"),
+    Field("env_pressure", "气压/其他", max_len=64),
+    Field("measured_json", "逐项实测", kind="textarea"),
+    Field("param_name", "参数名", max_len=64),
+    Field("measured_value", "实测值", kind="number"),
+    Field("reference_value", "参考值", kind="number"),
+    Field("sdr", "SDR", kind="number"),
+    Field("judge_mode", "判定方式", kind="select", options={"auto": "自动", "manual": "人工"}),
+    Field("result", "结论", kind="select", options=CHECK_RESULT_CN),
+    Field("conclusion", "说明", max_len=255),
+    Field("deviation_desc", "偏差描述", kind="textarea"),
+    Field("deviation_action", "偏差处置", kind="textarea"),
+    Field("handler", "处理人", max_len=64),
+    Field("remark", "备注", max_len=500),
+)
+
+CRM_BATCH_FIELDS = (
+    Field("batch_no", "批次号", required=True, max_len=64),
+    Field("material_name", "标准物质", required=True, max_len=128),
+    Field("level", "等级", max_len=32),
+    Field("certified_date", "定值日期", kind="date"),
+    Field("expiry_date", "有效期至", kind="date"),
+    Field("stock_qty", "库存", kind="number"),
+    Field("initial_qty", "初始数量", kind="number"),
+    Field("unit", "单位", max_len=16),
+    Field("min_stock", "安全库存", kind="number"),
+    Field("manufacturer", "研制/生产单位", max_len=128),
+    Field("storage", "储存条件", max_len=128),
+    Field("cert_no", "证书号", max_len=128),
+    Field("remark", "备注", max_len=255),
+)
+
+CRM_ISSUE_FIELDS = (
+    Field("issue_no", "领用单号", max_len=32),
+    Field("batch_no", "批次", kind="ref_select", ref="crm_batch", required=True, max_len=64),
+    Field("qty", "领用数量", kind="number", required=True),
+    Field("unit", "单位", max_len=16),
+    Field("purpose", "用途", max_len=255),
+    Field("used_by", "领用人", max_len=64),
+    Field("issue_date", "领用日期", kind="date"),
+    Field("remark", "备注", max_len=255),
+)
+
+STRONG_STANDARD_FIELDS = (
+    Field("category_code", "类别码", required=True, max_len=32),
+    Field("category_name", "类别名称", required=True, max_len=64),
+    Field("examples", "典型器具", max_len=256),
+    Field("cycle_months", "法定周期(月)", kind="int"),
+    Field("legal_org", "法定机构", max_len=128),
+    Field("legal_org_code", "机构授权码", max_len=64),
+    Field("basis", "法规依据", max_len=256),
+    Field("remark", "备注", max_len=500),
+)
+
+
+def check_template_out(row: CheckTemplate) -> dict:
+    return out_base(
+        row,
+        CHECK_TEMPLATE_FLOW,
+        {
+            "templateNo": row.template_no,
+            "name": row.name or "",
+            "instrumentType": row.instrument_type or "",
+            "applyScope": row.apply_scope or "",
+            "method": row.method or "",
+            "envRequirement": row.env_requirement or "",
+            "criteria": row.criteria or "",
+            "cycleMonths": int(row.cycle_months or 0),
+            "sdr": _n(row.sdr),
+            "tplVersion": int(row.tpl_version or 1),
+            "remark": row.remark or "",
+        },
+    )
+
+
+def check_record_out(row: CheckRecord) -> dict:
+    return out_base(
+        row,
+        CHECK_RECORD_FLOW,
+        {
+            "checkNo": row.check_no,
+            "instrumentId": row.instrument_id,
+            "instrumentNo": row.instrument_no or "",
+            "instrumentName": row.instrument_name or "",
+            "templateId": row.template_id,
+            "templateName": row.template_name or "",
+            "method": row.method or "",
+            "checkDate": _d(row.check_date),
+            "nextDate": _d(row.next_date),
+            "triggerType": row.trigger_type or "",
+            "envTemp": _n(row.env_temp),
+            "envHumidity": _n(row.env_humidity),
+            "envPressure": row.env_pressure or "",
+            "measuredJson": row.measured_json or "",
+            "paramName": row.param_name or "",
+            "measuredValue": _n(row.measured_value),
+            "referenceValue": _n(row.reference_value),
+            "sdr": _n(row.sdr),
+            "deviationRatio": _n(row.deviation_ratio),
+            "judgeMode": row.judge_mode or "",
+            "autoConclusion": row.auto_conclusion or "",
+            "result": row.result or "",
+            "resultText": CHECK_RESULT_CN.get(row.result or "", row.result or ""),
+            "conclusion": row.conclusion or "",
+            "deviationDesc": row.deviation_desc or "",
+            "deviationAction": row.deviation_action or "",
+            "deviationStatus": row.deviation_status or "",
+            "handler": row.handler or "",
+            "closeDate": _d(row.close_date),
+            "remark": row.remark or "",
+        },
+    )
+
+
+def uncertainty_component_out(row: UncertaintyComponent) -> dict:
+    return {
+        "id": row.id,
+        "recordId": row.record_id,
+        "sortNo": int(row.sort_no or 0),
+        "name": row.name or "",
+        "source": row.source or "",
+        "type": row.type or "B",
+        "distribution": row.distribution or "rect",
+        "distributionText": DIST_CN.get(row.distribution or "", row.distribution or ""),
+        "compValue": _n(row.comp_value),
+        "divisor": _n(row.divisor),
+        "sensitivity": _n(row.sensitivity),
+        "stdU": _n(row.std_u),
+        "freedom": _n(row.freedom),
+        "contribution": _n(row.contribution),
+        "remark": row.remark or "",
+    }
+
+
+def uncertainty_out(row: UncertaintyRecord, *, components: list[UncertaintyComponent] | None = None) -> dict:
+    return out_base(
+        row,
+        UNCERTAINTY_FLOW,
+        {
+            "recordNo": row.record_no,
+            "instrumentId": row.instrument_id,
+            "instrumentNo": row.instrument_no or "",
+            "instrumentName": row.instrument_name or "",
+            "parameter": row.parameter or "",
+            "method": row.method or "",
+            "measureRange": row.measure_range or "",
+            "measuredValue": row.measured_value or "",
+            "unit": row.unit or "",
+            "templateName": row.template_name or "",
+            "uc": _n(row.uc),
+            "expandedU": _n(row.expanded_u),
+            "coverageFactor": _n(row.coverage_factor),
+            "confidence": row.confidence or "",
+            "relativeU": _n(row.relative_u),
+            "evalDate": _d(row.eval_date),
+            "evaluator": row.evaluator or "",
+            "reviewer": row.reviewer or "",
+            "components": [uncertainty_component_out(c) for c in (components or [])],
+            "remark": row.remark or "",
+        },
+    )
+
+
+def crm_batch_out(row: CrmBatch) -> dict:
+    days = (row.expiry_date - date.today()).days if row.expiry_date else None
+    if row.status == "disabled":
+        level = "disabled"
+    elif days is None:
+        level = "normal"
+    elif days < 0:
+        level = "expired"
+    elif days <= 7:
+        level = "critical"
+    elif days <= 30:
+        level = "warn"
+    elif days <= 90:
+        level = "notice"
+    else:
+        level = "normal"
+    stock = float(row.stock_qty or 0)
+    min_stock = float(row.min_stock or 0)
+    return out_base(
+        row,
+        CRM_BATCH_FLOW,
+        {
+            "batchNo": row.batch_no,
+            "materialName": row.material_name or "",
+            "level": row.level or "",
+            "certifiedDate": _d(row.certified_date),
+            "expiryDate": _d(row.expiry_date),
+            "days": days,
+            "expiryLevel": level,
+            "stockQty": stock,
+            "initialQty": _n(row.initial_qty),
+            "unit": row.unit or "",
+            "minStock": min_stock,
+            "lowStock": min_stock > 0 and stock <= min_stock,
+            "manufacturer": row.manufacturer or "",
+            "storage": row.storage or "",
+            "certNo": row.cert_no or "",
+            "remark": row.remark or "",
+        },
+    )
+
+
+def crm_issue_out(row: CrmIssue) -> dict:
+    return out_base(
+        row,
+        CRM_ISSUE_FLOW,
+        {
+            "issueNo": row.issue_no,
+            "batchId": row.batch_id,
+            "batchNo": row.batch_no or "",
+            "materialName": row.material_name or "",
+            "qty": _n(row.qty),
+            "unit": row.unit or "",
+            "purpose": row.purpose or "",
+            "usedBy": row.used_by or "",
+            "issueDate": _d(row.issue_date),
+            "reviewStatus": row.status or "",
+            "reviewStatusText": CRM_REVIEW_CN.get(row.status or "", row.status or ""),
+            "reviewer": row.reviewer or "",
+            "reviewAt": _d(row.review_at),
+            "reviewRemark": row.review_remark or "",
+            "stockBefore": _n(row.stock_before),
+            "stockAfter": _n(row.stock_after),
+            "remark": row.remark or "",
+            "status": row.status,
+            "statusText": CRM_REVIEW_CN.get(row.status or "", row.status or ""),
+        },
+    )
+
+
+def trace_node_out(row: TraceNode) -> dict:
+    return {
+        "id": row.id,
+        "nodeType": row.node_type,
+        "nodeTypeText": TRACE_TYPE_CN.get(row.node_type or "", row.node_type or ""),
+        "level": TRACE_LEVEL.get(row.node_type or "", 0),
+        "resourceId": row.resource_id,
+        "code": row.code or "",
+        "name": row.name or "",
+        "orgType": row.org_type or "",
+        "cnasNo": row.cnas_no or "",
+        "scope": row.scope or "",
+        "address": row.address or "",
+        "contact": row.contact or "",
+        "certNo": row.cert_no or "",
+        "validFrom": _d(row.valid_from),
+        "validTo": _d(row.valid_to),
+        "enabled": bool(row.enabled),
+        "remark": row.remark or "",
+        "createTime": row.create_time.strftime("%Y-%m-%d %H:%M:%S") if row.create_time else "",
+    }
+
+
+def trace_edge_out(row: TraceEdge) -> dict:
+    return {
+        "id": row.id,
+        "fromNodeId": row.from_node_id,
+        "toNodeId": row.to_node_id,
+        "certNo": row.cert_no or "",
+        "calDate": _d(row.cal_date),
+        "validTo": _d(row.valid_to),
+        "measureRange": row.measure_range or "",
+        "uncertainty": row.uncertainty or "",
+        "primaryEdge": bool(row.primary_edge),
+        "remark": row.remark or "",
+    }
+
+
+# ---------------- 期间核查：模板 / 记录 ----------------
+
+
+def _resolve_template(db: Session, template_no: str) -> CheckTemplate:
+    row = db.scalar(
+        select(CheckTemplate).where(
+            CheckTemplate.template_no == (template_no or "").strip(),
+            CheckTemplate.deleted == 0,
+        )
+    )
+    if row is None:
+        raise BizException(R.ASSET_MAINT_REF_INVALID, f"核查模板「{template_no}」不存在")
+    return row
+
+
+def create_check_template(db: Session, data: dict, user: Any) -> CheckTemplate:
+    values = _validate(db, CHECK_TEMPLATE_FIELDS, data)
+    no = _doc_no(db, values, "template_no", "check_template", CheckTemplate, label="模板编号")
+    row = CheckTemplate(template_no=no, status="enabled", tpl_version=values.get("tpl_version") or 1)
+    apply_values(row, values, user, is_new=True)
+    if not row.cycle_months:
+        row.cycle_months = 6
+    db.add(row)
+    db.flush()
+    return row
+
+
+def update_check_template(db: Session, row: CheckTemplate, data: dict, user: Any) -> None:
+    values = _validate(db, CHECK_TEMPLATE_FIELDS, data, partial=True)
+    values.pop("template_no", None)
+    apply_values(row, values, user)
+    bump(db, row)
+
+
+def guard_check_template_delete(db: Session, row: CheckTemplate) -> None:
+    used = db.scalar(
+        select(CheckRecord.id).where(CheckRecord.template_id == row.id, CheckRecord.deleted == 0)
+    )
+    if used:
+        raise BizException(R.ASSET_MAINT_INVALID_STATE, "模板已被核查记录引用，不能删除；请改为停用")
+
+
+def _judge_check(values: dict, row: CheckRecord) -> None:
+    """按 `|实测 - 参考| / SDR` 自动判定。"""
+    if row.judge_mode != "auto":
+        return
+    if row.measured_value is None or row.reference_value is None or not row.sdr or float(row.sdr) <= 0:
+        raise BizException(R.METROLOGY_CHECK_INVALID, "自动判定需要实测值、参考值与大于 0 的 SDR")
+    ratio = abs(float(row.measured_value) - float(row.reference_value)) / float(row.sdr)
+    row.deviation_ratio = ratio
+    if ratio <= 0.8:
+        row.auto_conclusion = "pass"
+        row.result = "pass"
+    elif ratio <= 1.0:
+        row.auto_conclusion = "suspect"
+        row.result = "deviate"
+    else:
+        row.auto_conclusion = "fail"
+        row.result = "fail"
+
+
+def _fill_check_source(db: Session, row: CheckRecord, instrument_no: str, template_no: str) -> None:
+    inst = _resolve_instrument(db, instrument_no)
+    row.instrument_id = inst.id
+    row.instrument_no = inst.instrument_no
+    row.resource_id = inst.resource_id
+    row.instrument_name = inst.instrument_name
+    if template_no:
+        tpl = _resolve_template(db, template_no)
+        row.template_id = tpl.id
+        row.template_name = tpl.name
+        if not row.method:
+            row.method = tpl.method or ""
+        if row.sdr is None:
+            row.sdr = tpl.sdr
+        if not row.next_date and row.check_date and tpl.cycle_months:
+            row.next_date = add_months(row.check_date, int(tpl.cycle_months))
+
+
+def create_check_record(db: Session, data: dict, user: Any) -> CheckRecord:
+    values = _validate(db, CHECK_RECORD_FIELDS, data)
+    instrument_no = (values.pop("instrument_no", "") or "").strip()
+    template_no = (values.pop("template_no", "") or "").strip()
+    check_no = _doc_no(db, values, "check_no", "check_record", CheckRecord, label="核查单号")
+    row = CheckRecord(
+        check_no=check_no,
+        instrument_id=0,
+        status="pending",
+        result=values.get("result") or "pass",
+        judge_mode=values.get("judge_mode") or "manual",
+        trigger_type=values.get("trigger_type") or "manual",
+    )
+    apply_values(row, values, user, is_new=True)
+    _fill_check_source(db, row, instrument_no, template_no)
+    _judge_check(values, row)
+    if row.result != "pass":
+        row.deviation_status = row.deviation_status or "open"
+        row.status = "processing"
+    else:
+        row.deviation_status = "none"
+        row.status = "pending"
+    if not row.check_date:
+        row.check_date = date.today()
+    db.add(row)
+    db.flush()
+    return row
+
+
+def update_check_record(db: Session, row: CheckRecord, data: dict, user: Any) -> None:
+    values = _validate(db, CHECK_RECORD_FIELDS, data, partial=True)
+    values.pop("check_no", None)
+    instrument_no = (values.pop("instrument_no", "") or "").strip()
+    template_no = (values.pop("template_no", "") or "").strip()
+    apply_values(row, values, user)
+    if instrument_no or template_no:
+        _fill_check_source(db, row, instrument_no or row.instrument_no, template_no)
+    if any(k in values for k in ("measured_value", "reference_value", "sdr", "judge_mode")):
+        _judge_check(values, row)
+    if row.result == "pass":
+        row.deviation_status = "none"
+    elif row.deviation_status in ("", "none"):
+        row.deviation_status = "open"
+        if row.status == "pending":
+            row.status = "processing"
+    bump(db, row)
+
+
+def close_check_record(
+    db: Session,
+    row: CheckRecord,
+    *,
+    action: str,
+    handler: str,
+    conclusion: str,
+    user: Any,
+) -> CheckRecord:
+    if row.status == "closed":
+        raise BizException(R.ASSET_MAINT_INVALID_STATE, "核查记录已闭环")
+    if row.result != "pass" and not (action or "").strip():
+        raise BizException(R.METROLOGY_CHECK_INVALID, "存在偏差时必须填写处置措施")
+    row.deviation_action = action or row.deviation_action
+    row.deviation_status = "closed"
+    row.handler = handler or row.handler or _operator_name(user)
+    row.conclusion = conclusion or row.conclusion
+    row.close_date = date.today()
+    row.status = "closed"
+    bump(db, row)
+    return row
+
+
+def guard_check_record_delete(db: Session, row: CheckRecord) -> None:
+    if row.deviation_status in ("open", "doing"):
+        raise BizException(R.ASSET_MAINT_INVALID_STATE, "偏差未闭环，不能删除；请先处理并闭环")
+
+
+# ---------------- 标准物质：批次 / 领用 ----------------
+
+
+def _resolve_crm_batch(db: Session, batch_no: str) -> CrmBatch:
+    row = db.scalar(
+        select(CrmBatch).where(CrmBatch.batch_no == (batch_no or "").strip(), CrmBatch.deleted == 0)
+    )
+    if row is None:
+        raise BizException(R.METROLOGY_CRM_INVALID, f"标准物质批次「{batch_no}」不存在")
+    return row
+
+
+def _validate_crm_dates(certified: date | None, expiry: date | None) -> None:
+    if certified and expiry and expiry < certified:
+        raise BizException(R.METROLOGY_CRM_INVALID, "有效期不能早于定值日期")
+
+
+def create_crm_batch(db: Session, data: dict, user: Any) -> CrmBatch:
+    values = _validate(db, CRM_BATCH_FIELDS, data)
+    assert_unique(db, CrmBatch, "batch_no", values["batch_no"], code=R.ASSET_MAINT_DUPLICATE, label="批次号")
+    _validate_crm_dates(values.get("certified_date"), values.get("expiry_date"))
+    stock = float(values.get("stock_qty") or 0)
+    if stock < 0:
+        raise BizException(R.METROLOGY_CRM_INVALID, "库存不能为负数")
+    row = CrmBatch(batch_no=values["batch_no"], status="active", stock_qty=stock)
+    apply_values(row, values, user, is_new=True)
+    if not row.initial_qty:
+        row.initial_qty = stock
+    db.add(row)
+    db.flush()
+    return row
+
+
+def update_crm_batch(db: Session, row: CrmBatch, data: dict, user: Any) -> None:
+    values = _validate(db, CRM_BATCH_FIELDS, data, partial=True)
+    if "batch_no" in values:
+        assert_unique(
+            db,
+            CrmBatch,
+            "batch_no",
+            values["batch_no"],
+            code=R.ASSET_MAINT_DUPLICATE,
+            label="批次号",
+            exclude_id=row.id,
+        )
+    _validate_crm_dates(values.get("certified_date", row.certified_date), values.get("expiry_date", row.expiry_date))
+    apply_values(row, values, user)
+    bump(db, row)
+
+
+def guard_crm_batch_delete(db: Session, row: CrmBatch) -> None:
+    if float(row.stock_qty or 0) > 0:
+        raise BizException(R.METROLOGY_CRM_INVALID, "批次仍有库存，不能删除；请先领用或调整")
+    pending = db.scalar(
+        select(CrmIssue.id).where(
+            CrmIssue.batch_id == row.id,
+            CrmIssue.deleted == 0,
+            CrmIssue.status == "pending",
+        )
+    )
+    if pending:
+        raise BizException(R.METROLOGY_CRM_INVALID, "批次存在待复核领用单，不能删除")
+
+
+def create_crm_issue(db: Session, data: dict, user: Any) -> CrmIssue:
+    values = _validate(db, CRM_ISSUE_FIELDS, data)
+    batch_no = (values.pop("batch_no", "") or "").strip()
+    batch = _resolve_crm_batch(db, batch_no)
+    if batch.status != "active":
+        raise BizException(R.METROLOGY_CRM_INVALID, "批次已过期或停用，不能领用")
+    qty = float(values.get("qty") or 0)
+    if qty <= 0:
+        raise BizException(R.METROLOGY_CRM_INVALID, "领用数量必须大于 0")
+    if qty > float(batch.stock_qty or 0):
+        raise BizException(R.METROLOGY_CRM_INVALID, "领用数量超过库存")
+    issue_no = _doc_no(db, values, "issue_no", "crm_issue", CrmIssue, label="领用单号")
+    row = CrmIssue(
+        issue_no=issue_no,
+        batch_id=batch.id,
+        batch_no=batch.batch_no,
+        material_name=batch.material_name,
+        qty=qty,
+        unit=values.get("unit") or batch.unit,
+        status="pending",
+        issue_date=values.get("issue_date") or date.today(),
+        stock_before=float(batch.stock_qty or 0),
+    )
+    apply_values(row, values, user, is_new=True)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def update_crm_issue(db: Session, row: CrmIssue, data: dict, user: Any) -> None:
+    if row.status != "pending":
+        raise BizException(R.ASSET_MAINT_INVALID_STATE, "已复核的领用单不能修改")
+    values = _validate(db, CRM_ISSUE_FIELDS, data, partial=True)
+    values.pop("issue_no", None)
+    batch_no = (values.pop("batch_no", "") or "").strip()
+    if batch_no:
+        batch = _resolve_crm_batch(db, batch_no)
+        row.batch_id = batch.id
+        row.batch_no = batch.batch_no
+        row.material_name = batch.material_name
+        row.stock_before = float(batch.stock_qty or 0)
+    apply_values(row, values, user)
+    if float(row.qty or 0) <= 0:
+        raise BizException(R.METROLOGY_CRM_INVALID, "领用数量必须大于 0")
+    bump(db, row)
+
+
+def guard_crm_issue_delete(db: Session, row: CrmIssue) -> None:
+    if row.status == "approved":
+        raise BizException(R.ASSET_MAINT_INVALID_STATE, "已通过的领用单不能删除（库存已扣减）")
+
+
+def review_crm_issue(
+    db: Session,
+    row: CrmIssue,
+    *,
+    approve: bool,
+    remark: str,
+    reviewer: str,
+) -> CrmIssue:
+    if row.status != "pending":
+        raise BizException(R.ASSET_MAINT_INVALID_STATE, "领用单已复核")
+    reviewer = (reviewer or "").strip()
+    if not reviewer:
+        raise BizException(R.METROLOGY_CRM_INVALID, "复核人不能为空")
+    if row.used_by and reviewer == row.used_by:
+        raise BizException(R.METROLOGY_CRM_INVALID, "复核人不能与领用人相同（ISO 17025 双人复核）")
+    if not approve and not (remark or "").strip():
+        raise BizException(R.METROLOGY_CRM_INVALID, "驳回必须填写原因")
+    if approve:
+        batch = db.get(CrmBatch, row.batch_id)
+        if batch is None or batch.deleted:
+            raise BizException(R.METROLOGY_CRM_INVALID, "批次不存在")
+        if batch.status != "active":
+            raise BizException(R.METROLOGY_CRM_INVALID, "批次已过期或停用")
+        stock = float(batch.stock_qty or 0)
+        if float(row.qty or 0) > stock:
+            raise BizException(R.METROLOGY_CRM_INVALID, "库存不足，无法通过复核")
+        row.stock_before = stock
+        row.stock_after = stock - float(row.qty or 0)
+        batch.stock_qty = row.stock_after
+        row.status = "approved"
+    else:
+        row.status = "rejected"
+    row.reviewer = reviewer
+    row.review_at = date.today()
+    row.review_remark = remark or ""
+    bump(db, row)
+    return row
+
+
+def crm_summary(db: Session, *, warn_days: int = 90) -> dict:
+    today = date.today()
+    rows = db.scalars(select(CrmBatch).where(CrmBatch.deleted == 0)).all()
+    total = len(rows)
+    expiring = expired = disabled = 0
+    for row in rows:
+        if row.status == "disabled":
+            disabled += 1
+        elif row.expiry_date and row.expiry_date < today:
+            expired += 1
+        elif row.expiry_date and row.expiry_date <= today + timedelta(days=max(1, warn_days)):
+            expiring += 1
+    pending = len(
+        db.scalars(
+            select(CrmIssue.id).where(CrmIssue.deleted == 0, CrmIssue.status == "pending")
+        ).all()
+    )
+    return {
+        "totalBatches": total,
+        "expiring90": expiring,
+        "expired": expired,
+        "disabled": disabled,
+        "pendingReview": pending,
+    }
+
+
+# ---------------- 强检类别标准 ----------------
+
+
+def create_strong_standard(db: Session, data: dict, user: Any) -> StrongInspectStandard:
+    values = _validate(db, STRONG_STANDARD_FIELDS, data)
+    assert_unique(
+        db,
+        StrongInspectStandard,
+        "category_code",
+        values["category_code"],
+        code=R.ASSET_MAINT_DUPLICATE,
+        label="强检类别码",
+    )
+    row = StrongInspectStandard(category_code=values["category_code"], status="enabled")
+    apply_values(row, values, user, is_new=True)
+    if not row.cycle_months:
+        row.cycle_months = 12
+    db.add(row)
+    db.flush()
+    return row
+
+
+def update_strong_standard(db: Session, row: StrongInspectStandard, data: dict, user: Any) -> None:
+    values = _validate(db, STRONG_STANDARD_FIELDS, data, partial=True)
+    values.pop("category_code", None)
+    apply_values(row, values, user)
+    bump(db, row)
+
+
+def guard_strong_standard_delete(db: Session, row: StrongInspectStandard) -> None:
+    used = db.scalar(
+        select(MetrologyInstrument.id).where(
+            MetrologyInstrument.strong_category == row.category_code,
+            MetrologyInstrument.deleted == 0,
+            MetrologyInstrument.mandatory.is_(True),
+        )
+    )
+    if used:
+        raise BizException(R.ASSET_MAINT_INVALID_STATE, "该强检类别已被器具引用，不能删除；请改为停用")
+
+
+# ---------------- 测量不确定度 ----------------
+
+
+UNCERTAINTY_FIELDS = (
+    Field("record_no", "评定单号", max_len=32),
+    Field("instrument_no", "器具", kind="ref_select", ref="metrology_instrument", required=True, max_len=32),
+    Field("parameter", "被测量/参数", required=True, max_len=128),
+    Field("method", "评定方法", max_len=200),
+    Field("measure_range", "测量范围", max_len=128),
+    Field("measured_value", "测量结果", max_len=128),
+    Field("unit", "单位", max_len=20),
+    Field("template_name", "模板名", max_len=128),
+    Field("coverage_factor", "包含因子 k", kind="number"),
+    Field("confidence", "置信概率", max_len=20),
+    Field("eval_date", "评定日期", kind="date"),
+    Field("evaluator", "评定人", max_len=64),
+    Field("reviewer", "审核人", max_len=64),
+    Field("remark", "备注", kind="textarea"),
+)
+
+
+def _components_of(db: Session, record_id: int) -> list[UncertaintyComponent]:
+    return list(
+        db.scalars(
+            select(UncertaintyComponent)
+            .where(UncertaintyComponent.record_id == record_id, UncertaintyComponent.deleted == 0)
+            .order_by(UncertaintyComponent.sort_no.asc(), UncertaintyComponent.id.asc())
+        ).all()
+    )
+
+
+def _calc_uncertainty(
+    components: list[dict], *, coverage_factor: float, measured_value: str
+) -> tuple[list[dict], float, float, float | None]:
+    """计算 u_c / U / 相对不确定度，并回填每个分量的 u_i 与贡献占比。"""
+    prepared: list[dict] = []
+    values: list[float] = []
+    for item in components:
+        value = float(_pick(item, "comp_value", 0) or 0)
+        divisor = float(_pick(item, "divisor", 1) or 1)
+        sensitivity = float(_pick(item, "sensitivity", 1) or 1)
+        if divisor <= 0:
+            divisor = 1
+        std_u = abs(value / divisor) * abs(sensitivity)
+        values.append(std_u)
+        prepared.append(
+            {
+                "name": (_pick(item, "name", "") or "").strip(),
+                "source": _pick(item, "source", "") or "",
+                "type": (_pick(item, "type", "B") or "B").upper(),
+                "distribution": _pick(item, "distribution", "rect") or "rect",
+                "comp_value": value,
+                "divisor": divisor,
+                "sensitivity": sensitivity,
+                "std_u": std_u,
+                "freedom": _pick(item, "freedom"),
+                "remark": _pick(item, "remark", "") or "",
+            }
+        )
+    total_sq = sum(v * v for v in values)
+    uc = math.sqrt(total_sq)
+    k = float(coverage_factor or 2)
+    expanded = uc * k
+    relative: float | None = None
+    try:
+        measured = float(str(measured_value or "").strip())
+        if measured:
+            relative = abs(expanded / measured) * 100
+    except (TypeError, ValueError):
+        relative = None
+    for idx, item in enumerate(prepared):
+        item["contribution"] = round(values[idx] * values[idx] / total_sq * 100, 4) if total_sq else 0
+        item["sort_no"] = idx
+    return prepared, uc, expanded, relative
+
+
+def _replace_components(db: Session, record_id: int, components: list[dict], user: Any) -> None:
+    db.execute(
+        delete(UncertaintyComponent).where(
+            UncertaintyComponent.record_id == record_id, UncertaintyComponent.deleted == 0
+        )
+    )
+    for item in components:
+        db.add(
+            UncertaintyComponent(
+                record_id=record_id,
+                sort_no=int(item.get("sort_no") or 0),
+                name=item.get("name") or "分量",
+                source=item.get("source") or "",
+                type=item.get("type") or "B",
+                distribution=item.get("distribution") or "rect",
+                comp_value=item.get("comp_value") or 0,
+                divisor=item.get("divisor") or 1,
+                sensitivity=item.get("sensitivity") or 1,
+                std_u=item.get("std_u") or 0,
+                freedom=item.get("freedom"),
+                contribution=item.get("contribution") or 0,
+                remark=item.get("remark") or "",
+                create_by=getattr(user, "id", None),
+            )
+        )
+    db.flush()
+
+
+def create_uncertainty(db: Session, data: dict, components: list[dict], user: Any) -> UncertaintyRecord:
+    values = _validate(db, UNCERTAINTY_FIELDS, data)
+    instrument_no = (values.pop("instrument_no", "") or "").strip()
+    inst = _resolve_instrument(db, instrument_no)
+    if not components:
+        raise BizException(R.METROLOGY_UNCERTAINTY_INVALID, "至少需要一个不确定度分量")
+    record_no = _doc_no(db, values, "record_no", "uncertainty", UncertaintyRecord, label="评定单号")
+    k = float(values.get("coverage_factor") or 2)
+    prepared, uc, expanded, relative = _calc_uncertainty(
+        components, coverage_factor=k, measured_value=values.get("measured_value") or ""
+    )
+    row = UncertaintyRecord(
+        record_no=record_no,
+        instrument_id=inst.id,
+        instrument_no=inst.instrument_no,
+        resource_id=inst.resource_id,
+        instrument_name=inst.instrument_name,
+        parameter=values.get("parameter") or "",
+        unit=values.get("unit") or "",
+        coverage_factor=k,
+        confidence=values.get("confidence") or "95%",
+        uc=uc,
+        expanded_u=expanded,
+        relative_u=relative,
+        status="draft",
+    )
+    apply_values(row, values, user, is_new=True)
+    if not row.eval_date:
+        row.eval_date = date.today()
+    db.add(row)
+    db.flush()
+    _replace_components(db, row.id, prepared, user)
+    return row
+
+
+def update_uncertainty(
+    db: Session,
+    row: UncertaintyRecord,
+    data: dict,
+    components: list[dict] | None,
+    user: Any,
+) -> None:
+    values = _validate(db, UNCERTAINTY_FIELDS, data, partial=True)
+    values.pop("record_no", None)
+    instrument_no = (values.pop("instrument_no", "") or "").strip()
+    if instrument_no:
+        inst = _resolve_instrument(db, instrument_no)
+        row.instrument_id = inst.id
+        row.instrument_no = inst.instrument_no
+        row.resource_id = inst.resource_id
+        row.instrument_name = inst.instrument_name
+    apply_values(row, values, user)
+    prepared = None
+    if components is not None:
+        if not components:
+            raise BizException(R.METROLOGY_UNCERTAINTY_INVALID, "至少需要一个不确定度分量")
+        prepared, uc, expanded, relative = _calc_uncertainty(
+            components,
+            coverage_factor=float(row.coverage_factor or 2),
+            measured_value=row.measured_value or "",
+        )
+        row.uc = uc
+        row.expanded_u = expanded
+        row.relative_u = relative
+    bump(db, row)
+    if prepared is not None:
+        _replace_components(db, row.id, prepared, user)
+
+
+def delete_uncertainty(db: Session, row: UncertaintyRecord, user: Any) -> None:
+    for comp in _components_of(db, row.id):
+        recycle.soft_delete(db, UncertaintyComponent, comp, user=user, module="asset", resource="Uncertainty")
+    recycle.soft_delete(
+        db,
+        UncertaintyRecord,
+        row,
+        user=user,
+        module="asset",
+        resource="Uncertainty",
+        restore_fields={"record_no": row.record_no},
+    )
+
+
+def uncertainty_summary(db: Session) -> dict:
+    rows = db.scalars(select(UncertaintyRecord).where(UncertaintyRecord.deleted == 0)).all()
+    return {
+        "total": len(rows),
+        "effective": sum(1 for r in rows if r.status == "effective"),
+        "draft": sum(1 for r in rows if r.status == "draft"),
+        "reviewing": sum(1 for r in rows if r.status == "reviewing"),
+        "void": sum(1 for r in rows if r.status == "void"),
+    }
+
+
+# ---------------- 量值溯源链 ----------------
+
+
+TRACE_NODE_FIELDS = (
+    Field("node_type", "节点类型", kind="select", options=TRACE_TYPE_CN, required=True),
+    Field("instrument_no", "器具（器具节点必填）", kind="ref_select", ref="metrology_instrument", max_len=32),
+    Field("code", "节点编码", max_len=80),
+    Field("name", "节点名称", required=True, max_len=200),
+    Field("org_type", "机构类型", max_len=40),
+    Field("cnas_no", "CNAS/CMA 编号", max_len=60),
+    Field("scope", "认可/授权范围", kind="textarea"),
+    Field("address", "地址", max_len=200),
+    Field("contact", "联系方式", max_len=60),
+    Field("cert_no", "证书号", max_len=100),
+    Field("valid_from", "有效期起", kind="date"),
+    Field("valid_to", "有效期止", kind="date"),
+    Field("remark", "备注", max_len=300),
+)
+
+TRACE_EDGE_FIELDS = (
+    Field("from_node_id", "下级节点", kind="int", required=True),
+    Field("to_node_id", "上级节点", kind="int", required=True),
+    Field("cert_no", "校准证书号", max_len=100),
+    Field("cal_date", "校准日期", kind="date"),
+    Field("valid_to", "有效期至", kind="date"),
+    Field("measure_range", "测量范围", max_len=120),
+    Field("uncertainty", "不确定度", max_len=120),
+    Field("remark", "备注", max_len=300),
+)
+
+
+def strong_standard_ledger_out(row: StrongInspectStandard) -> dict:
+    return out_base(
+        row,
+        STRONG_STANDARD_FLOW,
+        {
+            "categoryCode": row.category_code,
+            "categoryName": row.category_name,
+            "examples": row.examples or "",
+            "cycleMonths": int(row.cycle_months or 12),
+            "legalOrg": row.legal_org or "",
+            "legalOrgCode": row.legal_org_code or "",
+            "basis": row.basis or "",
+            "remark": row.remark or "",
+        },
+    )
+
+
+def create_trace_node(db: Session, data: dict, user: Any) -> TraceNode:
+    values = _validate(db, TRACE_NODE_FIELDS, data)
+    node_type = (values.pop("node_type", "") or "").strip()
+    if node_type not in TRACE_LEVEL:
+        raise BizException(R.METROLOGY_TRACE_INVALID, "节点类型只能是 instrument/org/std/national")
+    instrument_no = (values.pop("instrument_no", "") or "").strip()
+    row = TraceNode(node_type=node_type, enabled=True)
+    if node_type == "instrument":
+        if not instrument_no:
+            raise BizException(R.METROLOGY_TRACE_INVALID, "器具节点必须选择器具")
+        inst = _resolve_instrument(db, instrument_no)
+        row.resource_id = inst.resource_id
+        row.code = inst.instrument_no
+        row.name = values.get("name") or inst.instrument_name
+    apply_values(row, values, user, is_new=True)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def update_trace_node(db: Session, row: TraceNode, data: dict, user: Any) -> None:
+    values = _validate(db, TRACE_NODE_FIELDS, data, partial=True)
+    values.pop("node_type", None)
+    values.pop("instrument_no", None)
+    apply_values(row, values, user)
+    bump(db, row)
+
+
+def delete_trace_node(db: Session, row: TraceNode) -> None:
+    used = db.scalar(
+        select(TraceEdge.id).where(
+            TraceEdge.deleted == 0,
+            or_(TraceEdge.from_node_id == row.id, TraceEdge.to_node_id == row.id),
+        )
+    )
+    if used:
+        raise BizException(R.METROLOGY_TRACE_INVALID, "节点被溯源边引用，不能删除")
+    recycle.soft_delete(db, TraceNode, row, module="asset", resource="TraceNode")
+
+
+def create_trace_edge(db: Session, data: dict, user: Any) -> TraceEdge:
+    values = _validate(db, TRACE_EDGE_FIELDS, data)
+    from_id = int(values["from_node_id"])
+    to_id = int(values["to_node_id"])
+    if from_id == to_id:
+        raise BizException(R.METROLOGY_TRACE_INVALID, "不能自己指向自己")
+    lower = db.get(TraceNode, from_id)
+    upper = db.get(TraceNode, to_id)
+    if lower is None or lower.deleted or upper is None or upper.deleted:
+        raise BizException(R.METROLOGY_TRACE_INVALID, "节点不存在")
+    if TRACE_LEVEL.get(upper.node_type, 0) != TRACE_LEVEL.get(lower.node_type, 0) + 1:
+        raise BizException(R.METROLOGY_TRACE_INVALID, "溯源边只能连相邻层级（器具→机构→标准→国家基准）")
+    # 同一 from 只保留一条主链边
+    for other in db.scalars(
+        select(TraceEdge).where(TraceEdge.from_node_id == from_id, TraceEdge.deleted == 0)
+    ).all():
+        other.primary_edge = False
+    row = TraceEdge(from_node_id=from_id, to_node_id=to_id, primary_edge=True)
+    apply_values(row, values, user, is_new=True)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def delete_trace_edge(db: Session, row: TraceEdge) -> None:
+    recycle.soft_delete(db, TraceEdge, row, module="asset", resource="TraceEdge")
+
+
+def trace_chain(db: Session, node_id: int) -> dict:
+    start = db.get(TraceNode, node_id)
+    if start is None or start.deleted:
+        raise BizException(R.METROLOGY_TRACE_INVALID, "节点不存在")
+    steps: list[dict] = []
+    current = start
+    seen: set[int] = set()
+    for _ in range(12):
+        if current.id in seen:
+            break
+        seen.add(current.id)
+        edge = db.scalar(
+            select(TraceEdge)
+            .where(TraceEdge.from_node_id == current.id, TraceEdge.deleted == 0)
+            .order_by(TraceEdge.primary_edge.desc(), TraceEdge.id.desc())
+        )
+        steps.append({**trace_node_out(current), "upEdge": trace_edge_out(edge) if edge else None})
+        if edge is None:
+            break
+        nxt = db.get(TraceNode, edge.to_node_id)
+        if nxt is None or nxt.deleted:
+            break
+        current = nxt
+    missing = [
+        TRACE_TYPE_CN[t]
+        for t in ("instrument", "org", "std", "national")
+        if TRACE_LEVEL[t] > TRACE_LEVEL.get(current.node_type, 0)
+    ]
+    return {
+        "root": trace_node_out(current),
+        "steps": steps,
+        "missing": missing,
+        "complete": not missing,
+        "integrity": _integrity_of(db, start),
+    }
+
+
+def _integrity_of(db: Session, node: TraceNode) -> dict:
+    gaps: list[str] = []
+    warnings: list[str] = []
+    current = node
+    seen: set[int] = set()
+    for _ in range(12):
+        if current.id in seen:
+            gaps.append("溯源链存在环")
+            break
+        seen.add(current.id)
+        level = TRACE_LEVEL.get(current.node_type, 0)
+        if level < 4:
+            edge = db.scalar(
+                select(TraceEdge)
+                .where(TraceEdge.from_node_id == current.id, TraceEdge.deleted == 0)
+                .order_by(TraceEdge.primary_edge.desc(), TraceEdge.id.desc())
+            )
+            if edge is None:
+                gaps.append(f"缺少第 {level + 1} 级节点")
+                break
+            if edge.valid_to and edge.valid_to < date.today():
+                warnings.append(f"溯源边证书已过期（至 {edge.valid_to}）")
+            if not edge.cert_no:
+                warnings.append("溯源边缺少证书号")
+            current = db.get(TraceNode, edge.to_node_id) or current
+            if current.id == edge.from_node_id:
+                break
+        else:
+            break
+    if node.node_type == "org" and not node.cnas_no:
+        warnings.append("机构节点缺少 CNAS/CMA 编号")
+    if node.valid_to and node.valid_to < date.today():
+        warnings.append(f"节点资质已过期（至 {node.valid_to}）")
+    return {"gaps": gaps, "warnings": warnings, "complete": not gaps, "ok": not gaps and not warnings}
+
+
+def trace_integrity(db: Session) -> dict:
+    nodes = db.scalars(
+        select(TraceNode).where(TraceNode.deleted == 0, TraceNode.node_type == "instrument")
+    ).all()
+    rows = []
+    for node in nodes:
+        info = _integrity_of(db, node)
+        rows.append({"node": trace_node_out(node), **info})
+    return {
+        "total": len(rows),
+        "complete": sum(1 for r in rows if r["complete"]),
+        "incomplete": sum(1 for r in rows if not r["complete"]),
+        "risky": sum(1 for r in rows if r["warnings"]),
+        "rows": rows,
+    }
+
+
+def trace_graph(db: Session, root_id: int | None = None) -> dict:
+    nodes = db.scalars(select(TraceNode).where(TraceNode.deleted == 0)).all()
+    edges = db.scalars(select(TraceEdge).where(TraceEdge.deleted == 0)).all()
+    node_map = {n.id: trace_node_out(n) for n in nodes}
+    links = [trace_edge_out(e) for e in edges]
+    if root_id:
+        keep = {root_id}
+        current = root_id
+        for _ in range(12):
+            edge = next((e for e in edges if e.from_node_id == current and e.primary_edge), None)
+            if edge is None:
+                break
+            keep.add(edge.to_node_id)
+            current = edge.to_node_id
+        downstream = {root_id}
+        changed = True
+        while changed:
+            changed = False
+            for e in edges:
+                if e.from_node_id in downstream and e.to_node_id not in downstream:
+                    downstream.add(e.to_node_id)
+                if e.to_node_id in downstream and e.from_node_id not in downstream:
+                    downstream.add(e.from_node_id)
+                    changed = True
+        keep |= downstream
+        nodes = [n for n in nodes if n.id in keep]
+        edges = [e for e in edges if e.from_node_id in keep and e.to_node_id in keep]
+        node_map = {n.id: trace_node_out(n) for n in nodes}
+        links = [trace_edge_out(e) for e in edges]
+    return {"nodes": list(node_map.values()), "links": links}
+
+
+def import_trace_from_certificates(db: Session, user: Any) -> dict:
+    certs = db.scalars(
+        select(CalibrationCert).where(
+            CalibrationCert.deleted == 0,
+            CalibrationCert.is_latest.is_(True),
+            CalibrationCert.agency_name != "",
+        )
+    ).all()
+    new_nodes = new_edges = skipped = 0
+    for cert in certs:
+        inst = db.get(MetrologyInstrument, cert.instrument_id)
+        if inst is None or inst.deleted:
+            skipped += 1
+            continue
+        org = db.scalar(
+            select(TraceNode).where(
+                TraceNode.deleted == 0,
+                TraceNode.node_type == "org",
+                TraceNode.name == cert.agency_name,
+            )
+        )
+        if org is None:
+            org = TraceNode(
+                node_type="org",
+                name=cert.agency_name,
+                code="",
+                enabled=True,
+                create_by=getattr(user, "id", None),
+            )
+            db.add(org)
+            db.flush()
+            new_nodes += 1
+        lower = db.scalar(
+            select(TraceNode).where(
+                TraceNode.deleted == 0,
+                TraceNode.node_type == "instrument",
+                TraceNode.resource_id == inst.resource_id,
+            )
+        )
+        if lower is None:
+            lower = TraceNode(
+                node_type="instrument",
+                resource_id=inst.resource_id,
+                code=inst.instrument_no,
+                name=inst.instrument_name,
+                enabled=True,
+                create_by=getattr(user, "id", None),
+            )
+            db.add(lower)
+            db.flush()
+            new_nodes += 1
+        exists = db.scalar(
+            select(TraceEdge.id).where(
+                TraceEdge.deleted == 0,
+                TraceEdge.from_node_id == lower.id,
+                TraceEdge.to_node_id == org.id,
+                TraceEdge.cert_no == cert.cert_no,
+            )
+        )
+        if exists:
+            skipped += 1
+            continue
+        for other in db.scalars(
+            select(TraceEdge).where(TraceEdge.from_node_id == lower.id, TraceEdge.deleted == 0)
+        ).all():
+            other.primary_edge = False
+        db.add(
+            TraceEdge(
+                from_node_id=lower.id,
+                to_node_id=org.id,
+                cert_no=cert.cert_no,
+                cal_date=cert.issue_date,
+                valid_to=cert.valid_to,
+                primary_edge=True,
+                create_by=getattr(user, "id", None),
+            )
+        )
+        new_edges += 1
+    db.flush()
+    return {"newNodes": new_nodes, "newEdges": new_edges, "skipped": skipped}
+
+
+def strong_ledger(db: Session, query_params: Any, page: PageParams) -> dict:
+    """强检器具台账（`mandatory=true`），挂在 `asset:metrologyStrong:list` 上，不要求仪器权限。"""
+    stmt, total = apply_list_filters(
+        select(MetrologyInstrument),
+        MetrologyInstrument,
+        query_params,
+        db,
+        page,
+        search_cols=["instrument_no", "instrument_name", "strong_category", "legal_org"],
+        filter_cols={"status", "category"},
+        range_cols={"next_date", "last_date"},
+        sort_cols={"instrument_no", "next_date", "status", "update_time", "id"},
+        extra_where=(MetrologyInstrument.mandatory.is_(True),),
+    )
+    rows = db.scalars(stmt).all()
+    return page_result([instrument_out(r) for r in rows], total, page.page, page.size)
+
+
+def strong_counts(db: Session) -> dict:
+    rows = db.execute(
+        select(MetrologyInstrument.status, func.count())
+        .where(MetrologyInstrument.deleted == 0, MetrologyInstrument.mandatory.is_(True))
+        .group_by(MetrologyInstrument.status)
+    ).all()
+    out = {"all": 0, "pending": 0, "qualified": 0, "limited": 0, "stopped": 0}
+    for status, count in rows:
+        out[status or ""] = int(count or 0)
+        out["all"] += int(count or 0)
+    return out

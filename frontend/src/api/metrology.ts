@@ -1,6 +1,11 @@
 import { download, request, toQuery } from './http'
 import { createLedgerApi } from './ledger'
 import type {
+  CheckRecordRow,
+  CheckTemplateRow,
+  CrmBatchRow,
+  CrmIssueRow,
+  LedgerRow,
   MetrologyActionResult,
   MetrologyAgencyOption,
   MetrologyAgencyRow,
@@ -14,6 +19,9 @@ import type {
   MetrologyResourceOption,
   MetrologySummary,
   PageResult,
+  TraceEdgeRow,
+  TraceNodeRow,
+  UncertaintyRow,
 } from './types'
 
 /** 器具 / 计划 / 机构走通用九件套（`modelcenter/ledger.py`） */
@@ -190,4 +198,154 @@ export function ocrCertFile(file: File): Promise<CertOcrDraft> {
   const form = new FormData()
   form.append('file', file)
   return request({ url: '/asset/metrology/certificates/ocr', method: 'post', data: form })
+}
+
+/* ---------------- B1b：期间核查 / 不确定度 / 标准物质 / 溯源链 ---------------- */
+
+export const checkTemplateApi = createLedgerApi<CheckTemplateRow>(
+  '/asset/metrology/check-templates',
+  'metrology-check-templates',
+)
+export const checkRecordApi = createLedgerApi<CheckRecordRow>('/asset/metrology/check-records', 'metrology-check-records')
+export const crmBatchApi = createLedgerApi<CrmBatchRow>('/asset/metrology/crm-batches', 'metrology-crm-batches')
+export const crmIssueApi = createLedgerApi<CrmIssueRow>('/asset/metrology/crm-issues', 'metrology-crm-issues')
+export const strongStandardApi = createLedgerApi<LedgerRow>('/asset/metrology/strong-standards', 'metrology-strong-standards')
+
+export function getCheckTemplateOptions(q: string): Promise<{ items: Array<Record<string, unknown>> }> {
+  return request({ url: '/asset/metrology/check-templates/options', method: 'get', params: { q } })
+}
+
+export function getCrmBatchOptions(q: string): Promise<{ items: Array<Record<string, unknown>> }> {
+  return request({ url: '/asset/metrology/crm-batches/options', method: 'get', params: { q } })
+}
+
+export function getTraceNodeOptions(q: string): Promise<{ items: Array<Record<string, unknown>> }> {
+  return request({ url: '/asset/metrology/trace-nodes/options', method: 'get', params: { q } })
+}
+
+export function closeCheckRecord(
+  id: number,
+  payload: { action?: string; handler?: string; conclusion?: string },
+): Promise<CheckRecordRow> {
+  return request({ url: `/asset/metrology/check-records/${id}/close`, method: 'put', data: payload })
+}
+
+export function reviewCrmIssue(id: number, payload: { approve: boolean; remark?: string }): Promise<CrmIssueRow> {
+  return request({ url: `/asset/metrology/crm-issues/${id}/review`, method: 'post', data: payload })
+}
+
+export function getCrmSummary(): Promise<Record<string, number>> {
+  return request({ url: '/asset/metrology/crm/summary', method: 'get' })
+}
+
+/* ---------------- 不确定度 ---------------- */
+
+export function listUncertainties(params: Record<string, unknown> = {}): Promise<PageResult<UncertaintyRow>> {
+  return request({ url: '/asset/metrology/uncertainties', method: 'get', params: toQuery(params) })
+}
+
+export function getUncertainty(id: number): Promise<UncertaintyRow> {
+  return request({ url: `/asset/metrology/uncertainties/${id}`, method: 'get' })
+}
+
+export function createUncertainty(payload: Record<string, unknown>): Promise<UncertaintyRow> {
+  return request({ url: '/asset/metrology/uncertainties', method: 'post', data: payload })
+}
+
+export function updateUncertainty(id: number, payload: Record<string, unknown>): Promise<UncertaintyRow> {
+  return request({ url: `/asset/metrology/uncertainties/${id}`, method: 'put', data: payload })
+}
+
+export function deleteUncertainty(id: number): Promise<{ id: number; deleted: boolean }> {
+  return request({ url: `/asset/metrology/uncertainties/${id}`, method: 'delete' })
+}
+
+export function getUncertaintySummary(): Promise<Record<string, number>> {
+  return request({ url: '/asset/metrology/uncertainties/summary', method: 'get' })
+}
+
+export function uncertaintyTransitions(id: number): Promise<{
+  id: number
+  status: string
+  statusText: string
+  items: Array<{ action: string; label: string; labelKey: string; allowed: boolean; reason: string }>
+}> {
+  return request({ url: `/asset/metrology/uncertainties/${id}/transitions`, method: 'get' })
+}
+
+export function uncertaintyTransition(
+  id: number,
+  action: string,
+  values: Record<string, unknown> = {},
+): Promise<UncertaintyRow> {
+  return request({ url: `/asset/metrology/uncertainties/${id}/transition`, method: 'post', data: { action, values } })
+}
+
+/* ---------------- 溯源链 ---------------- */
+
+export function listTraceNodes(params: Record<string, unknown> = {}): Promise<{ items: TraceNodeRow[] }> {
+  return request({ url: '/asset/metrology/trace/nodes', method: 'get', params })
+}
+
+export function createTraceNode(payload: Record<string, unknown>): Promise<TraceNodeRow> {
+  return request({ url: '/asset/metrology/trace/nodes', method: 'post', data: payload })
+}
+
+export function updateTraceNode(id: number, payload: Record<string, unknown>): Promise<TraceNodeRow> {
+  return request({ url: `/asset/metrology/trace/nodes/${id}`, method: 'put', data: payload })
+}
+
+export function deleteTraceNode(id: number): Promise<{ id: number; deleted: boolean }> {
+  return request({ url: `/asset/metrology/trace/nodes/${id}`, method: 'delete' })
+}
+
+export function listTraceEdges(): Promise<{ items: TraceEdgeRow[] }> {
+  return request({ url: '/asset/metrology/trace/edges', method: 'get' })
+}
+
+export function createTraceEdge(payload: Record<string, unknown>): Promise<TraceEdgeRow> {
+  return request({ url: '/asset/metrology/trace/edges', method: 'post', data: payload })
+}
+
+export function deleteTraceEdge(id: number): Promise<{ id: number; deleted: boolean }> {
+  return request({ url: `/asset/metrology/trace/edges/${id}`, method: 'delete' })
+}
+
+export function getTraceChain(nodeId: number): Promise<{
+  root: TraceNodeRow
+  steps: Array<TraceNodeRow & { upEdge: TraceEdgeRow | null }>
+  missing: string[]
+  complete: boolean
+  integrity: { gaps: string[]; warnings: string[]; complete: boolean; ok: boolean }
+}> {
+  return request({ url: `/asset/metrology/trace/chain/${nodeId}`, method: 'get' })
+}
+
+export function getTraceGraph(rootId?: number): Promise<{
+  nodes: TraceNodeRow[]
+  links: TraceEdgeRow[]
+}> {
+  return request({ url: '/asset/metrology/trace/graph', method: 'get', params: rootId ? { rootId } : {} })
+}
+
+export function getTraceIntegrity(): Promise<{
+  total: number
+  complete: number
+  incomplete: number
+  risky: number
+  rows: Array<TraceNodeRow & { gaps: string[]; warnings: string[]; complete: boolean; ok: boolean }>
+}> {
+  return request({ url: '/asset/metrology/trace/integrity', method: 'get' })
+}
+
+export function importTraceFromCerts(): Promise<{ newNodes: number; newEdges: number; skipped: number }> {
+  return request({ url: '/asset/metrology/trace/import-certs', method: 'post' })
+}
+
+export function getStrongLedger(params: Record<string, unknown> = {}): Promise<PageResult<MetrologyInstrumentRow>> {
+  return request({ url: '/asset/metrology/strong/ledger', method: 'get', params: toQuery(params) })
+}
+
+export function getStrongCounts(): Promise<Record<string, number>> {
+  return request({ url: '/asset/metrology/strong/ledger/counts', method: 'get' })
 }

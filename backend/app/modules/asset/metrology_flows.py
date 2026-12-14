@@ -233,3 +233,127 @@ def register_metrology_flows() -> None:
         CALIBRATION_PLAN_FLOW,
         METROLOGY_AGENCY_FLOW,
     )
+    register_metrology_b1b_flows()
+
+
+# ==================== B1b：核查 / 不确定度 / 标准物质 / 强检标准 ====================
+
+CHECK_EDIT = "asset:metrologyCheck:edit"
+CHECK_CLOSE = "asset:metrologyCheck:close"
+UNC_EDIT = "asset:metrologyUncertainty:edit"
+CRM_EDIT = "asset:metrologyCrm:edit"
+STRONG_EDIT = "asset:metrologyStrong:edit"
+
+CHECK_TEMPLATE_FLOW = Flow(
+    code="ast_check_template",
+    model="CheckTemplate",
+    label="期间核查模板",
+    doc_no_field="template_no",
+    states=("enabled", "disabled"),
+    edges=(
+        Edge(src="enabled", dst="disabled", action="disable", label="停用",
+             label_key="asset.metrologyCheck.action.disableTemplate", perm=CHECK_EDIT),
+        Edge(src="disabled", dst="enabled", action="enable", label="启用",
+             label_key="asset.metrologyCheck.action.enableTemplate", perm=CHECK_EDIT),
+    ),
+)
+
+CHECK_RECORD_FLOW = Flow(
+    code="ast_check_record",
+    model="CheckRecord",
+    label="期间核查记录",
+    doc_no_field="check_no",
+    states=("pending", "processing", "closed"),
+    edges=(
+        Edge(src="pending", dst="processing", action="handle", label="开始处理",
+             label_key="asset.metrologyCheck.action.handle", perm=CHECK_EDIT),
+        # 关闭会写 deviation_status / close_date，由 `PUT /check-records/{id}/close` 驱动
+        Edge(src="pending", dst="closed", action="close", label="闭环",
+             label_key="asset.metrologyCheck.action.close", perm=CHECK_CLOSE, engine_bound=True),
+        Edge(src="processing", dst="closed", action="close", label="闭环",
+             label_key="asset.metrologyCheck.action.close", perm=CHECK_CLOSE, engine_bound=True),
+        Edge(src="closed", dst="processing", action="reopen", label="重新处理",
+             label_key="asset.metrologyCheck.action.reopen", perm=CHECK_EDIT),
+    ),
+)
+
+UNCERTAINTY_FLOW = Flow(
+    code="ast_uncertainty_record",
+    model="UncertaintyRecord",
+    label="测量不确定度",
+    doc_no_field="record_no",
+    states=("draft", "reviewing", "effective", "void"),
+    edges=(
+        Edge(src="draft", dst="reviewing", action="submit", label="提交审核",
+             label_key="asset.metrologyUncertainty.action.submit", perm=UNC_EDIT),
+        Edge(src="reviewing", dst="draft", action="withdraw", label="退回草稿",
+             label_key="asset.metrologyUncertainty.action.withdraw", perm=UNC_EDIT),
+        Edge(src="reviewing", dst="effective", action="approve", label="批准生效",
+             label_key="asset.metrologyUncertainty.action.approve", perm=UNC_EDIT),
+        Edge(src="draft", dst="void", action="void", label="作废",
+             label_key="asset.metrologyUncertainty.action.void", perm=UNC_EDIT),
+        Edge(src="reviewing", dst="void", action="void", label="作废",
+             label_key="asset.metrologyUncertainty.action.void", perm=UNC_EDIT),
+        Edge(src="void", dst="draft", action="restore", label="恢复草稿",
+             label_key="asset.metrologyUncertainty.action.restore", perm=UNC_EDIT),
+    ),
+)
+
+CRM_BATCH_FLOW = Flow(
+    code="ast_crm_batch",
+    model="CrmBatch",
+    label="标准物质批次",
+    doc_no_field="batch_no",
+    states=("active", "expired", "disabled"),
+    edges=(
+        Edge(src="active", dst="expired", action="expire", label="标记过期",
+             label_key="asset.metrologyCrm.action.expire", perm=CRM_EDIT),
+        Edge(src="active", dst="disabled", action="disable", label="停用",
+             label_key="asset.metrologyCrm.action.disable", perm=CRM_EDIT),
+        Edge(src="expired", dst="disabled", action="disable", label="停用",
+             label_key="asset.metrologyCrm.action.disable", perm=CRM_EDIT),
+        Edge(src="disabled", dst="active", action="enable", label="启用",
+             label_key="asset.metrologyCrm.action.enable", perm=CRM_EDIT),
+    ),
+)
+
+CRM_ISSUE_FLOW = Flow(
+    code="ast_crm_issue",
+    model="CrmIssue",
+    label="标准物质领用",
+    doc_no_field="issue_no",
+    states=("pending", "approved", "rejected"),
+    edges=(
+        # 复核会扣库存且要求复核人 ≠ 领用人，由 `POST /crm-issues/{id}/review` 驱动
+        Edge(src="pending", dst="approved", action="approve", label="复核通过",
+             label_key="asset.metrologyCrm.action.approve", perm=CRM_EDIT, engine_bound=True),
+        Edge(src="pending", dst="rejected", action="reject", label="驳回",
+             label_key="asset.metrologyCrm.action.reject", perm=CRM_EDIT, engine_bound=True),
+    ),
+)
+
+STRONG_STANDARD_FLOW = Flow(
+    code="ast_strong_inspect_standard",
+    model="StrongInspectStandard",
+    label="强检类别标准",
+    doc_no_field="category_code",
+    states=("enabled", "disabled"),
+    edges=(
+        Edge(src="enabled", dst="disabled", action="disable", label="停用",
+             label_key="asset.metrologyStrong.action.disable", perm=STRONG_EDIT),
+        Edge(src="disabled", dst="enabled", action="enable", label="启用",
+             label_key="asset.metrologyStrong.action.enable", perm=STRONG_EDIT),
+    ),
+)
+
+
+def register_metrology_b1b_flows() -> None:
+    """注册 B1b 状态机（幂等）。由 `register_metrology_flows()` 调用。"""
+    register_flows(
+        CHECK_TEMPLATE_FLOW,
+        CHECK_RECORD_FLOW,
+        UNCERTAINTY_FLOW,
+        CRM_BATCH_FLOW,
+        CRM_ISSUE_FLOW,
+        STRONG_STANDARD_FLOW,
+    )

@@ -17,6 +17,11 @@
     "MetrologyPlans": "检定,校准,计划",
     "Calibrations": "证书,校准,检定",
     "MetrologyAlerts": "预警,到期,临期",
-    "MetrologyAgencies": "机构,校准机构,资质"
+    "MetrologyAgencies": "机构,校准机构,资质",
+    "MetrologyStrong": "强检,强检器具,强制检定",
+    "MetrologyChecks": "期间核查,核查",
+    "MetrologyUncertainty": "不确定度,测量不确定度",
+    "MetrologyCrm": "标准物质,CRM,标物",
+    "MetrologyTrace": "溯源,溯源链,量值溯源"
   }
 }

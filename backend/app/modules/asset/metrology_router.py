@@ -17,11 +17,14 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.common import attachments as att
 from app.common.audit import record as audit
-from app.common.pagination import PageParams
+from app.common.filters import apply_list_filters
+from app.common.pagination import PageParams, page_result
+from app.common.transitions import apply_transition, transitions_out
 from app.core import response as R
 from app.core.config import settings
 from app.core.db import get_db
@@ -31,14 +34,35 @@ from app.core.route import EnvelopeRoute
 from app.modules.asset import metrology_service as svc
 from app.modules.asset.metrology_flows import (
     CALIBRATION_PLAN_FLOW,
+    CHECK_RECORD_FLOW,
+    CHECK_TEMPLATE_FLOW,
+    CRM_BATCH_FLOW,
+    CRM_ISSUE_FLOW,
     METROLOGY_AGENCY_FLOW,
     METROLOGY_INSTRUMENT_FLOW,
+    STRONG_STANDARD_FLOW,
+    UNCERTAINTY_FLOW,
 )
-from app.modules.asset.metrology_models import CalibrationCert, CalibrationPlan, MetrologyAgency, MetrologyInstrument
+from app.modules.asset.metrology_models import (
+    CalibrationCert,
+    CalibrationPlan,
+    CheckRecord,
+    CheckTemplate,
+    CrmBatch,
+    CrmIssue,
+    MetrologyAgency,
+    MetrologyInstrument,
+    StrongInspectStandard,
+    TraceEdge,
+    TraceNode,
+    UncertaintyRecord,
+)
 from app.modules.asset.metrology_schemas import (
     AlertSendIn,
     CertIn,
     CertMetaIn,
+    CheckCloseIn,
+    CrmReviewIn,
     ExemptionIn,
     InstrumentInitiateIn,
     PlanAssignIn,
@@ -46,9 +70,13 @@ from app.modules.asset.metrology_schemas import (
     PlanGenerateIn,
     PlanRemindIn,
     PlanSendIn,
+    TraceEdgeIn,
+    TraceNodeIn,
+    UncertaintyIn,
 )
 from app.modules.auth.models import User
 from app.modules.modelcenter.ledger import Ledger, register_routes
+from app.modules.modelcenter.schemas import TransitionIn
 from app.services.excel import export_xlsx_styled, now_filename
 
 metrology_router = APIRouter(prefix="/asset", tags=["计量与校准"], route_class=EnvelopeRoute)
@@ -639,3 +667,611 @@ _AGENCY_LEDGER = Ledger(
 register_routes(metrology_router, _INSTRUMENT_LEDGER)
 register_routes(metrology_router, _PLAN_LEDGER)
 register_routes(metrology_router, _AGENCY_LEDGER)
+
+
+# ==================== B1b：期间核查 / 不确定度 / 标准物质 / 溯源链 ====================
+
+
+def _load_check_record(db: Session, cid: int) -> CheckRecord:
+    row = db.get(CheckRecord, cid)
+    if row is None or row.deleted:
+        raise BizException(R.ASSET_MAINT_NOT_FOUND, "核查记录不存在")
+    return row
+
+
+def _load_uncertainty(db: Session, uid: int) -> UncertaintyRecord:
+    row = db.get(UncertaintyRecord, uid)
+    if row is None or row.deleted:
+        raise BizException(R.ASSET_MAINT_NOT_FOUND, "不确定度记录不存在")
+    return row
+
+
+def _load_crm_issue(db: Session, iid: int) -> CrmIssue:
+    row = db.get(CrmIssue, iid)
+    if row is None or row.deleted:
+        raise BizException(R.ASSET_MAINT_NOT_FOUND, "领用单不存在")
+    return row
+
+
+@metrology_router.get("/metrology/check-templates/options")
+def check_template_options(
+    q: str = Query("", max_length=64),
+    limit: int = Query(20, ge=1, le=50),
+    current: User = Depends(require_perm("asset:metrologyCheck:list")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(CheckTemplate).where(CheckTemplate.deleted == 0, CheckTemplate.status == "enabled")
+    kw = (q or "").strip()
+    if kw:
+        stmt = stmt.where(or_(CheckTemplate.template_no.like(f"%{kw}%"), CheckTemplate.name.like(f"%{kw}%")))
+    rows = db.scalars(stmt.order_by(CheckTemplate.name.asc()).limit(limit)).all()
+    return {
+        "items": [
+            {
+                "code": r.template_no,
+                "name": r.name,
+                "instrumentType": r.instrument_type,
+                "cycleMonths": int(r.cycle_months or 0),
+                "sdr": float(r.sdr) if r.sdr is not None else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@metrology_router.get("/metrology/crm-batches/options")
+def crm_batch_options(
+    q: str = Query("", max_length=64),
+    limit: int = Query(20, ge=1, le=50),
+    current: User = Depends(require_perm("asset:metrologyCrm:list")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(CrmBatch).where(CrmBatch.deleted == 0)
+    kw = (q or "").strip()
+    if kw:
+        stmt = stmt.where(or_(CrmBatch.batch_no.like(f"%{kw}%"), CrmBatch.material_name.like(f"%{kw}%")))
+    rows = db.scalars(stmt.order_by(CrmBatch.material_name.asc()).limit(limit)).all()
+    return {
+        "items": [
+            {
+                "code": r.batch_no,
+                "name": r.material_name,
+                "stockQty": float(r.stock_qty or 0),
+                "unit": r.unit or "",
+                "status": r.status,
+                "expiryDate": r.expiry_date.isoformat() if r.expiry_date else "",
+            }
+            for r in rows
+        ]
+    }
+
+
+@metrology_router.get("/metrology/trace-nodes/options")
+def trace_node_options(
+    q: str = Query("", max_length=64),
+    limit: int = Query(50, ge=1, le=100),
+    current: User = Depends(require_perm("asset:metrologyTrace:list")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(TraceNode).where(TraceNode.deleted == 0, TraceNode.enabled.is_(True))
+    kw = (q or "").strip()
+    if kw:
+        stmt = stmt.where(or_(TraceNode.name.like(f"%{kw}%"), TraceNode.code.like(f"%{kw}%")))
+    rows = db.scalars(stmt.order_by(TraceNode.node_type.asc(), TraceNode.name.asc()).limit(limit)).all()
+    return {
+        "items": [
+            {
+                "id": r.id,
+                "name": r.name,
+                "nodeType": r.node_type,
+                "level": svc.TRACE_LEVEL.get(r.node_type, 0),
+            }
+            for r in rows
+        ]
+    }
+
+
+@metrology_router.get("/metrology/crm/summary")
+def crm_summary(
+    current: User = Depends(require_perm("asset:metrologyCrm:list")),
+    db: Session = Depends(get_db),
+):
+    return svc.crm_summary(db)
+
+
+@metrology_router.get("/metrology/uncertainties/summary")
+def uncertainty_summary(
+    current: User = Depends(require_perm("asset:metrologyUncertainty:list")),
+    db: Session = Depends(get_db),
+):
+    return svc.uncertainty_summary(db)
+
+
+# ---------------- 期间核查：关闭 / 记录 ----------------
+
+
+@metrology_router.put("/metrology/check-records/{cid}/close")
+def close_check_record(
+    cid: int,
+    body: CheckCloseIn,
+    current: User = Depends(require_perm("asset:metrologyCheck:close")),
+    db: Session = Depends(get_db),
+):
+    row = svc.close_check_record(
+        db,
+        _load_check_record(db, cid),
+        action=body.action,
+        handler=body.handler,
+        conclusion=body.conclusion,
+        user=current,
+    )
+    audit(db, user_id=current.id, module="asset", action="asset_mt_check_close", biz_id=row.id)
+    db.commit()
+    return svc.check_record_out(row)
+
+
+# ---------------- 标准物质：复核 ----------------
+
+
+@metrology_router.post("/metrology/crm-issues/{iid}/review")
+def review_crm_issue(
+    iid: int,
+    body: CrmReviewIn,
+    current: User = Depends(require_perm("asset:metrologyCrm:edit")),
+    db: Session = Depends(get_db),
+):
+    row = svc.review_crm_issue(
+        db,
+        _load_crm_issue(db, iid),
+        approve=body.approve,
+        remark=body.remark,
+        reviewer=current.name or current.username,
+    )
+    audit(
+        db,
+        user_id=current.id,
+        module="asset",
+        action="asset_mt_crm_review",
+        biz_id=row.id,
+        detail={"approve": body.approve},
+    )
+    db.commit()
+    return svc.crm_issue_out(row)
+
+
+# ---------------- 测量不确定度（定制） ----------------
+
+
+@metrology_router.get("/metrology/uncertainties")
+def list_uncertainties(
+    request: Request,
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=200),
+    current: User = Depends(require_perm("asset:metrologyUncertainty:list")),
+    db: Session = Depends(get_db),
+):
+    params = PageParams(page=page, size=size)
+    stmt, total = apply_list_filters(
+        select(UncertaintyRecord),
+        UncertaintyRecord,
+        request.query_params,
+        db,
+        params,
+        search_cols=["record_no", "instrument_no", "instrument_name", "parameter"],
+        filter_cols={"status", "instrument_no"},
+        range_cols={"eval_date"},
+        sort_cols={"eval_date", "record_no", "status", "id", "create_time", "update_time"},
+        default_sort=("eval_date", "desc"),
+    )
+    rows = db.scalars(stmt).all()
+    return page_result([svc.uncertainty_out(r) for r in rows], total, page, size)
+
+
+@metrology_router.post("/metrology/uncertainties", status_code=201)
+def create_uncertainty(
+    body: UncertaintyIn,
+    current: User = Depends(require_perm("asset:metrologyUncertainty:create")),
+    db: Session = Depends(get_db),
+):
+    payload = body.model_dump()
+    components = payload.pop("components", [])
+    row = svc.create_uncertainty(db, payload, components, current)
+    audit(db, user_id=current.id, module="asset", action="asset_mt_unc_create", biz_id=row.id)
+    db.commit()
+    return svc.uncertainty_out(row, components=svc._components_of(db, row.id))
+
+
+@metrology_router.get("/metrology/uncertainties/{uid}")
+def get_uncertainty(
+    uid: int,
+    current: User = Depends(require_perm("asset:metrologyUncertainty:list")),
+    db: Session = Depends(get_db),
+):
+    row = _load_uncertainty(db, uid)
+    return svc.uncertainty_out(row, components=svc._components_of(db, row.id))
+
+
+@metrology_router.put("/metrology/uncertainties/{uid}")
+def update_uncertainty(
+    uid: int,
+    body: UncertaintyIn,
+    current: User = Depends(require_perm("asset:metrologyUncertainty:edit")),
+    db: Session = Depends(get_db),
+):
+    payload = body.model_dump()
+    components = payload.pop("components", None)
+    row = _load_uncertainty(db, uid)
+    svc.update_uncertainty(db, row, payload, components, current)
+    audit(db, user_id=current.id, module="asset", action="asset_mt_unc_update", biz_id=row.id)
+    db.commit()
+    return svc.uncertainty_out(row, components=svc._components_of(db, row.id))
+
+
+@metrology_router.delete("/metrology/uncertainties/{uid}")
+def delete_uncertainty(
+    uid: int,
+    current: User = Depends(require_perm("asset:metrologyUncertainty:delete")),
+    db: Session = Depends(get_db),
+):
+    row = _load_uncertainty(db, uid)
+    svc.delete_uncertainty(db, row, current)
+    audit(db, user_id=current.id, module="asset", action="asset_mt_unc_delete", biz_id=uid)
+    db.commit()
+    return {"id": uid, "deleted": True}
+
+
+@metrology_router.get("/metrology/uncertainties/{uid}/transitions")
+def uncertainty_transitions(
+    uid: int,
+    current: User = Depends(require_perm("asset:metrologyUncertainty:list")),
+    db: Session = Depends(get_db),
+):
+    row = _load_uncertainty(db, uid)
+    return {
+        "id": row.id,
+        "status": row.status,
+        "statusText": svc.UNC_STATUS_CN.get(row.status or "", row.status or ""),
+        "items": transitions_out(db, row, current, UNCERTAINTY_FLOW),
+    }
+
+
+@metrology_router.post("/metrology/uncertainties/{uid}/transition")
+def uncertainty_transition(
+    uid: int,
+    body: TransitionIn,
+    current: User = Depends(
+        require_any_perm("asset:metrologyUncertainty:edit", "asset:metrologyUncertainty:transition")
+    ),
+    db: Session = Depends(get_db),
+):
+    row = _load_uncertainty(db, uid)
+    apply_transition(db, row, body.action, current, body.values, flow=UNCERTAINTY_FLOW)
+    audit(db, user_id=current.id, module="asset", action=f"asset_mt_unc_{body.action}", biz_id=row.id)
+    db.commit()
+    return svc.uncertainty_out(row, components=svc._components_of(db, row.id))
+
+
+# ---------------- 量值溯源链 ----------------
+
+
+@metrology_router.get("/metrology/trace/nodes")
+def list_trace_nodes(
+    q: str = Query("", max_length=64),
+    node_type: str = Query("", alias="nodeType", max_length=16),
+    current: User = Depends(require_perm("asset:metrologyTrace:list")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(TraceNode).where(TraceNode.deleted == 0)
+    kw = (q or "").strip()
+    if kw:
+        stmt = stmt.where(or_(TraceNode.name.like(f"%{kw}%"), TraceNode.code.like(f"%{kw}%")))
+    if node_type:
+        stmt = stmt.where(TraceNode.node_type == node_type)
+    rows = db.scalars(stmt.order_by(TraceNode.node_type.asc(), TraceNode.name.asc())).all()
+    return {"items": [svc.trace_node_out(r) for r in rows]}
+
+
+@metrology_router.post("/metrology/trace/nodes", status_code=201)
+def create_trace_node(
+    body: TraceNodeIn,
+    current: User = Depends(require_perm("asset:metrologyTrace:create")),
+    db: Session = Depends(get_db),
+):
+    row = svc.create_trace_node(db, body.model_dump(), current)
+    audit(db, user_id=current.id, module="asset", action="asset_mt_trace_node_create", biz_id=row.id)
+    db.commit()
+    return svc.trace_node_out(row)
+
+
+@metrology_router.put("/metrology/trace/nodes/{nid}")
+def update_trace_node(
+    nid: int,
+    body: TraceNodeIn,
+    current: User = Depends(require_perm("asset:metrologyTrace:edit")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(TraceNode, nid)
+    if row is None or row.deleted:
+        raise BizException(R.METROLOGY_TRACE_INVALID, "节点不存在")
+    svc.update_trace_node(db, row, body.model_dump(), current)
+    audit(db, user_id=current.id, module="asset", action="asset_mt_trace_node_update", biz_id=row.id)
+    db.commit()
+    return svc.trace_node_out(row)
+
+
+@metrology_router.delete("/metrology/trace/nodes/{nid}")
+def delete_trace_node(
+    nid: int,
+    current: User = Depends(require_perm("asset:metrologyTrace:delete")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(TraceNode, nid)
+    if row is None or row.deleted:
+        raise BizException(R.METROLOGY_TRACE_INVALID, "节点不存在")
+    svc.delete_trace_node(db, row)
+    audit(db, user_id=current.id, module="asset", action="asset_mt_trace_node_delete", biz_id=nid)
+    db.commit()
+    return {"id": nid, "deleted": True}
+
+
+@metrology_router.get("/metrology/trace/edges")
+def list_trace_edges(
+    current: User = Depends(require_perm("asset:metrologyTrace:list")),
+    db: Session = Depends(get_db),
+):
+    rows = db.scalars(select(TraceEdge).where(TraceEdge.deleted == 0).order_by(TraceEdge.id.desc())).all()
+    return {"items": [svc.trace_edge_out(r) for r in rows]}
+
+
+@metrology_router.post("/metrology/trace/edges", status_code=201)
+def create_trace_edge(
+    body: TraceEdgeIn,
+    current: User = Depends(require_perm("asset:metrologyTrace:create")),
+    db: Session = Depends(get_db),
+):
+    row = svc.create_trace_edge(db, body.model_dump(), current)
+    audit(db, user_id=current.id, module="asset", action="asset_mt_trace_edge_create", biz_id=row.id)
+    db.commit()
+    return svc.trace_edge_out(row)
+
+
+@metrology_router.delete("/metrology/trace/edges/{eid}")
+def delete_trace_edge(
+    eid: int,
+    current: User = Depends(require_perm("asset:metrologyTrace:delete")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(TraceEdge, eid)
+    if row is None or row.deleted:
+        raise BizException(R.METROLOGY_TRACE_INVALID, "边不存在")
+    svc.delete_trace_edge(db, row)
+    audit(db, user_id=current.id, module="asset", action="asset_mt_trace_edge_delete", biz_id=eid)
+    db.commit()
+    return {"id": eid, "deleted": True}
+
+
+@metrology_router.get("/metrology/trace/chain/{nid}")
+def trace_chain(
+    nid: int,
+    current: User = Depends(require_perm("asset:metrologyTrace:list")),
+    db: Session = Depends(get_db),
+):
+    return svc.trace_chain(db, nid)
+
+
+@metrology_router.get("/metrology/trace/graph")
+def trace_graph(
+    root_id: int | None = Query(None, alias="rootId"),
+    current: User = Depends(require_perm("asset:metrologyTrace:list")),
+    db: Session = Depends(get_db),
+):
+    return svc.trace_graph(db, root_id)
+
+
+@metrology_router.get("/metrology/trace/integrity")
+def trace_integrity(
+    current: User = Depends(require_perm("asset:metrologyTrace:list")),
+    db: Session = Depends(get_db),
+):
+    return svc.trace_integrity(db)
+
+
+@metrology_router.post("/metrology/trace/import-certs")
+def import_trace_certs(
+    current: User = Depends(require_perm("asset:metrologyTrace:create")),
+    db: Session = Depends(get_db),
+):
+    result = svc.import_trace_from_certificates(db, current)
+    audit(db, user_id=current.id, module="asset", action="asset_mt_trace_import", detail=result)
+    db.commit()
+    return result
+
+
+@metrology_router.get("/metrology/strong/ledger/counts")
+def strong_counts(
+    current: User = Depends(require_perm("asset:metrologyStrong:list")),
+    db: Session = Depends(get_db),
+):
+    return svc.strong_counts(db)
+
+
+@metrology_router.get("/metrology/strong/ledger")
+def strong_ledger(
+    request: Request,
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=200),
+    current: User = Depends(require_perm("asset:metrologyStrong:list")),
+    db: Session = Depends(get_db),
+):
+    return svc.strong_ledger(db, request.query_params, PageParams(page=page, size=size))
+
+
+# ---------------- B1b Ledger 九件套 ----------------
+
+_CHECK_TEMPLATE_LEDGER = Ledger(
+    model=CheckTemplate,
+    flow=CHECK_TEMPLATE_FLOW,
+    path="/metrology/check-templates",
+    perm_prefix="asset:metrologyCheck",
+    module="asset",
+    audit_prefix="asset_mt_check_tpl",
+    not_found=R.ASSET_MAINT_NOT_FOUND,
+    invalid_state=R.ASSET_MAINT_INVALID_STATE,
+    out=svc.check_template_out,
+    fields=svc.CHECK_TEMPLATE_FIELDS,
+    create=svc.create_check_template,
+    update=svc.update_check_template,
+    guard_delete=svc.guard_check_template_delete,
+    locked_states=("disabled",),
+    search_cols=("template_no", "name", "apply_scope"),
+    filter_cols=frozenset({"instrument_type"}),
+    sort_cols=frozenset({"template_no", "name", "status", "update_time", "id"}),
+    export_cols=(
+        {"key": "templateNo", "label": "模板编号", "width": 18},
+        {"key": "name", "label": "模板名称", "width": 26},
+        {"key": "instrumentType", "label": "器具类型", "width": 12},
+        {"key": "cycleMonths", "label": "周期(月)", "width": 10},
+        {"key": "sdr", "label": "SDR", "width": 12},
+        {"key": "statusText", "label": "状态", "width": 10},
+    ),
+    export_name="期间核查模板",
+)
+
+_CHECK_RECORD_LEDGER = Ledger(
+    model=CheckRecord,
+    flow=CHECK_RECORD_FLOW,
+    path="/metrology/check-records",
+    perm_prefix="asset:metrologyCheck",
+    module="asset",
+    audit_prefix="asset_mt_check",
+    not_found=R.ASSET_MAINT_NOT_FOUND,
+    invalid_state=R.ASSET_MAINT_INVALID_STATE,
+    out=svc.check_record_out,
+    fields=svc.CHECK_RECORD_FIELDS,
+    create=svc.create_check_record,
+    update=svc.update_check_record,
+    guard_delete=svc.guard_check_record_delete,
+    locked_states=("closed",),
+    search_cols=("check_no", "instrument_no", "instrument_name", "param_name", "handler"),
+    filter_cols=frozenset({"result", "deviation_status", "trigger_type"}),
+    range_cols=frozenset({"check_date", "next_date"}),
+    sort_cols=frozenset({"check_no", "check_date", "next_date", "status", "update_time", "id"}),
+    export_cols=(
+        {"key": "checkNo", "label": "核查单号", "width": 18},
+        {"key": "instrumentNo", "label": "器具编号", "width": 18},
+        {"key": "instrumentName", "label": "器具名称", "width": 24},
+        {"key": "checkDate", "label": "核查日期", "width": 14},
+        {"key": "nextDate", "label": "下次核查", "width": 14},
+        {"key": "paramName", "label": "参数", "width": 14},
+        {"key": "measuredValue", "label": "实测值", "width": 12},
+        {"key": "referenceValue", "label": "参考值", "width": 12},
+        {"key": "deviationRatio", "label": "偏差比", "width": 10},
+        {"key": "resultText", "label": "结论", "width": 10},
+        {"key": "deviationStatus", "label": "偏差状态", "width": 12},
+        {"key": "statusText", "label": "状态", "width": 10},
+    ),
+    export_name="期间核查记录",
+)
+
+_CRM_BATCH_LEDGER = Ledger(
+    model=CrmBatch,
+    flow=CRM_BATCH_FLOW,
+    path="/metrology/crm-batches",
+    perm_prefix="asset:metrologyCrm",
+    module="asset",
+    audit_prefix="asset_mt_crm_batch",
+    not_found=R.ASSET_MAINT_NOT_FOUND,
+    invalid_state=R.ASSET_MAINT_INVALID_STATE,
+    out=svc.crm_batch_out,
+    fields=svc.CRM_BATCH_FIELDS,
+    create=svc.create_crm_batch,
+    update=svc.update_crm_batch,
+    guard_delete=svc.guard_crm_batch_delete,
+    locked_states=("disabled",),
+    search_cols=("batch_no", "material_name", "cert_no", "manufacturer"),
+    filter_cols=frozenset({"status", "level"}),
+    range_cols=frozenset({"expiry_date", "certified_date"}),
+    sort_cols=frozenset({"batch_no", "material_name", "expiry_date", "status", "update_time", "id"}),
+    export_cols=(
+        {"key": "batchNo", "label": "批次号", "width": 18},
+        {"key": "materialName", "label": "标准物质", "width": 26},
+        {"key": "level", "label": "等级", "width": 10},
+        {"key": "certifiedDate", "label": "定值日期", "width": 14},
+        {"key": "expiryDate", "label": "有效期至", "width": 14},
+        {"key": "stockQty", "label": "库存", "width": 10},
+        {"key": "unit", "label": "单位", "width": 8},
+        {"key": "expiryLevel", "label": "效期状态", "width": 12},
+        {"key": "statusText", "label": "状态", "width": 10},
+    ),
+    export_name="标准物质批次",
+)
+
+_CRM_ISSUE_LEDGER = Ledger(
+    model=CrmIssue,
+    flow=CRM_ISSUE_FLOW,
+    path="/metrology/crm-issues",
+    perm_prefix="asset:metrologyCrm",
+    module="asset",
+    audit_prefix="asset_mt_crm_issue",
+    not_found=R.ASSET_MAINT_NOT_FOUND,
+    invalid_state=R.ASSET_MAINT_INVALID_STATE,
+    out=svc.crm_issue_out,
+    fields=svc.CRM_ISSUE_FIELDS,
+    create=svc.create_crm_issue,
+    update=svc.update_crm_issue,
+    guard_delete=svc.guard_crm_issue_delete,
+    locked_states=("approved", "rejected"),
+    search_cols=("issue_no", "batch_no", "material_name", "used_by"),
+    filter_cols=frozenset({"status"}),
+    range_cols=frozenset({"issue_date"}),
+    sort_cols=frozenset({"issue_no", "issue_date", "status", "update_time", "id"}),
+    export_cols=(
+        {"key": "issueNo", "label": "领用单号", "width": 18},
+        {"key": "batchNo", "label": "批次号", "width": 18},
+        {"key": "materialName", "label": "标准物质", "width": 24},
+        {"key": "qty", "label": "数量", "width": 10},
+        {"key": "unit", "label": "单位", "width": 8},
+        {"key": "usedBy", "label": "领用人", "width": 12},
+        {"key": "issueDate", "label": "领用日期", "width": 14},
+        {"key": "reviewStatusText", "label": "复核状态", "width": 12},
+        {"key": "reviewer", "label": "复核人", "width": 12},
+        {"key": "stockAfter", "label": "领用后库存", "width": 12},
+    ),
+    export_name="标准物质领用",
+)
+
+_STRONG_STANDARD_LEDGER = Ledger(
+    model=StrongInspectStandard,
+    flow=STRONG_STANDARD_FLOW,
+    path="/metrology/strong-standards",
+    perm_prefix="asset:metrologyStrong",
+    module="asset",
+    audit_prefix="asset_mt_strong",
+    not_found=R.ASSET_MAINT_NOT_FOUND,
+    invalid_state=R.ASSET_MAINT_INVALID_STATE,
+    out=svc.strong_standard_ledger_out,
+    fields=svc.STRONG_STANDARD_FIELDS,
+    create=svc.create_strong_standard,
+    update=svc.update_strong_standard,
+    guard_delete=svc.guard_strong_standard_delete,
+    locked_states=("disabled",),
+    search_cols=("category_code", "category_name", "legal_org"),
+    filter_cols=frozenset({"status"}),
+    sort_cols=frozenset({"category_code", "category_name", "status", "update_time", "id"}),
+    export_cols=(
+        {"key": "categoryCode", "label": "类别码", "width": 16},
+        {"key": "categoryName", "label": "类别名称", "width": 20},
+        {"key": "examples", "label": "典型器具", "width": 28},
+        {"key": "cycleMonths", "label": "法定周期(月)", "width": 12},
+        {"key": "legalOrg", "label": "法定机构", "width": 28},
+        {"key": "basis", "label": "法规依据", "width": 30},
+        {"key": "statusText", "label": "状态", "width": 10},
+    ),
+    export_name="强检类别标准",
+)
+
+register_routes(metrology_router, _CHECK_TEMPLATE_LEDGER)
+register_routes(metrology_router, _CHECK_RECORD_LEDGER)
+register_routes(metrology_router, _CRM_BATCH_LEDGER)
+register_routes(metrology_router, _CRM_ISSUE_LEDGER)
+register_routes(metrology_router, _STRONG_STANDARD_LEDGER)

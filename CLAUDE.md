@@ -871,6 +871,24 @@ current: User = Depends(get_current_user)              # 仅登录
   `MetrologyAlertList` / `MetrologyAgencyList`；`LedgerPage` 新增 `ref_select`（`components/ledger/refOptions.ts`）。
   i18n 全部在 `asset.json`（不新增命名空间）。
 
+**B1b（0.46.0）—— 期间核查 / 不确定度 / 标准物质 / 溯源链**：
+
+- 新表（`metrology_b1b_models.py`，由 `metrology_models.py` import）：`ast_check_template` /
+  `ast_check_record` / `ast_uncertainty_record` / `ast_uncertainty_component` / `ast_crm_batch` /
+  `ast_crm_issue` / `ast_trace_node` / `ast_trace_edge`；迁移 `r2b3c4d5e6_metrology_compliance`。
+- **期间核查**：`|实测-参考|/SDR` 自动判定（<=0.8 pass / <=1 deviate / >1 fail）；
+  偏差必须 `PUT /check-records/{id}/close` 填处置措施才能闭环。
+- **不确定度**：A/B 分量 `u_i=|值/除数|×灵敏系数`、`u_c=sqrt(Σu_i²)`、`U=u_c×k`；
+  状态机 `draft/reviewing/effective/void`，走 `transitions` 端点。
+- **标准物质**：批次效期分级（7/30/90 天）+ 安全库存；领用 **复核人 ≠ 领用人**，
+  通过才扣库存；未通过不改库存。
+- **溯源链**：层级固定 `instrument(1)→org(2)→std(3)→national(4)`，**边只能连相邻层级**，
+  同一节点只保留一条 `primaryEdge`；`/trace/chain` / `/trace/integrity` / `/trace/import-certs`。
+- **扫描**：`modelcenter/scan.py` 新增 `crm_expiry` / `check_overdue`，扫描类型 6 → 8；
+  BI `live` 与 `qc/summary` 同步为 8 类。
+- 前端新增 `MetrologyStrongList` / `MetrologyCheckList` / `MetrologyUncertaintyList` /
+  `MetrologyCrmList` / `MetrologyTraceList`；菜单「计量与校准」共 10 页。
+
 ### 已知坑
 
 - **证书修订绝不能原地改行**（0.45.0）：`ast_calibration_cert` 同号每次修订**新建一行**
@@ -898,6 +916,17 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`biz_user` 的 `asset:` 批量授权必须排除 `asset:metrology`**（0.45.0）：否则计量页与提醒
   会默认落到全体业务员；计量归 `mc_equipment` / `metrology_admin`。**一个权限码只能挂一个菜单** ——
   证书库复用既有 `Calibrations` 菜单（`asset:calibration:*`），不要另建第二个证书菜单。
+- **标准物质领用表的列名是 `status`，不是 `review_status`**（0.46.0）：它要进 Ledger 九件套，
+  `counts` / `out_base` 依赖 `model.status`；出参同时给 `reviewStatus` / `reviewStatusText`
+  供页面使用。**别再新增 `review_status` 列**。
+- **领用复核必须双人**（0.46.0）：`review_crm_issue` 要求复核人非空且 **≠ `used_by`**（`97022`），
+  通过才扣库存；驳回必须填原因。不要让审批通过走通用 `transition` 绕过扣库存。
+- **溯源边只能连相邻层级**（0.46.0）：`instrument(1)→org(2)→std(3)→national(4)`，
+  越级报 `97023`；同一 `from_node` 只保留一条 `primary_edge`，新增边会自动降级旧主链。
+- **扫描类型 6 → 8**（0.46.0）：`crm_expiry` / `check_overdue` 已加入 `SCAN_KINDS`；
+  `test_mc_scan_idempotent` 的 kinds 断言是子集，BI / QC 的 `live` 数量断言已同步为 8。
+- **不确定度前端只做预览**（0.46.0）：`MetrologyUncertaintyList.vue` 的 u_c/U 是本地估算，
+  **以服务端 `metrology_service._calc_uncertainty` 为准**；改公式必须两边同步。
 - **`alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
 - 迁移链单线无分支，当前 head = `q2b3c4d5e6_asset_resource_metrology.py`（0.45.0 计量与校准；其前是 `p2b3c4d5e6_visitor_public_apply` → `o2b3c4d5e6_nav_pref_widen` → `nz2b3c4d5e6_mc_scan_log` → `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。

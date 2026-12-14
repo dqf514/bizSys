@@ -111,7 +111,7 @@ def test_bi_summary_shape(client, admin_headers):
     for row in data["project"]["byStatus"]:
         assert row["statusText"]
     # 六类当前风险现算，与扫描日志无关
-    assert len(data["asset"]["live"]) == 6
+    assert len(data["asset"]["live"]) == 8
 
 
 def test_bi_cost_shape_and_caliber(client, admin_headers, ctx):
@@ -242,7 +242,7 @@ def test_resource_cost_view(client, admin_headers):
 def test_qc_summary(client, admin_headers):
     data = _get(client, admin_headers, "/qc/summary")
     assert {"total", "byKind", "bySeverity", "lastScanDate"} <= set(data["scanLog"])
-    assert len(data["live"]) == 6
+    assert len(data["live"]) == 8
     assert data["liveTotal"] == sum(i["count"] for i in data["live"])
     for row in data["live"]:
         assert row["kindText"] and row["link"]
