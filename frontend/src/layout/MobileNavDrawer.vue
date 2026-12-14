@@ -21,6 +21,19 @@ const { topMenus, zones, systemZone, menuTitle, toggleZone, isZoneOpen } = useNa
 /** 我的常用（0.41.0）：与桌面侧栏 / ShortcutBar 同一份收藏夹 */
 const { shortcuts } = useShortcuts()
 
+/** 收藏夹折叠：与桌面侧栏**同一个键**（`bs.navFavCollapsed`，默认折叠），两边状态同步 */
+const FAV_COLLAPSED_KEY = 'bs.navFavCollapsed'
+const favCollapsed = ref(localStorage.getItem(FAV_COLLAPSED_KEY) !== '0')
+
+function toggleFavorites() {
+  favCollapsed.value = !favCollapsed.value
+  try {
+    localStorage.setItem(FAV_COLLAPSED_KEY, favCollapsed.value ? '1' : '0')
+  } catch {
+    /* localStorage 不可用时静默降级 */
+  }
+}
+
 const brandText = computed(() => branding.siteName || t('common.app.short'))
 
 function renderIcon(icon?: string) {
@@ -108,20 +121,29 @@ watch(visible, (v) => {
     <div class="drawer-body">
       <!-- 我的常用：与桌面侧栏同一份收藏夹（prefs.navShortcuts / 角色预设播种） -->
       <div v-if="shortcuts.length" class="nav-group drawer-favorites">
-        <div class="nav-group-title">
+        <button
+          type="button"
+          class="nav-group-title nav-group-toggle"
+          :aria-expanded="!favCollapsed"
+          @click="toggleFavorites"
+        >
+          <ElIcon class="nav-group-caret" :class="{ open: !favCollapsed }"><ArrowRight /></ElIcon>
           <ElIcon><Star /></ElIcon>
           <span class="nav-group-name">{{ t('common.nav.favorites') }}</span>
-        </div>
-        <button
-          v-for="fav in shortcuts"
-          :key="fav.path"
-          type="button"
-          class="nav-item nested"
-          :class="{ active: isActivePath(fav.path) }"
-          @click="goPath(fav.path)"
-        >
-          <span class="nav-text">{{ fav.title }}</span>
+          <span class="nav-group-count">{{ shortcuts.length }}</span>
         </button>
+        <template v-if="!favCollapsed">
+          <button
+            v-for="fav in shortcuts"
+            :key="fav.path"
+            type="button"
+            class="nav-item nested"
+            :class="{ active: isActivePath(fav.path) }"
+            @click="goPath(fav.path)"
+          >
+            <span class="nav-text">{{ fav.title }}</span>
+          </button>
+        </template>
       </div>
 
       <button
@@ -377,6 +399,14 @@ watch(visible, (v) => {
   display: flex;
   align-items: center;
   gap: var(--bs-space-1);
+}
+
+/* 层级：顶级分区色块 + 加粗（与桌面侧栏一致） */
+.nav-group-toggle {
+  border-radius: var(--bs-radius-sm);
+  background: var(--bs-color-fill-light);
+  font-weight: 700;
+  color: var(--bs-color-fg-default);
 }
 
 </style>

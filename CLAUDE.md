@@ -1155,6 +1155,26 @@ current: User = Depends(get_current_user)              # 仅登录
 - 新建目录必须**带 children**（空目录会被 `useNavZones.ts::visibleMenus` 隐藏，却仍出现在 `/admin/menus/tree` 里让结构断言变红），图标只能用 `frontend/src/icons.ts` 已注册的名字（`Files` / `EditPen` 均已注册）；目录 `permission=""`（纯目录，避免 `perm_to_id` 撞车）。
 - `tests/test_batch_e_nav.py` 断言 `System` 子项与 `McMes` / `McChange` 子项；`tests/test_menu_i18n.py` 校验 `MENU_TREE` 里每个 `menu.*` 键双语存在（新增 `menu.sysAudit` / `menu.mcChange`）。`menu.sysOps` / `menu.oaAdmin` 词条**保留** —— 未迁移的存量库里目录还在，缺词条会渲染成原始键名。
 
+### 导航体验与全站指南（0.50.0）
+
+> 纯前端改动（无迁移、无后端接口变更）。
+
+- **导航层级**（`SideNav.vue` + `SideNavItem.vue`）：顶级分区 = 底色块 + 大一号字号 + 加粗 + 图标，
+  当前分区加主色竖条；分区内下级整体右移并加左侧引导线；二级目录加粗次级色、叶子常规字号。
+  改样式时别把 `.nav-zone-title` 退回成「小号灰字」—— 那正是 0.50.0 之前层级分不清的原因。
+- **收藏夹默认折叠**：`bs.navFavCollapsed`（默认 `'1'` = 折叠），桌面侧栏与 `MobileNavDrawer` **共用同一个键**；
+  手动开关，与分区手风琴互不排斥。
+- **右侧「相关操作」**：`layout/relatedActions.ts`（路由前缀 → 目标菜单路径，40 条规则）+
+  `layout/RelatedPanel.vue`。**目标标题 / 图标 / 权限全部由菜单树派生**（无权限的目标自动不出现），
+  当前页没有相关操作时**整个面板不渲染**（宽度 0，不影响既有布局）；折叠状态 `bs.relatedOpen`。
+  新增页面想给「下一步去哪」时，改 `RELATED_RULES` 即可，别在页面里写死链接。
+- **全站导航总览**：`workbench/components/NavAtlas.vue`（工作台 widget，`myWork` 4 列 + `navAtlas` 8 列）。
+- **全站指南（系统说明书）**：`frontend/src/modules/guide/guide.md` + `pages/GuidePage.vue`（路由 `/guide`，
+  侧栏左下角「反馈」下方入口，不占菜单）。自带极简 Markdown 解析 `markdown.ts` ——
+  **刻意不用 `v-html`**（行内标记解析成 token，由 `components/MdInline.vue` 渲染；ESLint `vue/no-v-html` 会拦）。
+  **铁律：以后任何功能新增 / 下线 / 流程变化，都要同步更新 `guide.md`**（它是给用户看的说明书，
+  不更新就等于系统没有说明书）；`markdown.test.ts` 会校验目录锚点唯一、章节标题不重复。
+
 ## 合规基线（B9）
 
 > 详细逐条对照见 [`docs/compliance-baseline.md`](docs/compliance-baseline.md)（原则 → 现状 → 机制 → 验收方法）。

@@ -81,6 +81,19 @@ export const extraRoutes: RouteRecordRaw[] = [
       componentName: 'AssetScan',
     },
   },
+  // 全站指南（0.50.0）：侧栏左下角「反馈」下方入口，不占菜单
+  {
+    path: '/guide',
+    name: 'Guide',
+    component: () => import('@/modules/guide/pages/GuidePage.vue'),
+    meta: {
+      tabKey: '/guide',
+      titleKey: 'common.guide.title',
+      title: 'System Guide',
+      keepAlive: false,
+      componentName: 'GuidePage',
+    },
+  },
   // 个人档案（批次B）：头像菜单"我的信息"进入，不占菜单
   {
     path: '/profile',

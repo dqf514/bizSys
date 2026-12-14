@@ -3,7 +3,7 @@ import { computed, h, onMounted, onUnmounted, ref, resolveComponent, watch } fro
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElIcon, ElMenu, ElPopover } from 'element-plus'
-import { ArrowRight, ChatDotRound, Expand, Fold, Search, Setting, Star } from '@element-plus/icons-vue'
+import { ArrowRight, ChatDotRound, Expand, Fold, Notebook, Search, Setting, Star } from '@element-plus/icons-vue'
 import SideNavItem from './SideNavItem.vue'
 import NavSortDialog from './NavSortDialog.vue'
 import { countZoneItems, useNavZones, zoneHasPath } from './useNavZones'
@@ -118,6 +118,24 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
  */
 const { shortcuts } = useShortcuts()
 
+/**
+ * 收藏夹折叠开关（手动、与分区手风琴**互不排斥**）。
+ *
+ * 收藏夹最长 20 条，展开时最多占侧栏 30vh —— 默认**折叠**，只留一行标题，
+ * 用户点开才渲染列表。状态只落本地（`bs.navFavCollapsed`），不进用户 prefs。
+ */
+const FAV_COLLAPSED_KEY = 'bs.navFavCollapsed'
+const favCollapsed = ref(localStorage.getItem(FAV_COLLAPSED_KEY) !== '0')
+
+function toggleFavorites() {
+  favCollapsed.value = !favCollapsed.value
+  try {
+    localStorage.setItem(FAV_COLLAPSED_KEY, favCollapsed.value ? '1' : '0')
+  } catch {
+    /* localStorage 不可用时静默降级 */
+  }
+}
+
 function gotoFavorite(path: string) {
   if (route.path !== path) void router.push(path)
 }
@@ -199,6 +217,13 @@ const isFeedbackActive = computed(() => route.path.startsWith('/feedback'))
 function gotoFeedback() {
   if (route.path.startsWith('/feedback')) return
   void router.push('/feedback')
+}
+
+const isGuideActive = computed(() => route.path.startsWith('/guide'))
+
+function gotoGuide() {
+  if (route.path.startsWith('/guide')) return
+  void router.push('/guide')
 }
 
 const sysVisible = ref(false)
@@ -285,21 +310,31 @@ watch(sysVisible, (v) => {
 
       <template v-else>
         <!-- 我的常用：与 ShortcutBar 同一份收藏夹，hover 菜单项的星标可增删 -->
-        <div v-if="shortcuts.length" class="nav-favorites">
-          <div class="nav-favorites-title">
-            <ElIcon><Star /></ElIcon>
-            <span>{{ t('common.nav.favorites') }}</span>
-          </div>
+        <div v-if="shortcuts.length" class="nav-favorites" :class="{ collapsed: favCollapsed }">
           <button
-            v-for="fav in shortcuts"
-            :key="fav.path"
             type="button"
-            class="zone-item nav-fav-item"
-            :class="{ active: isFavoriteActive(fav.path) }"
-            @click="gotoFavorite(fav.path)"
+            class="nav-favorites-title"
+            :aria-expanded="!favCollapsed"
+            :aria-label="`${t('common.nav.favorites')} - ${favCollapsed ? t('common.nav.expandZone') : t('common.nav.collapseZone')}`"
+            @click="toggleFavorites"
           >
-            <span class="nav-fav-title">{{ fav.title }}</span>
+            <ElIcon class="nav-fav-caret"><ArrowRight /></ElIcon>
+            <ElIcon><Star /></ElIcon>
+            <span class="nav-fav-label">{{ t('common.nav.favorites') }}</span>
+            <span class="nav-fav-count">{{ shortcuts.length }}</span>
           </button>
+          <div v-show="!favCollapsed" class="nav-favorites-body">
+            <button
+              v-for="fav in shortcuts"
+              :key="fav.path"
+              type="button"
+              class="zone-item nav-fav-item"
+              :class="{ active: isFavoriteActive(fav.path) }"
+              @click="gotoFavorite(fav.path)"
+            >
+              <span class="nav-fav-title">{{ fav.title }}</span>
+            </button>
+          </div>
         </div>
 
         <ElMenu :default-active="active" class="nav-menu" router>
@@ -318,6 +353,7 @@ watch(sysVisible, (v) => {
               @click="toggleZone(zone)"
             >
               <ElIcon class="nav-zone-caret"><ArrowRight /></ElIcon>
+              <component :is="renderIcon(zone.icon)" v-if="zone.icon" class="nav-zone-icon" />
               <span class="nav-zone-name">{{ menuTitle(zone) }}</span>
               <span class="nav-zone-count">{{ countZoneItems(zone) }}</span>
             </button>
@@ -447,6 +483,19 @@ watch(sysVisible, (v) => {
     >
       <ElIcon><ChatDotRound /></ElIcon>
       <span class="nav-label">{{ t('feedback.nav') }}</span>
+    </button>
+
+    <!-- 系统指南入口：固定在导航左下角（反馈入口下方），不占菜单 -->
+    <button
+      type="button"
+      class="nav-guide-btn"
+      :class="{ active: isGuideActive }"
+      :title="t('common.nav.guide')"
+      :aria-label="t('common.nav.guide')"
+      @click="gotoGuide"
+    >
+      <ElIcon><Notebook /></ElIcon>
+      <span class="nav-label">{{ t('common.nav.guide') }}</span>
     </button>
 
     <div class="nav-footer">
@@ -609,11 +658,15 @@ watch(sysVisible, (v) => {
   color: var(--bs-color-fg-muted);
 }
 
-/* 我的常用：固定在搜索框下方、分区列表之上；自身不滚动（最多 20 条） */
+/* 我的常用：固定在搜索框下方、分区列表之上。
+   **默认折叠**（只留一行标题）；展开时列表自身滚动，最多占 30vh。 */
 .nav-favorites {
   flex: none;
   padding: 0 var(--bs-space-1) var(--bs-space-1);
   border-bottom: 1px solid var(--bs-color-border-subtle);
+}
+
+.nav-favorites-body {
   max-height: 30vh;
   overflow-y: auto;
 }
@@ -622,12 +675,46 @@ watch(sysVisible, (v) => {
   display: flex;
   align-items: center;
   gap: var(--bs-space-1);
+  width: 100%;
   padding: var(--bs-space-1) var(--bs-space-2);
+  border: none;
+  border-radius: var(--bs-radius-sm);
+  background: transparent;
   font-size: var(--bs-typography-font-size-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--bs-color-fg-muted);
+  cursor: pointer;
+  text-align: left;
   user-select: none;
+}
+
+.nav-favorites-title:hover {
+  background: var(--bs-color-fill-light);
+  color: var(--bs-color-fg-default);
+}
+
+.nav-fav-caret {
+  transition: transform var(--bs-motion-fast) var(--bs-motion-curve);
+}
+
+.nav-favorites:not(.collapsed) .nav-fav-caret {
+  transform: rotate(90deg);
+}
+
+.nav-fav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-fav-count {
+  flex: none;
+  font-weight: 400;
+  letter-spacing: 0;
+  opacity: 0.8;
 }
 
 /* 两条类名压过 `.zone-item` 的默认内边距（单类名同权重、靠后定义会赢） */
@@ -643,10 +730,9 @@ watch(sysVisible, (v) => {
   white-space: nowrap;
 }
 
+/* ---------- 层级：顶级分区（色块 + 大一号 + 加粗） / 下级（缩进 + 引导线） ---------- */
 .nav-zone {
-  border-top: 1px solid var(--bs-color-border-subtle);
-  margin-top: var(--bs-space-1);
-  padding-top: var(--bs-space-1);
+  margin-top: var(--bs-space-2);
 }
 
 .nav-zone-title {
@@ -654,25 +740,38 @@ watch(sysVisible, (v) => {
   align-items: center;
   gap: var(--bs-space-1);
   width: 100%;
-  padding: var(--bs-space-1) var(--bs-space-3);
+  padding: var(--bs-space-1) var(--bs-space-2);
   border: none;
+  border-left: 3px solid transparent;
   border-radius: var(--bs-radius-sm);
-  background: transparent;
-  font-size: var(--bs-typography-font-size-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--bs-color-fg-muted);
+  background: var(--bs-color-fill-light);
+  font-size: var(--bs-typography-font-size-sm);
+  font-weight: 700;
+  color: var(--bs-color-fg-default);
   cursor: pointer;
   text-align: left;
 }
 
 .nav-zone-title:hover {
-  background: var(--bs-color-fill-light);
-  color: var(--bs-color-fg-default);
+  background: var(--bs-color-fill-hover);
 }
 
 .nav-zone.active > .nav-zone-title {
+  border-left-color: var(--bs-color-primary);
+  background: var(--bs-color-brand-primary-soft);
   color: var(--bs-color-primary);
+}
+
+.nav-zone-icon {
+  flex: none;
+  font-size: var(--bs-typography-font-size-sm);
+}
+
+/* 下级：整体右移 + 左侧细引导线，和顶级色块拉开层次 */
+.nav-zone-body {
+  margin: var(--bs-space-1) 0 0 var(--bs-space-2);
+  padding-left: var(--bs-space-2);
+  border-left: 1px solid var(--bs-color-border-subtle);
 }
 
 .nav-zone-caret {
@@ -808,9 +907,35 @@ watch(sysVisible, (v) => {
   cursor: pointer;
 }
 
-.side-nav.collapsed .nav-feedback-btn {
+.side-nav.collapsed .nav-feedback-btn,
+.side-nav.collapsed .nav-guide-btn {
   justify-content: center;
   padding: 0;
+}
+
+.nav-guide-btn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: var(--bs-density-nav-item-height);
+  padding: 0 var(--bs-space-3);
+  border: none;
+  background: transparent;
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-sm);
+  cursor: pointer;
+}
+
+.nav-guide-btn:hover {
+  background: var(--bs-color-fill-light);
+  color: var(--bs-color-primary);
+}
+
+.nav-guide-btn.active {
+  background: var(--bs-color-brand-primary-soft);
+  color: var(--bs-color-primary);
 }
 
 .nav-feedback-btn:hover {

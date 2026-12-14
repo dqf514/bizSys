@@ -240,7 +240,8 @@
     "noResult": "没有匹配的页面",
     "recent": "最近访问",
     "openPalette": "打开命令面板",
-    "favorites": "我的常用"
+    "favorites": "我的常用",
+    "guide": "系统指南"
   },
   "dock": {
     "settings": "快捷导航设置",
@@ -263,26 +264,26 @@
     "parenOpen": "（",
     "parenClose": "）"
   },
-"sampleMovement": {
-      "title": "流转轨迹",
-      "empty": "暂无流转记录",
-      "at": "时间",
-      "source": "来源",
-      "action": "动作",
-      "refNo": "单号",
-      "sampleNo": "样品编号",
-      "operator": "操作人",
-      "counterparty": "对方",
-      "remark": "备注",
-      "source_task_sample": "任务样品",
-      "source_prototype_loan": "样件借出",
-      "source_visitor_handover": "访客交接",
-      "action_in": "入库",
-      "action_out": "出库",
-      "action_borrow": "借出",
-      "action_return": "归还",
-      "action_handover": "交接"
-    },
+  "sampleMovement": {
+    "title": "流转轨迹",
+    "empty": "暂无流转记录",
+    "at": "时间",
+    "source": "来源",
+    "action": "动作",
+    "refNo": "单号",
+    "sampleNo": "样品编号",
+    "operator": "操作人",
+    "counterparty": "对方",
+    "remark": "备注",
+    "source_task_sample": "任务样品",
+    "source_prototype_loan": "样件借出",
+    "source_visitor_handover": "访客交接",
+    "action_in": "入库",
+    "action_out": "出库",
+    "action_borrow": "借出",
+    "action_return": "归还",
+    "action_handover": "交接"
+  },
   "flow": {
     "forbidden": "没有权限执行该操作",
     "blocked": "当前条件未满足，无法执行",
@@ -293,5 +294,18 @@
     "requiredMissing": "请先填写必填项：{fields}",
     "noChanges": "没有需要保存的改动",
     "transitions": "状态流转"
+  },
+  "guide": {
+    "title": "系统指南",
+    "search": "搜索指南",
+    "searchPlaceholder": "输入关键词，例如 报价 / 证书 / 权限",
+    "toc": "目录",
+    "noResult": "没有匹配的章节",
+    "resultCount": "找到 {count} 个章节"
+  },
+  "related": {
+    "title": "相关操作",
+    "collapse": "收起相关操作",
+    "expand": "展开相关操作"
   }
 }

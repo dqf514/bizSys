@@ -14,6 +14,7 @@ import NotifyCard from '../components/NotifyCard.vue'
 import MyTasksCard from '../components/MyTasksCard.vue'
 import MonthCalendar from '../components/MonthCalendar.vue'
 import QuickLinks from '../components/QuickLinks.vue'
+import NavAtlas from '../components/NavAtlas.vue'
 import OaQuickApply from '../components/OaQuickApply.vue'
 import AiQueryCard from '../components/AiQueryCard.vue'
 import DigestCard from '../components/DigestCard.vue'
@@ -30,7 +31,7 @@ interface WidgetMeta {
   labelKey: string
   component: Component
   /** grid columns out of 12 on wide screens */
-  span: 6 | 12
+  span: 4 | 6 | 8 | 12
   /** 无该权限时整个 widget 隐藏（其接口必然 403） */
   perm?: string
   /** 任一权限满足即可（财务概览聚合多个列表接口） */
@@ -38,7 +39,8 @@ interface WidgetMeta {
 }
 
 const WIDGET_META: WidgetMeta[] = [
-  { key: 'myWork', labelKey: 'workbench.widget.myWork', component: MyWorkCard, span: 12 },
+  { key: 'myWork', labelKey: 'workbench.widget.myWork', component: MyWorkCard, span: 4 },
+  { key: 'navAtlas', labelKey: 'workbench.widget.navAtlas', component: NavAtlas, span: 8 },
   { key: 'stats', labelKey: 'workbench.widget.stats', component: StatCards, span: 12 },
   { key: 'approvalTodo', labelKey: 'workbench.widget.approvalTodo', component: ApprovalTodoCard, span: 6 },
   { key: 'myInitiated', labelKey: 'workbench.widget.myInitiated', component: MyInitiatedCard, span: 6 },
@@ -206,8 +208,16 @@ watch(
 }
 
 @media (min-width: 960px) {
+  .widget-cell.span-4 {
+    grid-column: span 4;
+  }
+
   .widget-cell.span-6 {
     grid-column: span 6;
+  }
+
+  .widget-cell.span-8 {
+    grid-column: span 8;
   }
 }
 </style>

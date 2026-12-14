@@ -6,6 +6,7 @@ import TopBar from './TopBar.vue'
 import SideNav from './SideNav.vue'
 import TabWorkspace from './TabWorkspace.vue'
 import ContextPanel from './ContextPanel.vue'
+import RelatedPanel from './RelatedPanel.vue'
 import CommandPalette from './CommandPalette.vue'
 import MobileDock from './MobileDock.vue'
 import MobileNavDrawer from './MobileNavDrawer.vue'
@@ -87,7 +88,11 @@ const gridStyle = computed(() => {
       <main class="shell-main">
         <TabWorkspace />
       </main>
-      <ContextPanel />
+      <!-- 右侧一列：相关操作（路由感知，可折叠） + 记录详情（页面 publish，可折叠） -->
+      <div class="shell-context">
+        <RelatedPanel />
+        <ContextPanel />
+      </div>
     </div>
     <footer v-if="!isMobile" class="shell-status">
       <span class="status-item">{{ auth.user?.name || auth.user?.username || '' }}</span>
@@ -145,6 +150,13 @@ const gridStyle = computed(() => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.shell-context {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
 .shell-status {

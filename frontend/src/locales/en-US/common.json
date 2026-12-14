@@ -240,7 +240,8 @@
     "noResult": "No matching page",
     "recent": "Recently visited",
     "openPalette": "Open command palette",
-    "favorites": "My favorites"
+    "favorites": "My favorites",
+    "guide": "System Guide"
   },
   "dock": {
     "settings": "Dock Shortcuts",
@@ -263,26 +264,26 @@
     "parenOpen": "(",
     "parenClose": ")"
   },
-"sampleMovement": {
-      "title": "Movement history",
-      "empty": "No movement records",
-      "at": "Time",
-      "source": "Source",
-      "action": "Action",
-      "refNo": "Ref No.",
-      "sampleNo": "Sample No.",
-      "operator": "Operator",
-      "counterparty": "Counterparty",
-      "remark": "Remark",
-      "source_task_sample": "Task sample",
-      "source_prototype_loan": "Prototype loan",
-      "source_visitor_handover": "Visitor handover",
-      "action_in": "Stock in",
-      "action_out": "Stock out",
-      "action_borrow": "Borrowed",
-      "action_return": "Returned",
-      "action_handover": "Handed over"
-    },
+  "sampleMovement": {
+    "title": "Movement history",
+    "empty": "No movement records",
+    "at": "Time",
+    "source": "Source",
+    "action": "Action",
+    "refNo": "Ref No.",
+    "sampleNo": "Sample No.",
+    "operator": "Operator",
+    "counterparty": "Counterparty",
+    "remark": "Remark",
+    "source_task_sample": "Task sample",
+    "source_prototype_loan": "Prototype loan",
+    "source_visitor_handover": "Visitor handover",
+    "action_in": "Stock in",
+    "action_out": "Stock out",
+    "action_borrow": "Borrowed",
+    "action_return": "Returned",
+    "action_handover": "Handed over"
+  },
   "flow": {
     "forbidden": "No permission for this action",
     "blocked": "Conditions not met, cannot proceed",
@@ -293,5 +294,18 @@
     "requiredMissing": "Please fill in the required fields: {fields}",
     "noChanges": "No changes to save",
     "transitions": "Transitions"
+  },
+  "guide": {
+    "title": "System Guide",
+    "search": "Search guide",
+    "searchPlaceholder": "Keyword, e.g. quote / certificate / permission",
+    "toc": "Contents",
+    "noResult": "No matching section",
+    "resultCount": "{count} section(s) found"
+  },
+  "related": {
+    "title": "Related Actions",
+    "collapse": "Collapse related actions",
+    "expand": "Expand related actions"
   }
 }

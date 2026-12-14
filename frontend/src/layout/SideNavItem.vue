@@ -41,14 +41,18 @@ function pinLabel(node: MenuNode) {
 </script>
 
 <template>
-  <ElSubMenu v-if="node.menuType === 'dir' && node.children?.length" :index="String(node.id)">
+  <ElSubMenu
+    v-if="node.menuType === 'dir' && node.children?.length"
+    :index="String(node.id)"
+    class="nav-sub"
+  >
     <template #title>
       <component :is="renderIcon(node.icon)" v-if="node.icon" />
-      <span class="nav-label">{{ menuTitle(node) }}</span>
+      <span class="nav-label nav-sub-label">{{ menuTitle(node) }}</span>
     </template>
     <SideNavItem v-for="child in node.children" :key="child.id" :node="child" :collapsed="collapsed" />
   </ElSubMenu>
-  <ElMenuItem v-else :index="node.path" :title="tip(node)">
+  <ElMenuItem v-else :index="node.path" :title="tip(node)" class="nav-leaf">
     <component :is="renderIcon(node.icon)" v-if="node.icon" />
     <span class="nav-label">{{ menuTitle(node) }}</span>
     <!-- hover 星标：与「我的常用」/ ShortcutBar 同一份收藏夹；@click.stop 不触发菜单跳转 -->
@@ -74,6 +78,22 @@ function pinLabel(node: MenuNode) {
 :deep(.el-sub-menu__title) {
   position: relative;
 }
+
+/* ---------- 层级：二级目录（次级色 + 加粗）与叶子（常规）拉开 ---------- */
+.nav-sub :deep(.el-sub-menu__title) {
+  font-size: var(--bs-typography-font-size-sm);
+  font-weight: 600;
+  color: var(--bs-color-fg-secondary);
+}
+
+.nav-sub-label {
+  letter-spacing: 0.02em;
+}
+
+.nav-leaf {
+  font-size: var(--bs-typography-font-size-sm);
+}
+
 
 .nav-pin-btn {
   position: absolute;
