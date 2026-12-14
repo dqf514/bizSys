@@ -272,6 +272,70 @@ current: User = Depends(get_current_user)              # 仅登录
 
 错误码 `20016`–`20020`（`AUTH_EMAIL_*`）+ `30011`–`30012`（`MAINTENANCE_PURGE_*`），双侧登记。
 
+### 访客自助预约（对外免登录）与门岗看板（0.44.0）
+
+> 既有访客闭环（F6.2）是**门户内**的：来访者必须先有 `partner_user` 账号才能提交。
+> 「把链接发微信给来访者」的真实场景没有账号，于是另做一条**真正免登录**的 H5 入口 ——
+> **与门户共用同一张 `vis_visit` 表、同一套审批绑定（`biz_type=visitor_visit`）与同一套凭证/二维码，只换入口鉴权**。
+
+**后端**（`app/modules/visitor/`，迁移 `p2b3c4d5e6_visitor_public_apply.py`，`down_revision = o2b3c4d5e6`）：
+
+- `public_router.py`（prefix `/public/visit`，`main.py` 挂 `/api/v1`，**无任何 `Depends(get_current_user)`**）+
+  `public_service.py`（业务逻辑，**不 commit**）+ `invite.py`（无状态 HMAC 邀请令牌）。
+  8 个端点：`GET /companies` · `GET /zones` · `GET /invite` · `POST /apply`(201) · `POST /lookup` ·
+  `GET /my` · `POST /cancel` · `GET /qr`（`image/svg+xml`，非 JSON 媒体类型 → 不被信封包裹）。
+- **不新建单据表** → 不动 `maintenance::_PURGE_TABLES` / `recycle`；`vis_visit` 只扩 4 列
+  （`id_type` / `companion_count` / `companion_names` / `public_token`，索引 `ix_vis_visit_public_token` **非唯一**，
+  避免空串撞唯一键）。**`tests/conftest.py` 必须补 `_ensure_columns` + `_ensure_indexes`**（`create_all` 不给已存在的表加列）。
+- 内部端点 2 个（`visitor/router.py`）：`POST /visitor/invites`（`visitor:visit:create` → `{url, expireAt, hostName}`）·
+  `GET /visitor/guard/board`（**`visitor:guard:view`**，`scope=today|tomorrow|all`，`counts` 在 `status` 过滤**之前**统计，limit 500）。
+- **签到 / 签离不新增权限码** —— 仍走既有 `POST /visitor/visits/{vid}/checkin|checkout`（`visitor:visit:checkin`）；
+  纯门岗账号由管理员授权 `visitor:guard:view` + `visitor:visit:checkin` 两个码。`VISITOR_PERMS` 已追加 `visitor:guard:view`（`security_officer` 自动获得），
+  菜单叶子 `VisitorGuard`（`component_key=visitor/GuardBoard`，图标 `UserFilled`），字典新增 `visitor_id_type`。
+- **取消统一口径**：`public_service.py::cancel_row` **先撤回审批实例**（`engine.withdraw(..., system=True)`）**再**置 `cancelled` ——
+  顺序不能反（撤回会发 `ApprovalWithdrawn` → `registry.apply_result(..., "withdrawn")` 把单据回到 `pending`）。
+  门户 `portal/visit_service.py::cancel_visit` 同步改走它（修掉「门户取消后被访人待办永远挂着」的既有缺口）。
+  `engine.withdraw` 新增 keyword-only `system=False`：**只跳过发起人校验**，其余（实例在跑、无人处理过）不变 ——
+  内部代客录入的单 `initiator_id` 是真实用户，访客凭令牌取消自己的来访不该被挡成 403（还会把内部账号 id 泄露在响应里）。
+
+**核心口径**：
+
+- **被访人 = 来访者手填姓名 + 服务端校验**（`User.deleted==0` 且 `status=="enabled"` 且 `name` 精确相等）：
+  0 条 → `98016`；多条且给了 `hostDept` 仍不唯一 → `98017`。**刻意不做独立的「校验被访人」端点**（那等于员工存在性探测接口），
+  只有带完整表单的提交才走到这里，且受 5 次/10 分钟限流。**新入口一律不用 `GET /portal/hosts`**（它公开返回内部员工 id/姓名/部门/工号）。
+- **`public_token` 是 bearer 凭证**（`secrets.token_urlsafe(24)`，查重重试）：只走 URL / 本机 `localStorage['bs.visitTokens']`，
+  **不写日志、不进审计 detail、不出现在任何列表出参**；`my` / `cancel` / `qr` 只认它，不认单号。
+  「单号 + 手机号」只用于 `lookup` **换令牌**，且未命中与手机号不符**一律 98015**（防单号枚举）。
+- **出参白名单**（`public_service.visit_out`）：**绝不下发**内部单据 id、`flowInstanceId`、`hostUserId`、`customerId`、
+  审批人、审批意见、`vis_credential.code`、内部陪同人 `escortNames`；证件号一律 `hr/employee.py::mask_id_no` 掩码；
+  时间线只回 `action / nodeName / at`。**不要把 `visitor/router.py::_out_visit` 接到公开端点上**。
+- **单位联想只回名称**（≥2 字符才查、≤10 条、不分页不给总数）—— 内部 `GET /crm/customers/options` 的
+  `contactPerson / contactPhone / taxNo / payOrg` 一个都不能给。单位最终落 `visitor_company` **纯文本**，与 `crm_customer` **不建外键**。
+- **邀请链接是无状态 HMAC**（密钥 `sha256("bizsys:visitor-invite:" + jwt_secret)`，载荷 `host_id.exp`，7 天）：零迁移、零清理，
+  代价是**不可提前作废**。它只负责**预填并锁定被访人**，真正的闸门仍是「被访人审批」。
+- **限流**（`core/ratelimit.py`，一律 `core/client_ip.py::client_ip(request)`）：提交 IP 5 + 手机号 3 / 600s；
+  `lookup` IP 5 + 单号 5 / 600s；`cancel` 10/60s；单位 30/60s；区域 / my / qr 60/60s。
+- **对外不做**：自助签到 / 自助签离（门岗签）、黑名单预检（门岗签到时才拦并留痕）、短信验证码前置。
+- 错误码 `98015`–`98018`（`VISITOR_PUBLIC_TOKEN_INVALID` / `VISITOR_HOST_NOT_FOUND` / `VISITOR_HOST_AMBIGUOUS` /
+  `VISITOR_INVITE_INVALID`），双侧登记（`app/core/response.py` + `frontend/src/api/types.ts`）。
+
+**前端**：
+
+- 新模块 `src/modules/visitpublic/`：`VisitPublicLayout`（品牌头 + 安全区）· `VisitHome` · `VisitApply` · `VisitMy` · `VisitQuery` ·
+  顶层 `VisitPass`（**补既有缺口**：二维码早就发出去了，但前端没有这条路由，扫出来会被门户登录挡住）。
+  路由 `/v`（`meta: { tabless: true, public: true }`）+ 顶层 `/portal/visits/:id/pass`。
+- **`src/api/publicHttp.ts` 是裸 axios**（`baseURL: '/api/v1'`，**不带 token、不做 401 refresh**、只拆信封，`publicBlob` 识别
+  「blob 里装 JSON 信封」）—— 公开页可能被员工在同浏览器里打开，复用 `http.ts` 会带上内部 token 并在 401 时触发 refresh。
+  品牌头用 `getPublicBranding()`，**刻意不用 `useBrandingStore`**（它走内部 `http`）。
+- **`guards.ts` 两处顺序敏感**：`PUBLIC_PREFIX_PATHS` 加 `'/v'`（精确前缀，不会误伤 `/visitor/*`）；
+  **在 `to.path.startsWith('/portal')` 分支最前**放行 `/^\/portal\/visits\/\d+\/pass$/`（否则被 `PORTAL_AUTH_REQUIRED` 挡到门户登录）。
+- 门岗看板 `src/modules/visitor/pages/GuardBoard.vue`（菜单 `component_key=visitor/GuardBoard`；**缺文件会静默丢路由**）：
+  `ListPage` + `SearchBar`（本地关键词）+ `StatusTabs`（`all` 最左带 count）+ `ResponsiveTable`（`:show-pagination="false"`，
+  `#extraColumns` 放 `ActionBar`、**`#cardFooter` 补窄屏操作** —— 既有访客页只在桌面放操作，窄屏会全丢）。
+- 「访客」列表页新增「邀请链接」按钮（弹窗显示 `url` / `expireAt` / 复制，剪贴板不可用时降级为 `ElMessageBox.alert`）。
+- i18n 放**既有 `visitor.json`**（`visitor.publicApply.*` / `visitor.guard.*`）与 `menu.json` 的 `visitorGuard` ——
+  **不新增命名空间**（`src/i18n.test.ts` 的 34 不动）。
+
 ### HR L1 组织与人事（B10-1）
 
 > 对应《人力资源管理模块功能说明》**L1 基础人事**。组织架构与员工主数据是其余所有域的地基 ——
@@ -875,6 +939,14 @@ current: User = Depends(get_current_user)              # 仅登录
 - **工单 / 检验的「指派给我」认的是 `username` 不是 user id**（0.43.0）：`mes_work_order.operator_id` / `qms_inspection.inspector` 存的是账号 —— 按 id 查会永远查不到。
 - **`GET /approval/tasks?instanceId=` 只对 todo 页签生效**（0.43.0）：且仍限定 `assignee_id = 我` —— 别把它当「按实例查审批」的通用参数，也别为了深链去掉本人限定（那就是越权入口）。
 - **`LedgerPage.vue` 的 `?id=` 是纯加法**（0.43.0）：meta 加载完才调 `api.detail(id)`（早调会让 `fillForm` 没有字段）；查不到时静默不开弹窗。改这个页面时**别让无 query 的既有行为发生变化** —— 它被 20 多个台账页共用。
+- **公开端点不要拿内部出参函数接上**（0.44.0）：`visitor/public_service.py::visit_out` 是**显式白名单**，`visitor/router.py::_out_visit` 与 `GET /portal/hosts`（公开返回内部员工 id/姓名/部门/工号）**都不能**接到 `/public/visit/*` 上。新增公开字段时先问一句「泄露它等于泄露什么」，拿不准就不下发。
+- **`public_token` 是 bearer 凭证**（0.44.0）：不写日志、不进审计 detail、不出现在任何列表出参；`my` / `cancel` / `qr` **只认令牌、不认单号**（单号 + 手机号只用于 `lookup` 换令牌，且未命中与手机号不符**一律 98015**，别拆成两个错误 —— 那等于单号枚举接口）。
+- **被访人不做独立校验端点**（0.44.0）：来访者手填姓名、只在**带完整表单的提交**里解析（0 条 98016 / 重名 98017）。加一个 `GET /public/visit/check-host` 之类的端点 = 员工存在性探测接口。
+- **取消必须先撤审批实例再置 `cancelled`**（0.44.0）：`public_service.cancel_row` 的顺序不能反 —— `engine.withdraw` 会发 `ApprovalWithdrawn` → `registry.apply_result(..., "withdrawn")` 把单据**改回 `pending`**，后置的 `cancelled` 才是最终态。门户 `cancel_visit` 已同步改走它，别再写第二份只置状态的取消逻辑（被访人待办会永远挂着）。
+- **`engine.withdraw(system=True)` 只跳过发起人校验**（0.44.0）：别拿它绕过「实例在跑 / 无人处理过」的校验。内部代客录入的单 `initiator_id` 是真实用户，访客凭令牌取消自己的来访时用系统 actor（`SimpleNamespace(id=0, name=…)`）—— `_record` 只读 `id / name / username`，不需要真实 `sys_user` 行。
+- **门岗看板的 `counts` 在 `status` 过滤之前统计**（0.44.0）：页签要显示各状态数量，所以不能先按状态过滤再数。别为了让「列表条数 = 页签数」改成过滤后统计。
+- **`/v` 前缀不会误伤 `/visitor/*`**（0.44.0）：`guards.ts` 用 `path === p || path.startsWith(p + '/')` 精确前缀匹配。但 **`/portal/visits/:id/pass` 的放行必须在 `/portal` 分支最前**，否则被 `PORTAL_AUTH_REQUIRED` 的 `/portal/visits` 前缀挡到门户登录页（已发出的二维码扫出来就是登录页）。
+- **公开页不能用内部 `http` / `useBrandingStore`**（0.44.0）：`src/api/publicHttp.ts` 是裸 axios（不带 token、**不做 401 refresh**、只拆信封）—— 公开页可能被员工在同浏览器里打开，复用 `http.ts` 会带上内部 token 并在 401 时触发 refresh 冲掉正在填的表单。
 
 ### 导航检索（0.40.0）
 

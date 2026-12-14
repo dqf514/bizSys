@@ -1190,6 +1190,18 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 ],
             ),
             (
+                # 门岗看板（0.44.0）：对外自助预约落地后，大门需要「今天这批人 + 直接签到」的大字视图。
+                # **只有 `visitor:guard:view` 一个权限码** —— 签到/签离复用 `visitor:visit:checkin`，
+                # 纯门岗账号由管理员授权这两个码即可，不必给整套访客权限。
+                "menu.visitorGuard",
+                "VisitorGuard",
+                "/visitor/guard",
+                "visitor/GuardBoard",
+                "UserFilled",
+                "visitor:guard:view",
+                [],
+            ),
+            (
                 "menu.zone",
                 "VisitorZones",
                 "/visitor/zones",
@@ -2353,6 +2365,16 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             ("客户自助", "Customer Portal", "partner"),
         ],
     ),
+    # 0.44.0 对外自助预约：证件类型（`vis_visit.id_no` 只存号码，类型此前无处落）
+    "visitor_id_type": (
+        "证件类型",
+        [
+            ("身份证", "ID Card", "idcard"),
+            ("护照", "Passport", "passport"),
+            ("港澳台通行证", "HK/Macau Permit", "hk_macau"),
+            ("其他", "Other", "other"),
+        ],
+    ),
     "visitor_zone_type": (
         "区域类型",
         [
@@ -2939,6 +2961,9 @@ VISITOR_PERMS = [
     "visitor:visit:review",
     "visitor:visit:checkin",
     "visitor:visit:export",
+    # 门岗看板（0.44.0）：安保员整域授权；纯门岗账号可只授 `visitor:guard:view`
+    # + `visitor:visit:checkin`（签到/签离复用后者）。
+    "visitor:guard:view",
     "visitor:zone:list",
     "visitor:zone:edit",
     "visitor:nda:list",

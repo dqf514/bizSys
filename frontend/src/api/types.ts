@@ -358,6 +358,14 @@ export const ERR = {
   PORTAL_DOWNLOAD_CODE_INVALID: 98013,
   // 保密协议签名校验失败
   VISITOR_NDA_SIGNATURE_INVALID: 98014,
+  // 对外查询令牌无效 / 单号与手机号不匹配
+  VISITOR_PUBLIC_TOKEN_INVALID: 98015,
+  // 未找到该被访人
+  VISITOR_HOST_NOT_FOUND: 98016,
+  // 存在同名被访人，需补充部门消歧
+  VISITOR_HOST_AMBIGUOUS: 98017,
+  // 员工邀请链接无效或已过期
+  VISITOR_INVITE_INVALID: 98018,
   // 安全巡检单据不存在
   SAFETY_NOT_FOUND: 98020,
   // 当前安全巡检单据状态不允许该操作
@@ -5723,4 +5731,150 @@ export interface MyWorkSection {
 export interface MyWork {
   sections: MyWorkSection[]
   total: number
+}
+
+/* ---------------- 访客自助预约（对外免登录，0.44.0） ---------------- */
+
+/** 对外单据出参 —— 后端是显式白名单，这里**刻意没有** id / flowInstanceId / hostUserId / remark */
+export interface PublicVisit {
+  visitNo: string
+  visitorName: string
+  visitorCompany: string
+  visitorType: string
+  idType: string
+  /** 已掩码（前 4 + 星 + 后 4） */
+  idNo: string
+  phone: string
+  plateNo: string
+  companionCount: number
+  companionNames: string
+  hostName: string
+  hostDeptName: string
+  purpose: string
+  zoneNames: string
+  planStart: string
+  planEnd: string
+  checkinAt: string
+  checkoutAt: string
+  status: string
+  statusText: string
+  credentialNo: string
+  credentialStatus: string
+  credentialValidFrom: string
+  credentialValidTo: string
+  createTime: string
+  canCancel: boolean
+  /** 办理进度 —— 只有 action / nodeName / at，**没有审批人与审批意见** */
+  timeline?: PublicVisitTimelineNode[]
+}
+
+/** 审批时间线节点（对外只回三段：动作 / 节点名 / 时间） */
+export interface PublicVisitTimelineNode {
+  action: string
+  nodeName: string
+  at: string
+}
+
+export interface PublicVisitApplyInput {
+  visitorName: string
+  phone: string
+  visitorCompany: string
+  visitorType: string
+  idType?: string
+  idNo?: string
+  plateNo?: string
+  companionCount?: number
+  companionNames?: string
+  hostName?: string
+  hostDept?: string
+  purpose: string
+  zoneIds: number[]
+  planStart: string
+  planEnd: string
+  ndaSigned?: boolean
+  remark?: string
+  inviteToken?: string
+}
+
+/** 提交成功：只回单号 + 查询令牌（令牌是 bearer，别的地方不再出现） */
+export interface PublicVisitApplyResult {
+  visitNo: string
+  token: string
+  status: string
+  statusText: string
+}
+
+export interface PublicVisitLookupResult {
+  visitNo: string
+  token: string
+}
+
+/** 公开区域选项（出参比门户版窄：不暴露 needExtraApproval / needEscort） */
+export interface PublicVisitZone {
+  id: number
+  name: string
+  zoneType: string
+  zoneTypeText: string
+  securityLevel: number
+  needNda: boolean
+}
+
+/** 员工邀请链接的预填数据 —— 只回姓名与部门 */
+export interface PublicVisitInviteInfo {
+  hostName: string
+  hostDeptName: string
+}
+
+/** 员工生成的邀请链接（内部端点） */
+export interface VisitorInviteLink {
+  url: string
+  expireAt: string
+  hostName: string
+}
+
+/* ---------------- 门岗看板（0.44.0） ---------------- */
+
+export interface GuardBoardItem {
+  id: number
+  visitNo: string
+  visitorName: string
+  visitorCompany: string
+  visitorType: string
+  visitorTypeText: string
+  phone: string
+  plateNo: string
+  companionCount: number
+  companionNames: string
+  hostName: string
+  hostDeptName: string
+  purpose: string
+  zoneNames: string
+  planStart: string
+  planEnd: string
+  status: string
+  statusText: string
+  credentialNo: string
+  checkinAt: string
+  checkoutAt: string
+}
+
+export interface GuardBoard {
+  items: GuardBoardItem[]
+  /** 各状态计数（含 `all`），在 status 过滤**之前**统计 */
+  counts: Record<string, number>
+  scope: string
+  date: string
+}
+
+/** 公开通行证（门岗 / 前台扫码看到的只读页） */
+export interface PublicVisitPass {
+  visitNo: string
+  visitorName: string
+  hostName: string
+  credentialNo: string
+  status: string
+  validFrom: string
+  validTo: string
+  zoneNames: string
+  checkinAt: string
 }

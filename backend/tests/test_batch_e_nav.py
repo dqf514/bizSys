@@ -202,6 +202,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     # 访客与安全 / 系统管理
     assert _children(_find(tree, "VisitorSafety")) == [
         "Visits",
+        "VisitorGuard",
         "VisitorZones",
         "VisitorNda",
         "VisitorCredentials",

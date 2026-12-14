@@ -165,5 +165,6 @@
   "lifecycleView": "项目全生命周期",
   "qualityView": "质量体系看板",
   "resourceCostView": "资源与成本",
-  "qcCenter": "数据质量"
+  "qcCenter": "数据质量",
+  "visitorGuard": "门岗看板"
 }

@@ -244,6 +244,21 @@ _ensure_columns(
     },
 )
 
+# 0.44.0 对外免登录自助预约：证件类型 / 同行人数 / 同行人 / 对外查询令牌
+_ensure_columns(
+    "vis_visit",
+    {
+        "id_type": "id_type VARCHAR(16) NOT NULL DEFAULT '' COMMENT '证件类型'",
+        "companion_count": "companion_count INT NOT NULL DEFAULT 0 COMMENT '同行人数'",
+        "companion_names": "companion_names VARCHAR(500) NOT NULL DEFAULT '' COMMENT '同行人姓名'",
+        "public_token": "public_token VARCHAR(64) NOT NULL DEFAULT '' COMMENT '对外自助查询令牌'",
+    },
+)
+_ensure_indexes(
+    "vis_visit",
+    {"ix_vis_visit_public_token": "CREATE INDEX ix_vis_visit_public_token ON vis_visit (public_token)"},
+)
+
 # B9 补充：审计证据链（字段级 + 哈希链）+ 只追加结构
 _ensure_columns(
     "sys_audit_log",

@@ -303,6 +303,46 @@ const router = createRouter({
       component: () => import('@/modules/knowledge/pages/ShareAccess.vue'),
       meta: { tabless: true, public: true, titleKey: 'knowledge.share.title', title: 'Share' },
     },
+    // 访客自助预约（0.44.0）：对外免登录 H5，微信里直接打开；无壳、无标签页
+    {
+      path: '/v',
+      name: 'VisitPublic',
+      component: () => import('@/modules/visitpublic/pages/VisitPublicLayout.vue'),
+      meta: { tabless: true, public: true },
+      children: [
+        {
+          path: '',
+          name: 'VisitPublicHome',
+          component: () => import('@/modules/visitpublic/pages/VisitHome.vue'),
+          meta: { tabless: true, public: true, titleKey: 'visitor.publicApply.home.title' },
+        },
+        {
+          path: 'apply',
+          name: 'VisitPublicApply',
+          component: () => import('@/modules/visitpublic/pages/VisitApply.vue'),
+          meta: { tabless: true, public: true, titleKey: 'visitor.publicApply.apply.title' },
+        },
+        {
+          path: 'my',
+          name: 'VisitPublicMy',
+          component: () => import('@/modules/visitpublic/pages/VisitMy.vue'),
+          meta: { tabless: true, public: true, titleKey: 'visitor.publicApply.my.title' },
+        },
+        {
+          path: 'query',
+          name: 'VisitPublicQuery',
+          component: () => import('@/modules/visitpublic/pages/VisitQuery.vue'),
+          meta: { tabless: true, public: true, titleKey: 'visitor.publicApply.query.title' },
+        },
+      ],
+    },
+    // 公开通行证：已发出的二维码扫出来就是这一页（凭证码即持有凭证），不能被门户登录挡住
+    {
+      path: '/portal/visits/:id/pass',
+      name: 'VisitPublicPass',
+      component: () => import('@/modules/visitpublic/pages/VisitPass.vue'),
+      meta: { tabless: true, public: true, titleKey: 'visitor.publicApply.pass.title' },
+    },
     // 合作方门户：独立认证体系（bs.portal_token），守卫见 guards.ts 的 /portal 早分支
     // 旧独立登录页废弃：重定向到主登录页合作方 tab（保留 redirect 参数）
     {

@@ -2,7 +2,7 @@
 /** 访客登记与审批（B3）：多渠道预约登记 → 逐级审批 → 下发通行凭证 → 签入签出。 */
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import ListPage from '@/components/list/ListPage.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
@@ -18,6 +18,7 @@ import {
   cancelVisitorVisit,
   checkInVisitorVisit,
   checkOutVisitorVisit,
+  createVisitorInvite,
   createVisitorVisit,
   exportVisitorVisits,
   getVisitorVisit,
@@ -26,7 +27,7 @@ import {
   submitVisitorVisit,
   visitorVisitCounts,
 } from '@/api/visitor'
-import type { VisitorVisit, VisitorZone } from '@/api/types'
+import type { VisitorInviteLink, VisitorVisit, VisitorZone } from '@/api/types'
 
 defineOptions({ name: 'VisitList' })
 
@@ -375,6 +376,40 @@ function onRowAction(key: string, row: VisitorVisit) {
 function levelText(level: string) {
   return t(`visitor.visit.level${level.charAt(0).toUpperCase()}${level.slice(1)}`)
 }
+
+/* ---------------- 邀请链接（0.44.0） ---------------- */
+/**
+ * 无状态 HMAC 签名链接：只用来**预填并锁定被访人**，真正的闸门仍是被访人审批。
+ * 链接 7 天自然过期、不可作废 —— 因此不在这里做「已生成列表」。
+ */
+const inviteVisible = ref(false)
+const inviteLoading = ref(false)
+const invite = ref<VisitorInviteLink | null>(null)
+
+async function openInvite() {
+  if (inviteLoading.value) return
+  inviteLoading.value = true
+  try {
+    invite.value = await createVisitorInvite()
+    inviteVisible.value = true
+  } catch {
+    ElMessage.warning(t('visitor.publicApply.invite.failed'))
+  } finally {
+    inviteLoading.value = false
+  }
+}
+
+async function copyInvite() {
+  const url = invite.value?.url
+  if (!url) return
+  try {
+    await navigator.clipboard.writeText(url)
+    ElMessage.success(t('visitor.publicApply.invite.copied'))
+  } catch {
+    // 非安全上下文 / 隐私模式下剪贴板不可用 —— 直接把链接摆出来让用户长按复制
+    void ElMessageBox.alert(url, t('visitor.publicApply.invite.title'))
+  }
+}
 </script>
 
 <template>
@@ -382,6 +417,9 @@ function levelText(level: string) {
     <template #actions>
       <el-button v-permission="'visitor:visit:create'" type="primary" @click="openCreate">
         {{ t('visitor.visit.create') }}
+      </el-button>
+      <el-button v-permission="'visitor:visit:create'" :loading="inviteLoading" @click="openInvite">
+        {{ t('visitor.publicApply.invite.button') }}
       </el-button>
       <ExportButton v-permission="'visitor:visit:export'" :export-fn="() => list.exportList()" />
     </template>
@@ -666,6 +704,25 @@ function levelText(level: string) {
       </el-button>
     </template>
   </el-dialog>
+
+  <!-- 邀请链接：发微信给来访者，被访人预填并锁定（0.44.0） -->
+  <el-dialog
+    v-model="inviteVisible"
+    :width="'var(--bs-layout-dialog-sm)'"
+    :title="t('visitor.publicApply.invite.title')"
+  >
+    <template v-if="invite">
+      <el-alert type="info" :closable="false" :title="t('visitor.publicApply.invite.tip')" />
+      <el-input :model-value="invite.url" readonly class="invite-url" />
+      <div class="invite-meta">
+        {{ t('visitor.publicApply.invite.expire') }}{{ t('common.format.colon') }}{{ invite.expireAt }}
+      </div>
+    </template>
+    <template #footer>
+      <el-button @click="inviteVisible = false">{{ t('common.action.close') }}</el-button>
+      <el-button type="primary" @click="copyInvite">{{ t('visitor.publicApply.invite.copy') }}</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
@@ -677,5 +734,15 @@ function levelText(level: string) {
 .drawer-muted {
   color: var(--bs-color-fg-muted);
   font-size: var(--bs-typography-font-size-sm);
+}
+
+.invite-url {
+  margin-top: var(--bs-space-3);
+}
+
+.invite-meta {
+  margin-top: var(--bs-space-2);
+  font-size: var(--bs-typography-font-size-sm);
+  color: var(--bs-color-fg-muted);
 }
 </style>

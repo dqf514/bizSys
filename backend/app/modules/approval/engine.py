@@ -819,14 +819,22 @@ def reject(db: Session, task_id: int, user: User, comment: str, signature: str =
     return instance
 
 
-def withdraw(db: Session, instance_id: int, user: User, comment: str = "") -> ApprovalInstance:
+def withdraw(
+    db: Session, instance_id: int, user: User, comment: str = "", *, system: bool = False
+) -> ApprovalInstance:
     # P1-18：撤回与 approve 竞态 —— 旧实现裸 db.get 读实例，approve 提交后
     # 撤回仍会把实例改成 withdrawn，产出「实例 withdrawn / 单据 approved」的状态分叉。
     # 这里与 approve/reject 走同一把实例行锁，并在锁内复查 status。
+    #
+    # `system=True`（0.44.0）：**单据持有人自助取消**时跳过发起人校验。访客自助预约单由
+    # 外部发起人（`initiator_id=0`）发起，天然通过；但内部员工代客录入的单 `initiator_id`
+    # 是真实用户，访客凭「单号 + 手机号」换到令牌后取消自己的来访，会被发起人校验挡成
+    # 403（既取消不了、又把内部账号 id 泄露在响应里）。其余校验（实例在跑、无人处理过）
+    # 一律不变 —— 只放开「谁发起的」这一条。
     instance = _lock_instance(db, instance_id)
     if not instance or instance.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
-    if instance.initiator_id != user.id and "super" not in user.role_codes:
+    if not system and instance.initiator_id != user.id and "super" not in user.role_codes:
         raise BizException(R.AUTH_FORBIDDEN, http_status=403)
     options = _options_of(db, instance)
     # 「通过后申请人可撤销」（企业微信通用选项）：已通过的实例允许发起人撤回

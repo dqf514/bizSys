@@ -429,9 +429,53 @@
   （列表、详情、访客单详情 `handovers[]` 均带）。显式 `prototypeId` 优先，否则按样品编号 / 条码在样件台账里
   **唯一**匹配；匹配不到保持未关联（不猜、不新建）；显式 id 指向不存在的样件 → 10002。
 
+### 对外免登录自助预约（`/public/visit`，0.44.0）
+
+> **无任何 `Depends(get_current_user)`** —— 微信里点开就能填。与门户侧共用 `vis_visit` 表、
+> 同一套审批绑定（`biz_type=visitor_visit`）与同一套凭证/二维码，**只差入口鉴权**：
+> 门户认 `partner_user` 账号，这里只认 `public_token`（bearer 凭证）。
+> 业务逻辑在 `visitor/public_service.py`，路由在 `visitor/public_router.py`（prefix `/public/visit`，`main.py` 挂 `/api/v1`）。
+
+- `GET /public/visit/companies?q=` —— 往来单位联想，**只回 `{items:[{name}]}`**（≥2 字符才查、≤10 条、
+  不分页不给总数；内部 `GET /crm/customers/options` 的联系人电话/税号一律不下发）。限流 30 次/分钟/IP
+- `GET /public/visit/zones` —— 可申请区域（仅启用）：`{id,name,zoneType,zoneTypeText,securityLevel,needNda}`。限流 60 次/分钟/IP
+- `GET /public/visit/invite?token=` —— 员工邀请链接的预填数据，**只回 `{hostName, hostDeptName}`**。限流 30 次/分钟/IP
+- `POST /public/visit/apply`（201）—— 提交预约并发起审批（被访人在线审批）。
+  入参 `PublicVisitIn`：基础必填（`visitorName` / `phone` / `visitorCompany`）+ 来访信息
+  （`hostName` / `hostDept` / `purpose` / `zoneIds` / `planStart` / `planEnd` / `ndaSigned` / `remark`）
+  + 证件（`idType` / `idNo`）+ 车辆与同行（`plateNo` / `companionCount`(≤20) / `companionNames`）
+  + 可选 `inviteToken`（带邀请链接时**被访人由令牌决定**，不走姓名解析）。
+  出参 `{visitNo, token, status, statusText}`。**限流 IP 5 次 + 手机号 3 次 / 10 分钟**
+- `POST /public/visit/lookup` `{visitNo, phone}` —— 换查询令牌，出参 `{visitNo, token}`（**不返单据**）；
+  未命中与手机号不符**一律 98015**（防单号枚举）。限流 IP 5 次 + 单号 5 次 / 10 分钟
+- `GET /public/visit/my?token=` —— 单据白名单 + `timeline[{action,nodeName,at}]` + `canCancel`。限流 60 次/分钟/IP
+- `POST /public/visit/cancel?token=` `{remark}` —— 自助取消（**先撤回审批实例**再置 `cancelled`）。限流 10 次/分钟/IP
+- `GET /public/visit/qr?token=` —— 通行凭证二维码（`image/svg+xml`，非 JSON 媒体类型 → 不被信封包裹，前端走 blob）
+
+**对外不暴露（硬口径）**：员工名单、审批人、审批意见、内部单据 id、`flowInstanceId`、`hostUserId`、
+`customerId`、完整证件号（出参一律 `mask_id_no` 掩码）、`vis_credential.code`、内部陪同人 `escortNames`。
+`public_token` 不写日志、不进审计 detail、不出现在任何列表出参。
+**对外不做**：自助签到/签离（门岗签）、黑名单预检（门岗签到时才拦并留痕）、短信验证码前置。
+**被访人解析**只在带完整表单的提交里做（不做独立「校验被访人」端点 —— 那等于员工存在性探测接口）：
+0 条 → 98016；多条且给了 `hostDept` 仍不唯一 → 98017。
+
+### 邀请链接与门岗看板（内部，0.44.0）
+
+- `POST /visitor/invites`（`visitor:visit:create`）→ `{url, expireAt, hostName}`。
+  令牌是**无状态 HMAC**（`visitor/invite.py`，签名密钥 `sha256("bizsys:visitor-invite:" + jwt_secret)`，
+  7 天自然过期、**不可提前作废**）—— 它只负责**预填并锁定被访人**，真正的闸门仍是「被访人审批」。
+  `url = {portal_base_url 或请求来源}/v/apply?invite=<token>`
+- `GET /visitor/guard/board?scope=today|tomorrow|all&date=&status=`（**`visitor:guard:view`**）
+  → `{items, counts, scope, date}`；`counts` 在 `status` 过滤**之前**统计（limit 500，按 `plan_start` 升序）。
+  **不复用 `GET /visitor/visits`**（那是 `visitor:visit:list` 的分页列表，含证件号掩码与导出列）。
+  签到 / 签离仍走 `POST /visitor/visits/{vid}/checkin|checkout`（`visitor:visit:checkin`）——
+  **不新增第二个权限码**；纯门岗账号由管理员授权 `visitor:guard:view` + `visitor:visit:checkin` 两个码即可。
+
 ### 错误码（98xxx）
 98001 状态不允许该操作 · 98002 记录不存在 · 98003 区域不存在 · 98004 命中黑名单 · 98005 超出计划来访时间窗
 · 98006 凭证无效 · 98007 未签 NDA 不予放行 · 98008 重复登记
+· 98015 对外查询令牌无效 / 单号与手机号不匹配 · 98016 未找到该被访人 · 98017 存在同名被访人（需补部门）
+· 98018 邀请链接无效或已过期
 
 ## 合同 /contract
 - 状态机：`draft 草稿 → approving 审批中 → approved 已通过 / rejected 已驳回（可改后重新提交）/ voided 已作废`；审批中禁止编辑。

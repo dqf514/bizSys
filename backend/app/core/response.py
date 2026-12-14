@@ -200,6 +200,11 @@ VISITOR_FORBIDDEN = 98011  # 无权访问该访客记录（门户账号隔离）
 VISITOR_CREDENTIAL_EXPIRED = 98012  # 通行凭证已过期 / 无效
 PORTAL_DOWNLOAD_CODE_INVALID = 98013  # 报告下载码无效或已用尽
 VISITOR_NDA_SIGNATURE_INVALID = 98014  # NDA 签名校验失败（B9 密码学绑定）
+# 0.44.0 对外免登录自助预约
+VISITOR_PUBLIC_TOKEN_INVALID = 98015  # 对外查询令牌无效 / 单号与手机号不匹配
+VISITOR_HOST_NOT_FOUND = 98016  # 未找到该被访人（手填姓名 + 服务端校验）
+VISITOR_HOST_AMBIGUOUS = 98017  # 存在同名被访人，需补充部门消歧
+VISITOR_INVITE_INVALID = 98018  # 员工邀请链接无效或已过期
 # 安全巡检管理（B8 CSV 24）
 SAFETY_NOT_FOUND = 98020
 SAFETY_INVALID_STATE = 98021
@@ -458,6 +463,10 @@ DEFAULT_MESSAGES: dict[int, str] = {
     VISITOR_CREDENTIAL_EXPIRED: "通行凭证已过期或无效",
     PORTAL_DOWNLOAD_CODE_INVALID: "下载码无效或已使用",
     VISITOR_NDA_SIGNATURE_INVALID: "保密协议签名校验失败",
+    VISITOR_PUBLIC_TOKEN_INVALID: "预约查询链接无效，或单号与手机号不匹配",
+    VISITOR_HOST_NOT_FOUND: "未找到该被访人，请确认姓名",
+    VISITOR_HOST_AMBIGUOUS: "存在同名被访人，请补充被访人部门",
+    VISITOR_INVITE_INVALID: "邀请链接无效或已过期",
     SAFETY_NOT_FOUND: "安全巡检单据不存在",
     SAFETY_INVALID_STATE: "当前安全巡检单据状态不允许该操作",
     TASK_PROCESS_INVALID_STATE: "当前工序状态不允许该操作",

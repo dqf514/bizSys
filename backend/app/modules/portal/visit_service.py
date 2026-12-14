@@ -294,13 +294,15 @@ def my_visits(db: Session, partner: PartnerUser) -> list[dict]:
 
 
 def cancel_visit(db: Session, partner: PartnerUser, visit_id: int, remark: str = "") -> dict:
+    """合作方取消预约。
+
+    0.44.0 起与对外自助取消**共用** `visitor/public_service.py::cancel_row` ——
+    旧实现只置 `cancelled`、**不撤审批实例**，被访人的待办会永远挂在流程中心里。
+    """
+    from app.modules.visitor import public_service
+
     visit = _own_visit(db, partner, visit_id)
-    if visit.status not in ("pending", "approving"):
-        raise BizException(R.VISITOR_INVALID_STATE, "当前状态不允许取消")
-    visit.status = "cancelled"
-    if remark:
-        visit.remark = (visit.remark + "\n" if visit.remark else "") + f"[取消] {remark}"
-    vsvc.revoke_credential(db, visit)
+    public_service.cancel_row(db, visit, remark=remark, actor_name=f"合作方·{partner.company_name}")
     audit(
         db, user_id=None, module="portal", action="visit_cancel",
         biz_type="visitor_visit", biz_id=visit.id, detail={"partner": partner.username},

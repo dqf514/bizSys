@@ -134,3 +134,49 @@ class AlertHandleIn(CamelModel):
 
     status: str = Field(..., pattern="^(handled|ignored)$")
     handle_remark: str = Field("", max_length=1000)
+
+
+# ---------------- 对外免登录自助预约（0.44.0） ----------------
+
+ID_TYPES = "^(idcard|passport|hk_macau|other|)$"
+
+
+class PublicVisitIn(CamelModel):
+    """对外自助预约入参（免登录，微信打开即填）。
+
+    与 `VisitIn` 的差别：**没有 `host_user_id` / `customer_id` / `source` / `escort_names`** ——
+    被访人由来访者手填姓名（服务端解析并校验存在且启用），单位只落纯文本，
+    来源由服务端按「是否带邀请令牌」判定。**不要**在这里加任何内部 id 字段。
+    """
+
+    visitor_name: str = Field(..., min_length=1, max_length=64)
+    phone: str = Field(..., min_length=11, max_length=11)
+    visitor_company: str = Field(..., min_length=1, max_length=128)
+    visitor_type: str = Field("customer", pattern=VISITOR_TYPES)
+    id_type: str = Field("", max_length=16, pattern=ID_TYPES)
+    id_no: str = Field("", max_length=64)
+    plate_no: str = Field("", max_length=32)
+    companion_count: int = Field(0, ge=0, le=20)
+    companion_names: str = Field("", max_length=500)
+    host_name: str = Field("", max_length=64, description="被访人姓名（带邀请令牌时可留空）")
+    host_dept: str = Field("", max_length=128, description="同名被访人消歧用")
+    purpose: str = Field(..., min_length=1, max_length=255)
+    zone_ids: list[int] = Field(..., min_length=1, max_length=20)
+    plan_start: datetime
+    plan_end: datetime
+    nda_signed: bool = False
+    remark: str = Field("", max_length=500)
+    invite_token: str = Field("", max_length=200)
+
+
+class PublicLookupIn(CamelModel):
+    """凭「预约单号 + 手机号」换查询令牌。"""
+
+    visit_no: str = Field(..., min_length=1, max_length=32)
+    phone: str = Field(..., min_length=11, max_length=11)
+
+
+class PublicCancelIn(CamelModel):
+    """访客自助取消。"""
+
+    remark: str = Field("", max_length=200)

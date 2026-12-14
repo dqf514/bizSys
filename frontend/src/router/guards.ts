@@ -7,8 +7,11 @@ import { registerMenuRoutes, isRoutesRegistered } from './index'
 import { recordVisit } from '@/layout/navVisits'
 
 const PUBLIC_PATHS = ['/login']
-// 公开前缀路径（外部分享链接：凭令牌 + 手机验证码，无需登录）
-const PUBLIC_PREFIX_PATHS = ['/knowledge/share']
+// 公开前缀路径（外部分享链接：凭令牌 + 手机验证码，无需登录；访客自助预约 /v/*）
+const PUBLIC_PREFIX_PATHS = ['/knowledge/share', '/v']
+// 公开通行证（二维码里的链接）：凭证码即持有凭证，**必须在 /portal 分支之前放行**，
+// 否则会被 PORTAL_AUTH_REQUIRED 的 `/portal/visits` 前缀挡到门户登录页
+const PUBLIC_PORTAL_PASS_RE = /^\/portal\/visits\/\d+\/pass$/
 // 门户「我的」类页面需要门户 token；公告浏览与门户首页对外公开
 const PORTAL_AUTH_REQUIRED = [
   '/portal/my',
@@ -82,6 +85,8 @@ export function setupGuards(router: Router) {
 
     // 合作方门户：公告公开浏览，仅个人工作台需要门户 token；登录已并入主登录页合作方 tab
     if (to.path.startsWith('/portal')) {
+      // 访客通行二维码：公开只读页（0.44.0），不能要求门户登录
+      if (PUBLIC_PORTAL_PASS_RE.test(to.path)) return true
       if (isPortalShellPath(to.path)) {
         if (PORTAL_AUTH_REQUIRED.some((p) => to.path.startsWith(p)) && !getPortalToken()) {
           return { path: '/login', query: { redirect: to.fullPath, tab: 'partner' } }

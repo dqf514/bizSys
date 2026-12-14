@@ -16,6 +16,8 @@ import type {
   VisitorVisitInput,
   VisitorZone,
   VisitorZoneInput,
+  VisitorInviteLink,
+  GuardBoard,
 } from './types'
 
 /* ---------------- 区域 ---------------- */
@@ -299,4 +301,16 @@ export function createVisitorHandover(data: {
 /** 验签结论：valid 有效 / invalid 签名与内容不一致 / legacy-unverifiable 存量行（无密钥绑定） */
 export function verifyVisitorNda(id: number) {
   return request<NdaVerifyResult>({ url: `/visitor/nda/${id}/verify`, method: 'get' })
+}
+
+/* ---------------- 邀请链接 / 门岗看板（0.44.0） ---------------- */
+
+/** 生成**本人**的访客邀请链接（发微信给来访者，被访人预填并锁定；7 天自然过期） */
+export function createVisitorInvite() {
+  return request<VisitorInviteLink>({ url: '/visitor/invites', method: 'post' })
+}
+
+/** 门岗看板：今天 / 明天 / 全部的预约（大字 + 直接签到签离） */
+export function getGuardBoard(params: { scope?: string; date?: string; status?: string } = {}) {
+  return request<GuardBoard>({ url: '/visitor/guard/board', method: 'get', params })
 }

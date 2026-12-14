@@ -1367,3 +1367,100 @@ def create_handover(
         "status": row.status,
         "remark": row.remark or "",
     }
+
+
+# ---------------- 对外自助预约（0.44.0）：邀请链接 + 门岗看板 ----------------
+
+
+def _public_base_url(request: Request) -> str:
+    """对外 H5 的站点根地址：配置优先，否则取请求来源（与门户 `_base_url` 同口径）。"""
+    from app.core.config import settings
+
+    if settings.portal_base_url:
+        return settings.portal_base_url
+    return str(request.base_url).rstrip("/")
+
+
+@router.post("/invites")
+def create_invite(
+    request: Request,
+    current: User = Depends(require_perm("visitor:visit:create")),
+):
+    """生成**本人**的访客邀请链接（发微信给来访者，被访人预填并锁定）。
+
+    令牌是无状态 HMAC（`visitor/invite.py`，7 天自然过期，**不可提前作废**）——
+    它只负责预填，真正的闸门是「被访人审批」。
+    """
+    from app.modules.visitor import invite
+
+    token, exp = invite.make_token(current.id)
+    url = f"{_public_base_url(request)}/v/apply?invite={token}"
+    return {
+        "url": url,
+        "expireAt": datetime.fromtimestamp(exp).strftime("%Y-%m-%d %H:%M:%S"),
+        "hostName": current.name or current.username,
+    }
+
+
+@router.get("/guard/board")
+def guard_board(
+    scope: str = Query("today", pattern="^(today|tomorrow|all)$"),
+    date: str = Query("", max_length=10, description="基准日 YYYY-MM-DD，留空取今天"),
+    status: str = Query("", max_length=16),
+    user: User = Depends(require_perm("visitor:guard:view")),
+    db: Session = Depends(get_db),
+):
+    """门岗看板：今天 / 明天 / 全部的预约，大字 + 直接签到签离。
+
+    **不复用 `GET /visitor/visits`** —— 那是 `visitor:visit:list` 的分页列表（含证件号掩码、
+    导出列），门岗只要「这批人是谁 + 现在能不能签」。签到 / 签离仍走
+    `POST /visitor/visits/{vid}/checkin|checkout`（`visitor:visit:checkin`）。
+    """
+    base = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    if date:
+        try:
+            base = datetime.strptime(date, "%Y-%m-%d")
+        except ValueError as exc:
+            raise BizException(R.GENERIC_PARAM, "日期格式应为 YYYY-MM-DD") from exc
+
+    stmt = select(VisitorVisit).where(VisitorVisit.deleted == 0)
+    if scope != "all":
+        day = base if scope == "today" else base + timedelta(days=1)
+        stmt = stmt.where(VisitorVisit.plan_start >= day, VisitorVisit.plan_start < day + timedelta(days=1))
+    rows = list(db.scalars(stmt.order_by(VisitorVisit.plan_start.asc()).limit(500)).all())
+
+    counts = {s: 0 for s in svc.VISIT_STATUSES}
+    for v in rows:
+        counts[v.status] = counts.get(v.status, 0) + 1
+    counts["all"] = len(rows)
+
+    if status:
+        rows = [v for v in rows if v.status == status]
+
+    items = [
+        {
+            "id": v.id,
+            "visitNo": v.visit_no,
+            "visitorName": v.visitor_name,
+            "visitorCompany": v.visitor_company,
+            "visitorType": v.visitor_type,
+            "visitorTypeText": svc.VISITOR_TYPE_CN.get(v.visitor_type, v.visitor_type),
+            "phone": v.phone,
+            "plateNo": v.plate_no,
+            "companionCount": v.companion_count,
+            "companionNames": v.companion_names,
+            "hostName": v.host_name,
+            "hostDeptName": v.host_dept_name,
+            "purpose": v.purpose,
+            "zoneNames": svc.zone_names(db, svc._split_ids(v.zone_ids)),
+            "planStart": _t(v.plan_start),
+            "planEnd": _t(v.plan_end),
+            "status": v.status,
+            "statusText": svc.VISIT_STATUS_CN.get(v.status, v.status),
+            "credentialNo": v.credential_no,
+            "checkinAt": _t(v.checkin_at),
+            "checkoutAt": _t(v.checkout_at),
+        }
+        for v in rows
+    ]
+    return {"items": items, "counts": counts, "scope": scope, "date": base.strftime("%Y-%m-%d")}

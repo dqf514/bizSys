@@ -8,6 +8,43 @@
 
 ---
 
+## [0.44.0] - 2026-12-14
+
+> **访客自助预约（对外免登录 · 手机友好 · 微信可发）+ 门岗看板** —— 「把链接发微信给来访者」这条真实场景此前走不通：预约只能由**已有门户账号**的合作方在 `/portal/visits` 提交，没账号的来访者只能靠前台代录或纸质登记。0.44.0 新增一条**真正免登录**的 H5 入口，与门户**共用同一张 `vis_visit`、同一套审批绑定（`visitor_visit`）与通行凭证**，只换掉入口鉴权；保安侧新增「门岗看板」页与独立权限码。
+> 1 个迁移（`p2b3c4d5e6_visitor_public_apply`）· 8 个公开端点 · 2 个内部端点 · 4 个新错误码（98015–98018）· 1 个新权限码（`visitor:guard:view`）。
+
+### Added
+
+- **`vis_visit` 扩 4 列**（迁移 `p2b3c4d5e6`，`down_revision = o2b3c4d5e6`）：`id_type`（证件类型，新字典 `visitor_id_type`）/ `companion_count`（同行人数，不含本人）/ `companion_names`（同行人姓名）/ `public_token`（对外查询令牌，**非唯一索引** —— 唯一索引会被存量空串撞键）。**不新建单据表** → 不动 `_PURGE_TABLES` / `recycle`。
+- **对外免登录端点** `app/modules/visitor/public_router.py`（prefix `/public/visit`，**无任何 `Depends(get_current_user)`**，业务在 `public_service.py`）：`GET /companies?q=`（≥2 字符、≤10 条、**只回名称**、不分页不给总数）· `GET /zones` · `GET /invite?token=` · `POST /apply` · `POST /lookup` · `GET /my?token=` · `POST /cancel?token=` · `GET /qr?token=`（`image/svg+xml`，非 JSON 媒体类型 → 不被信封包裹）。
+  - **被访人 = 来访者手填姓名、服务端校验存在且启用**（0 条 → 98016，同名 → 补部门后仍不唯一 98017）；**刻意不做独立的「校验被访人」端点**（那等于员工存在性探测接口），只有带完整表单的提交才校验。
+  - 提交走 `registry.submit_flow(..., initiator=FlowInitiator(0, "访客·XX"))`（`initiator_id = 0`，真实用户 id 从 1 起不冲突）；流程总开关关闭时保持 `pending`，落回访客域人工审批链（与门户同口径）。
+  - 单位联想**允许搜不到也手填**，落库是 `visitor_company` 纯文本、与 `crm_customer` **不建外键**。
+- **员工邀请链接**（`visitor/invite.py`，**无状态 HMAC 签名、不建表**）：内部 `POST /visitor/invites`（`visitor:visit:create`）生成 `/v/apply?invite=<token>`，被访人预填并锁定只读；7 天自然过期。签名密钥域分隔（`bizsys:visitor-invite:` + `jwt_secret`）。前端入口在「访客」列表页顶部。
+- **门岗看板**：`GET /visitor/guard/board`（新权限码 `visitor:guard:view`，已挂 `security_officer`）+ 前端页 `visitor/GuardBoard.vue`（菜单 `VisitorGuard` → `/visitor/guard`）：今日 / 明日 / 全部 + 状态页签（带 count、`all` 最左）、大字卡片流、**窄屏用 `#cardFooter` 放签到 / 签离**（既有访客页窄屏丢行操作的缺口在此页不复现）。签到签离仍用 `visitor:visit:checkin`，**不新增第二个权限码**。
+- **对外 H5**（新模块 `src/modules/visitpublic/`，公开路由 `/v`、`/v/apply`、`/v/query`、`/v/my`）：单列表单（`label-position="top"`、触控 ≥44px、`inputmode` / `enterkeyhint`）、单位 `el-autocomplete` 联想（300ms 防抖 + seq 竞态守卫）、主按钮吸底 + `env(safe-area-inset-bottom)`、凭证二维码走 blob + `URL.createObjectURL`。裸 axios 实例 `src/api/publicHttp.ts`（**不带 token、不做 401 refresh**，公开页可能被员工在同浏览器里打开）。
+- 测试 `tests/test_visitor_public.py`；`docs/api-contract.md` 新增「对外免登录自助预约」与「邀请链接与门岗看板」两节；`docs/portal-guide.md` 新增 §6。
+
+### Changed
+
+- **取消统一口径**：`visitor/public_service.py::cancel_row` **先 `engine.withdraw(..., system=True)` 再置 `cancelled`**（顺序不能反），门户 `portal/visit_service.py::cancel_visit` 同步改走同一函数 —— 修掉「门户取消后被访人待办永远挂着」的既有缺口。
+- `approval/engine.py::withdraw` 新增 keyword-only `system=False`：**只跳过发起人校验**，其余状态与「已有人处理」校验照常。
+- `vis_visit` 出参补 `companionCount` / `companionNames`（`visitor.json` 两侧同步）。
+
+### Fixed
+
+- **已发出的通行二维码扫出来是登录页**：`/portal/visits/:id/pass?code=` 前端此前没有这条路由，且被门户登录守卫挡住 —— 守卫在 `/portal` 分支**最前面**放行该路径，公开只读落地页补齐。
+
+### Security
+
+- **对外不暴露**：员工名单、审批人、审批意见、内部单据 id、`flowInstanceId`、`hostUserId`、`customerId`、完整证件号（一律 `mask_id_no` 掩码）、凭证 `code`、客户联系人电话 / 税号、内部陪同人 `escortNames`。`GET /portal/hosts` 仍返回内部员工 id/姓名/部门/工号，**新入口一律不用它**。
+- **`public_token` 是 bearer 凭证**：不写日志、不进审计 detail、不出现在列表出参；`my` / `cancel` 只认令牌不认单号，「单号 + 手机号」只用于 `lookup` **换令牌**（未命中与手机号不符一律 98015，防单号枚举）。
+- **限流**（`core/ratelimit.py`，IP 一律 `client_ip(request)`）：提交 IP 5 + 手机号 3 / 600s · 查询 IP 5 + 单号 5 / 600s · 取消 10/60s · 单位联想 30/60s · 区域 / 我的单 / 二维码 60/60s · 邀请 30/60s。
+- **对外不做**：自助签到 / 自助签离（门岗签）、黑名单预检（提交不拦、签到时拦并留痕）、短信验证码前置。
+- 错误码 `98015`–`98018` 已在 `app/core/response.py` 与 `frontend/src/api/types.ts` **双侧登记**。
+
+---
+
 ## [0.43.0] - 2026-12-14
 
 > 全站导航优化第 4 批 / 共 4 批（收官）：**员工侧任务入口化** —— 登录后第一屏不再只是「全量菜单减去没授权的」，而是「我今天要做的」。**零迁移、零新表、零新权限码**（新域不建表 → `alembic/env.py` / `_PURGE_TABLES` / `recycle` 都不用动）。

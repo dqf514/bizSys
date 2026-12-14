@@ -165,5 +165,6 @@
   "lifecycleView": "Project Lifecycle",
   "qualityView": "Quality System",
   "resourceCostView": "Resources & Cost",
-  "qcCenter": "Data Quality"
+  "qcCenter": "Data Quality",
+  "visitorGuard": "Guard Board"
 }

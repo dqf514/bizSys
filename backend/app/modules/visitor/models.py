@@ -87,11 +87,16 @@ class VisitorVisit(BaseModel):
     visitor_name: Mapped[str] = mapped_column(String(64), index=True, comment="访客姓名")
     visitor_company: Mapped[str] = mapped_column(String(128), default="", comment="访客单位")
     visitor_type: Mapped[str] = mapped_column(String(32), default="customer", comment="访客类型")
+    id_type: Mapped[str] = mapped_column(
+        String(16), default="", comment="证件类型 idcard/passport/hk_macau/other（字典 visitor_id_type）"
+    )
     id_no: Mapped[str] = mapped_column(
         VisitIdNo(), default="", comment="证件号（AES-GCM 密文，域 vis-visit-idno；出参掩码）"
     )
     phone: Mapped[str] = mapped_column(String(32), default="", comment="联系电话")
     plate_no: Mapped[str] = mapped_column(String(32), default="", comment="车牌号")
+    companion_count: Mapped[int] = mapped_column(Integer, default=0, comment="同行人数（不含本人）")
+    companion_names: Mapped[str] = mapped_column(String(500), default="", comment="同行人姓名，逗号分隔")
     host_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="被访人 id")
     host_name: Mapped[str] = mapped_column(String(64), default="", comment="被访人姓名")
     host_dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="被访部门 id")
@@ -124,6 +129,12 @@ class VisitorVisit(BaseModel):
     )
     customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联往来单位 id")
     customer_name: Mapped[str] = mapped_column(String(128), default="", comment="关联往来单位")
+    public_token: Mapped[str] = mapped_column(
+        String(64),
+        default="",
+        index=True,
+        comment="对外自助查询令牌（bearer 凭证，不进日志/列表出参；非唯一索引避免空串撞键）",
+    )
     remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
 
 
