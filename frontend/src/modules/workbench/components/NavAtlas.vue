@@ -83,25 +83,15 @@ function go(node: MenuNode) {
 
 <style scoped>
 .atlas {
-  column-count: 3;
-  column-gap: var(--bs-space-4);
-}
-
-@media (max-width: 1400px) {
-  .atlas {
-    column-count: 2;
-  }
-}
-
-@media (max-width: 767px) {
-  .atlas {
-    column-count: 1;
-  }
+  /* 横向排列：分区从左往右排、放不下自动换行（不再按列自上而下堆叠） */
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--bs-space-3);
+  align-items: start;
 }
 
 .atlas-zone {
-  break-inside: avoid;
-  margin-bottom: var(--bs-space-3);
+  min-width: 0;
 }
 
 .atlas-zone-head {
