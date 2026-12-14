@@ -111,6 +111,10 @@ export const ERR = {
   MAINTENANCE_PURGE_CODE_INVALID: 30011,
   // 当前管理员未登记邮箱，无法发送确认码
   MAINTENANCE_PURGE_EMAIL_MISSING: 30012,
+  // 偏好设置不合法：键名或取值超长
+  ADMIN_PREF_INVALID: 30013,
+  // 导航预设不合法：页面不存在、数量超限或角色编码过长
+  ADMIN_NAV_PRESET_INVALID: 30014,
 
   /* ---------- 4xxx CRM ---------- */
   // 纳税识别码已存在
@@ -558,6 +562,14 @@ export interface UserPrefs {
   [key: string]: unknown
 }
 
+/** 0.41.0 角色导航预设（角色级配置、全员共享）：默认展开分区 + 默认常用页 */
+export interface NavPreset {
+  /** 顶层分区菜单的 `name`（不是 id）；空串 = 不指定 */
+  openZone: string
+  /** 菜单页 `path`，最多 20 条 */
+  favorites: string[]
+}
+
 export interface UserProfile {
   id: number
   username: string
@@ -578,6 +590,8 @@ export interface UserProfile {
   allMenuPaths?: string[]
   /** B14：邮箱验证码自助注册的「待开通」账号（挂着 pending 角色且没有任何权限点） */
   pendingActivation?: boolean
+  /** 0.41.0：按启用角色合并、并已按本人可见菜单过滤后的导航预设 */
+  navPreset?: NavPreset
 }
 
 /** 批次B 个人档案（GET /auth/profile） */

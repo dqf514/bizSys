@@ -159,9 +159,20 @@ export function useNavZones() {
   }
 
   /**
+   * 角色导航预设（0.41.0）里的默认展开分区：按顶层菜单 `name` 匹配业务区。
+   * 命中不到（预设为空 / 分区已下线 / 指向系统管理区）→ null，交回既有回退逻辑。
+   */
+  function presetZoneId(): number | null {
+    const name = auth.user?.navPreset?.openZone
+    if (!name) return null
+    return navZoneDirs.value.find((z) => z.name === name)?.id ?? null
+  }
+
+  /**
    * 展开状态自愈：
    * - 分区集合为空 → 全部收起；
-   * - 用户从未操作过 → 默认展开当前路由所在分区（没有则第一个分区）；
+   * - 用户从未操作过 → 优先取角色预设的默认分区（**不落盘**，预设保持权威直到用户手动切换），
+   *   没有预设才展开当前路由所在分区（没有则第一个分区）；
    * - 记忆的分区已失效（权限调整/菜单改版）→ 重新定位到当前路由所在分区。
    * 注意：路由变化**不**触发重新展开（按用户选择记住上次展开的分区）。
    */
@@ -173,8 +184,9 @@ export function useNavZones() {
         return
       }
       if (!zoneOpenTouched.value) {
-        openZoneId.value = findZoneByPath(navZoneDirs.value, route.path)?.id ?? ids[0] ?? null
-        persistOpenZone()
+        const preset = presetZoneId()
+        openZoneId.value = preset ?? findZoneByPath(navZoneDirs.value, route.path)?.id ?? ids[0] ?? null
+        if (preset == null) persistOpenZone()
         return
       }
       if (openZoneId.value === null) {

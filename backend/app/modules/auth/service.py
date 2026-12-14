@@ -494,11 +494,14 @@ def _user_out(db: Session, user: User) -> dict:
 
 
 def me(db: Session, user: User) -> dict:
-    from app.modules.admin.service import all_menu_paths, menu_tree_for_user
+    from app.modules.admin.service import all_menu_paths, menu_tree_for_user, nav_preset_for_user
 
     data = _user_out(db, user)
     data["menus"] = menu_tree_for_user(db, user)
     data["allMenuPaths"] = all_menu_paths(db)
+    # 角色导航预设（N2）：默认展开分区 + 默认常用页，已按本用户可见菜单过滤；
+    # 个人偏好（prefs）优先，前端只在用户没手动改过时用它播种。
+    data["navPreset"] = nav_preset_for_user(db, user)
     return data
 
 

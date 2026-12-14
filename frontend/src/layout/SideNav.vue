@@ -3,13 +3,14 @@ import { computed, h, onMounted, onUnmounted, ref, resolveComponent, watch } fro
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElIcon, ElMenu, ElPopover } from 'element-plus'
-import { ArrowRight, ChatDotRound, Expand, Fold, Search, Setting } from '@element-plus/icons-vue'
+import { ArrowRight, ChatDotRound, Expand, Fold, Search, Setting, Star } from '@element-plus/icons-vue'
 import SideNavItem from './SideNavItem.vue'
 import NavSortDialog from './NavSortDialog.vue'
 import { countZoneItems, useNavZones, zoneHasPath } from './useNavZones'
 import { collectLeaves, useNavSearch } from './useNavSearch'
 import { usePopoverA11y } from '@/composables/usePopoverA11y'
 import { useCommandPalette } from '@/composables/useHotkeys'
+import { useShortcuts } from '@/composables/useShortcuts'
 import type { MenuNode } from '@/api/types'
 
 const props = defineProps<{ collapsed: boolean }>()
@@ -108,6 +109,26 @@ function onGlobalKeydown(e: KeyboardEvent) {
 
 onMounted(() => window.addEventListener('keydown', onGlobalKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
+
+/* ---------- 我的常用（0.41.0）：与标签栏上方 ShortcutBar 共用 prefs.navShortcuts ---------- */
+
+/**
+ * 收藏夹只此一份数据（`useShortcuts`），侧栏这里只是把同一批条目再渲染一遍 ——
+ * 用户从未自定义过时由 `/auth/me` 的角色预设播种（见 `useShortcuts::seedFromPreset`）。
+ */
+const { shortcuts } = useShortcuts()
+
+function gotoFavorite(path: string) {
+  if (route.path !== path) void router.push(path)
+}
+
+/** 收藏项高亮：详情页按路径前缀命中 */
+function isFavoriteActive(path: string) {
+  return route.path === path || route.path.startsWith(`${path}/`)
+}
+
+/** 折叠态：收藏夹走浮层（与分区浮层同一套样式） */
+const favVisible = ref(false)
 
 /* ---------- 展开态：分区手风琴 ---------- */
 
@@ -262,30 +283,50 @@ watch(sysVisible, (v) => {
         <div v-if="!results.length" class="nav-empty">{{ t('common.nav.noResult') }}</div>
       </div>
 
-      <ElMenu v-else :default-active="active" class="nav-menu" router>
-        <SideNavItem v-for="node in topMenus" :key="node.id" :node="node" />
-        <div
-          v-for="zone in zones"
-          :key="zone.id"
-          class="nav-zone"
-          :class="{ open: isZoneOpen(zone), active: isZoneActive(zone) }"
-        >
-          <button
-            type="button"
-            class="nav-zone-title"
-            :aria-expanded="isZoneOpen(zone)"
-            :aria-label="zoneToggleLabel(zone)"
-            @click="toggleZone(zone)"
-          >
-            <ElIcon class="nav-zone-caret"><ArrowRight /></ElIcon>
-            <span class="nav-zone-name">{{ menuTitle(zone) }}</span>
-            <span class="nav-zone-count">{{ countZoneItems(zone) }}</span>
-          </button>
-          <div v-show="isZoneOpen(zone)" class="nav-zone-body">
-            <SideNavItem v-for="child in zone.children" :key="child.id" :node="child" />
+      <template v-else>
+        <!-- 我的常用：与 ShortcutBar 同一份收藏夹，hover 菜单项的星标可增删 -->
+        <div v-if="shortcuts.length" class="nav-favorites">
+          <div class="nav-favorites-title">
+            <ElIcon><Star /></ElIcon>
+            <span>{{ t('common.nav.favorites') }}</span>
           </div>
+          <button
+            v-for="fav in shortcuts"
+            :key="fav.path"
+            type="button"
+            class="zone-item nav-fav-item"
+            :class="{ active: isFavoriteActive(fav.path) }"
+            @click="gotoFavorite(fav.path)"
+          >
+            <span class="nav-fav-title">{{ fav.title }}</span>
+          </button>
         </div>
-      </ElMenu>
+
+        <ElMenu :default-active="active" class="nav-menu" router>
+          <SideNavItem v-for="node in topMenus" :key="node.id" :node="node" />
+          <div
+            v-for="zone in zones"
+            :key="zone.id"
+            class="nav-zone"
+            :class="{ open: isZoneOpen(zone), active: isZoneActive(zone) }"
+          >
+            <button
+              type="button"
+              class="nav-zone-title"
+              :aria-expanded="isZoneOpen(zone)"
+              :aria-label="zoneToggleLabel(zone)"
+              @click="toggleZone(zone)"
+            >
+              <ElIcon class="nav-zone-caret"><ArrowRight /></ElIcon>
+              <span class="nav-zone-name">{{ menuTitle(zone) }}</span>
+              <span class="nav-zone-count">{{ countZoneItems(zone) }}</span>
+            </button>
+            <div v-show="isZoneOpen(zone)" class="nav-zone-body">
+              <SideNavItem v-for="child in zone.children" :key="child.id" :node="child" />
+            </div>
+          </div>
+        </ElMenu>
+      </template>
     </template>
 
     <!-- 折叠态：图标轨（搜索 + 工作台 + 各分区），悬停/聚焦弹出分区浮层 -->
@@ -312,6 +353,44 @@ watch(sysVisible, (v) => {
       >
         <component :is="renderIcon(node.icon)" v-if="node.icon" />
       </button>
+
+      <!-- 我的常用（折叠态走浮层，与分区浮层同一套样式） -->
+      <ElPopover
+        v-if="shortcuts.length"
+        v-model:visible="favVisible"
+        trigger="hover"
+        placement="right-start"
+        :width="220"
+        popper-class="nav-zone-flyout"
+      >
+        <template #reference>
+          <button
+            type="button"
+            class="rail-btn"
+            :class="{ active: favVisible }"
+            :title="t('common.nav.favorites')"
+            :aria-label="t('common.nav.favorites')"
+            :aria-expanded="favVisible"
+          >
+            <ElIcon><Star /></ElIcon>
+          </button>
+        </template>
+
+        <div class="zone-panel" role="menu" :aria-label="t('common.nav.favorites')">
+          <div class="zone-panel-title">{{ t('common.nav.favorites') }}</div>
+          <button
+            v-for="fav in shortcuts"
+            :key="fav.path"
+            type="button"
+            role="menuitem"
+            class="zone-item"
+            :class="{ active: isFavoriteActive(fav.path) }"
+            @click="favVisible = false; gotoFavorite(fav.path)"
+          >
+            <span>{{ fav.title }}</span>
+          </button>
+        </div>
+      </ElPopover>
 
       <ElPopover
         v-for="zone in zones"
@@ -528,6 +607,40 @@ watch(sysVisible, (v) => {
   padding: var(--bs-space-3) var(--bs-space-2);
   font-size: var(--bs-typography-font-size-sm);
   color: var(--bs-color-fg-muted);
+}
+
+/* 我的常用：固定在搜索框下方、分区列表之上；自身不滚动（最多 20 条） */
+.nav-favorites {
+  flex: none;
+  padding: 0 var(--bs-space-1) var(--bs-space-1);
+  border-bottom: 1px solid var(--bs-color-border-subtle);
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.nav-favorites-title {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-1);
+  padding: var(--bs-space-1) var(--bs-space-2);
+  font-size: var(--bs-typography-font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--bs-color-fg-muted);
+  user-select: none;
+}
+
+/* 两条类名压过 `.zone-item` 的默认内边距（单类名同权重、靠后定义会赢） */
+.nav-favorites .nav-fav-item {
+  padding: var(--bs-space-1) var(--bs-space-2);
+}
+
+.nav-fav-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nav-zone {

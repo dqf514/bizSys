@@ -487,6 +487,44 @@ def set_role_menus(
     return None
 
 
+# ---------------- 角色导航预设（N2） ----------------
+# 静态路径 `nav-preset` 与 `menus` 同级、都挂在 `/roles/{rid}/` 之后，没有 `/{id}` 冲突。
+@router.get("/roles/{rid}/nav-preset")
+def get_role_nav_preset(
+    rid: int,
+    current: User = Depends(require_perm("admin:role:edit")),
+    db: Session = Depends(get_db),
+):
+    r = db.get(Role, rid)
+    if not r or r.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    return svc.get_nav_preset(db, r.code)
+
+
+@router.put("/roles/{rid}/nav-preset")
+def set_role_nav_preset(
+    rid: int,
+    body: S.NavPresetIn,
+    current: User = Depends(require_perm("admin:role:edit")),
+    db: Session = Depends(get_db),
+):
+    r = db.get(Role, rid)
+    if not r or r.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    out = svc.set_nav_preset(db, r.code, body.open_zone, body.favorites, current.id)
+    audit(
+        db,
+        user_id=current.id,
+        module="admin",
+        action="role_nav_preset",
+        biz_type="role",
+        biz_id=rid,
+        detail=out,
+    )
+    db.commit()
+    return out
+
+
 # ---------------- 菜单 ----------------
 @router.get("/menus/tree")
 def menus_tree(

@@ -8,6 +8,35 @@
 
 ---
 
+## [0.41.0] - 2026-12-14
+
+> 全站导航优化第 2 批 / 共 4 批：**收藏夹合并 + 角色导航预设** —— 「我常用的那几页」从藏在标签栏上方的快捷条，变成侧栏第一屏；新员工不再面对 122 个页面无从下手。
+> 1 个迁移（`o2b3c4d5e6_nav_pref_widen`）· 2 个新端点 · 2 个新错误码 · **零权限码变更**（新端点挂既有 `admin:role:edit`）。
+
+### Added
+
+- **侧栏「我的常用」**（`SideNav.vue` 展开态，搜索框下方 / 分区列表之上；折叠态为星标浮层；移动端 `MobileNavDrawer` 抽屉首段）：与标签栏上方的 `ShortcutBar` **共用同一份数据**（`prefs.navShortcuts`，CSV `path:color`），不再是两套。**上限 12 → 20**（`useShortcuts.ts::MAX_SHORTCUTS`）。
+- **菜单项 hover 星标**（`SideNavItem.vue`）：任意页面菜单项悬停出现星标，点击即加入 / 移出收藏夹（`@click.stop` 不触发菜单跳转）；已收藏的常显实心星。
+- **角色导航预设**（角色级配置、全员共享）：新端点 `GET /admin/roles/{rid}/nav-preset` / `PUT /admin/roles/{rid}/nav-preset`（权限 `admin:role:edit`，写入审计 `role_nav_preset`）。落 `sys_config` 键 `nav.preset.<role_code>`（JSON `{"openZone","favorites"}`），**刻意不并进 `RoleIn`** —— `PUT /admin/roles/{rid}` 是 `setattr` 全量覆盖，前端漏传字段会被重置。
+  - 写入即校验：页面路径必须是真实菜单页、分区名必须是真实顶层可见菜单、常用页去重后 ≤ 20、配置键 ≤ 64（`sys_config.key` 是 `String(64)`）；任一不满足 → `30014`（`ADMIN_NAV_PRESET_INVALID`）。
+  - `GET /auth/me` 出参新增 `navPreset`：按用户**启用**角色合并（`openZone` 取第一个有值的角色、`favorites` 去重保序），并用 `menu_tree_for_user` 的可见菜单**再过滤一道** —— 预设里配了用户没权限的页面 / 分区一律不下发。
+  - 前端播种：用户**从未自定义过**（`prefs.navShortcuts` 未设置 / `localStorage['bs.navZoneOpen']` 不存在）时用预设播种收藏与默认展开分区；一旦手动改过就以个人为准，**不再覆盖**（预设展开分区**不落盘**，保持权威直到用户手动切换）。
+- **角色管理页「导航预设」弹窗**（`RoleList.vue`）：默认展开分区从顶层业务分区里选、默认常用页从**该角色已授权**的页面里勾（按分区分组、最多 20）。
+- `common.json` 新增 `common.nav.favorites`；`admin.json` 新增 `admin.role.navPreset` / `navPresetZone` / `navPresetFavorites` / `navPresetTip` / `navPresetZoneEmpty` / `navPresetNoPage`（中英同步）。
+- 后端测试 `backend/tests/test_nav_preset.py`（10 例）：预设读写与审计、无 `admin:role:edit` → 403、未知路径 / 未知分区 / 超 20 项 / 超长角色码 → `30014`、`/auth/me` 按可见菜单过滤、多角色合并、20 项收藏写读、超长偏好 → `30013`、软删偏好行复活、菜单路径基线。
+
+### Changed
+
+- `sys_user_pref.pref_value` `VARCHAR(255)` → `VARCHAR(1024)`（迁移 `o2b3c4d5e6_nav_pref_widen`，`down_revision = nz2b3c4d5e6`；`tests/conftest.py` 同步 `_modify_column`）：20 项 `path:color` 约 600 字符，原 255 必然溢出。
+- `common.shortcut.limitTip` 文案 12 → 20（`快捷方式` → `收藏夹`）。
+
+### Fixed
+
+- **`upsert_prefs` 撞唯一键**：唯一约束 `(user_id, pref_key)` **不含 `deleted`**，原实现只查 `deleted == 0` → 存在同键软删行时直接 `db.add` 报唯一键冲突。现在查同键**不过滤 `deleted`**，命中软删行则复活（`deleted = 0` + 覆盖值）。
+- **偏好写入无长度校验**：`PrefIn` 原本对键名 / 取值零校验，超长在 MySQL 上是 `DataError`（500）而不是业务错误。现在键 ≤ 32、值 ≤ 1024，超长 → `30013`（`ADMIN_PREF_INVALID`，双侧登记）。
+
+---
+
 ## [0.40.0] - 2026-12-14
 
 > 全站导航优化第 1 批 / 共 4 批：**检索层** —— 把「找页面」从隐藏技能（Ctrl+K）变成看得见的能力。

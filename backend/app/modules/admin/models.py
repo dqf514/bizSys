@@ -229,7 +229,8 @@ class UserPref(BaseModel):
 
     user_id: Mapped[int] = mapped_column(BigInteger, index=True)
     pref_key: Mapped[str] = mapped_column(String(32))
-    pref_value: Mapped[str] = mapped_column(String(255), default="")
+    # 0.41.0 导航收藏夹扩容：CSV `path:color` 每项约 27 字符，上限 20 项 → 255 必然溢出
+    pref_value: Mapped[str] = mapped_column(String(1024), default="")
 
 
 class Dept(BaseModel):

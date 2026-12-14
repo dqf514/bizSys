@@ -3,9 +3,10 @@ import { computed, h, ref, resolveComponent, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElDrawer, ElIcon } from 'element-plus'
-import { ArrowRight, ChatDotRound } from '@element-plus/icons-vue'
+import { ArrowRight, ChatDotRound, Star } from '@element-plus/icons-vue'
 import { countZoneItems, useNavZones, zoneHasPath } from './useNavZones'
 import { useBrandingStore } from '@/stores/branding'
+import { useShortcuts } from '@/composables/useShortcuts'
 import type { MenuNode } from '@/api/types'
 
 const visible = defineModel<boolean>({ required: true })
@@ -16,6 +17,9 @@ const { t } = useI18n()
 const branding = useBrandingStore()
 
 const { topMenus, zones, systemZone, menuTitle, toggleZone, isZoneOpen } = useNavZones()
+
+/** 我的常用（0.41.0）：与桌面侧栏 / ShortcutBar 同一份收藏夹 */
+const { shortcuts } = useShortcuts()
 
 const brandText = computed(() => branding.siteName || t('common.app.short'))
 
@@ -29,6 +33,17 @@ function go(node: MenuNode) {
   if (!node.path) return
   visible.value = false
   router.push(node.path)
+}
+
+/** 收藏项跳转：与 `go` 同口径（先关抽屉），但收藏夹存的是路径不是菜单节点 */
+function goPath(path: string) {
+  if (!path) return
+  visible.value = false
+  router.push(path)
+}
+
+function isActivePath(path: string) {
+  return route.path === path || route.path.startsWith(`${path}/`)
 }
 
 function isActive(node: MenuNode) {
@@ -91,6 +106,24 @@ watch(visible, (v) => {
     </div>
 
     <div class="drawer-body">
+      <!-- 我的常用：与桌面侧栏同一份收藏夹（prefs.navShortcuts / 角色预设播种） -->
+      <div v-if="shortcuts.length" class="nav-group drawer-favorites">
+        <div class="nav-group-title">
+          <ElIcon><Star /></ElIcon>
+          <span class="nav-group-name">{{ t('common.nav.favorites') }}</span>
+        </div>
+        <button
+          v-for="fav in shortcuts"
+          :key="fav.path"
+          type="button"
+          class="nav-item nested"
+          :class="{ active: isActivePath(fav.path) }"
+          @click="goPath(fav.path)"
+        >
+          <span class="nav-text">{{ fav.title }}</span>
+        </button>
+      </div>
+
       <button
         v-for="node in topMenus"
         :key="node.id"
@@ -331,6 +364,19 @@ watch(visible, (v) => {
   border-top: 1px solid var(--bs-color-border-subtle);
   border-radius: 0;
   background: var(--bs-color-bg-surface);
+}
+
+/* 我的常用：抽屉第一段，不要顶部分隔线 */
+.drawer-favorites {
+  margin-top: 0;
+  border-top: none;
+  padding-top: 0;
+}
+
+.drawer-favorites .nav-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-1);
 }
 
 </style>

@@ -41,7 +41,13 @@
     "scopeAll": "All data",
     "scopeDept": "Own department",
     "scopeSelf": "Self only",
-    "menuTree": "Menu permission tree"
+    "menuTree": "Menu permission tree",
+    "navPreset": "Navigation preset",
+    "navPresetZone": "Default open section",
+    "navPresetFavorites": "Default favorite pages",
+    "navPresetTip": "Applies only until a member of this role customizes their own favorites and open section.",
+    "navPresetZoneEmpty": "Not specified (locate by current page)",
+    "navPresetNoPage": "No page available for this role"
   },
   "menu": {
     "title": "Menus",

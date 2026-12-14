@@ -750,7 +750,7 @@ current: User = Depends(get_current_user)              # 仅登录
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `nz2b3c4d5e6_mc_scan_log.py`（0.39.0 模型中心平台能力，六批收官；其前是 `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `o2b3c4d5e6_nav_pref_widen.py`（0.41.0 导航收藏夹扩容 `sys_user_pref.pref_value` 255 → 1024；其前是 `nz2b3c4d5e6_mc_scan_log` → `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -860,6 +860,18 @@ current: User = Depends(get_current_user)              # 仅登录
 - **评分阶梯**：标题精确 100 > 标题前缀 90 > 标题子串 80 > 别名精确 78 > 别名子串 70 > 全拼前缀 60 > 全拼子串 50 > 首字母前缀 40 > 首字母子串 30 > 路径 20 > 分区名 15；同分按访问频次、再按标题长度升序。分区名分数最低是刻意的（搜「模型中心」仍列出该区页面，但绝不压过真正同名的页面）。
 - **侧栏**：展开态顶部搜索框（`/` 聚焦、`Esc` 清空、回车跳第一项；有输入时菜单区换成扁平命中列表）；折叠态是放大镜按钮 → 打开命令面板。**分区手风琴逻辑不动**。
 - **新增 i18n 命名空间要同步 `src/i18n.test.ts` 的 `toHaveLength`**（0.40.0 起是 **34**）；测试里的中文**断言数据**行尾要带 `// scan-literal-ignore`，`it()` 描述一律写英文（`scan:literal:strict` 在 build 里拦中文面量，注释会被剥离所以注释里可以写中文）。
+
+### 收藏夹合并 + 角色导航预设（0.41.0）
+
+> 全站导航优化第 2 批。**收藏夹只有一份数据**（`prefs.navShortcuts`），侧栏「我的常用」/ 标签栏 `ShortcutBar` / 菜单项 hover 星标 / 移动端抽屉首段都渲染同一批条目；角色预设是**角色级配置、全员共享**，个人一旦自定义过就不再覆盖。
+
+- **单一数据源**：`frontend/src/composables/useShortcuts.ts`（`MAX_SHORTCUTS` **12 → 20**）。prefs key 仍是 `navShortcuts`、CSV `path:color`、`EMPTY_CSV = '-'` 表示「用户清空过」（与「从未自定义」的 `undefined` 区分 —— 预设播种只看后者）。**不要再建第二套收藏表 / 第二个 prefs key。**
+- **`sys_user_pref.pref_value` 是 `VARCHAR(1024)`**（迁移 `o2b3c4d5e6_nav_pref_widen`）：20 项 `path:color` 约 600 字符，255 必然溢出。**`upsert_prefs` 查同 `(user_id, pref_key)` 时不过滤 `deleted`**（唯一约束不含 `deleted`，命中软删行必须**复活**而不是再插一行撞键）；键 ≤ 32 / 值 ≤ 1024，超长 → `30013`（`ADMIN_PREF_INVALID`）。测试库用 `create_all` 不改既有列 → `tests/conftest.py` 里有一条 `_modify_column("sys_user_pref", "pref_value", ...)`，删掉就红。
+- **角色预设落 `sys_config` 键 `nav.preset.<role_code>`**（`admin/service.py::get_nav_preset` / `set_nav_preset` / `nav_preset_for_user`），**刻意不并进 `RoleIn`** —— `PUT /admin/roles/{rid}` 是 `setattr` 全量覆盖，前端漏传字段会被重置。新端点 `GET/PUT /admin/roles/{rid}/nav-preset`（`admin:role:edit` + 审计 `role_nav_preset`）。
+- **写入即校验**：页面路径必须 ∈ `all_menu_paths`、分区名必须 ∈ 顶层可见菜单 `name`、常用页**去重后** ≤ 20、配置键 ≤ 64（`sys_config.key` 是 `String(64)`）—— 任一不满足 → `30014`（`ADMIN_NAV_PRESET_INVALID`）。注意上限按**去重后**计数（重复项不占名额）。
+- **`GET /auth/me` 下发 `navPreset` 时必须按可见菜单过滤**（`menu_tree_for_user`）：按启用角色合并（`openZone` 取第一个有值的、`favorites` 去重保序）后，用用户可见的顶层分区名 / 叶子 path 再过滤一道 —— 角色级配置不该变成越权入口。`/auth/me` 无 `response_model`（直接 `return service.me(db, user)`），加键不用改 `MeOut`。
+- **播种口径**：收藏夹在 `prefs.navShortcuts` **未设置**时用 `navPreset.favorites` 播种（菜单树里查不到的路径跳过），没有预设才回落旧的 `/workbench` + `/approval`；默认展开分区在 `localStorage['bs.navZoneOpen']` **不存在**时用 `navPreset.openZone`（按顶层菜单 `name` 匹配业务区），且**命中预设时不落盘** —— 预设保持权威直到用户手动切换。**用户手动改过之后一律以个人为准，不再覆盖。**
+- 错误码 `30013`–`30014` 双侧登记（`app/core/response.py` + `frontend/src/api/types.ts`）。
 
 ## 合规基线（B9）
 

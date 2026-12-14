@@ -17,6 +17,7 @@ import type {
   ListQuery,
   LoginLog,
   MenuNode,
+  NavPreset,
   NumberRule,
   PageResult,
   RecycleEntry,
@@ -104,6 +105,15 @@ export function deleteRole(id: number) {
 
 export function grantRoleMenus(id: number, menuIds: number[]) {
   return request<void>({ url: `/admin/roles/${id}/menus`, method: 'put', data: { menuIds } })
+}
+
+/** 0.41.0 角色导航预设（落 sys_config，刻意不并进 RoleIn —— PUT 角色是全量覆盖） */
+export function getRoleNavPreset(id: number) {
+  return request<NavPreset>({ url: `/admin/roles/${id}/nav-preset`, method: 'get' })
+}
+
+export function saveRoleNavPreset(id: number, data: NavPreset) {
+  return request<NavPreset>({ url: `/admin/roles/${id}/nav-preset`, method: 'put', data })
 }
 
 // ---- menus ----

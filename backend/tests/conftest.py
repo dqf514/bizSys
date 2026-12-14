@@ -582,6 +582,9 @@ for _table, _col in (
         {f"ix_{_table}_{_col}": f"CREATE INDEX ix_{_table}_{_col} ON {_table} ({_col})"},
     )
 
+# 0.41.0 导航收藏夹扩容：sys_user_pref.pref_value 255 → 1024（create_all 不改既有列）
+_modify_column("sys_user_pref", "pref_value", "VARCHAR(1024) NOT NULL DEFAULT ''")
+
 # hr_timesheet 唯一键换列：旧键（用户+日期+任务）→ 新键（加 kind 工种/设备）。
 # 新键是旧键的超集（多一列），不会比旧键更严格，存量行不会因此冲突。
 with engine.begin() as conn:

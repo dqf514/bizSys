@@ -37,10 +37,13 @@
 - `POST /auth/password` `{old_password,new_password,refresh_token?}`（新密码至少 8 位；原密码错误 20004）
   —— **改密后吊销该用户其余全部登录会话**（会话最长 30 天，不吊销等于旧密码仍可用）；
   带上 `refresh_token` 时保留该设备会话（当前设备改密后不强制下线）
-- `GET /auth/me` → `{id,username,name,deptId,deptName,email,mobile,roles[],perms[],prefs{},menus[],allMenuPaths[]}`
+- `GET /auth/me` → `{id,username,name,deptId,deptName,email,mobile,roles[],perms[],prefs{},menus[],allMenuPaths[],navPreset{openZone,favorites[]}}`
   - menus 节点：`{id,parentId,name,titleKey,path,componentKey,icon,permission,menuType:"dir"|"menu",sort,visible,children[]}`
   - titleKey 为 vue-i18n 键（如 `menu.customer`）；componentKey 为前端组件键（如 `crm/CustomerList`）
   - allMenuPaths 为全量菜单路由路径（不过滤权限）：前端据此区分 404（路径不存在）与 403（无权限）
+  - navPreset（0.41.0）：按用户**启用**角色合并后的导航预设（`openZone` = 顶层分区菜单 `name`，
+    `favorites` = 菜单页 `path`，去重保序），**已按本人可见菜单过滤**（越权页面 / 分区一律不下发）；
+    前端只在用户从未自定义过收藏夹 / 展开分区时据此播种，详见 `## 0.41.0` 一节
   - 导航树只返回 visible=1 菜单（含 super）；隐藏菜单（如批次A 隐藏的 ApprovalCenter）不出现在导航，
     但其路径仍在 allMenuPaths 中，前端以静态路由深链直达（/approval）
 - 企业微信扫码登录（免登录，凭据见系统设置；配置/联调步骤见 docs/wecom-setup.md）：
@@ -73,6 +76,8 @@
 - `GET /admin/users/options?q=&limit=20` → `[{id,label,sub}]`（登录即可读：流程/通知选人用，仅 enabled 用户）
 - `GET /admin/roles` · `POST/PUT/DELETE /admin/roles[/{id}]` · `PUT /admin/roles/{id}/menus` `{menuIds[]}`
   （RoleIn 校验：dataScope ∈ all/dept/self，status ∈ enabled/disabled，非法值 422/10001）
+- `GET /admin/roles/{id}/nav-preset` · `PUT /admin/roles/{id}/nav-preset` `{openZone,favorites[]}`（0.41.0，
+  权限 `admin:role:edit`，见文末 `## 0.41.0` 一节）
 - `GET /admin/menus/tree?include_buttons=`（任一权限可读：admin:menu:list 或 admin:role:edit——角色授权弹窗共用此树）
   · `POST/PUT/DELETE /admin/menus[/{id}]`
 - `GET /admin/dict/types`（含 items）· `GET /admin/dict/items?type=code` → `[{label,labelEn,value,extra}]`
@@ -3827,3 +3832,48 @@ GET /portal/mc/shipments?projectId=         发运单（排除 void）
 S1–S6 共 42 张新表全覆盖 `_PURGE_TABLES` 或 `RETAINED_AUDIT_TABLES`、唯一键含 `deleted` 的表在
 `DELETED_AS_ID_TABLES`、四张合规表在 `PURGE_PROTECTED_TABLES`、`mc_scan_log` 只进保留集）·
 `tests/test_wiring_switches.py`（按 `SUBSCRIPTIONS` 断言 32 个开关键）。
+
+## 0.41.0 收藏夹合并 + 角色导航预设
+
+> 全站导航优化第 2 批。**零权限码变更**（新端点挂既有 `admin:role:edit`）；1 个迁移
+> `o2b3c4d5e6_nav_pref_widen`（`down_revision = nz2b3c4d5e6`）：`sys_user_pref.pref_value` `VARCHAR(255)` → `VARCHAR(1024)`。
+
+### 1. 角色导航预设（角色级配置、全员共享）
+
+| 端点 | 权限 | 说明 |
+| --- | --- | --- |
+| `GET /admin/roles/{rid}/nav-preset` | `admin:role:edit` | → `{openZone, favorites[]}`（未配置过 → `{openZone:"", favorites:[]}`） |
+| `PUT /admin/roles/{rid}/nav-preset` | `admin:role:edit` | 入参 `{openZone, favorites[]}`（`NavPresetIn`，camelCase 别名）；写审计 `role_nav_preset`（`biz_type=role`） |
+
+- **存储**：`sys_config` 键 `nav.preset.<role_code>`，值是 JSON 文本 `{"openZone":"<顶层菜单 name>","favorites":["/path",...]}`。
+  **刻意不并进 `RoleIn`** —— `PUT /admin/roles/{rid}` 是 `setattr` 全量覆盖，前端漏传字段会被重置。
+- **写入即校验**（任一不满足 → `30014` `ADMIN_NAV_PRESET_INVALID`）：
+  - `favorites` **去重后** ≤ 20（重复项不占名额）；每个 path 必须 ∈ `all_menu_paths`（真实菜单页）；
+  - `openZone` 非空时必须是**顶层可见菜单的 `name`**；
+  - 配置键 `nav.preset.<role_code>` ≤ 64（`sys_config.key` 是 `String(64)`）。
+- 角色不存在 → `10002`；无 `admin:role:edit` → 403。
+- **`GET /auth/me` 出参 `navPreset`**：按用户**启用**角色合并（`openZone` 取第一个有值的角色、`favorites` 去重保序），
+  再用 `menu_tree_for_user` 的可见顶层分区名 / 叶子 path **过滤一道** —— 预设里配了用户没权限的页面 / 分区一律不下发
+  （角色级配置不该变成越权入口）。
+- **前端播种口径**：收藏夹在 `prefs.navShortcuts` 未设置、展开分区在 `localStorage['bs.navZoneOpen']` 不存在时
+  才用预设播种（命中预设展开分区时**不落盘**，预设保持权威直到用户手动切换）；用户手动改过之后一律以个人为准，**不再覆盖**。
+
+### 2. 个人偏好（`/admin/prefs`）
+
+- `PUT /admin/prefs` `{prefs:{k:v}}`：键 ≤ 32、值 ≤ 1024，超长 → `30013` `ADMIN_PREF_INVALID`（此前零校验，超长在 MySQL 上是 500）。
+- `upsert_prefs` 查同 `(user_id, pref_key)` 时**不过滤 `deleted`**（唯一约束不含 `deleted`），命中软删行则**复活**并覆盖值。
+
+### 3. 错误码
+
+| 码 | 名称 | 文案 |
+|---|---|---|
+| 30013 | `ADMIN_PREF_INVALID` | 偏好设置不合法：键名或取值超长 |
+| 30014 | `ADMIN_NAV_PRESET_INVALID` | 导航预设不合法：页面不存在、数量超限或角色编码过长 |
+
+双侧登记（`backend/app/core/response.py` + `frontend/src/api/types.ts`）。
+
+### 4. 测试
+
+`backend/tests/test_nav_preset.py`（10 例）：预设读写 + 审计落库 / 无 `admin:role:edit` → 403 /
+未知 path·未知分区·超 20 项·超长角色码 → 30014 / `/auth/me` 按可见菜单过滤 / 多角色合并去重保序 /
+20 项收藏（>255 字符）写读 / 超长键值 → 30013 / 软删偏好行复活 / 菜单路径基线。

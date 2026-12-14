@@ -15,7 +15,12 @@ export interface ResolvedShortcut extends Shortcut {
   title: string
 }
 
-export const MAX_SHORTCUTS = 12
+/**
+ * 收藏夹上限。0.41.0 起标签栏上方的 `ShortcutBar` 与侧栏「我的常用」**共用这一份数据**
+ * （prefs key 仍是 `navShortcuts`，CSV `path:color`），所以上限从 12 提到 20 ——
+ * 后端 `sys_user_pref.pref_value` 已同步扩到 `VARCHAR(1024)`。
+ */
+export const MAX_SHORTCUTS = 20
 export const SHORTCUT_PALETTE = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
 const DEFAULT_COLOR = 'a'
 // sentinel for "user removed every shortcut" — distinguishes from "never customized"
@@ -95,9 +100,31 @@ export function useShortcuts() {
     return seeds
   }
 
+  /**
+   * 角色导航预设播种（0.41.0）：`/auth/me` 的 `navPreset.favorites` 已在服务端按
+   * **该用户可见菜单**过滤过，这里再按本地菜单树兜一层（菜单未加载完时不播种）。
+   * 只在用户**从未自定义过**（`savedCsv === undefined`）时生效 —— 一旦手动改过，
+   * 个人收藏夹就是唯一真相源，角色预设不再覆盖。
+   */
+  function seedFromPreset(): Shortcut[] {
+    const favorites = auth.user?.navPreset?.favorites ?? []
+    const seeds: Shortcut[] = []
+    for (const path of favorites) {
+      if (seeds.length >= MAX_SHORTCUTS) break
+      if (!path || seeds.some((s) => s.path === path)) continue
+      if (findMenuNodeByPath(auth.menus, path)) seeds.push({ path, color: DEFAULT_COLOR })
+    }
+    return seeds
+  }
+
   const shortcuts = computed<ResolvedShortcut[]>(() => {
     const raw = savedCsv.value
-    const list = raw === undefined ? seedDefaults() : parseCsv(raw)
+    let list: Shortcut[]
+    if (raw !== undefined) list = parseCsv(raw)
+    else {
+      const preset = seedFromPreset()
+      list = preset.length ? preset : seedDefaults()
+    }
     return list.map((s) => ({ ...s, title: titleFor(s.path) }))
   })
 
@@ -153,6 +180,18 @@ export function useShortcuts() {
     else add(route.path)
   }
 
+  /** 任意路径是否已收藏（侧栏菜单项的 hover 星标用，不依赖当前路由） */
+  function isFavoritePath(path: string) {
+    return shortcuts.value.some((s) => s.path === path)
+  }
+
+  /** 收藏 / 取消收藏任意菜单页（侧栏 hover 星标；上限提示走 `common.shortcut.limitTip`） */
+  function togglePath(path: string) {
+    if (!path) return
+    if (isFavoritePath(path)) remove(path)
+    else add(path)
+  }
+
   function setColor(path: string, color: string) {
     mutate((list) => {
       const target = list.find((s) => s.path === path)
@@ -176,6 +215,8 @@ export function useShortcuts() {
     addCurrent,
     remove,
     toggleFavorite,
+    isFavoritePath,
+    togglePath,
     setColor,
     reorder,
   }

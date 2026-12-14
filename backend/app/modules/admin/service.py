@@ -1,5 +1,6 @@
 """系统管理业务：菜单树、角色授权、偏好、账号创建等。"""
 
+import json
 from datetime import date
 
 from sqlalchemy import delete, select
@@ -216,12 +217,127 @@ def create_user_account(
     return u
 
 
+PREF_KEY_MAX = 32
+PREF_VALUE_MAX = 1024
+
+
 def upsert_prefs(db: Session, user_id: int, prefs: dict[str, str]) -> None:
+    """写用户偏好。
+
+    唯一约束是 `(user_id, pref_key)`（**不含 `deleted`**）—— 原实现按 `deleted == 0` 查，
+    遇到同键的软删行就查不到 → 直接 `db.add` → 唯一键冲突 500。这里**不过滤软删**，
+    命中软删行就复活它。长度校验在服务端兜底（`PrefIn` 本身没有任何约束，
+    写超长会变成 DataError 而不是业务错误）。
+    """
     for k, v in prefs.items():
-        row = db.scalar(
-            select(UserPref).where(UserPref.user_id == user_id, UserPref.pref_key == k, UserPref.deleted == 0)
-        )
+        if not k or len(k) > PREF_KEY_MAX or len(v) > PREF_VALUE_MAX:
+            raise BizException(R.ADMIN_PREF_INVALID, f"偏好不合法：{k[:32]}")
+        row = db.scalar(select(UserPref).where(UserPref.user_id == user_id, UserPref.pref_key == k))
         if row:
             row.pref_value = v
+            row.deleted = 0
         else:
             db.add(UserPref(user_id=user_id, pref_key=k, pref_value=v))
+
+
+# ---------------- 角色导航预设（N2：默认展开分区 + 默认常用页） ----------------
+#
+# 刻意**不**放进 `RoleIn`：`PUT /admin/roles/{rid}` 是 setattr 全量覆盖，
+# 前端漏传字段会被重置成默认值。预设单独落 `sys_config`（key = `nav.preset.<role_code>`），
+# 全员共享、个人可再改（个人偏好优先，见前端 useNavZones / useShortcuts）。
+
+NAV_PRESET_KEY_PREFIX = "nav.preset."
+NAV_PRESET_MAX_FAVORITES = 20
+#: `sys_config.key` 是 String(64)
+_NAV_PRESET_KEY_MAX = 64
+
+
+def _nav_preset_key(role_code: str) -> str:
+    key = f"{NAV_PRESET_KEY_PREFIX}{role_code}"
+    if len(key) > _NAV_PRESET_KEY_MAX:
+        raise BizException(R.ADMIN_NAV_PRESET_INVALID, f"角色编码过长：{role_code[:64]}")
+    return key
+
+
+def get_nav_preset(db: Session, role_code: str) -> dict:
+    """读角色预设（没配过返回空预设）。脏 JSON 一律按未配置处理，不 500。"""
+    from app.modules.settings.service import get_value
+
+    raw = get_value(db, _nav_preset_key(role_code), "")
+    if not raw:
+        return {"openZone": "", "favorites": []}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {"openZone": "", "favorites": []}
+    if not isinstance(data, dict):
+        return {"openZone": "", "favorites": []}
+    favorites = [str(p) for p in (data.get("favorites") or []) if isinstance(p, str) and p]
+    return {"openZone": str(data.get("openZone") or ""), "favorites": favorites[:NAV_PRESET_MAX_FAVORITES]}
+
+
+def set_nav_preset(db: Session, role_code: str, open_zone: str, favorites: list[str], user_id: int | None) -> dict:
+    """写角色预设：页面路径必须是真实菜单页，分区名必须是真实顶层菜单（防手滑配错）。"""
+    from app.modules.settings.service import set_value
+
+    key = _nav_preset_key(role_code)
+    paths = list(dict.fromkeys(p for p in favorites if p))
+    if len(paths) > NAV_PRESET_MAX_FAVORITES:
+        raise BizException(R.ADMIN_NAV_PRESET_INVALID, f"常用页最多 {NAV_PRESET_MAX_FAVORITES} 个")
+    known_paths = set(all_menu_paths(db))
+    unknown = [p for p in paths if p not in known_paths]
+    if unknown:
+        raise BizException(R.ADMIN_NAV_PRESET_INVALID, f"页面不存在：{unknown[0]}")
+    if open_zone:
+        top_names = set(
+            db.scalars(select(Menu.name).where(Menu.parent_id.is_(None), Menu.deleted == 0, Menu.visible == 1)).all()
+        )
+        if open_zone not in top_names:
+            raise BizException(R.ADMIN_NAV_PRESET_INVALID, f"分区不存在：{open_zone}")
+    payload = {"openZone": open_zone, "favorites": paths}
+    set_value(db, key, json.dumps(payload, ensure_ascii=False), user_id=user_id, remark="角色导航预设")
+    return payload
+
+
+def nav_preset_for_user(db: Session, user: User) -> dict:
+    """合并用户**启用**角色的预设，并用该用户可见菜单过滤。
+
+    - `openZone` 取第一个有值的角色；`favorites` 去重保序；
+    - 预设里配了用户没权限的页面 / 分区**一律不下发**（角色级配置不该变成越权入口）。
+    """
+    open_zone = ""
+    favorites: list[str] = []
+    for code in user.role_codes:
+        # 超长角色码写预设时已被拒（键 > 64），读侧直接跳过 —— 别让 `/auth/me` 因为一个
+        # 不可能存在的预设键抛业务异常。
+        if len(NAV_PRESET_KEY_PREFIX + code) > _NAV_PRESET_KEY_MAX:
+            continue
+        preset = get_nav_preset(db, code)
+        if not open_zone and preset["openZone"]:
+            open_zone = preset["openZone"]
+        for p in preset["favorites"]:
+            if p not in favorites:
+                favorites.append(p)
+
+    tree = menu_tree_for_user(db, user)
+    visible_paths: set[str] = set()
+    visible_zones: set[str] = set()
+    for node in tree:
+        visible_zones.add(node["name"])
+        for leaf in _collect_leaf_nodes(node, []):
+            if leaf.get("path"):
+                visible_paths.add(leaf["path"])
+    return {
+        "openZone": open_zone if open_zone in visible_zones else "",
+        "favorites": [p for p in favorites if p in visible_paths],
+    }
+
+
+def _collect_leaf_nodes(node: dict, out: list[dict]) -> list[dict]:
+    """收集节点下的全部叶子菜单（目录递归）。"""
+    for child in node.get("children") or []:
+        if child.get("menuType") == "menu":
+            out.append(child)
+        else:
+            _collect_leaf_nodes(child, out)
+    return out

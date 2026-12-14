@@ -41,7 +41,13 @@
     "scopeAll": "全部数据",
     "scopeDept": "本部门",
     "scopeSelf": "仅本人",
-    "menuTree": "菜单权限树"
+    "menuTree": "菜单权限树",
+    "navPreset": "导航预设",
+    "navPresetZone": "默认展开分区",
+    "navPresetFavorites": "默认常用页",
+    "navPresetTip": "仅在该角色成员尚未自定义收藏夹与展开分区时生效；成员自行调整后以个人设置为准。",
+    "navPresetZoneEmpty": "不指定（按当前页面自动定位）",
+    "navPresetNoPage": "该角色暂无可选页面"
   },
   "menu": {
     "title": "菜单管理",

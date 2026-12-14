@@ -170,6 +170,17 @@ class PrefIn(CamelModel):
     prefs: dict[str, str] = {}
 
 
+class NavPresetIn(CamelModel):
+    """角色导航预设（N2）：默认展开分区 + 默认常用页。
+
+    刻意**不**并进 `RoleIn` —— `PUT /admin/roles/{rid}` 是 setattr 全量覆盖，
+    前端漏传字段会被重置。长度 / 存在性校验在 service（`set_nav_preset`）里做。
+    """
+
+    open_zone: str = ""
+    favorites: list[str] = []
+
+
 class RoleMenusIn(CamelModel):
     menu_ids: list[int] = []
 
