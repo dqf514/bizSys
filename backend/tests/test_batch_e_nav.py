@@ -211,7 +211,28 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "VisitorAlerts",
         "SafetyInspections",
     ]
-    assert _children(_find(tree, "System")) == ["SysOrg", "SysData", "OaAdmin", "SysOps", "AiCenter"]
+    # 系统管理（0.42.0 结构治理）：21 页从 5 组收敛为 3 组 + AI 中心。
+    # SysOps / OaAdmin 已迁空并下线（RETIRE_ONLY_IF_EMPTY 保证不会连坐软删页面）。
+    assert _children(_find(tree, "System")) == ["SysOrg", "SysData", "SysAudit", "AiCenter"]
+    assert _children(_find(tree, "SysOrg")) == ["Users", "Roles", "Depts", "Menus"]
+    assert _children(_find(tree, "SysData")) == [
+        "Dicts",
+        "NumberRules",
+        "FlowDefs",
+        "FlowPackageList",
+        "Settings",
+        "Automation",
+        "EmailLogin",
+        "KnowledgeSettings",
+    ]
+    assert _children(_find(tree, "SysAudit")) == [
+        "AuditLogs",
+        "RecycleBin",
+        "Maintenance",
+        "Changelog",
+        "OaFlowStats",
+        "OaFlowHandle",
+    ]
 
     # 模型中心（0.36.0）：数模资产与 CAM（3 叶子）+ MES 执行（8 叶子）
     # 0.37.0：追加质量体系（6 叶子）；0.38.0：追加 EHS（6 叶子）/ 交付发运（1 叶子）/ 系统集成（2 叶子）
@@ -220,6 +241,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     assert _children(mc) == [
         "McDigitalAsset",
         "McMes",
+        "McChange",
         "McQuality",
         "McEhs",
         "McDelivery",
@@ -231,12 +253,13 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "ClayBatches",
         "ClayMaterials",
         "WorkOrders",
-        "ChangeRequests",
         "AmJobs",
         "CoatJobs",
         "Kittings",
         "Outsourcings",
     ]
+    # 0.42.0：工程变更从「MES 执行」独立成组（单页目录，权限码与路径不动）
+    assert _children(_find(tree, "McChange")) == ["ChangeRequests"]
     assert _children(_find(tree, "McQuality")) == [
         "Inspections",
         "ControlledDocs",

@@ -8,6 +8,9 @@
     "InventoryItems": "库存物料,物料台账",
     "Bom": "BOM 物料清单,物料清单",
     "TimesheetFill": "工时填报,报工",
-    "WorkOrders": "加工工单,派工"
+    "WorkOrders": "加工工单,派工",
+    "ChangeRequests": "工程变更,ECR,变更单",
+    "RecycleBin": "回收站,已删除,还原",
+    "Maintenance": "数据维护,备份,清空"
   }
 }

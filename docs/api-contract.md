@@ -1046,12 +1046,22 @@
   消息中心 Messages（相关申请 OaRelated、申请统计 OaStats 已下线：前者并入流程中心 `?bizType=oa` 筛选，
   后者并入系统管理「OA 流程统计」`/admin/oa/stats`）。
 - 访客与安全（VisitorSafety）：访客登记 Visits / 区域与权限 VisitorZones / 保密协议 VisitorNda / 安全巡检 SafetyInspections。
-- 系统管理（System）：组织与权限 SysOrg / 基础数据 SysData / 流程管理 OaAdmin / 运维中心 SysOps / AI 中心 AiCenter
+- 系统管理（System，0.42.0 起 4 组）：组织与权限 SysOrg（用户 / 角色 / 部门 / 菜单管理）/ 平台配置 SysData
+  （字典 / 编号规则 / 流程定义 / 流程包 / 系统设置 / 流程与事件开关 / 邮箱验证码登录 / 知识中心设置）/
+  审计与数据 SysAudit（审计日志 / 回收站 / 数据维护 / 变更日志 / OA 流程统计 / OA 流程处理）/ AI 中心 AiCenter
   （AI 用量监控 AiUsage `admin:ai:usage` / AI 设置 AiSettings `admin:ai:settings`；连接参数仍在 系统设置 页 AI 卡片）。
+  原「系统与审计 SysOps」与「OA 管理 OaAdmin」两个目录已迁空下线（**只改 parent 与顺序，菜单 `name` / `path` /
+  `permission` / 角色授权全部不动**）。
+- 模型中心（ModelCenter）：数模与刀路 McDigitalAsset / 加工执行 McMes / **变更管理 McChange（0.42.0 新建，
+  承载工程变更 ChangeRequests）** / 质量 McQuality / EHS McEhs / 交付发运 McDelivery / 系统集成 McIntegration /
+  看板与数据质量 McAnalytics。
 - 存量库结构归并靠 `backend/scripts/migrate_nav_zones.py`（幂等，规范结构由种子 `MENU_TREE` 推导：
   name 主键 + path 兜底，去重同名目录、归位异名同 path 残留、parent_id/sort 归一）；
   种子只保证新库直接产出目标结构（_seed_menus 不回写 parent_id/sort，保留管理员结构调整），
   旧入口 `backend/scripts/migrate_nav_batch_e.py` 转发到新脚本。
+  **目录下线必须先迁空**：`init_data._retire_menus` 会连坐软删目录下的全部子菜单并物理删除它们的角色授权，
+  所以 `RETIRE_ONLY_IF_EMPTY`（`SysOps` / `OaAdmin`）在目录还有非按钮子页面时**只打印警告、不下线** ——
+  迁移脚本「种子 → reparent → 再种子」跑完才会真正收掉空目录；单跑 `init_data` 不会破坏存量数据。
 
 ## 报告 /report
 - 状态机：`uploaded 已上传待审 → approving 审批中 → approved 批准通过 → sealed 签章完成`；

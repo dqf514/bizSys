@@ -8,6 +8,9 @@
     "InventoryItems": "stock item,material ledger",
     "Bom": "bill of materials,material list",
     "TimesheetFill": "timesheet entry,time report",
-    "WorkOrders": "machining work order,dispatch"
+    "WorkOrders": "machining work order,dispatch",
+    "ChangeRequests": "engineering change,ECR",
+    "RecycleBin": "recycle bin,deleted,restore",
+    "Maintenance": "data maintenance,backup,purge"
   }
 }

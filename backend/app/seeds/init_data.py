@@ -64,6 +64,11 @@ HIDDEN_MENUS = {
 # PartnerAccounts（合作方账号）：与「客户自助账号」CustomerAccounts 是**同一张 partner_user 表的两个列表入口**，
 # 已合并为门户账号单页（/crm/accounts，视图切换 客户账号 / 供应商账号）；列表端点统一走 GET /crm/accounts
 # （accountType），procurement:partner:* 权限码改挂到 CustomerAccounts 的按钮子项（pa2-*）。
+# SysOps（系统与审计）/ OaAdmin（OA 管理）：0.42.0 结构治理里被**拆空**的两个目录 ——
+# 页面分别迁到 SysOrg（菜单管理）/ SysData（系统设置·流程与事件开关·邮箱登录·知识中心设置）/
+# SysAudit（审计日志·回收站·数据维护·变更日志·OA 流程统计与处理）。**目录必须先迁空再下线**
+# （见 RETIRE_ONLY_IF_EMPTY 与 scripts/migrate_nav_zones.py），否则子页面会被连坐软删、
+# 角色授权被物理删除。
 REMOVED_MENUS = {
     "KnowledgeCategories",
     "KnowledgeSpaces",
@@ -71,7 +76,14 @@ REMOVED_MENUS = {
     "OaStats",
     "OaRelated",
     "PartnerAccounts",
+    "SysOps",
+    "OaAdmin",
 }
+
+#: 这些菜单**必须先迁空子页面**才能下线 —— 还有非按钮子菜单时直接跳过（只打印警告），
+#: 绝不连坐软删页面 / 物理删除角色授权。存量库必须先跑 `scripts/migrate_nav_zones.py`
+#: （种子 → reparent → 再种子），单跑 `init_data` 只会跳过、不会破坏。
+RETIRE_ONLY_IF_EMPTY = {"SysOps", "OaAdmin"}
 
 MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashboard", "Odometer", "workbench:view", []),
     # 业务中心：往来单位/合同/任务/报告/项目/财务（财务分组按业务顺序：结算→开票→到账）
@@ -1421,28 +1433,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                         ],
                     ),
                     (
-                        "menu.changeRequests",
-                        "ChangeRequests",
-                        "/modelcenter/change-requests",
-                        "mes/ChangeRequestList",
-                        "Postcard",
-                        "mes:changeRequest:list",
-                        [
-                            (None, "mes-ecr-create", "", "", "", "mes:changeRequest:create", []),
-                            (None, "mes-ecr-edit", "", "", "", "mes:changeRequest:edit", []),
-                            (None, "mes-ecr-delete", "", "", "", "mes:changeRequest:delete", []),
-                            (None, "mes-ecr-export", "", "", "", "mes:changeRequest:export", []),
-                            (None, "mes-ecr-transition", "", "", "", "mes:changeRequest:transition", []),
-                            # 提交 / 批准 / 驳回三条边 engine-bound：人工流转一律 67007，
-                            # 批准 / 驳回由审批引擎驱动，但权限码仍要登记（审批人按权限点解析）
-                            (None, "mes-ecr-submit", "", "", "", "mes:changeRequest:submit", []),
-                            (None, "mes-ecr-approve", "", "", "", "mes:changeRequest:approve", []),
-                            (None, "mes-ecr-reject", "", "", "", "mes:changeRequest:reject", []),
-                            (None, "mes-ecr-revise", "", "", "", "mes:changeRequest:revise", []),
-                            (None, "mes-ecr-close", "", "", "", "mes:changeRequest:close", []),
-                        ],
-                    ),
-                    (
                         "menu.amJobs",
                         "AmJobs",
                         "/modelcenter/am-jobs",
@@ -1512,6 +1502,39 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "mes-os-start", "", "", "", "mes:outsourcing:start", []),
                             (None, "mes-os-return", "", "", "", "mes:outsourcing:return", []),
                             (None, "mes-os-accept", "", "", "", "mes:outsourcing:accept", []),
+                        ],
+                    ),
+                ],
+            ),
+            # —— 工程变更（0.42.0 从「MES 执行」独立成组）——
+            (
+                "menu.mcChange",
+                "McChange",
+                "",
+                "",
+                "EditPen",
+                "",
+                [
+                    (
+                        "menu.changeRequests",
+                        "ChangeRequests",
+                        "/modelcenter/change-requests",
+                        "mes/ChangeRequestList",
+                        "Postcard",
+                        "mes:changeRequest:list",
+                        [
+                            (None, "mes-ecr-create", "", "", "", "mes:changeRequest:create", []),
+                            (None, "mes-ecr-edit", "", "", "", "mes:changeRequest:edit", []),
+                            (None, "mes-ecr-delete", "", "", "", "mes:changeRequest:delete", []),
+                            (None, "mes-ecr-export", "", "", "", "mes:changeRequest:export", []),
+                            (None, "mes-ecr-transition", "", "", "", "mes:changeRequest:transition", []),
+                            # 提交 / 批准 / 驳回三条边 engine-bound：人工流转一律 67007，
+                            # 批准 / 驳回由审批引擎驱动，但权限码仍要登记（审批人按权限点解析）
+                            (None, "mes-ecr-submit", "", "", "", "mes:changeRequest:submit", []),
+                            (None, "mes-ecr-approve", "", "", "", "mes:changeRequest:approve", []),
+                            (None, "mes-ecr-reject", "", "", "", "mes:changeRequest:reject", []),
+                            (None, "mes-ecr-revise", "", "", "", "mes:changeRequest:revise", []),
+                            (None, "mes-ecr-close", "", "", "", "mes:changeRequest:close", []),
                         ],
                     ),
                 ],
@@ -1952,6 +1975,20 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "dept-edit", "", "", "", "admin:dept:edit", []),
                         ],
                     ),
+                    # 菜单管理（0.42.0 从「系统与审计」移入组织与权限）
+                    (
+                        "menu.menus",
+                        "Menus",
+                        "/admin/menus",
+                        "admin/MenuList",
+                        "Menu",
+                        "admin:menu:list",
+                        [
+                            (None, "menu-create", "", "", "", "admin:menu:create", []),
+                            (None, "menu-edit", "", "", "", "admin:menu:edit", []),
+                            (None, "menu-delete", "", "", "", "admin:menu:delete", []),
+                        ],
+                    ),
                 ],
             ),
             (
@@ -1962,6 +1999,28 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 "Coin",
                 "",
                 [
+                    (
+                        "menu.dict",
+                        "Dicts",
+                        "/admin/dict",
+                        "admin/DictList",
+                        "Notebook",
+                        "admin:dict:list",
+                        [
+                            (None, "dict-edit", "", "", "", "admin:dict:edit", []),
+                        ],
+                    ),
+                    (
+                        "menu.numbering",
+                        "NumberRules",
+                        "/admin/numbering",
+                        "admin/NumberRuleList",
+                        "Postcard",
+                        "admin:numbering:list",
+                        [
+                            (None, "numbering-edit", "", "", "", "admin:numbering:edit", []),
+                        ],
+                    ),
                     (
                         "menu.flow",
                         "FlowDefs",
@@ -1985,107 +2044,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                         "admin:flow:export",
                         [
                             (None, "flow-package-import", "", "", "", "admin:flow:import", []),
-                        ],
-                    ),
-                    (
-                        "menu.dict",
-                        "Dicts",
-                        "/admin/dict",
-                        "admin/DictList",
-                        "Notebook",
-                        "admin:dict:list",
-                        [
-                            (None, "dict-edit", "", "", "", "admin:dict:edit", []),
-                        ],
-                    ),
-                    (
-                        "menu.numbering",
-                        "NumberRules",
-                        "/admin/numbering",
-                        "admin/NumberRuleList",
-                        "Postcard",
-                        "admin:numbering:list",
-                        [
-                            (None, "numbering-edit", "", "", "", "admin:numbering:edit", []),
-                        ],
-                    ),
-                ],
-            ),
-            (
-                "menu.oaAdmin",
-                "OaAdmin",
-                "",
-                "",
-                "Stamp",
-                "",
-                [
-                    (
-                        "menu.oaFlowStats",
-                        "OaFlowStats",
-                        "/admin/oa/stats",
-                        "oa/AdminStats",
-                        "DataLine",
-                        "oa:admin:stats",
-                        [],
-                    ),
-                    (
-                        "menu.oaFlowHandle",
-                        "OaFlowHandle",
-                        "/admin/oa/instances",
-                        "oa/AdminInstances",
-                        "Warning",
-                        "oa:admin:handle",
-                        [],
-                    ),
-                ],
-            ),
-            (
-                "menu.sysOps",
-                "SysOps",
-                "",
-                "",
-                "Tools",
-                "",
-                [
-                    (
-                        "menu.menus",
-                        "Menus",
-                        "/admin/menus",
-                        "admin/MenuList",
-                        "Menu",
-                        "admin:menu:list",
-                        [
-                            (None, "menu-create", "", "", "", "admin:menu:create", []),
-                            (None, "menu-edit", "", "", "", "admin:menu:edit", []),
-                            (None, "menu-delete", "", "", "", "admin:menu:delete", []),
-                        ],
-                    ),
-                    (
-                        "menu.audit",
-                        "AuditLogs",
-                        "/admin/audit",
-                        "admin/AuditLogList",
-                        "Memo",
-                        "admin:audit:list",
-                        [
-                            # 写操作（锚定链头 / 查看审计缺口）必须与「读审计」分开：
-                            # 只持 admin:audit:list 的人原本能 POST /audit-logs/anchor 往
-                            # DB 之外写锚点文件 —— 那是「写」权限，不是「读」权限。
-                            (None, "audit-manage", "", "", "", "admin:audit:manage", []),
-                        ],
-                    ),
-                    (
-                        "menu.maintenance",
-                        "Maintenance",
-                        "/admin/maintenance",
-                        "admin/Maintenance",
-                        "FirstAidKit",
-                        "admin:backup:view",
-                        [
-                            (None, "backup-manage", "", "", "", "admin:backup:manage", []),
-                            (None, "maintenance-purge", "", "", "", "admin:maintenance:purge", []),
-                            # 记录时间修正：高危，仅超管（biz_perms 不含此项）
-                            (None, "maintenance-retime", "", "", "", "admin:maintenance:retime", []),
                         ],
                     ),
                     (
@@ -2122,15 +2080,42 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "email-login-edit", "", "", "", "admin:email_login:edit", []),
                         ],
                     ),
-                    # 变更日志（Keep a Changelog）：数据源 = 仓库根 CHANGELOG.md
+                    # 知识中心设置（B11）：上传格式 / 大小上限（在系统管理区单独设置）
                     (
-                        "menu.changelog",
-                        "Changelog",
-                        "/admin/changelog",
-                        "admin/ChangelogList",
-                        "Tickets",
-                        "admin:changelog:list",
-                        [],
+                        "menu.knowledgeSettings",
+                        "KnowledgeSettings",
+                        "/knowledge/settings",
+                        "admin/KnowledgeSettings",
+                        "Setting",
+                        "knowledge:setting:list",
+                        [
+                            (None, "knowledge-setting-edit", "", "", "", "knowledge:setting:edit", []),
+                        ],
+                    ),
+                ],
+            ),
+            # 审计与数据（0.42.0 新建）：审计 / 回收站 / 数据维护 / 变更日志 + OA 流程统计与处理
+            (
+                "menu.sysAudit",
+                "SysAudit",
+                "",
+                "",
+                "Files",
+                "",
+                [
+                    (
+                        "menu.audit",
+                        "AuditLogs",
+                        "/admin/audit",
+                        "admin/AuditLogList",
+                        "Memo",
+                        "admin:audit:list",
+                        [
+                            # 写操作（锚定链头 / 查看审计缺口）必须与「读审计」分开：
+                            # 只持 admin:audit:list 的人原本能 POST /audit-logs/anchor 往
+                            # DB 之外写锚点文件 —— 那是「写」权限，不是「读」权限。
+                            (None, "audit-manage", "", "", "", "admin:audit:manage", []),
+                        ],
                     ),
                     # 全站回收站（B11）：所有删除动作的回收入口，保留期内禁止彻底删除
                     (
@@ -2146,17 +2131,47 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "recycle-setting", "", "", "", "admin:recycle:setting", []),
                         ],
                     ),
-                    # 知识中心设置（B11）：上传格式 / 大小上限（在系统管理区单独设置）
                     (
-                        "menu.knowledgeSettings",
-                        "KnowledgeSettings",
-                        "/knowledge/settings",
-                        "admin/KnowledgeSettings",
-                        "Setting",
-                        "knowledge:setting:list",
+                        "menu.maintenance",
+                        "Maintenance",
+                        "/admin/maintenance",
+                        "admin/Maintenance",
+                        "FirstAidKit",
+                        "admin:backup:view",
                         [
-                            (None, "knowledge-setting-edit", "", "", "", "knowledge:setting:edit", []),
+                            (None, "backup-manage", "", "", "", "admin:backup:manage", []),
+                            (None, "maintenance-purge", "", "", "", "admin:maintenance:purge", []),
+                            # 记录时间修正：高危，仅超管（biz_perms 不含此项）
+                            (None, "maintenance-retime", "", "", "", "admin:maintenance:retime", []),
                         ],
+                    ),
+                    # 变更日志（Keep a Changelog）：数据源 = 仓库根 CHANGELOG.md
+                    (
+                        "menu.changelog",
+                        "Changelog",
+                        "/admin/changelog",
+                        "admin/ChangelogList",
+                        "Tickets",
+                        "admin:changelog:list",
+                        [],
+                    ),
+                    (
+                        "menu.oaFlowStats",
+                        "OaFlowStats",
+                        "/admin/oa/stats",
+                        "oa/AdminStats",
+                        "DataLine",
+                        "oa:admin:stats",
+                        [],
+                    ),
+                    (
+                        "menu.oaFlowHandle",
+                        "OaFlowHandle",
+                        "/admin/oa/instances",
+                        "oa/AdminInstances",
+                        "Warning",
+                        "oa:admin:handle",
+                        [],
                     ),
                 ],
             ),
@@ -2867,6 +2882,10 @@ def _retire_menus(db: Session, perm_to_id: dict[str, int]) -> None:
     - 菜单行：逻辑删除（deleted=1 / visible=0），菜单树不再展示；
     - 角色授权（sys_role_menu）：**物理删除**并改挂到新菜单 —— 关系表没有按
       deleted 过滤（见 auth/models.py::User.perm_codes），软删不会真正收回权限。
+
+    ⚠️ 连带子项**不区分按钮与页面**：目录还在 MENU_TREE 里时把它加进 REMOVED_MENUS，
+    会把目录下的页面一起软删、页面自己的授权物理删除（权限码就指向自己，无处可改挂）。
+    所以 `RETIRE_ONLY_IF_EMPTY` 里的目录**必须先迁空再下线**，未迁空时这里只打印警告。
     """
     if not REMOVED_MENUS:
         return
@@ -2874,9 +2893,19 @@ def _retire_menus(db: Session, perm_to_id: dict[str, int]) -> None:
     if not stale:
         return
     stale_ids = {m.id for m in stale}
-    # 连带这些菜单的按钮子项
     for m in stale:
-        for child in db.scalars(select(Menu).where(Menu.parent_id == m.id, Menu.deleted == 0)).all():
+        children = db.scalars(select(Menu).where(Menu.parent_id == m.id, Menu.deleted == 0)).all()
+        pages = [c for c in children if c.menu_type != "button"]
+        if m.name in RETIRE_ONLY_IF_EMPTY and pages:
+            # 目录还没迁空：连坐软删会把页面和角色授权一起毁掉，这里只警告、不下线。
+            print(
+                f"[seed] WARN skip retiring {m.name}: 仍有 {len(pages)} 个子页面未迁走"
+                f"（先跑 scripts/migrate_nav_zones.py）"
+            )
+            stale_ids.discard(m.id)
+            continue
+        # 连带这些菜单的按钮子项
+        for child in children:
             stale_ids.add(child.id)
     for mid in stale_ids:
         row = db.get(Menu, mid)
@@ -2898,7 +2927,8 @@ def _retire_menus(db: Session, perm_to_id: dict[str, int]) -> None:
                 db.add(RoleMenu(role_id=link.role_id, menu_id=new_id))
         db.delete(link)
     db.flush()
-    print(f"[seed] retired menus: {sorted(REMOVED_MENUS)}")
+    if stale_ids:
+        print(f"[seed] retired menus: {sorted(REMOVED_MENUS)}")
 
 
 # 访客与安全域（B3）权限点集合 —— 安保员角色整域授权

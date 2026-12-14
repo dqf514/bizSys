@@ -440,7 +440,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **排序白名单** `BROWSE_SORTS` = `name` / `updateTime` / `size`。
 - **空间置顶**：`kb_space.pinned`（迁移 `nf2b3c4d5e6_kb_space_pin.py`）+ `POST /knowledge/spaces/{sid}/pin`。
 - **分类 / 空间管理不再是独立导航入口**：能力并入文档中心页面的抽屉（`modules/knowledge/components/CategoryManager.vue` / `SpaceManager.vue`）；分类树仍是多级可定义的，**留作后续企业门户展示制度文档的可选项**。
-- **菜单下线机制**：种子 `init_data.py::REMOVED_MENUS` + `_retire_menus()` —— 逻辑删除菜单并**物理删除 `sys_role_menu`** 后把授权改挂到同权限码的新按钮上（`sys_role_menu` 不按 `deleted` 过滤，软删收不回权限）。
+- **菜单下线机制**：种子 `init_data.py::REMOVED_MENUS` + `_retire_menus()` —— 逻辑删除菜单并**物理删除 `sys_role_menu`** 后把授权改挂到同权限码的新按钮上（`sys_role_menu` 不按 `deleted` 过滤，软删收不回权限）。**连带子项不区分按钮与页面**：目录下线前必须先迁空（见「导航结构治理（0.42.0）」的 `RETIRE_ONLY_IF_EMPTY`）。
 - 权限码 `knowledge:category:list` / `:edit` / `knowledge:space:list` / `:edit` 改挂在 `menu.knowledgeDocuments` 的**按钮子项**（`knowledge-doc-category-*` / `knowledge-doc-space-*`）。
 - **左右两栏的根容器必须显式 `flex-direction: row`**：页面根同时挂了 `.bs-page`（基类是 `flex-direction: column`）—— scoped 样式虽特异性更高，但**没写到的属性仍继承基类**。漏写会让左栏被纵向排列，且左栏的 `flex: 0 0 240px` 变成**高度**约束（被压成 240px 高、目录挤成一团），主区被挤到左栏下方。左栏内部：搜索 / 页签 / 页脚 `flex: none`，导航区是唯一可滚动段（`flex: 1 1 auto; min-height: 0; overflow-y: auto`）。
 
@@ -872,6 +872,17 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`GET /auth/me` 下发 `navPreset` 时必须按可见菜单过滤**（`menu_tree_for_user`）：按启用角色合并（`openZone` 取第一个有值的、`favorites` 去重保序）后，用用户可见的顶层分区名 / 叶子 path 再过滤一道 —— 角色级配置不该变成越权入口。`/auth/me` 无 `response_model`（直接 `return service.me(db, user)`），加键不用改 `MeOut`。
 - **播种口径**：收藏夹在 `prefs.navShortcuts` **未设置**时用 `navPreset.favorites` 播种（菜单树里查不到的路径跳过），没有预设才回落旧的 `/workbench` + `/approval`；默认展开分区在 `localStorage['bs.navZoneOpen']` **不存在**时用 `navPreset.openZone`（按顶层菜单 `name` 匹配业务区），且**命中预设时不落盘** —— 预设保持权威直到用户手动切换。**用户手动改过之后一律以个人为准，不再覆盖。**
 - 错误码 `30013`–`30014` 双侧登记（`app/core/response.py` + `frontend/src/api/types.ts`）。
+
+### 导航结构治理（0.42.0）
+
+> 全站导航优化第 3 批。**零迁移、零新端点、零权限码变更** —— 只改 `MENU_TREE` 里的 `parent` 与顺序，菜单 `name` / `path` / `component_key` / `permission` **一个都没动**，所以角色授权（`sys_role_menu` 指向页面 id）与既有深链全部原样有效。
+
+- **系统管理 5 组 → 4 组**：`SysOrg`（用户 / 角色 / 部门 / **菜单管理**）· `SysData`（字典 / 编号规则 / 流程定义 / 流程包 / **系统设置 / 流程与事件开关 / 邮箱验证码登录 / 知识中心设置**，标题「流程与数据」→「平台配置」）· **新建 `SysAudit`「审计与数据」**（审计日志 / 回收站 / 数据维护 / 变更日志 / **OA 流程统计 / OA 流程处理**）· `AiCenter`。`SysOps` 与 `OaAdmin` 迁空后下线（进 `REMOVED_MENUS`）。
+- **模型中心**：新建 `McChange`「变更管理」把 `ChangeRequests` 从 `McMes` 提出来（单页目录）；目录标题改员工语言（数模与刀路 / 加工执行 / 质量 / EHS / 交付发运 / 系统集成 / 看板与数据质量）。
+- **目录下线必须先迁空**（本批最大的坑）：`init_data._retire_menus` 连带子项**不区分按钮与页面** —— 目录还挂着页面时把它加进 `REMOVED_MENUS`，会把页面一起软删、页面自己的角色授权物理删除（权限码就指向自己，无处可改挂）。0.42.0 起 `RETIRE_ONLY_IF_EMPTY = {"SysOps", "OaAdmin"}`：**还有非按钮子页面时只打印 `[seed] WARN skip retiring ...`、不下线**。所以 `scripts/migrate_nav_zones.py` 的「种子 → reparent → 再种子」天然安全（第 2 步跳过、第 3 步迁空、第 5 步才收空目录），单跑 `python -m app.seeds.init_data` 也不会破坏存量数据。
+- **落地顺序**：`uv run python scripts/migrate_nav_zones.py`（幂等、无 dry-run）→ 核对它打印的 `reparented:` / `soft-deleted:` / `renamed:` 行（**预期零 `soft-deleted`**）→ 再跑一次确认无输出。迁移前用 `CREATE TABLE sys_menu_bak AS SELECT * FROM sys_menu` 备份（本机无 mysql 客户端）。
+- 新建目录必须**带 children**（空目录会被 `useNavZones.ts::visibleMenus` 隐藏，却仍出现在 `/admin/menus/tree` 里让结构断言变红），图标只能用 `frontend/src/icons.ts` 已注册的名字（`Files` / `EditPen` 均已注册）；目录 `permission=""`（纯目录，避免 `perm_to_id` 撞车）。
+- `tests/test_batch_e_nav.py` 断言 `System` 子项与 `McMes` / `McChange` 子项；`tests/test_menu_i18n.py` 校验 `MENU_TREE` 里每个 `menu.*` 键双语存在（新增 `menu.sysAudit` / `menu.mcChange`）。`menu.sysOps` / `menu.oaAdmin` 词条**保留** —— 未迁移的存量库里目录还在，缺词条会渲染成原始键名。
 
 ## 合规基线（B9）
 
