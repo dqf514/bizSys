@@ -234,7 +234,12 @@
   "nav": {
     "customize": "Customize Order",
     "expandZone": "Expand section",
-    "collapseZone": "Collapse section"
+    "collapseZone": "Collapse section",
+    "searchPlaceholder": "Search pages (pinyin / initials)",
+    "search": "Search navigation",
+    "noResult": "No matching page",
+    "recent": "Recently visited",
+    "openPalette": "Open command palette"
   },
   "dock": {
     "settings": "Dock Shortcuts",

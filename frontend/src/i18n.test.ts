@@ -94,8 +94,8 @@ describe('i18n messages wired by namespace', () => {
     const zh = await loadLocaleMessages('zh-CN')
     const en = await loadLocaleMessages('en-US')
     expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort())
-    // 命名空间来自文件名，33 个域一个不少（新增域时同步这里）
-    expect(Object.keys(zh)).toHaveLength(33)
+    // 命名空间来自文件名，34 个域一个不少（新增域时同步这里）
+    expect(Object.keys(zh)).toHaveLength(34)
     expect(zh.common).toBeTypeOf('object')
     expect(zh.menu).toBeTypeOf('object')
   })

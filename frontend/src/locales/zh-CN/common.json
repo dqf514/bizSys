@@ -234,7 +234,12 @@
   "nav": {
     "customize": "自定义排序",
     "expandZone": "展开分区",
-    "collapseZone": "收起分区"
+    "collapseZone": "收起分区",
+    "searchPlaceholder": "搜索页面（支持拼音 / 首字母）",
+    "search": "搜索导航",
+    "noResult": "没有匹配的页面",
+    "recent": "最近访问",
+    "openPalette": "打开命令面板"
   },
   "dock": {
     "settings": "快捷导航设置",

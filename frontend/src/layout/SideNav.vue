@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, h, ref, resolveComponent, watch } from 'vue'
+import { computed, h, onMounted, onUnmounted, ref, resolveComponent, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElIcon, ElMenu, ElPopover } from 'element-plus'
-import { ArrowRight, ChatDotRound, Expand, Fold, Setting } from '@element-plus/icons-vue'
+import { ArrowRight, ChatDotRound, Expand, Fold, Search, Setting } from '@element-plus/icons-vue'
 import SideNavItem from './SideNavItem.vue'
 import NavSortDialog from './NavSortDialog.vue'
 import { countZoneItems, useNavZones, zoneHasPath } from './useNavZones'
+import { collectLeaves, useNavSearch } from './useNavSearch'
 import { usePopoverA11y } from '@/composables/usePopoverA11y'
+import { useCommandPalette } from '@/composables/useHotkeys'
 import type { MenuNode } from '@/api/types'
 
 const props = defineProps<{ collapsed: boolean }>()
@@ -52,6 +54,61 @@ function renderIcon(icon?: string) {
   return h(ElIcon, null, { default: () => h(comp as never) })
 }
 
+/* ---------- 展开态：导航搜索（0.40.0） ---------- */
+
+/**
+ * 侧栏此前没有任何搜索框，唯一入口是 Ctrl+K 命令面板 —— 122 个页面靠记忆找。
+ * 这里把同一个 `useNavSearch`（拼音 / 别名 / 访问频次排序）接到侧栏顶部，
+ * 有输入时把菜单区换成扁平命中列表。**分区手风琴逻辑不动。**
+ */
+const { keyword, results } = useNavSearch()
+const { commandVisible } = useCommandPalette()
+const searchInputRef = ref<HTMLInputElement>()
+const searching = computed(() => keyword.value.trim().length > 0)
+
+function focusSearch() {
+  searchInputRef.value?.focus()
+}
+
+/** 折叠态没有输入框：搜索走命令面板（同一个索引与排序） */
+function openPalette() {
+  commandVisible.value = true
+}
+
+function gotoResult(path: string) {
+  keyword.value = ''
+  void router.push(path)
+}
+
+function onSearchKeydown(e: KeyboardEvent) {
+  if (e.key === 'Enter') {
+    const first = results.value[0]
+    if (!first) return
+    e.preventDefault()
+    gotoResult(first.path)
+    return
+  }
+  if (e.key === 'Escape' && keyword.value) {
+    e.preventDefault()
+    keyword.value = ''
+  }
+}
+
+/** `/` 聚焦搜索框（折叠态没有输入框 → 开命令面板）；正在输入时不抢键 */
+function onGlobalKeydown(e: KeyboardEvent) {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+  const target = e.target as HTMLElement | null
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    return
+  }
+  e.preventDefault()
+  if (props.collapsed) commandVisible.value = true
+  else focusSearch()
+}
+
+onMounted(() => window.addEventListener('keydown', onGlobalKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
+
 /* ---------- 展开态：分区手风琴 ---------- */
 
 /** 分区头按钮的无障碍描述：分区名 + 展开/收起动作 */
@@ -67,16 +124,6 @@ interface FlyoutEntry {
   kind: 'group' | 'item'
   title: string
   node?: MenuNode
-}
-
-/** 收集节点下的全部可见叶子菜单（递归 dir） */
-function collectLeaves(node: MenuNode, out: MenuNode[] = []): MenuNode[] {
-  for (const c of node.children ?? []) {
-    if (c.visible === 0) continue
-    if (c.menuType === 'menu') out.push(c)
-    else if (c.menuType === 'dir') collectLeaves(c, out)
-  }
-  return out
 }
 
 /** 浮层条目：二级目录作为分组标题，叶子菜单作为条目 */
@@ -184,34 +231,75 @@ watch(sysVisible, (v) => {
 
 <template>
   <div class="side-nav" :class="{ collapsed: props.collapsed }">
-    <!-- 展开态：工作台 + 分区手风琴 -->
-    <ElMenu v-if="!props.collapsed" :default-active="active" class="nav-menu" router>
-      <SideNavItem v-for="node in topMenus" :key="node.id" :node="node" />
-      <div
-        v-for="zone in zones"
-        :key="zone.id"
-        class="nav-zone"
-        :class="{ open: isZoneOpen(zone), active: isZoneActive(zone) }"
-      >
-        <button
-          type="button"
-          class="nav-zone-title"
-          :aria-expanded="isZoneOpen(zone)"
-          :aria-label="zoneToggleLabel(zone)"
-          @click="toggleZone(zone)"
-        >
-          <ElIcon class="nav-zone-caret"><ArrowRight /></ElIcon>
-          <span class="nav-zone-name">{{ menuTitle(zone) }}</span>
-          <span class="nav-zone-count">{{ countZoneItems(zone) }}</span>
-        </button>
-        <div v-show="isZoneOpen(zone)" class="nav-zone-body">
-          <SideNavItem v-for="child in zone.children" :key="child.id" :node="child" />
-        </div>
+    <!-- 展开态：搜索框 +（命中时）扁平结果 /（平时）工作台 + 分区手风琴 -->
+    <template v-if="!props.collapsed">
+      <div class="nav-search">
+        <ElIcon class="nav-search-icon"><Search /></ElIcon>
+        <input
+          ref="searchInputRef"
+          v-model="keyword"
+          type="text"
+          enterkeyhint="search"
+          class="nav-search-input"
+          :placeholder="t('common.nav.searchPlaceholder')"
+          :aria-label="t('common.nav.search')"
+          @keydown="onSearchKeydown"
+        />
       </div>
-    </ElMenu>
 
-    <!-- 折叠态：图标轨（工作台 + 各分区），悬停/聚焦弹出分区浮层 -->
+      <div v-if="searching" class="nav-results" role="listbox" :aria-label="t('common.nav.search')">
+        <button
+          v-for="item in results"
+          :key="item.id"
+          type="button"
+          role="option"
+          class="zone-item nav-result-item"
+          @click="gotoResult(item.path)"
+        >
+          <span class="nav-result-title">{{ item.title }}</span>
+          <span v-if="item.zone" class="nav-result-zone">{{ item.zone }}</span>
+        </button>
+        <div v-if="!results.length" class="nav-empty">{{ t('common.nav.noResult') }}</div>
+      </div>
+
+      <ElMenu v-else :default-active="active" class="nav-menu" router>
+        <SideNavItem v-for="node in topMenus" :key="node.id" :node="node" />
+        <div
+          v-for="zone in zones"
+          :key="zone.id"
+          class="nav-zone"
+          :class="{ open: isZoneOpen(zone), active: isZoneActive(zone) }"
+        >
+          <button
+            type="button"
+            class="nav-zone-title"
+            :aria-expanded="isZoneOpen(zone)"
+            :aria-label="zoneToggleLabel(zone)"
+            @click="toggleZone(zone)"
+          >
+            <ElIcon class="nav-zone-caret"><ArrowRight /></ElIcon>
+            <span class="nav-zone-name">{{ menuTitle(zone) }}</span>
+            <span class="nav-zone-count">{{ countZoneItems(zone) }}</span>
+          </button>
+          <div v-show="isZoneOpen(zone)" class="nav-zone-body">
+            <SideNavItem v-for="child in zone.children" :key="child.id" :node="child" />
+          </div>
+        </div>
+      </ElMenu>
+    </template>
+
+    <!-- 折叠态：图标轨（搜索 + 工作台 + 各分区），悬停/聚焦弹出分区浮层 -->
     <div v-else class="nav-rail">
+      <button
+        type="button"
+        class="rail-btn"
+        :title="t('common.nav.search')"
+        :aria-label="t('common.nav.search')"
+        @click="openPalette"
+      >
+        <ElIcon><Search /></ElIcon>
+      </button>
+
       <button
         v-for="node in topMenus"
         :key="node.id"
@@ -372,6 +460,74 @@ watch(sysVisible, (v) => {
   min-height: 0;
   overflow-y: auto;
   background: transparent;
+}
+
+/* 展开态顶部搜索框 */
+.nav-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-1);
+  padding: var(--bs-space-2) var(--bs-space-2) var(--bs-space-1);
+}
+
+.nav-search-icon {
+  flex: none;
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-sm);
+}
+
+.nav-search-input {
+  flex: 1;
+  min-width: 0;
+  height: var(--bs-density-nav-item-height);
+  padding: 0 var(--bs-space-2);
+  border: 1px solid var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-color-bg-surface);
+  color: var(--bs-color-fg-default);
+  font-size: var(--bs-typography-font-size-sm);
+  outline: none;
+}
+
+.nav-search-input:focus {
+  border-color: var(--bs-color-primary);
+}
+
+.nav-search-input::placeholder {
+  color: var(--bs-color-fg-muted);
+}
+
+/* 命中列表：有输入时替换菜单区（同一套滚动模型，表格/菜单内部滚动） */
+.nav-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--bs-space-1) var(--bs-space-2);
+}
+
+.nav-result-item {
+  justify-content: space-between;
+}
+
+.nav-result-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-result-zone {
+  flex: none;
+  font-size: var(--bs-typography-font-size-xs);
+  color: var(--bs-color-fg-muted);
+}
+
+.nav-empty {
+  padding: var(--bs-space-3) var(--bs-space-2);
+  font-size: var(--bs-typography-font-size-sm);
+  color: var(--bs-color-fg-muted);
 }
 
 .nav-zone {

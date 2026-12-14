@@ -4,6 +4,7 @@ import { useTabsStore } from '@/stores/tabs'
 import { clearTokens } from '@/api/http'
 import { getPortalToken, setPortalUnauthorizedHandler } from '@/api/portalHttp'
 import { registerMenuRoutes, isRoutesRegistered } from './index'
+import { recordVisit } from '@/layout/navVisits'
 
 const PUBLIC_PATHS = ['/login']
 // 公开前缀路径（外部分享链接：凭令牌 + 手机验证码，无需登录）
@@ -148,6 +149,12 @@ export function setupGuards(router: Router) {
   router.afterEach((to) => {
     // 导航成功即清除该路径的自动刷新标记，下次发版仍可自愈
     sessionStorage.removeItem(`bs.chunkReload:${to.fullPath}`)
+    // 导航检索（0.40.0）：只记**菜单页**，详情深链（/task/tasks/12）不占访问记录名额。
+    // 全局单点记录，侧栏 / 命令面板 / 移动端抽屉不再各自计数。
+    const authForVisit = useAuthStore()
+    if (authForVisit.loaded && authForVisit.allMenuPaths.includes(to.path)) {
+      recordVisit(to.path)
+    }
     if (to.path.startsWith('/login') || isPortalShellPath(to.path)) return
     // redirect / NotFound / Forbidden are transient — never open tabs for them
     if (to.meta?.tabless || to.name === 'NotFound' || to.name === 'Forbidden') return

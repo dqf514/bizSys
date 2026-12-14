@@ -34,6 +34,9 @@ importers:
       pinia:
         specifier: ^2.3.0
         version: 2.3.0(typescript@5.7.2)(vue@3.5.43(typescript@5.7.2))
+      pinyin-pro:
+        specifier: ^3.29.5
+        version: 3.29.5
       three:
         specifier: ^0.187.0
         version: 0.187.0
@@ -1706,6 +1709,9 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  pinyin-pro@3.29.5:
+    resolution: {integrity: sha512-Fk5YoRmtdHqJWqAuzYVG/NzvzeCbaG+ZEwbY6Nbps3QAIrvQQEtcm49frcyCM8i2b5najnzPDtYqrHRYTTiuwQ==}
 
   postcss-selector-parser@6.1.4:
     resolution: {integrity: sha512-bIoJLOmjCO1S9XdY/DcnR5hJxvrDir1PbGChrzXG3vw0/FOliy/fA3dmdhQ441kah4gKv+TwckGzex6wNS5cnQ==}
@@ -3610,6 +3616,8 @@ snapshots:
       typescript: 5.7.2
     transitivePeerDependencies:
       - '@vue/composition-api'
+
+  pinyin-pro@3.29.5: {}
 
   postcss-selector-parser@6.1.4:
     dependencies:

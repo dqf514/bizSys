@@ -1,0 +1,13 @@
+{
+  "alias": {
+    "Quotations": "customer quote,external quote",
+    "ProjectQuotes": "project quote,internal quote",
+    "Customers": "partner company,customer record",
+    "CustomerAccounts": "portal account,partner account",
+    "PartnerStaff": "partner staff filing,external personnel",
+    "InventoryItems": "stock item,material ledger",
+    "Bom": "bill of materials,material list",
+    "TimesheetFill": "timesheet entry,time report",
+    "WorkOrders": "machining work order,dispatch"
+  }
+}

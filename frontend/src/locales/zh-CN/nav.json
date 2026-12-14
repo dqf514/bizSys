@@ -1,0 +1,13 @@
+{
+  "alias": {
+    "Quotations": "客户报价,对外报价",
+    "ProjectQuotes": "项目报价,内部报价",
+    "Customers": "往来单位,客户档案",
+    "CustomerAccounts": "门户账号,合作方账号",
+    "PartnerStaff": "客户方人员备案,外来人员",
+    "InventoryItems": "库存物料,物料台账",
+    "Bom": "BOM 物料清单,物料清单",
+    "TimesheetFill": "工时填报,报工",
+    "WorkOrders": "加工工单,派工"
+  }
+}

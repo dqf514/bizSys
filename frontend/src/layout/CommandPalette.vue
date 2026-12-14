@@ -4,8 +4,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useTabsStore } from '@/stores/tabs'
 import { useThemeStore } from '@/stores/theme'
-import { useNavZones } from './useNavZones'
-import type { MenuNode } from '@/api/types'
+import { useNavSearch } from './useNavSearch'
 
 const props = defineProps<{ visible: boolean }>()
 const emit = defineEmits<{ (e: 'update:visible', v: boolean): void }>()
@@ -14,9 +13,13 @@ const router = useRouter()
 const tabsStore = useTabsStore()
 const theme = useThemeStore()
 const { t } = useI18n()
-const { topMenus, zones, systemZone, menuTitle } = useNavZones()
-const keyword = ref('')
+/**
+ * 菜单检索与侧栏搜索框共用同一份索引与排序（拼音 / 别名 / 访问频次），
+ * 不再在这里另写一套「标题子串」匹配 —— 两处各说各话会让同一个词搜出不同结果。
+ */
+const { keyword, results, recents, refreshVisits } = useNavSearch()
 const inputRef = ref<HTMLInputElement>()
+const listRef = ref<HTMLElement>()
 const activeIndex = ref(0)
 
 interface CommandItem {
@@ -26,53 +29,31 @@ interface CommandItem {
   run: () => void
 }
 
-/** 收集节点下的全部可见叶子菜单（递归目录） */
-function collectLeaves(node: MenuNode, out: MenuNode[] = []): MenuNode[] {
-  for (const c of node.children ?? []) {
-    if (c.visible === 0) continue
-    if (c.menuType === 'menu') out.push(c)
-    else if (c.menuType === 'dir') collectLeaves(c, out)
-  }
-  return out
-}
-
-/** 菜单条目 + 所属分区名（分区名可参与检索，搜分区名即列出其下页面） */
-const menuEntries = computed(() => {
-  const out: { node: MenuNode; zone: string }[] = []
-  for (const n of topMenus.value) out.push({ node: n, zone: '' })
-  for (const zone of zones.value) {
-    const title = menuTitle(zone)
-    for (const leaf of collectLeaves(zone)) out.push({ node: leaf, zone: title })
-  }
-  if (systemZone.value) {
-    const title = menuTitle(systemZone.value)
-    for (const leaf of collectLeaves(systemZone.value)) out.push({ node: leaf, zone: title })
-  }
-  return out
-})
-
 const items = computed<CommandItem[]>(() => {
   const kw = keyword.value.trim().toLowerCase()
   const list: CommandItem[] = []
 
-  for (const entry of menuEntries.value) {
-    const m = entry.node
-    const label = m.titleKey ? t(m.titleKey) : m.name
-    const zone = entry.zone
-    const display = zone ? `${zone} / ${label}` : label
-    const hit =
-      !kw ||
-      label.toLowerCase().includes(kw) ||
-      m.path.toLowerCase().includes(kw) ||
-      (!!zone && zone.toLowerCase().includes(kw))
-    if (hit) {
+  // 无输入时先列「最近访问」，再去重后的全量菜单 —— 保留「不输入也能逛」的旧行为
+  const recentPaths = new Set(recents.value.map((r) => r.path))
+  if (!kw) {
+    for (const hit of recents.value) {
       list.push({
-        id: `menu-${m.id}`,
-        label: display,
-        group: t('common.command.groupMenu'),
-        run: () => router.push(m.path),
+        id: `recent-${hit.id}`,
+        label: hit.zone ? `${hit.zone} / ${hit.title}` : hit.title,
+        group: t('common.nav.recent'),
+        run: () => router.push(hit.path),
       })
     }
+  }
+
+  for (const hit of results.value) {
+    if (!kw && recentPaths.has(hit.path)) continue
+    list.push({
+      id: `menu-${hit.id}`,
+      label: hit.zone ? `${hit.zone} / ${hit.title}` : hit.title,
+      group: t('common.command.groupMenu'),
+      run: () => router.push(hit.path),
+    })
   }
 
   for (const tab of tabsStore.tabs) {
@@ -128,6 +109,8 @@ watch(
     if (v) {
       keyword.value = ''
       activeIndex.value = 0
+      // 访问记录由路由守卫统一写，打开时重读一次（上次打开面板之后可能又走过别的页面）
+      refreshVisits()
       nextTick(() => inputRef.value?.focus())
     }
   },
@@ -161,6 +144,13 @@ function itemIndex(item: CommandItem) {
 watch(keyword, () => {
   activeIndex.value = 0
 })
+
+/** 键盘上下移动时让高亮项滚进可视区（列表最高 360px，50 条必然溢出） */
+watch(activeIndex, () => {
+  nextTick(() => {
+    listRef.value?.querySelector('.cmd-item.active')?.scrollIntoView({ block: 'nearest' })
+  })
+})
 </script>
 
 <template>
@@ -184,7 +174,7 @@ watch(keyword, () => {
         :placeholder="t('common.command.placeholder')"
         @keydown="onKey"
       />
-      <div id="cmd-list" class="cmd-list" role="listbox">
+      <div id="cmd-list" ref="listRef" class="cmd-list" role="listbox">
         <template v-for="[group, groupItems] in grouped" :key="group">
           <div class="cmd-group">{{ group }}</div>
           <div
