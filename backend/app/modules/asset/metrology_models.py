@@ -28,9 +28,9 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, Date, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.models import AppendOnlyModel, BaseModel
@@ -269,6 +269,24 @@ class CalibrationCert(BaseModel):
     ocr_extracted: Mapped[bool] = mapped_column(Boolean, default=False, comment="是否由 OCR 草稿填入")
     ocr_text: Mapped[str | None] = mapped_column(Text, nullable=True, comment="OCR 原文")
     uploaded_by: Mapped[str] = mapped_column(String(64), default="", comment="录入人")
+
+    # ---- 复核（B6，0.49.0）----
+    # **归档即生效**：建证书时 `_apply_cert` 已回写器具，复核是第二道眼睛；
+    # 驳回才撤销效力（器具停用）。存量行迁移回填 `effective`（本来就在生效状态），
+    # `reviewed_by` 为空 = 历史证书没有复核痕迹（不伪造）。
+    status: Mapped[str] = mapped_column(
+        String(16), default="draft", index=True, comment="draft/approving/effective/rejected"
+    )
+    flow_instance_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="审批实例 id")
+    reject_reason: Mapped[str] = mapped_column(String(500), default="", comment="驳回意见")
+    reviewed_by_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="复核人 sys_user.id")
+    reviewed_by: Mapped[str] = mapped_column(String(64), default="", comment="复核人")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="复核时间")
+    review_comment: Mapped[str] = mapped_column(String(500), default="", comment="复核意见")
+    review_content_hash: Mapped[str] = mapped_column(String(64), default="", comment="签名覆盖的内容哈希")
+    review_signature: Mapped[str] = mapped_column(String(128), default="", comment="电子签名（HMAC-SHA256）")
+    review_sign_alg: Mapped[str] = mapped_column(String(32), default="", comment="签名算法")
+    review_sign_version: Mapped[str] = mapped_column(String(16), default="", comment="签名密钥版本")
     legacy_file_path: Mapped[str] = mapped_column(
         String(500), default="", comment="旧 ast_calibration.file_path（B5 前只读）"
     )

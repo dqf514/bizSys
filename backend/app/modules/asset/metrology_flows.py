@@ -6,8 +6,8 @@
 - `ast_calibration_plan`：计划 `pending / arranged / done / overdue`；
 - `ast_metrology_agency`：机构 `active / suspended / disabled`。
 
-证书库没有 `status` 列（版本 + 结论 + `is_latest` 表达生命周期），**不注册 Flow**；
-强检标准 / 豁免表有 `status` 但 B1a 不出页面，也不注册 Flow（B1b 再补）。
+证书库 0.49.0 起有 `status` 列并注册 `ast_calibration_cert`（复核接审批引擎，三条边全部
+`engine_bound`）；强检标准 / 豁免表有 `status` 但不出页面，不注册 Flow。
 
 口径：
 
@@ -226,12 +226,36 @@ METROLOGY_AGENCY_FLOW = Flow(
 )
 
 
+CERT_SUBMIT = "asset:calibration:submit"
+CERT_APPROVE = "asset:calibration:approve"
+CERT_REJECT = "asset:calibration:reject"
+
+CERT_REVIEW_FLOW = Flow(
+    code="ast_calibration_cert",
+    model="CalibrationCert",
+    label="校准证书复核",
+    doc_no_field="cert_no",
+    states=("draft", "approving", "effective", "rejected"),
+    edges=(
+        # 三条边全部由审批引擎驱动（`registry.submit_flow` / `apply_result`）：
+        # 人工流转端点一律 67007，`transitions_out` 也不输出。
+        Edge(src="draft", dst="approving", action="submit", label="提交复核",
+             label_key="asset.calibration.action.submit", perm=CERT_SUBMIT, engine_bound=True),
+        Edge(src="approving", dst="effective", action="approve", label="复核通过",
+             label_key="asset.calibration.action.approve", perm=CERT_APPROVE, engine_bound=True),
+        Edge(src="approving", dst="rejected", action="reject", label="驳回",
+             label_key="asset.calibration.action.reject", perm=CERT_REJECT, engine_bound=True),
+    ),
+)
+
+
 def register_metrology_flows() -> None:
     """注册计量状态机（幂等）。由 `register_asset_maint_flows()` 调用。"""
     register_flows(
         METROLOGY_INSTRUMENT_FLOW,
         CALIBRATION_PLAN_FLOW,
         METROLOGY_AGENCY_FLOW,
+        CERT_REVIEW_FLOW,
     )
     register_metrology_b1b_flows()
 

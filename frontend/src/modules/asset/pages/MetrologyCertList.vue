@@ -23,6 +23,7 @@ import {
   getInstrumentOptions,
   listCerts,
   ocrCertFile,
+  submitCertReview,
   uploadCertFile,
   type CertOcrDraft,
 } from '@/api/metrology'
@@ -48,6 +49,7 @@ const columns: ListColumn[] = [
   { prop: 'issueDate', width: 115 },
   { prop: 'validTo', width: 115 },
   { prop: 'hasFile', width: 90, slot: 'file' },
+  { prop: 'status', labelKey: `${NS}.field.status`, width: 110, slot: 'status' },
   { prop: 'updateTime', labelKey: 'common.form.updateTime', width: 160 },
 ]
 
@@ -260,6 +262,13 @@ async function openVersions(row: MetrologyCertRow) {
   }
 }
 
+function reviewTagType(status: string): 'success' | 'danger' | 'warning' | 'info' {
+  if (status === 'effective') return 'success'
+  if (status === 'rejected') return 'danger'
+  if (status === 'approving') return 'warning'
+  return 'info'
+}
+
 function rowActions(row: MetrologyCertRow): ActionItem[] {
   const acts: ActionItem[] = [
     { key: 'versions', tip: `${NS}.action.versions`, icon: 'DocumentCopy' },
@@ -268,6 +277,9 @@ function rowActions(row: MetrologyCertRow): ActionItem[] {
   ]
   if (row.hasFile) {
     acts.push({ key: 'download', tip: `${NS}.action.download`, icon: 'Download' })
+  }
+  if (row.status === 'draft') {
+    acts.push({ key: 'submit', tip: `${NS}.action.submit`, icon: 'Promotion', perm: 'asset:calibration:submit' })
   }
   acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:calibration:delete' })
   return acts
@@ -278,6 +290,12 @@ async function onRowAction(key: string, row: MetrologyCertRow) {
   if (key === 'revision') return openRevision(row)
   if (key === 'upload') return pickFile(row)
   if (key === 'download') return downloadCertFile(row.id, row.fileName || `${row.certNo}.pdf`)
+  if (key === 'submit') {
+    await submitCertReview(row.id)
+    ElMessage.success(t(`${NS}.submitDone`))
+    reload()
+    return
+  }
   if (key === 'delete') {
     await ElMessageBox.confirm(t(`${NS}.deleteConfirm`), t('common.action.delete'), { type: 'warning' })
     await deleteCert(row.id)
@@ -327,6 +345,12 @@ async function onRowAction(key: string, row: MetrologyCertRow) {
         <template #file="{ row }">
           <el-tag v-if="row.hasFile" size="small" type="success">{{ t(`${NS}.fileAttached`) }}</el-tag>
           <span v-else>-</span>
+        </template>
+        <template #status="{ row }">
+          <el-tooltip v-if="row.rejectReason" :content="row.rejectReason">
+            <el-tag size="small" :type="reviewTagType(row.status)">{{ t(`${NS}.status.${row.status}`) }}</el-tag>
+          </el-tooltip>
+          <el-tag v-else size="small" :type="reviewTagType(row.status)">{{ t(`${NS}.status.${row.status}`) }}</el-tag>
         </template>
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right">

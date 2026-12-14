@@ -433,6 +433,26 @@ BINDINGS: list[FlowBinding] = [
         "批准只是许可，实际销毁必须走人工边「执行销毁」（带「必须有见证人」守卫），"
         "驳回后先走「退回修改」回 draft 再重新提交",
     ),
+    # ===== 资产计量（0.49.0）：校准证书复核 =====
+    FlowBinding(
+        biz_type="metrology_cert_review",
+        label="校准证书复核",
+        model_path="app.modules.asset.metrology_models:CalibrationCert",
+        definition_code="metrology_cert_review_approve",
+        submit_from=("draft",),
+        approving_status="approving",
+        approved_status="effective",
+        rejected_status="rejected",
+        withdrawn_status="draft",
+        pass_through=False,
+        on_approved="app.modules.asset.metrology_flow_handlers:on_cert_approved",
+        on_rejected="app.modules.asset.metrology_flow_handlers:on_cert_rejected",
+        submit_perm="asset:calibration:submit",
+        doc_no_field="cert_no",
+        note="证书复核是**第二道眼睛**，不是生效前置 —— 归档时 `_apply_cert` 已回写器具；"
+        "通过写电子签名（B9 HMAC-SHA256）且**复核人 ≠ 录入人**（违规整笔审批回滚，fail-closed）；"
+        "驳回才撤销效力：器具停用 + 写停用原因。流程定义随种子落库（pass_through=False）",
+    ),
 ]
 
 _bindings: dict[str, FlowBinding] = {b.biz_type: b for b in BINDINGS}

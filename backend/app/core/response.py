@@ -198,6 +198,7 @@ DETECTION_TASK_BLOCKED = 97025  # B3：设备不合规，检测任务 / 报告�
 # 资源扫码盘点 / 标签（B5，0.48.0）
 RESOURCE_SCAN_INVALID = 97026  # 扫到的编码解析不到资源（不存在 / 已删 / 已报废）
 RESOURCE_CHECK_INVALID = 97027  # 盘点单范围非法 / 明细快照为空
+METROLOGY_CERT_REVIEW_SOD = 97028  # B6：证书复核人不能是录入人本人
 
 # 98xxx 访客与安全（B3）
 VISITOR_INVALID_STATE = 98001
@@ -475,6 +476,7 @@ DEFAULT_MESSAGES: dict[int, str] = {
     DETECTION_TASK_BLOCKED: "设备当前状态 / 计量有效性不满足要求，检测任务或报告登记被拦截",
     RESOURCE_SCAN_INVALID: "扫到的编码解析不到资源（不存在 / 已删除 / 已报废）",
     RESOURCE_CHECK_INVALID: "盘点范围非法或范围内没有可盘点的资源",
+    METROLOGY_CERT_REVIEW_SOD: "证书复核人不能是录入人本人",
     VISITOR_INVALID_STATE: "当前访客单据状态不允许该操作",
     VISITOR_NOT_FOUND: "访客记录不存在",
     VISITOR_ZONE_NOT_FOUND: "区域不存在或已停用",

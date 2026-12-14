@@ -564,7 +564,11 @@
     "searchPlaceholder": "Certificate No. / instrument No. / name / agency",
     "status": {
       "active": "Active",
-      "void": "Void"
+      "void": "Void",
+      "draft": "Pending Review",
+      "approving": "In Review",
+      "effective": "Effective",
+      "rejected": "Rejected"
     },
     "action": {
       "void": "Void",
@@ -572,7 +576,8 @@
       "versions": "Versions",
       "revision": "Revise",
       "upload": "Upload",
-      "download": "Download"
+      "download": "Download",
+      "submit": "Submit for Review"
     },
     "field": {
       "cert_no": "Certificate No.",
@@ -590,7 +595,8 @@
       "cycle_days": "Cycle (days)",
       "result": "Result",
       "file_path": "File path",
-      "status_hint": "Validity"
+      "status_hint": "Validity",
+      "status": "Review Status"
     },
     "option": {
       "calib_type": {
@@ -629,7 +635,8 @@
     "fileName": "File",
     "latest": "Latest",
     "yes": "Yes",
-    "version": "Version"
+    "version": "Version",
+    "submitDone": "Submitted for review"
   },
   "fixture": {
     "title": "Fixtures",

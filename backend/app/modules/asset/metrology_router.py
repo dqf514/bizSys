@@ -31,6 +31,7 @@ from app.core.db import get_db
 from app.core.deps import require_any_perm, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.modules.approval import registry as approval_registry
 from app.modules.asset import metrology_service as svc
 from app.modules.asset.metrology_flows import (
     CALIBRATION_PLAN_FLOW,
@@ -470,6 +471,43 @@ def import_legacy_cert_files(
     )
     db.commit()
     return result
+
+
+CERT_REVIEW_BIZ_TYPE = "metrology_cert_review"
+
+
+@metrology_router.post("/metrology/certificates/{cid}/submit")
+def submit_cert_review(
+    cid: int,
+    current: User = Depends(require_perm("asset:calibration:submit")),
+    db: Session = Depends(get_db),
+):
+    """提交证书复核（走审批引擎；流程定义随种子落库，`pass_through=False`）。
+
+    通过 / 驳回的副作用在 `asset/metrology_flow_handlers.py`（挂在绑定的
+    `on_approved` / `on_rejected` 上，不订阅 `DocumentStatusChanged` —— 绑定名与
+    `flow.code` 不是同一个键）。
+    """
+    row = _load_cert(db, cid)
+    _instance, row = approval_registry.submit_flow(
+        db,
+        CERT_REVIEW_BIZ_TYPE,
+        cid,
+        title=f"校准证书复核 {row.cert_no}（V{row.cert_version}）",
+        initiator=current,
+        variables={"certNo": row.cert_no, "instrumentNo": row.instrument_no or ""},
+    )
+    audit(
+        db,
+        user_id=current.id,
+        module="asset",
+        action="asset_mt_cert_submit",
+        biz_type="calibration_cert",
+        biz_id=cid,
+        detail={"certNo": row.cert_no, "version": row.cert_version, "status": row.status},
+    )
+    db.commit()
+    return svc.cert_detail(db, row)
 
 
 @metrology_router.post("/metrology/certificates/{cid}/import-legacy")

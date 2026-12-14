@@ -4267,3 +4267,39 @@ S1–S6 共 42 张新表全覆盖 `_PURGE_TABLES` 或 `RETAINED_AUDIT_TABLES`、
 
 `97026 RESOURCE_SCAN_INVALID` —— 扫到的编码解析不到资源（不存在 / 已删 / 已报废）。
 `97027 RESOURCE_CHECK_INVALID` —— 盘点范围非法或范围内没有可盘点的资源。
+
+## 0.49.0 B6 证书复核 + 电子签名
+
+### 1. 端点
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/asset/metrology/certificates/{cid}/submit` | `asset:calibration:submit` | 发起复核（走审批引擎；`draft` 才能提交） |
+
+状态机 `ast_calibration_cert`：`draft → approving → effective / rejected`，
+三条边全部 `engine_bound=True`（人工 `POST …/transition` 一律 `67007`）；
+流程绑定 `metrology_cert_review`（`pass_through=False`，定义随种子落库 `metrology_cert_review_approve`）。
+
+### 2. 副作用（挂在绑定的 `on_approved` / `on_rejected`）
+
+- **通过**：写 `reviewedById` / `reviewedBy` / `reviewedAt` / `reviewComment` /
+  `reviewContentHash`（有附件用附件 sha256，否则用规范化字段串）+ B9 电子签名
+  （`reviewSignature` / `reviewSignAlg` / `reviewSignVersion`）；
+  **复核人 ≠ 录入人**，违规整笔审批回滚（`97028`）。
+- **驳回**：写 `rejectReason`；**最新版本**被驳回 → 器具 `stopped` + `stopReason` +
+  资源 `metrologyStatus=stopped` + 一条资源生命周期事件。旧版本被驳回只记意见。
+
+### 3. 出参
+
+证书详情新增 `status` / `statusText` / `reviewedBy` / `reviewedAt` / `reviewComment` /
+`rejectReason` / `signatureValid`（验签结果；没签过 = `false`）。
+
+### 4. 口径
+
+- **归档即生效**：建证书时 `_apply_cert` 已回写器具，复核是第二道眼睛、不是生效前置。
+- 存量证书迁移回填 `effective` 且**不写复核痕迹**（`reviewedBy` 为空）—— 不伪造历史。
+- 签名按**秒口径**（MySQL `DATETIME(0)`），落库前先抹微秒。
+
+### 5. 错误码
+
+`97028 METROLOGY_CERT_REVIEW_SOD` —— 证书复核人不能是录入人本人（整笔审批回滚）。

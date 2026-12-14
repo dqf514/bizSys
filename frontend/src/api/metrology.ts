@@ -163,6 +163,11 @@ export function deleteCert(id: number): Promise<{ id: number; deleted: boolean }
   return request({ url: `/asset/metrology/certificates/${id}`, method: 'delete' })
 }
 
+/** 提交证书复核（走审批引擎；通过写电子签名，驳回时器具停用） */
+export function submitCertReview(id: number): Promise<MetrologyCertRow> {
+  return request({ url: `/asset/metrology/certificates/${id}/submit`, method: 'post' })
+}
+
 export function getCertVersions(certNo: string): Promise<{ items: MetrologyCertRow[] }> {
   return request({ url: '/asset/metrology/certificates/versions', method: 'get', params: { certNo } })
 }

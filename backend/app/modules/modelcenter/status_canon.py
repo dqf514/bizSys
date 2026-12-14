@@ -233,6 +233,13 @@ STATE_LABELS: dict[str, dict[str, str]] = {
     },
     # ---------- 0.48.0 资源扫码盘点（asset/resource_check_flows.py） ----------
     "ast_resource_check": {"draft": "草稿", "counting": "盘点中", "done": "已结盘"},
+    # ---------- 0.49.0 证书复核（asset/metrology_flows.py；三条边全部 engine_bound） ----------
+    "ast_calibration_cert": {
+        "draft": "待复核",
+        "approving": "复核中",
+        "effective": "已生效",
+        "rejected": "已驳回",
+    },
     # ---------- 0.38.0 EHS（ehs/flows.py） ----------
     # 环境 / 烘箱 / 能耗三条是「确认」二元机：现场补录后由 EHS 岗确认即可。
     "ehs_env_record": {

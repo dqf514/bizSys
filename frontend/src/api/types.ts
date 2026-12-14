@@ -347,6 +347,8 @@ export const ERR = {
   RESOURCE_SCAN_INVALID: 97026,
   // 盘点范围非法或范围内没有可盘点的资源
   RESOURCE_CHECK_INVALID: 97027,
+  // 证书复核人不能是录入人本人
+  METROLOGY_CERT_REVIEW_SOD: 97028,
 
   /* ---------- 98xxx 访客与安全 ---------- */
   // 当前访客单据状态不允许该操作
@@ -6019,6 +6021,14 @@ export interface MetrologyCertRow {
   fileSize: number
   fileHash: string
   remark: string
+  // ---- 复核（B6，0.49.0）----
+  status: string
+  statusText: string
+  reviewedBy: string
+  reviewedAt: string
+  reviewComment: string
+  rejectReason: string
+  signatureValid: boolean
   createTime: string
   updateTime: string
 }

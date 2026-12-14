@@ -38,6 +38,7 @@ from app.common.filters import apply_list_filters
 from app.common.notify import notify, users_with_perm
 from app.common.pagination import PageParams, page_result
 from app.core import response as R
+from app.core import signature
 from app.core.config import settings
 from app.core.exceptions import BizException
 from app.core.redis import get_redis
@@ -74,6 +75,7 @@ from app.modules.modelcenter.crud import apply_values, assert_unique, bump
 from app.modules.modelcenter.fieldspec import Field, validate_fields
 from app.modules.modelcenter.ledger import out_base
 from app.modules.modelcenter.numbers import next_unique_no
+from app.modules.modelcenter.status_canon import label_of
 
 # ---------------- 常量 ----------------
 
@@ -373,9 +375,62 @@ def cert_out(row: CalibrationCert, *, files: list[Any] | None = None) -> dict:
         "fileSize": int(first.size or 0) if first else 0,
         "fileHash": (first.sha256 if first else ""),
         "remark": row.remark or "",
+        # ---- 复核（B6，0.49.0）----
+        "status": row.status or "",
+        "statusText": label_of("ast_calibration_cert", row.status or ""),
+        "reviewedBy": row.reviewed_by or "",
+        "reviewedAt": row.reviewed_at.strftime("%Y-%m-%d %H:%M:%S") if row.reviewed_at else "",
+        "reviewComment": row.review_comment or "",
+        "rejectReason": row.reject_reason or "",
+        "signatureValid": verify_cert_signature(row),
         "createTime": row.create_time.strftime("%Y-%m-%d %H:%M:%S") if row.create_time else "",
         "updateTime": row.update_time.strftime("%Y-%m-%d %H:%M:%S") if row.update_time else "",
     }
+
+
+#: 证书复核电子签名的规范化字段（**顺序即签名顺序，不可调**）
+CERT_REVIEW_FIELDS = (
+    "biz_type",
+    "cert_no",
+    "cert_version",
+    "instrument_no",
+    "conclusion",
+    "issue_date",
+    "valid_to",
+    "content_hash",
+    "reviewed_by_id",
+    "reviewed_by_name",
+    "reviewed_at",
+)
+
+
+def cert_sign_payload(row: CalibrationCert) -> dict:
+    """证书复核签名的载荷（**签与验共用这一个构造函数**）。"""
+    return {
+        "biz_type": "metrology_cert_review",
+        "cert_no": row.cert_no or "",
+        "cert_version": int(row.cert_version or 1),
+        "instrument_no": row.instrument_no or "",
+        "conclusion": row.conclusion or "",
+        "issue_date": _d(row.issue_date),
+        "valid_to": _d(row.valid_to),
+        "content_hash": row.review_content_hash or "",
+        "reviewed_by_id": int(row.reviewed_by_id or 0),
+        "reviewed_by_name": row.reviewed_by or "",
+        # MySQL DATETIME(0)：签名按**秒口径**，否则重算必然对不上
+        "reviewed_at": row.reviewed_at.replace(microsecond=0).isoformat(timespec="seconds")
+        if row.reviewed_at
+        else "",
+    }
+
+
+def verify_cert_signature(row: CalibrationCert) -> bool:
+    """复核签名是否有效（没签过 = False）。"""
+    if not (row.review_signature or "").strip():
+        return False
+    return signature.verify_with_version(
+        cert_sign_payload(row), CERT_REVIEW_FIELDS, row.review_signature, row.review_sign_version or None
+    )
 
 
 def agency_out(row: MetrologyAgency) -> dict:
@@ -1134,6 +1189,10 @@ def create_cert(db: Session, data: dict, user: Any) -> CalibrationCert:
 
 
 def update_cert_meta(db: Session, row: CalibrationCert, data: dict, user: Any) -> CalibrationCert:
+    # 复核中 / 已生效 / 已驳回的证书不允许改元数据（0.49.0）：审批中改内容等于让复核人审的不是同一份东西；
+    # 要改只能新建版本（`create_cert` 的 `archiveAsNewVersion`）。
+    if (row.status or "") != "draft":
+        raise BizException(R.METROLOGY_CERT_VERSION_CONFLICT, "只有待复核的证书可以改元数据，其余状态请新建版本")
     restricted = ("cert_no", "cert_version", "issue_date", "valid_to", "conclusion", "instrument_id", "instrument_no")
     if any(k in data or to_camel(k) in data for k in restricted):
         raise BizException(R.METROLOGY_CERT_VERSION_CONFLICT, "证书号/版本/日期/结论/器具只能通过新建版本修改")

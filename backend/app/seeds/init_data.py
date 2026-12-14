@@ -654,6 +654,10 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "am-cal-upload", "", "", "", "asset:calibration:upload", []),
                             (None, "am-cal-version", "", "", "", "asset:calibration:version", []),
                             (None, "am-cal-ocr", "", "", "", "asset:calibration:ocr", []),
+                            # 0.49.0 证书复核接审批引擎（submit/approve/reject 三条边 engine_bound）
+                            (None, "am-cal-submit", "", "", "", "asset:calibration:submit", []),
+                            (None, "am-cal-approve", "", "", "", "asset:calibration:approve", []),
+                            (None, "am-cal-reject", "", "", "", "asset:calibration:reject", []),
                         ],
                     ),
                     (
@@ -4292,6 +4296,17 @@ def _seed_flows(db: Session) -> None:
         biz_type="mc_destroy_record",
         remark="默认两级顺序审批；批准后由人工边「执行销毁」落地（必须有见证人）",
         nodes=((1, "部门负责人审批", "manager1"), (2, "分管领导审批", "leader1")),
+    )
+    # 资产计量（0.49.0）：校准证书复核 —— pass_through=False，定义必须随种子落库。
+    # 通过写电子签名且复核人 ≠ 录入人（违规整笔回滚）；驳回才撤销效力（器具停用）。
+    # 节点沿用其它单据的固定人默认（管理员在「流程设置」里改成角色节点即可）。
+    _seed_flow(
+        db,
+        code="metrology_cert_review_approve",
+        name="校准证书复核",
+        biz_type="metrology_cert_review",
+        remark="默认两级顺序复核；通过写电子签名（复核人 ≠ 录入人），驳回时器具停用",
+        nodes=((1, "计量管理员复核", "manager1"), (2, "部门负责人审批", "leader1")),
     )
 
 

@@ -136,7 +136,7 @@ current: User = Depends(get_current_user)              # 仅登录
 
 ### 流程注册表与事件开关（F5，全流程驱动）
 
-- `app/modules/approval/registry.py` — **流程注册表**（`FlowBinding` 冻结 dataclass + **23** 条 `BINDINGS`）：把每类单据登记为 `bizType` / 流程定义 code / 可发起状态 / 审批中·通过·驳回·撤回四个状态口径 / 发起权限 / 通过后钩子。核心 API：`submit_flow()`（发起审批）、`apply_result()`（回写状态）、`require_manual()`（人工直通守卫，流程启用时抛 70005）、`flow_enabled()`（读流程总开关）、`switch_key()`、`bindings_out()`、`capabilities_out()`。
+- `app/modules/approval/registry.py` — **流程注册表**（`FlowBinding` 冻结 dataclass + **25** 条 `BINDINGS`）：把每类单据登记为 `bizType` / 流程定义 code / 可发起状态 / 审批中·通过·驳回·撤回四个状态口径 / 发起权限 / 通过后钩子。核心 API：`submit_flow()`（发起审批）、`apply_result()`（回写状态）、`require_manual()`（人工直通守卫，流程启用时抛 70005）、`flow_enabled()`（读流程总开关）、`switch_key()`、`bindings_out()`、`capabilities_out()`。
 - **未配置启用的流程定义 → 按人工审核口径直通**（`passThrough` + `passThroughStatus`），不产生审批实例；**流程总开关关闭 → 禁止提交审批（70006），同时恢复人工直通后门**。
 - `app/modules/approval/wiring.py::install()` — 显式装配订阅（幂等），在 `main.py` 调用；不再依赖各域 service 模块级 `subscribe()` 的隐式导入。
 - `app/modules/settings/automation.py` — 「流程与事件开关」面板数据：流程总开关 `flow.<bizType>.enabled` 与事件触发开关 `event.trigger.<事件>.<处理器>` 都落 `sys_config`，写入即生效。端点 `GET/PUT /admin/automation`（`admin:automation:list` / `admin:automation:edit`）。
@@ -928,8 +928,31 @@ current: User = Depends(get_current_user)              # 仅登录
 - 前端：`ResourceCheckList`（库存与资产 → 资源盘点）· `AssetScan`（静态路由 `/asset/scan`，
   入口在资源总控页头，不占菜单）。
 
+**B6 证书复核 + 电子签名（0.49.0）**：
+
+- `ast_calibration_cert` 扩 11 列（`status` / `flow_instance_id` / `reject_reason` /
+  `reviewed_by_id` / `reviewed_by` / `reviewed_at` / `review_comment` /
+  `review_content_hash` / `review_signature` / `review_sign_alg` / `review_sign_version`）；
+  状态机 `ast_calibration_cert`（`draft → approving → effective / rejected`，三条边全部
+  `engine_bound`）+ 绑定 `metrology_cert_review`（`pass_through=False`，定义随种子落库）。
+- **归档即生效**：建证书时 `_apply_cert` 已回写器具，复核是**第二道眼睛**、不是生效前置
+  （既有预警 / 自动停用闭环不受影响）；**驳回才撤销效力**（最新版本 → 器具停用 + 资源计量状态回写
+  + 资源事件），**不做「驳回自动回滚器具日期」**（那等于悄悄改历史）。
+- 通过写 B9 电子签名（签与验共用 `metrology_service.cert_sign_payload`），
+  **复核人 ≠ 录入人**，违规整笔审批回滚（`97028`，fail-closed）。
+- 副作用挂在绑定的 `on_approved` / `on_rejected`（`asset/metrology_flow_handlers.py`）——
+  `apply_result` 发的 `DocumentStatusChanged` 用绑定名，与 `flow.code` 不是同一个键。
+- 存量证书迁移回填 `effective` 且**不写复核痕迹**（`reviewedBy` 为空）—— 不伪造历史。
+- `registry.py::BINDINGS` 24 → **25**（`metrology_cert_review` / `metrology_cert_review_approve`）。
+- 前端证书库新增「复核状态」列与「提交复核」行操作（仅 `draft`）。
+
 ### 已知坑
 
+- **复核签名的时间必须按秒落库**（0.49.0）：`reviewed_at` 是 MySQL `DATETIME(0)`，
+  签名载荷里做了 `replace(microsecond=0)`，**写库前也要先抹微秒** ——
+  否则「签的时候带微秒、读回来没有」必然验签失败（`signatureValid` 恒 false）。
+- **证书复核只对最新版本撤销效力**（0.49.0）：`on_cert_rejected` 里 `if not row.is_latest: return` ——
+  器具状态由最新版本决定，旧版本被驳回只记意见。
 - **证书修订绝不能原地改行**（0.45.0）：`ast_calibration_cert` 同号每次修订**新建一行**
   （`version = max+1`，**含软删行**），旧行 `is_latest=0`；`PUT /certificates/{id}` 只允许改
   不确定度 / 限用范围 / 机构名 / 备注，编号 / 版本 / 日期 / 结论 / 器具变更一律 `97018`。

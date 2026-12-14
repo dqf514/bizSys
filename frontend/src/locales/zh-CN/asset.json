@@ -564,7 +564,11 @@
     "searchPlaceholder": "证书号 / 器具编号 / 器具名称 / 机构",
     "status": {
       "active": "在用",
-      "void": "已作废"
+      "void": "已作废",
+      "draft": "待复核",
+      "approving": "复核中",
+      "effective": "已生效",
+      "rejected": "已驳回"
     },
     "action": {
       "void": "作废",
@@ -572,7 +576,8 @@
       "versions": "版本历史",
       "revision": "修订",
       "upload": "上传附件",
-      "download": "下载附件"
+      "download": "下载附件",
+      "submit": "提交复核"
     },
     "field": {
       "cert_no": "证书号",
@@ -590,7 +595,8 @@
       "cycle_days": "校准周期(天)",
       "result": "校准结论",
       "file_path": "证书文件",
-      "status_hint": "有效期"
+      "status_hint": "有效期",
+      "status": "复核状态"
     },
     "option": {
       "calib_type": {
@@ -629,7 +635,8 @@
     "fileName": "附件",
     "latest": "最新",
     "yes": "是",
-    "version": "版本"
+    "version": "版本",
+    "submitDone": "已提交复核"
   },
   "fixture": {
     "title": "工装夹具",

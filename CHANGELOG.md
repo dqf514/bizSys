@@ -8,6 +8,42 @@
 
 ---
 
+## [0.49.0] - 2026-12-14
+
+> **B6 校准证书复核 + 电子签名** —— 计量域最后一块缺口：证书复核接审批引擎，
+> 通过写 B9 电子签名、驳回撤销效力。
+> 1 个迁移（`v2b3c4d5e6_cert_review`）· 11 个新列 · 1 个新错误码。
+
+### Added
+
+- **证书复核状态机** `ast_calibration_cert`（`draft → approving → effective / rejected`），
+  三条边全部 `engine_bound=True`（人工流转一律 `67007`）；流程绑定 `metrology_cert_review`
+  （`pass_through=False`，定义随种子落库）。
+- **`POST /asset/metrology/certificates/{cid}/submit`**（`asset:calibration:submit`）发起复核。
+- **通过副作用**（`asset/metrology_flow_handlers.py::on_cert_approved`）：写复核人 / 时间 / 内容哈希
+  + **B9 电子签名**（HMAC-SHA256，签与验共用 `metrology_service.cert_sign_payload`）；
+  **复核人 ≠ 录入人**，违规整笔审批回滚（fail-closed，`97028`）。
+- **驳回副作用**（`on_cert_rejected`）：写驳回意见；**最新版本**被驳回 → 器具停用 + 写停用原因
+  + 资源计量状态回写 + 一条资源生命周期事件（旧版本被驳回不影响器具）。
+- 证书出参新增 `status` / `statusText` / `reviewedBy` / `reviewedAt` / `reviewComment` /
+  `rejectReason` / `signatureValid`（验签结果）。
+- 错误码 `97028`（`METROLOGY_CERT_REVIEW_SOD`）双侧登记。
+
+### Changed
+
+- `ast_calibration_cert` 扩 11 列（状态 / 审批实例 / 驳回意见 / 复核痕迹 / 签名四件套）。
+  **存量行回填 `effective` 但不写任何复核痕迹** —— 历史证书本来就在生效状态，不伪造复核记录。
+- 前端证书库新增「复核状态」列与「提交复核」行操作（`draft` 才出现）。
+
+### Security
+
+- **归档即生效、复核是第二道眼睛**：建证书时 `_apply_cert` 已回写器具，复核**不是生效前置**
+  （既有预警 / 自动停用闭环不受影响）；**驳回才撤销效力**，不做「驳回自动回滚器具日期」
+  —— 那等于悄悄改历史。
+- 复核签名按**秒口径**（MySQL `DATETIME(0)`），落库前先抹微秒，否则「签时有微秒、读回没有」必然验签失败。
+
+---
+
 ## [0.48.0] - 2026-12-14
 
 > **B5 收敛与现场作业** —— 旧校准台账收敛为只读归档、旧证书文件搬进统一附件、
