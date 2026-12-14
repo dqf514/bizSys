@@ -26,7 +26,6 @@ from sqlalchemy.orm import Session
 from app.core import response as R
 from app.core.exceptions import BizException
 from app.modules.asset.flows import (
-    CALIBRATION_FLOW,
     FIXTURE_FLOW,
     MAINT_ORDER_FLOW,
     PLATE_LOG_FLOW,
@@ -35,7 +34,7 @@ from app.modules.asset.flows import (
 )
 from app.modules.asset.maint_models import Calibration, Fixture, MaintOrder, PlateLog, SoftwareLicense, TurntableJob
 from app.modules.modelcenter import refs
-from app.modules.modelcenter.crud import apply_values, assert_unique, bump, check_relative_path
+from app.modules.modelcenter.crud import apply_values, assert_unique, bump
 from app.modules.modelcenter.fieldspec import Field, validate_fields
 from app.modules.modelcenter.ledger import out_base
 from app.modules.modelcenter.numbers import next_unique_no
@@ -43,8 +42,8 @@ from app.modules.modelcenter.numbers import next_unique_no
 # ---------------- 枚举（英文码 → 中文标签；界面文案走 i18n） ----------------
 
 MAINT_ORDER_TYPES = {"maintain": "保养", "repair": "维修", "overhaul": "大修"}
-CALIB_TYPES = {"internal": "内部校准", "external": "外部校准"}
-CALIB_RESULTS = {"pass": "合格", "adjust": "调整后合格", "fail": "不合格"}
+#: 旧校准台账 `ast_calibration` 的台账生命周期（0.48.0 起**只读归档**，不再有状态机与写入口）
+CALIBRATION_STATUS_CN = {"active": "在用", "void": "已作废"}
 FIXTURE_TYPES = {"jig": "夹具", "fixture": "工装", "gauge": "检具", "template": "样板", "other": "其他"}
 LICENSE_TYPES = {"perpetual": "永久", "subscription": "订阅", "trial": "试用"}
 
@@ -69,20 +68,6 @@ MAINT_ORDER_FIELDS = (
     Field("result", "完成情况", kind="textarea"),
     Field("cost", "费用", kind="number"),
     Field("delay_reason", "延迟原因", max_len=500),
-    Field("remark", "备注", max_len=500),
-)
-
-CALIBRATION_FIELDS = (
-    Field("calib_no", "校准证书号", required=True, max_len=64),
-    Field("asset_no", "受校器具编号", max_len=64),
-    Field("asset_name", "受校器具名称", max_len=128),
-    Field("calib_type", "校准方式", kind="select", options=CALIB_TYPES),
-    Field("agency", "校准机构", max_len=128),
-    Field("calib_date", "校准日期", kind="date"),
-    Field("valid_until", "有效期至", kind="date"),
-    Field("cycle_days", "校准周期(天)", kind="int"),
-    Field("result", "校准结论", kind="select", options=CALIB_RESULTS),
-    Field("file_path", "证书文件", max_len=_PATH_LEN),
     Field("remark", "备注", max_len=500),
 )
 
@@ -216,25 +201,29 @@ def maint_order_out(row: MaintOrder) -> dict:
 
 
 def calibration_out(row: Calibration) -> dict:
-    return out_base(
-        row,
-        CALIBRATION_FLOW,
-        {
-            "calibNo": row.calib_no,
-            "assetNo": row.asset_no or "",
-            "assetName": row.asset_name or "",
-            "calibType": row.calib_type or "",
-            "agency": row.agency or "",
-            "calibDate": _d(row.calib_date),
-            "validUntil": _d(row.valid_until),
-            "cycleDays": row.cycle_days,
-            "result": row.result or "",
-            "filePath": row.file_path or "",
-            # 有效期状态**读时算**，库里没有这一列
-            "statusHint": _due_hint(row.valid_until, soon="due_soon", overdue="overdue", ok="valid"),
-            "remark": row.remark or "",
-        },
-    )
+    """旧校准台账出参（0.48.0 起**只读归档**：没有状态机，`statusText` 走本地词表）。"""
+    return {
+        "id": row.id,
+        "status": row.status or "",
+        "statusText": CALIBRATION_STATUS_CN.get(row.status or "", row.status or ""),
+        "version": row.version,
+        "createTime": row.create_time.strftime("%Y-%m-%d %H:%M:%S") if row.create_time else "",
+        "updateTime": row.update_time.strftime("%Y-%m-%d %H:%M:%S") if row.update_time else "",
+        "calibNo": row.calib_no,
+        "assetNo": row.asset_no or "",
+        "assetName": row.asset_name or "",
+        "calibType": row.calib_type or "",
+        "agency": row.agency or "",
+        "calibDate": _d(row.calib_date),
+        "validUntil": _d(row.valid_until),
+        "cycleDays": row.cycle_days,
+        "result": row.result or "",
+        "filePath": row.file_path or "",
+        # 有效期状态**读时算**，库里没有这一列
+        "statusHint": _due_hint(row.valid_until, soon="due_soon", overdue="overdue", ok="valid"),
+        "remark": row.remark or "",
+        "archived": True,
+    }
 
 
 def fixture_out(row: Fixture) -> dict:
@@ -353,40 +342,7 @@ def update_maint_order(db: Session, row: MaintOrder, data: dict, user: Any) -> N
     bump(db, row)
 
 
-# ---------------- 计量校准 ----------------
-
-
-def create_calibration(db: Session, data: dict, user: Any) -> Calibration:
-    values = _validate(db, CALIBRATION_FIELDS, data)
-    assert_unique(db, Calibration, "calib_no", values["calib_no"], code=R.ASSET_MAINT_DUPLICATE, label="校准证书号")
-    check_relative_path(values.get("file_path") or "", code=R.ASSET_MAINT_REF_INVALID, label="证书文件路径")
-
-    row = Calibration(calib_no=values["calib_no"], status="active")
-    apply_values(row, values, user, is_new=True)
-    if row.cycle_days is None:
-        row.cycle_days = 365
-    db.add(row)
-    db.flush()
-    return row
-
-
-def update_calibration(db: Session, row: Calibration, data: dict, user: Any) -> None:
-    values = _validate(db, CALIBRATION_FIELDS, data, partial=True)
-    if "calib_no" in values:
-        assert_unique(
-            db,
-            Calibration,
-            "calib_no",
-            values["calib_no"],
-            code=R.ASSET_MAINT_DUPLICATE,
-            label="校准证书号",
-            exclude_id=row.id,
-        )
-    check_relative_path(
-        values.get("file_path") or row.file_path or "", code=R.ASSET_MAINT_REF_INVALID, label="证书文件路径"
-    )
-    apply_values(row, values, user)
-    bump(db, row)
+# ---------------- 计量校准（0.48.0 起只读归档：建 / 改入口已下线） ----------------
 
 
 # ---------------- 工装夹具 ----------------

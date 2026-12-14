@@ -2,9 +2,9 @@
 
 守卫签名 `(db, obj, user, values) -> 拦截原因 | None`（见 `common/transitions.py`）。
 
-`ast_calibration`（计量校准台账）由 0.37.0 落表，但校准守卫**仍保留降级**：
-表不存在 / 列漂移时按「无校准数据」放行 —— 与 `production/capacity_router.py`
-读 `ast_equipment` 的 SAVEPOINT 降级同口径。
+`ast_calibration`（旧计量校准台账，0.48.0 起**只读归档**）与 `ast_metrology_instrument`
+（器具台账）的校准守卫**都保留降级**：表不存在 / 列漂移时按「无校准数据」放行 ——
+与 `production/capacity_router.py` 读 `ast_equipment` 的 SAVEPOINT 降级同口径。
 """
 
 from __future__ import annotations
@@ -27,7 +27,12 @@ def calibration_valid(db: Session, obj: Any, user: Any, values: Mapping[str, Any
 
     0.45.0 起**先查计量器具台账** `ast_metrology_instrument`（`resource_code = machine_id`，
     `next_date < 今天` 且状态为合格 / 准用 / 停用）；该机台**没有器具行**（或新表尚未落地）时
-    回落旧 `ast_calibration` —— 兼容存量数据与未迁移库，B5 再删回落。
+    回落旧 `ast_calibration`。
+
+    0.48.0 起旧表已是**只读归档**（不再有写入口），但回落**刻意保留**：
+    迁移只回填了 `deleted = 0` 且 `asset_no` 非空的行，被整组跳过的机台在旧表里仍有有效证书。
+    删掉回落等于对这部分机台**放开超期开工**（fail-open），与本仓合规闸门一律 fail-closed 的口径相反；
+    回落只读不写，不构成第二份真相源。
 
     **按 `next_date < 今天` 读时判定**：有效期不落库（`status` 是计量结论，不是「是否到期」）。
     """

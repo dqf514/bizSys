@@ -27,3 +27,9 @@ class ResourceUpdateIn(CamelModel):
 
 class ResourceCodeIn(CamelModel):
     rebuild: bool = False
+
+
+class ResourceScanIn(CamelModel):
+    """扫码登记（B5）：扫枪 / 手工输入的资源编码（统一码或旧码都认）。"""
+
+    code: str = ""

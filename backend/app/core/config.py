@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     debug: bool = False
     # 应用版本号（语义化版本）：必须与 CHANGELOG.md 顶部版本、frontend/package.json、
     # backend/pyproject.toml 三处一致（tests/test_changelog.py 校验）
-    app_version: str = "0.47.0"
+    app_version: str = "0.48.0"
 
     db_url: str = "mysql+pymysql://root:bizsys123@127.0.0.1:3307/bizsys?charset=utf8mb4"
     redis_url: str = "redis://127.0.0.1:6379/0"
@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     portal_token_expire_minutes: int = 720  # 门户 access token 默认 12 小时，支持 refresh 轮换与吊销
     portal_base_url: str = ""  # 门户对外地址（访客通行二维码短链用）；留空则取请求来源
+    # 资产标签二维码短链的对外地址（0.48.0 扫码盘点）；留空依次回落 portal_base_url → 请求地址。
+    # **刻意不读 Origin / Referer 头** —— 那等于把调用方可控的地址印到资产标签上。
+    asset_label_base_url: str = ""
     portal_refresh_expire_days: int = 7  # 门户 refresh token 有效期（存 Redis）
 
     # 反向代理链（真实客户端 IP）：审计日志要记访问者的公网 IP，而不是 nginx / 网关容器 IP。

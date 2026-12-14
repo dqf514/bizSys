@@ -4208,3 +4208,62 @@ S1–S6 共 42 张新表全覆盖 `_PURGE_TABLES` 或 `RETAINED_AUDIT_TABLES`、
 ### 6. 错误码
 
 `97025 DETECTION_TASK_BLOCKED` —— 设备状态 / 计量有效性不满足，检测登记或报告签章被拦截。
+
+## 0.48.0 B5 收敛与现场作业
+
+### 1. 标签二维码 / 扫码直达
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/asset/resources/{rid}/qr?scale=` | `asset:resource:list` | 返回 **SVG**（`image/svg+xml`，不过响应信封）；载荷 `{对外地址}/asset/scan?code={业务编码}` |
+| GET | `/asset/scan/{code}` | `asset:resource:list` | 一物一档摘要：`scannedCode` / `aliasOf` / `resource` / `instruments` / `latestCert` |
+
+- 二维码**不能用 `<img src>` 直连**（不带 Authorization 头），前端用 `responseType:'blob'` + `URL.createObjectURL`。
+- 对外地址：`ASSET_LABEL_BASE_URL` → `PORTAL_BASE_URL` → 请求地址；**不采信 Origin / Referer 头**。
+- 扫码摘要**必须登录**：资源台账含责任人 / 位置 / 部门，不提供免登录公开版。
+- 编码解析：`resource_registry.resolve_code`（同时匹配统一码与旧码）→ `ast_resource_alias`；解析不到 **97026**。
+
+### 2. 资源扫码盘点
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET/POST | `/asset/resource-checks` | `asset:resourceCheck:list` / `:create` | Ledger 九件套（`ZD` 取号，`draft→counting→done`） |
+| GET | `/asset/resource-checks/{rid}/items?result=&q=&limit=` | `:list` | 明细 + `summary`（**只读，不写库**） |
+| POST | `/asset/resource-checks/{rid}/scan` | `:scan` | `{code}` → `{item, duplicate, summary}` |
+| POST | `/asset/resource-checks/{rid}/transition` | 边权限 `:start` / `:finish` | 开始盘点 / 结盘 |
+
+- **建单即快照**：明细按 `scopeType`（`all/dept/object_type/status/category`）+ `scopeValue` 落库，
+  之后**范围不可改**（编辑接口忽略范围字段）；范围内没有资源 → **97027**。
+- 扫码只认 `counting` 状态（否则 **97013**）；**重复扫幂等**（返回 `duplicate=true`，不改 `scannedAt`）；
+  **范围外盘到的资源记 `extra` 行**（不报错、不丢弃）；已报废资源不参与盘点。
+- 结盘副作用（未盘到置 `missing` + 写 `ast_resource_event` + 通知）由 `modelcenter/wiring.py`
+  的 `DocumentStatusChanged` 订阅完成（**写库 → critical**）；盘点**不改资源状态、不写库存**。
+
+### 3. 旧证书文件导入统一附件
+
+| 方法 | 路径 | 权限 |
+| --- | --- | --- |
+| POST | `/asset/metrology/certificates/import-legacy` | `asset:calibration:upload` |
+| POST | `/asset/metrology/certificates/{cid}/import-legacy` | `asset:calibration:upload` |
+
+读字节 → 扩展名白名单 + 内容魔数（与上传同口径）→ `att.create` 落 `uploads/metrology/<uuid4hex>.<ext>`；
+**原文件不删**（保留原始件，`legacy_file_path` 继续作审计线索）；已有附件时幂等跳过；
+批量接口**逐条 SAVEPOINT**，单条失败不回滚整批（返回 `failed[]`）。
+
+### 4. 旧校准台账收敛（只读归档）
+
+`ast_calibration` 的建 / 改 / 删 / 导出 / 流转端点全部下线，只留：
+
+| 方法 | 路径 | 权限 |
+| --- | --- | --- |
+| GET | `/asset/calibrations` | `asset:calibration:list` |
+| GET | `/asset/calibrations/counts` | `asset:calibration:list` |
+| GET | `/asset/calibrations/{rid}` | `asset:calibration:list` |
+
+状态机 `ast_calibration` 与状态词表已删除（出参 `statusText` 走本地词表，带 `archived=true`）；
+**表与数据保留**，未回填的存量行仍可查。MES 计量守卫的旧表回落**保留（只读）**。
+
+### 5. 错误码
+
+`97026 RESOURCE_SCAN_INVALID` —— 扫到的编码解析不到资源（不存在 / 已删 / 已报废）。
+`97027 RESOURCE_CHECK_INVALID` —— 盘点范围非法或范围内没有可盘点的资源。

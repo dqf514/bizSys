@@ -454,6 +454,44 @@ def cert_ocr(
     return svc.ocr_pdf(file)
 
 
+@metrology_router.post("/metrology/certificates/import-legacy")
+def import_legacy_cert_files(
+    current: User = Depends(require_perm("asset:calibration:upload")),
+    db: Session = Depends(get_db),
+):
+    """批量把旧证书文件登记成统一附件（B5，逐条 SAVEPOINT，单条失败不回滚整批）。"""
+    result = svc.import_all_legacy_cert_files(db, current)
+    audit(
+        db,
+        user_id=current.id,
+        module="asset",
+        action="asset_mt_cert_import_legacy",
+        detail={k: v for k, v in result.items() if k != "failed"} | {"failed": len(result["failed"])},
+    )
+    db.commit()
+    return result
+
+
+@metrology_router.post("/metrology/certificates/{cid}/import-legacy")
+def import_legacy_cert_file(
+    cid: int,
+    current: User = Depends(require_perm("asset:calibration:upload")),
+    db: Session = Depends(get_db),
+):
+    row = _load_cert(db, cid)
+    result = svc.import_legacy_cert_file(db, row, current)
+    audit(
+        db,
+        user_id=current.id,
+        module="asset",
+        action="asset_mt_cert_import_legacy",
+        biz_id=cid,
+        detail=result,
+    )
+    db.commit()
+    return svc.cert_detail(db, row)
+
+
 @metrology_router.post("/metrology/certificates", status_code=201)
 def create_cert(
     body: CertIn,

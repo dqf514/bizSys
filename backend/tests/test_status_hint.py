@@ -39,6 +39,27 @@ def _columns(table: str) -> set[str]:
     return {c["name"] for c in sa.inspect(engine).get_columns(table)}
 
 
+def _mk_calibration(**kwargs) -> int:
+    """直接落一条旧校准台账行（0.48.0 起该表**只读归档**，写端点已下线）。"""
+    db = SessionLocal()
+    try:
+        row = Calibration(**kwargs)
+        db.add(row)
+        db.commit()
+        return row.id
+    finally:
+        db.close()
+
+
+def _void_calibration(row_id: int) -> None:
+    db = SessionLocal()
+    try:
+        db.get(Calibration, row_id).status = "void"
+        db.commit()
+    finally:
+        db.close()
+
+
 # ---------------- 库里不落读时状态 ----------------
 
 
@@ -64,17 +85,14 @@ def test_read_time_states_have_no_columns():
 def test_repeated_gets_do_not_write(client, admin_headers):
     """读时算 ≠ 每次读都写：连续 GET 不改 `version` / `updateTime` / 状态列。"""
     # 机台号与 MES 守卫用例错开：这张过期证书只验证读时计算，不该拦住别的用例的开工
-    r = client.post(
-        f"{ASSET}/calibrations",
-        headers=admin_headers,
-        json={"calibNo": f"CAL-RO-{SUF}", "assetNo": f"MQ6{SUF}", "validUntil": D(-1)},
-    ).json()
+    row_id = _mk_calibration(calib_no=f"CAL-RO-{SUF}", asset_no=f"MQ6{SUF}", valid_until=TODAY - timedelta(days=1))
+    r = client.get(f"{ASSET}/calibrations/{row_id}", headers=admin_headers).json()
     assert r["code"] == 0, r
     first = r["data"]
     assert first["statusHint"] == "overdue"
 
     for _ in range(3):
-        again = client.get(f"{ASSET}/calibrations/{first['id']}", headers=admin_headers).json()["data"]
+        again = client.get(f"{ASSET}/calibrations/{row_id}", headers=admin_headers).json()["data"]
         assert again["statusHint"] == "overdue"
         assert again["version"] == first["version"]
         assert again["updateTime"] == first["updateTime"]
@@ -82,7 +100,7 @@ def test_repeated_gets_do_not_write(client, admin_headers):
 
     db = SessionLocal()
     try:
-        row = db.get(Calibration, first["id"])
+        row = db.get(Calibration, row_id)
         assert row.status == "active" and row.version == first["version"]
     finally:
         db.close()
@@ -148,11 +166,10 @@ def _start(client, headers, wo_id: int) -> dict:
 
 
 def test_expired_calibration_blocks_work_order_start(client, admin_headers, project_no):
-    r = client.post(
-        f"{ASSET}/calibrations",
-        headers=admin_headers,
-        json={"calibNo": f"CAL-EXP-{SUF}", "assetNo": MACHINE, "assetName": "三坐标", "validUntil": D(-1)},
-    ).json()
+    calib_id = _mk_calibration(
+        calib_no=f"CAL-EXP-{SUF}", asset_no=MACHINE, asset_name="三坐标", valid_until=TODAY - timedelta(days=1)
+    )
+    r = client.get(f"{ASSET}/calibrations/{calib_id}", headers=admin_headers).json()
     assert r["code"] == 0, r
     calib = r["data"]
     # 台账状态不是 overdue（库里没有这个值）—— 拦截靠的是有效期
@@ -171,11 +188,8 @@ def test_expired_calibration_blocks_work_order_start(client, admin_headers, proj
     start_edge = next(i for i in items if i["action"] == "start")
     assert start_edge["allowed"] is False and "超期" in start_edge["reason"], start_edge
 
-    # 证书作废 → 不再算超期（只认 status='active' 的行）
-    r = client.post(
-        f"{ASSET}/calibrations/{calib['id']}/transition", headers=admin_headers, json={"action": "void"}
-    ).json()
-    assert r["code"] == 0 and r["data"]["status"] == "void", r
+    # 证书作废 → 不再算超期（回落分支只认 status='active' 的行）
+    _void_calibration(calib_id)
     r = _start(client, admin_headers, wo["id"])
     assert r["code"] == 0 and r["data"]["status"] == "in_progress", r
 
@@ -183,11 +197,7 @@ def test_expired_calibration_blocks_work_order_start(client, admin_headers, proj
 def test_valid_calibration_and_other_machine_do_not_block(client, admin_headers, project_no):
     # 机台号各用各的 —— 上一条用例造出来的过期证书即使没被作废，也误伤不到这里
     good = f"MQ5{SUF}"
-    client.post(
-        f"{ASSET}/calibrations",
-        headers=admin_headers,
-        json={"calibNo": f"CAL-OK-{SUF}", "assetNo": good, "validUntil": D(180)},
-    ).json()
+    _mk_calibration(calib_no=f"CAL-OK-{SUF}", asset_no=good, valid_until=TODAY + timedelta(days=180))
 
     ok = _mk_work_order(client, admin_headers, project_no, good)
     r = _start(client, admin_headers, ok["id"])
@@ -195,21 +205,13 @@ def test_valid_calibration_and_other_machine_do_not_block(client, admin_headers,
 
     # 过期证书挂在**别的**机台上 → 不误伤
     other = f"MQ2{SUF}"
-    client.post(
-        f"{ASSET}/calibrations",
-        headers=admin_headers,
-        json={"calibNo": f"CAL-OTHER-{SUF}", "assetNo": other, "validUntil": D(-30)},
-    ).json()
+    _mk_calibration(calib_no=f"CAL-OTHER-{SUF}", asset_no=other, valid_until=TODAY - timedelta(days=30))
     free = _mk_work_order(client, admin_headers, project_no, f"MQ3{SUF}")
     r = _start(client, admin_headers, free["id"])
     assert r["code"] == 0 and r["data"]["status"] == "in_progress", r
 
     # 没填有效期的证书不算超期
-    client.post(
-        f"{ASSET}/calibrations",
-        headers=admin_headers,
-        json={"calibNo": f"CAL-NONE-{SUF}", "assetNo": f"MQ4{SUF}"},
-    ).json()
+    _mk_calibration(calib_no=f"CAL-NONE-{SUF}", asset_no=f"MQ4{SUF}")
     blank = _mk_work_order(client, admin_headers, project_no, f"MQ4{SUF}")
     r = _start(client, admin_headers, blank["id"])
     assert r["code"] == 0, r

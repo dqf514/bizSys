@@ -179,6 +179,7 @@
   "metrologyCrm": "Reference Materials",
   "metrologyTrace": "Traceability Chain",
   "resourceConsole": "Resource Console",
+  "resourceChecks": "Resource Stocktake",
   "metrologyDetection": "Detection Tasks",
   "metrologyImpact": "Impact Trace",
   "metrologyLifecycle": "Installation & Modification"

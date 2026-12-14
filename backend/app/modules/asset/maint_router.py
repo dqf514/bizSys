@@ -1,7 +1,10 @@
 """资产运维台账路由（模型中心 0.37.0）—— asset 域第 5 个同前缀 router。
 
-六类台账的九件套由 `modelcenter/ledger.py::register_routes` 装配；本文件只做 HTTP 装配，
+五类台账的九件套由 `modelcenter/ledger.py::register_routes` 装配；本文件只做 HTTP 装配，
 业务规则在 `asset/maint_service.py`，状态机在 `asset/flows.py`，守卫在 `asset/guards.py`。
+
+0.48.0 起旧校准台账 `ast_calibration` 收敛为**只读归档**（只有 list / counts / detail 三个端点），
+计量数据以器具 / 证书为准。
 
 **不新建组织 / 公司 / 权限表**（沿用 asset 域惯例）：人员取 `sys_user`、设备取
 `ast_equipment`，引用存在性由 `modelcenter/refs.py` 在写入时校验。
@@ -9,13 +12,19 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
+from app.common.filters import apply_list_filters
+from app.common.pagination import PageParams, page_result
 from app.core import response as R
+from app.core.db import get_db
+from app.core.deps import require_perm
+from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.asset import maint_service as svc
 from app.modules.asset.flows import (
-    CALIBRATION_FLOW,
     FIXTURE_FLOW,
     MAINT_ORDER_FLOW,
     PLATE_LOG_FLOW,
@@ -23,6 +32,7 @@ from app.modules.asset.flows import (
     TURNTABLE_JOB_FLOW,
 )
 from app.modules.asset.maint_models import Calibration, Fixture, MaintOrder, PlateLog, SoftwareLicense, TurntableJob
+from app.modules.auth.models import User
 from app.modules.modelcenter.ledger import Ledger, register_routes
 
 maint_router = APIRouter(prefix="/asset", tags=["资产运维"], route_class=EnvelopeRoute)
@@ -56,37 +66,6 @@ _MAINT_ORDER_LEDGER = Ledger(
         {"key": "statusText", "label": "状态", "width": 12},
     ),
     export_name="保养工单",
-)
-
-_CALIBRATION_LEDGER = Ledger(
-    model=Calibration,
-    flow=CALIBRATION_FLOW,
-    path="/calibrations",
-    perm_prefix="asset:calibration",
-    module="asset",
-    audit_prefix="asset_calibration",
-    not_found=R.ASSET_MAINT_NOT_FOUND,
-    invalid_state=R.ASSET_MAINT_INVALID_STATE,
-    out=svc.calibration_out,
-    fields=svc.CALIBRATION_FIELDS,
-    create=svc.create_calibration,
-    update=svc.update_calibration,
-    locked_states=("void",),
-    search_cols=("calib_no", "asset_no", "asset_name", "agency"),
-    filter_cols=frozenset({"asset_no", "calib_type", "agency", "result"}),
-    range_cols=frozenset({"calib_date", "valid_until", "create_time"}),
-    export_cols=(
-        {"key": "calibNo", "label": "校准证书号", "width": 20},
-        {"key": "assetNo", "label": "受校器具编号", "width": 18},
-        {"key": "assetName", "label": "受校器具名称", "width": 22},
-        {"key": "calibType", "label": "校准方式", "width": 12},
-        {"key": "agency", "label": "校准机构", "width": 20},
-        {"key": "calibDate", "label": "校准日期", "width": 14},
-        {"key": "validUntil", "label": "有效期至", "width": 14},
-        {"key": "statusHint", "label": "有效期状态", "width": 14},
-        {"key": "statusText", "label": "台账状态", "width": 12},
-    ),
-    export_name="计量校准",
 )
 
 _FIXTURE_LEDGER = Ledger(
@@ -216,8 +195,64 @@ _TURNTABLE_JOB_LEDGER = Ledger(
 )
 
 register_routes(maint_router, _MAINT_ORDER_LEDGER)
-register_routes(maint_router, _CALIBRATION_LEDGER)
 register_routes(maint_router, _FIXTURE_LEDGER)
 register_routes(maint_router, _SOFTWARE_LICENSE_LEDGER)
 register_routes(maint_router, _PLATE_LOG_LEDGER)
 register_routes(maint_router, _TURNTABLE_JOB_LEDGER)
+
+
+# ---------------- 旧校准台账：只读归档（0.48.0） ----------------
+#
+# `ast_calibration` 已由 0.45.0 迁移回填成器具 / 证书，**不再接受写入**：
+# 建 / 改 / 删 / 流转 / 导出端点全部下线，只留三个只读端点供历史数据核对
+# （未回填的存量行——软删行、`asset_no` 为空的行——仍然查得到，不会凭空消失）。
+# 新数据一律走 `/asset/metrology/instruments` 与 `/asset/metrology/certificates`。
+
+
+@maint_router.get("/calibrations")
+def list_calibrations(
+    request: Request,
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=200),
+    current: User = Depends(require_perm("asset:calibration:list")),
+    db: Session = Depends(get_db),
+):
+    params = PageParams(page=page, size=size)
+    stmt, total = apply_list_filters(
+        select(Calibration),
+        Calibration,
+        request.query_params,
+        db,
+        params,
+        search_cols=["calib_no", "asset_no", "asset_name", "agency"],
+        filter_cols={"asset_no", "calib_type", "agency", "result", "status"},
+        range_cols={"calib_date", "valid_until", "create_time"},
+        sort_cols={"calib_no", "valid_until", "create_time", "id"},
+        default_sort=("id", "desc"),
+    )
+    rows = db.scalars(stmt).all()
+    return page_result([svc.calibration_out(r) for r in rows], total, page, size)
+
+
+@maint_router.get("/calibrations/counts")
+def calibration_counts(
+    current: User = Depends(require_perm("asset:calibration:list")),
+    db: Session = Depends(get_db),
+):
+    rows = db.execute(
+        select(Calibration.status, func.count()).where(Calibration.deleted == 0).group_by(Calibration.status)
+    ).all()
+    counts = {status: int(cnt or 0) for status, cnt in rows}
+    return {"all": sum(counts.values()), **counts}
+
+
+@maint_router.get("/calibrations/{rid}")
+def get_calibration(
+    rid: int,
+    current: User = Depends(require_perm("asset:calibration:list")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(Calibration, rid)
+    if row is None or row.deleted:
+        raise BizException(R.ASSET_MAINT_NOT_FOUND)
+    return svc.calibration_out(row)

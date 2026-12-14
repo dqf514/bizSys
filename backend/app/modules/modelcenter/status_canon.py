@@ -173,10 +173,6 @@ STATE_LABELS: dict[str, dict[str, str]] = {
         "done": "已完成",
         "delayed": "已延迟",
     },
-    "ast_calibration": {
-        "active": "在用",
-        "void": "已作废",
-    },
     "ast_fixture": {
         "in_use": "在用",
         "maintenance": "送修/送检",
@@ -235,6 +231,8 @@ STATE_LABELS: dict[str, dict[str, str]] = {
         "done": "已完成",
         "cancelled": "已取消",
     },
+    # ---------- 0.48.0 资源扫码盘点（asset/resource_check_flows.py） ----------
+    "ast_resource_check": {"draft": "草稿", "counting": "盘点中", "done": "已结盘"},
     # ---------- 0.38.0 EHS（ehs/flows.py） ----------
     # 环境 / 烘箱 / 能耗三条是「确认」二元机：现场补录后由 EHS 岗确认即可。
     "ehs_env_record": {

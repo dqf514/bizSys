@@ -100,7 +100,13 @@ from app.modules.asset.models import (
     ToolLoan,
     Warehouse,
 )
-from app.modules.asset.resource_models import AssetCategory, ResourceAlias, ResourceCodeSeq
+from app.modules.asset.resource_models import (
+    AssetCategory,
+    ResourceAlias,
+    ResourceCheck,
+    ResourceCheckItem,
+    ResourceCodeSeq,
+)
 from app.modules.auth.models import User, UserBankAccount, UserEmergencyContact
 from app.modules.contract.models import Contract
 from app.modules.crm.models import Customer, PartnerContact, PartnerStaff
@@ -343,6 +349,9 @@ _PURGE_TABLES = [
     ResourceAlias,
     ResourceCodeSeq,
     AssetCategory,
+    # 0.48.0 资源扫码盘点（子表在前）
+    ResourceCheckItem,
+    ResourceCheck,
     # 模型中心（0.38.0）：EHS + 集成（表间只有软引用、无外键，顺序不受约束；
     # OV / WR / ER / DS 单号计数器 sys_number_seq 会一起归零，漏登记会让下次取号撞唯一键）。
     # **ehs_destroy_record 不参与清空** —— 销毁留痕是合规证据，见 RETAINED_AUDIT_TABLES。

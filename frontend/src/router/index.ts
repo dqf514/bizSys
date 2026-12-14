@@ -68,6 +68,19 @@ export const extraRoutes: RouteRecordRaw[] = [
     name: 'CalibrationsRedirect',
     redirect: { path: '/asset/metrology/certificates' },
   },
+  // 扫码直达（0.48.0）：资产标签二维码指向本页，不占菜单（入口在「资源总控」页头）
+  {
+    path: '/asset/scan',
+    name: 'AssetScan',
+    component: () => import('@/modules/asset/pages/AssetScan.vue'),
+    meta: {
+      tabKey: '/asset/scan',
+      titleKey: 'asset.resourceScan.title',
+      title: 'Scan Lookup',
+      keepAlive: false,
+      componentName: 'AssetScan',
+    },
+  },
   // 个人档案（批次B）：头像菜单"我的信息"进入，不占菜单
   {
     path: '/profile',

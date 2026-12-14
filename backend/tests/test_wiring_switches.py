@@ -1,10 +1,10 @@
 """模型中心的联动装配与事件开关（0.36.0 数模 + MES；0.37.0 质量 + 资产运维；0.38.0 EHS + 发运；
 0.39.0 平台能力）。
 
-- `modelcenter/wiring.py::install()` **幂等**（状态机 + 32 条订阅只装一次）；
-- 32 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
+- `modelcenter/wiring.py::install()` **幂等**（状态机 + 33 条订阅只装一次）；
+- 33 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
   全部落在 `events.registered_switches()` 白名单里（设置面板能列出、白名单外 key 被拒）；
-- 写库的 5 条联动是 `critical=True`（失败回滚业务事务），纯通知是非 critical；
+- 写库的 6 条联动是 `critical=True`（失败回滚业务事务），纯通知是非 critical；
 - 30 类单据的**边级权限码 + 基础六码**都必须在 `sys_menu` 里登记 —— 漏登记会让前端
   `TransitionBar` 全置灰，且没有任何角色能拿到被漏掉的权限点。
 """
@@ -53,6 +53,8 @@ PERM_PREFIXES = (
     "asset:metrologyCheck",
     "asset:metrologyCrm",
     "asset:metrologyLifecycle",
+    # 0.48.0 资源扫码盘点
+    "asset:resourceCheck",
     # 0.38.0 EHS + 交付
     "ehs:env",
     "ehs:oven",
@@ -103,7 +105,6 @@ def test_flows_are_registered():
         "qms_internal_audit",
         "qms_kpi",
         "ast_maint_order",
-        "ast_calibration",
         "ast_fixture",
         "ast_software_license",
         "ast_plate_log",
@@ -116,14 +117,16 @@ def test_flows_are_registered():
         "ehs_waste_record",
         "ehs_energy_record",
         "ehs_destroy_record",
+        # 0.48.0
+        "ast_resource_check",
     } <= codes
 
 
 def test_switch_keys_are_registered_and_whitelisted(client, admin_headers):
     wiring.install()
     keys = wiring.switch_keys()
-    assert len(keys) == 32
-    assert len(set(keys)) == 32
+    assert len(keys) == 33
+    assert len(set(keys)) == 33
     assert all(k.startswith("event.trigger.DocumentStatusChanged.mc.") for k in keys)
 
     # 0.39.0 补的三条平台能力联动（全部非 critical：纯通知）
@@ -131,6 +134,7 @@ def test_switch_keys_are_registered_and_whitelisted(client, admin_headers):
         wiring.switch_of("prj_shipment", "shipped"),
         wiring.switch_of("ehs_chemical", "disabled"),
         wiring.switch_of("project", "closed"),
+        wiring.switch_of("ast_resource_check", "done"),
     } <= set(keys)
 
     registered = events.registered_switches()
@@ -138,7 +142,7 @@ def test_switch_keys_are_registered_and_whitelisted(client, admin_headers):
 
     critical = {i["key"] for i in registered if i["critical"]}
     expected_critical = {wiring.switch_of(bt, st) for _, bt, st, c in wiring.SUBSCRIPTIONS if c}
-    assert len(expected_critical) == 5
+    assert len(expected_critical) == 6
     assert expected_critical <= critical
 
     # 设置面板与白名单同源：能列出就能配

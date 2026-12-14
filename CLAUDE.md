@@ -904,15 +904,39 @@ current: User = Depends(get_current_user)              # 仅登录
 - 前端：`ResourceConsole`（库存与资产 → 资源总控）· `MetrologyDetectionList` / `MetrologyImpactList` /
   `MetrologyLifecycleList`（计量与校准下）。
 
+**B5 收敛与现场作业（0.48.0）**：
+
+- **旧 `ast_calibration` 收敛为只读归档**：写端点（建 / 改 / 删 / 导出 / 流转）全部下线，
+  只留 `GET /asset/calibrations` · `/counts` · `/{rid}`；状态机 `ast_calibration` 与状态词表删除
+  （出参 `statusText` 走 `maint_service.CALIBRATION_STATUS_CN`，带 `archived=true`）；
+  前端孤儿页 `CalibrationList.vue` 与 `calibrationApi` 删除。**表与数据保留**（未回填的存量行仍可查）。
+- **MES 守卫的旧表回落刻意保留（只读）**：迁移只回填 `deleted = 0` 且 `asset_no` 非空的行，
+  删回落等于对被整组跳过的机台**放开超期开工**（fail-open），与合规闸门 fail-closed 口径相反。
+- **旧证书文件导入统一附件**：`POST /asset/metrology/certificates/import-legacy`（批量，逐条 SAVEPOINT）
+  与 `/{cid}/import-legacy`；读字节 → 扩展名白名单 + 魔数（与上传同口径）→ `att.create`；
+  **原文件不删**（`legacy_file_path` 继续作审计线索）、已有附件幂等跳过。
+- **标签二维码**：`GET /asset/resources/{rid}/qr`（SVG，不过信封），载荷是**短链**
+  `{对外地址}/asset/scan?code={编码}`；地址只取服务端配置（`ASSET_LABEL_BASE_URL` → `PORTAL_BASE_URL` →
+  请求地址），**不采信 Origin / Referer**。生成实现收敛到 `app/common/qr.py`（`visitor/qr.py` 转出）。
+- **扫码直达**：`GET /asset/scan/{code}` 一物一档摘要，**必须登录**（不出免登录公开版）。
+- **扫码盘点**：`ast_resource_check` + `ast_resource_check_item`（`ZD` 取号，`draft→counting→done`），
+  Ledger 九件套 + `GET /{rid}/items`（只读现算 summary）+ `POST /{rid}/scan`。
+  **建单即快照、范围建后不可改**；只有 `counting` 能扫码（97013）；**重复扫幂等**；
+  **范围外记 `extra`**；解析不到 97026、范围空 97027。结盘副作用（置 `missing` + 写资源事件 + 通知）
+  挂 `modelcenter/wiring.py` 订阅（**写库 → critical**，联动 32 → 33、critical 5 → 6）。
+  盘点**不改资源状态、不写库存**（与 `ast_count` 仓库物料盘点分工不同，别合并）。
+- 前端：`ResourceCheckList`（库存与资产 → 资源盘点）· `AssetScan`（静态路由 `/asset/scan`，
+  入口在资源总控页头，不占菜单）。
+
 ### 已知坑
 
 - **证书修订绝不能原地改行**（0.45.0）：`ast_calibration_cert` 同号每次修订**新建一行**
   （`version = max+1`，**含软删行**），旧行 `is_latest=0`；`PUT /certificates/{id}` 只允许改
   不确定度 / 限用范围 / 机构名 / 备注，编号 / 版本 / 日期 / 结论 / 器具变更一律 `97018`。
   资域原实现把 `prev_version_id` 指向自身，移植时已修正（`tests/test_metrology_http.py` 守这条）。
-- **`ast_calibration` 只作存量兼容**（0.45.0）：迁移已把旧行回填成器具/证书，端点保留 CRUD 但菜单隐藏；
-  **新代码不要再往旧表写**。MES 守卫按「机台有器具行 → 只认器具；没有 → 回落旧表」，
-  B5 再删回落。
+- **`ast_calibration` 自 0.48.0 起是只读归档**：写端点已下线、状态机已删，**新代码不要再往旧表写**，
+  也不要把状态机加回来。MES 守卫按「机台有器具行 → 只认器具；没有 → 回落旧表（只读兜底）」，
+  **回落刻意不删**（删了等于 fail-open）。
 - **自动停用只有一条策略**（0.45.0）：`metrology_service.enforce_stop` 处理 `qualified/limited`，
   跳过 `check` 类、免校、资源已删/报废；资源状态 ∈ {repairing,to_repair,sealed,to_accept,to_calibrate,
   renovating,to_scrap,scrapped} 或有效豁免单时跳过。**别再照资域加第二条强检红线**（会误伤维修设备）。
@@ -948,6 +972,15 @@ current: User = Depends(get_current_user)              # 仅登录
   设备停用 / 超期 / 限用越界时拒绝盖章（97025），**不要为了「能盖章」去掉它**。
 - **统一码段内流水只认 `ast_resource_code_seq`**（0.47.0）：`sys_number_seq` 是「前缀+日期+流水」，
   不支持 7 段码；`_next_seq` 用 `with_for_update()` 行锁，别改成 `MAX(seq)+1`（并发会重号）。
+- **盘点范围建后不可改**（0.48.0）：`update_resource_check` 显式 `values.pop("scope_type"/"scope_value")` ——
+  改范围等于换一张盘点单，历史盘点结果必须是可复核的快照。
+- **盘点明细的聚合查询前必须先 `db.flush()`**（0.48.0）：`SessionLocal(autoflush=False)`，
+  结盘时把 `pending` 改 `missing` 之后不 flush，`recount`/`summary` 的 `GROUP BY` 读到的是旧值
+  （表现为结盘后 `missingLines` 恒为 0）。
+- **扫码与扫码直达共用一套编码解析**（0.48.0）：`resolve_code`（统一码 + 旧码）→ `ast_resource_alias`，
+  **解析不到一律 97026，不猜、不新建资源**；标签二维码载荷是短链，不把资源属性塞进二维码。
+- **二维码 SVG 不过响应信封**（0.48.0）：`image/svg+xml` 原样放行，前端必须 blob + `URL.createObjectURL`
+  （`<img src>` 不带 Authorization 头）；用完 `revokeObjectURL`。
 - **`modelcenter/refs.py` 的 `resource` 引用同时匹配 `code` 与 `legacy_code`**（0.47.0）：
   新主码与旧业务码都能解析；新增对象域同步时先登记 `legacy_type` / `legacy_code`，否则别名反查不到。
 - **`alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。

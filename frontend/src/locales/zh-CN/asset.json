@@ -1359,7 +1359,9 @@
       "backfill": "批量补码",
       "alias": "查旧码",
       "categories": "分类树",
-      "generateCode": "生成/重建统一码"
+      "generateCode": "生成/重建统一码",
+      "scan": "扫码查询",
+      "label": "标签二维码"
     },
     "field": {
       "code": "统一码",
@@ -1419,7 +1421,9 @@
     "aliasHit": "旧码 {aliasCode} → 主码 {resourceCode}",
     "instruments": "关联计量器具",
     "events": "生命周期事件",
-    "categoriesTitle": "GB/T 14885 资产分类"
+    "categoriesTitle": "GB/T 14885 资产分类",
+    "labelTitle": "资产标签二维码",
+    "labelEmpty": "二维码生成失败"
   },
   "metrologyDetection": {
     "title": "检测任务与报告登记",
@@ -1569,6 +1573,121 @@
         "approver": "批准人",
         "remark": "备注"
       }
+    }
+  },
+  "resourceCheck": {
+    "title": "资源盘点",
+    "create": "新建盘点单",
+    "edit": "编辑盘点单",
+    "detail": "盘点单详情",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "单号 / 名称 / 负责人 / 范围取值",
+    "items": "盘点明细",
+    "scanTitle": "扫码登记",
+    "scanPlaceholder": "扫枪或手工输入资源编码（统一码 / 旧码都认）",
+    "scan": "登记",
+    "scanEmpty": "请先输入或扫描资源编码",
+    "scanDone": "已登记：{name}",
+    "scanDuplicate": "该编码本单已扫过（幂等，未重复登记）",
+    "scanBlocked": "只有「盘点中」的单据可以扫码",
+    "summary": "应盘 {total} · 已盘到 {found} · 未盘到 {missing} · 范围外 {extra} · 未盘 {pending}",
+    "tip": "建单即按范围快照明细，范围建后不可改；只有「盘点中」可以扫码，结盘后不可再改。",
+    "field": {
+      "check_no": "盘点单号",
+      "name": "盘点名称",
+      "scope_type": "盘点范围",
+      "scope_value": "范围取值",
+      "plan_date": "计划盘点日",
+      "owner_name": "负责人",
+      "done_date": "结盘日期",
+      "total_lines": "应盘",
+      "found_lines": "已盘到",
+      "missing_lines": "未盘到",
+      "extra_lines": "范围外",
+      "remark": "备注",
+      "resource_code": "资源编码",
+      "resource_name": "资源名称",
+      "object_type": "对象类型",
+      "dept_name": "使用部门",
+      "location": "安置地点",
+      "expected_status": "账面状态",
+      "result": "盘点结果",
+      "scanned_at": "扫码时间",
+      "scanned_by": "扫码人",
+      "scanned_code": "扫到的码",
+      "line_no": "行号"
+    },
+    "option": {
+      "scope_type": {
+        "all": "全盘",
+        "dept": "按部门",
+        "object_type": "按对象类型",
+        "status": "按生命周期状态",
+        "category": "按资产大类"
+      }
+    },
+    "status": {
+      "draft": "草稿",
+      "counting": "盘点中",
+      "done": "已结盘"
+    },
+    "action": {
+      "start": "开始盘点",
+      "finish": "结盘",
+      "items": "明细 / 扫码"
+    },
+    "result": {
+      "pending": "未盘",
+      "found": "已盘到",
+      "missing": "未盘到",
+      "extra": "范围外"
+    }
+  },
+  "resourceScan": {
+    "title": "扫码查询",
+    "placeholder": "扫枪或手工输入资源编码",
+    "search": "查询",
+    "notFound": "未找到该编码对应的资源",
+    "instruments": "关联计量器具",
+    "cert": "最新证书",
+    "noCert": "暂无证书",
+    "openConsole": "打开一物一档",
+    "aliasOf": "扫到的是旧码，已解析到统一码 {code}",
+    "field": {
+      "code": "统一码",
+      "legacy_code": "旧码 / 业务码",
+      "name": "资源名称",
+      "object_type": "对象类型",
+      "dept_name": "使用部门",
+      "location": "安置地点",
+      "custodian_name": "责任人",
+      "status": "生命周期状态",
+      "metrology_status": "计量状态",
+      "next_calibration_date": "下次校准到期",
+      "instrument_no": "器具编号",
+      "instrument_name": "器具名称",
+      "instrument_status": "计量结论",
+      "next_date": "下次到期",
+      "cert_no": "证书号",
+      "version": "版本",
+      "conclusion": "结论",
+      "agency_name": "机构",
+      "issue_date": "签发日期",
+      "valid_to": "有效期至"
+    },
+    "status": {
+      "in_use": "在用",
+      "idle": "闲置",
+      "repairing": "维修中",
+      "to_repair": "待修",
+      "planned_maint": "计划维保",
+      "sealed": "封存",
+      "to_calibrate": "待校准",
+      "to_accept": "待验收",
+      "renovating": "改造中",
+      "to_scrap": "待报废",
+      "scrapped": "已报废",
+      "limited": "准用"
     }
   }
 }

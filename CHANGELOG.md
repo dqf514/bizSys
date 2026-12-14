@@ -8,6 +8,51 @@
 
 ---
 
+## [0.48.0] - 2026-12-14
+
+> **B5 收敛与现场作业** —— 旧校准台账收敛为只读归档、旧证书文件搬进统一附件、
+> 资产标签二维码 + 扫码直达、资源扫码盘点。
+> 1 个迁移（`u2b3c4d5e6_resource_check`）· 2 张新表 · 2 个新页面 · 2 个新错误码。
+
+### Added
+
+- **标签二维码 / 扫码直达**：
+  - `GET /asset/resources/{rid}/qr` 返回 SVG（`image/svg+xml`，不过响应信封），
+    载荷是**短链** `{对外地址}/asset/scan?code={业务编码}`；地址取 `ASSET_LABEL_BASE_URL` →
+    `PORTAL_BASE_URL` → 请求地址，**刻意不读 Origin / Referer 头**。
+  - `GET /asset/scan/{code}` 一物一档摘要（资源 + 关联器具 + 最新证书），**必须登录** ——
+    资源台账含责任人 / 位置 / 部门，不提供免登录公开版。
+  - 二维码生成收敛到 `app/common/qr.py`（`visitor/qr.py` 改为转出，入口不变）。
+- **资源扫码盘点**：
+  - `ast_resource_check`（`ZD` 取号）+ `ast_resource_check_item`：建单即**按范围快照**明细，
+    范围建后不可改；`draft → counting → done`。
+  - `POST /asset/resource-checks/{rid}/scan`：编码解析与扫码直达同一口径（统一码 / 旧码 / 别名），
+    **重复扫幂等**、**范围外记 `extra`**、解析不到 `97026`；只有「盘点中」可扫码。
+  - 结盘副作用（未盘到置 `missing` + 写资源生命周期事件 + 通知）挂在 `modelcenter/wiring.py`
+    订阅上（写库 → critical，联动 32 → 33）。
+  - 前端 `ResourceCheckList`（Ledger 九件套 + 明细/扫码抽屉）与 `AssetScan`（静态路由 `/asset/scan`）。
+- **旧证书文件搬进统一附件**：`POST /asset/metrology/certificates/import-legacy`（批量，逐条 SAVEPOINT）
+  与 `POST /asset/metrology/certificates/{cid}/import-legacy`；扩展名白名单 + 内容魔数与上传同口径，
+  **原文件不删**（保留原始件，`legacy_file_path` 继续作审计线索），已有附件时幂等跳过。
+- 错误码 `97026`（`RESOURCE_SCAN_INVALID`）/ `97027`（`RESOURCE_CHECK_INVALID`）双侧登记。
+
+### Changed
+
+- **旧校准台账 `ast_calibration` 收敛为只读归档**：建 / 改 / 删 / 导出 / 流转端点全部下线，
+  只留 `GET /asset/calibrations` · `/counts` · `/{rid}` 三个只读端点（未回填的存量行仍查得到）；
+  状态机 `ast_calibration` 与状态词表一并删除；前端孤儿页 `CalibrationList.vue` 与 `calibrationApi` 删除。
+- **MES 计量守卫的旧表回落刻意保留**（只读不写）：迁移只回填了 `deleted = 0` 且 `asset_no` 非空的行，
+  删掉回落等于对被整组跳过的机台**放开超期开工**（fail-open），与本仓合规闸门 fail-closed 的口径相反。
+- `ast_resource_check` / `ast_resource_check_item` 登记进「一键清空」（子表在前）与
+  `recycle.DELLETED_AS_ID_TABLES`。
+
+### Security
+
+- 扫码摘要**必须登录**：不出免登录公开版（那等于对外公开内部资产清单）。
+- 标签二维码载荷是短链而非资源属性；对外地址只取服务端配置，**不采信调用方可控的请求头**。
+
+---
+
 ## [0.47.0] - 2026-12-14
 
 > **资源总控（B2）+ 资产合规（B3）** —— 把「一物一档 / 17 位统一码 / 别名」和

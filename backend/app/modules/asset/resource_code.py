@@ -10,14 +10,15 @@ import re
 from datetime import date
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import response as R
 from app.core.exceptions import BizException
 from app.modules.admin.models import Dept
 from app.modules.asset import resource_registry as registry
 from app.modules.asset.maint_models import Fixture, SoftwareLicense
-from app.modules.asset.metrology_models import MetrologyInstrument, Resource, ResourceEvent
+from app.modules.asset.metrology_models import CalibrationCert, MetrologyInstrument, Resource, ResourceEvent
 from app.modules.asset.models import Item, Prototype, Tool
 from app.modules.asset.resource_models import AssetCategory, ResourceAlias, ResourceCodeSeq
 from app.modules.ehs.models import Chemical
@@ -436,3 +437,64 @@ def get_resource(db: Session, rid: int) -> Resource:
     if res is None or res.deleted:
         raise BizException(97020, "资源不存在")
     return res
+
+
+# ---------------- 扫码直达（B5，0.48.0） ----------------
+
+
+def latest_cert(db: Session, resource_id: int) -> dict | None:
+    """资源下**最新版本**的校准证书摘要（没有则 None）。"""
+    row = db.scalar(
+        select(CalibrationCert)
+        .where(
+            CalibrationCert.resource_id == resource_id,
+            CalibrationCert.deleted == 0,
+            CalibrationCert.is_latest.is_(True),
+        )
+        .order_by(CalibrationCert.id.desc())
+    )
+    if row is None:
+        return None
+    return {
+        "id": row.id,
+        "certNo": row.cert_no,
+        "version": int(row.cert_version or 1),
+        "conclusion": row.conclusion or "",
+        "agencyName": row.agency_name or "",
+        "issueDate": row.issue_date.isoformat() if row.issue_date else "",
+        "validTo": row.valid_to.isoformat() if row.valid_to else "",
+        "uncertainty": row.uncertainty or "",
+    }
+
+
+def scan_summary(db: Session, code: str) -> dict:
+    """扫码摘要（一物一档）：资源 + 关联器具 + 最新证书。
+
+    编码解析口径与盘点扫码**同一份**（`resource_registry.resolve_code` → `ast_resource_alias`），
+    解析不到一律 `97026` —— **不猜、不新建资源**。
+    """
+    value = (code or "").strip()
+    if not value:
+        raise BizException(R.RESOURCE_SCAN_INVALID, "请输入或扫描资源编码")
+    res = registry.resolve_code(db, value)
+    alias_of = ""
+    if res is None:
+        alias = resolve_alias(db, value)
+        if alias and alias.get("resourceId"):
+            row = db.get(Resource, int(alias["resourceId"]))
+            if row is not None and row.deleted == 0:
+                res = row
+                alias_of = alias.get("resourceCode") or ""
+    if res is None:
+        raise BizException(R.RESOURCE_SCAN_INVALID, f"编码「{value}」解析不到资源")
+    instruments = resource_instruments(db, res.id)
+    events = int(
+        db.scalar(select(func.count()).select_from(ResourceEvent).where(ResourceEvent.resource_id == res.id)) or 0
+    )
+    return {
+        "scannedCode": value,
+        "aliasOf": alias_of,
+        "resource": resource_out(res, instruments=len(instruments), events=events),
+        "instruments": instruments,
+        "latestCert": latest_cert(db, res.id),
+    }

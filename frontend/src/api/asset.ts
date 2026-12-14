@@ -905,8 +905,8 @@ export function getEquipmentBoard(params: { from?: string; to?: string }) {
 
 /** 保养 / 维修工单（`ast_maint_order`） */
 export const maintOrderApi = createLedgerApi('/asset/maint-orders', 'maint-orders')
-/** 计量校准（`ast_calibration`；`statusHint` 读时算，库里不落） */
-export const calibrationApi = createLedgerApi('/asset/calibrations', 'calibrations')
+/* 旧校准台账 `ast_calibration` 自 0.48.0 起只读归档：写端点已下线，
+   客户端与页面一并删除（读取走 `GET /asset/calibrations` 三个只读端点）。 */
 /** 工装夹具（`ast_fixture`；`lifeRate` / `lifeHint` 读时算） */
 export const fixtureApi = createLedgerApi('/asset/fixtures', 'fixtures')
 /** 软件许可（`ast_software_license`；`statusHint` 读时算） */

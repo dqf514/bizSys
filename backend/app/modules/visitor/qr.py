@@ -5,21 +5,14 @@
 - 载荷是**短链** `{门户地址}/portal/visits/{id}/pass?code={凭证码}`，方便微信转发；
 - 前端**不用 `<img src>` 直连**（`<img>` 不会带 Authorization 头），而是走
   `portalHttp` 以 `responseType: 'blob'` 取回再 `URL.createObjectURL` 渲染。
+
+生成实现 0.48.0 起收敛到 `app/common/qr.py`（资产标签二维码共用），本模块只保留访客载荷。
 """
 
-import segno
-
-# 二维码边距（模块数），太小会影响识别率
-BORDER = 2
+from app.common.qr import BORDER, qr_svg  # noqa: F401 —— 保持既有 `from ...qr import qr_svg` 入口
 
 
 def credential_payload(base_url: str, visit_id: int, code: str) -> str:
     """构造凭证二维码载荷（门户短链）。"""
     base = (base_url or "").rstrip("/")
     return f"{base}/portal/visits/{visit_id}/pass?code={code}"
-
-
-def qr_svg(payload: str, scale: int = 6) -> str:
-    """生成二维码 SVG 文本（黑底白字反相由 segno 处理，实际为白底黑码，便于扫描）。"""
-    qr = segno.make(payload, error="m")
-    return qr.svg_inline(scale=scale, border=BORDER)

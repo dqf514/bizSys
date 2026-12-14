@@ -7,22 +7,31 @@
 - `POST /asset/resources/sync`：把其他对象域同步进注册表（幂等）；
 - `POST /asset/resources/backfill-codes`：批量补码；
 - `GET /asset/resources/aliases`：旧码 → 主码；
-- `GET /asset/resource-categories`：GB/T 14885 分类树。
+- `GET /asset/resource-categories`：GB/T 14885 分类树；
+- `GET /asset/resources/{rid}/qr`：资产标签二维码（SVG，短链载荷）；
+- `GET /asset/scan/{code}`：扫码直达（一物一档摘要，**必须登录**）。
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Request
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.common.audit import record as audit
 from app.common.filters import apply_list_filters
 from app.common.pagination import PageParams, page_result
+from app.common.qr import qr_svg
+from app.core import response as R
+from app.core.config import settings
 from app.core.db import get_db
 from app.core.deps import require_perm
+from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.asset import resource_code as rc
+from app.modules.asset import resource_registry as registry
 from app.modules.asset.metrology_models import MetrologyInstrument, Resource
 from app.modules.asset.resource_schemas import ResourceCodeIn, ResourceUpdateIn
 from app.modules.auth.models import User
@@ -187,6 +196,56 @@ def resource_event_list(
 ):
     rc.get_resource(db, rid)
     return {"items": rc.resource_events(db, rid)}
+
+
+# ---------------- 标签二维码 / 扫码直达（B5，0.48.0） ----------------
+
+
+def _label_base_url(request: Request) -> str:
+    """标签短链的对外地址：配置优先，其次门户地址，最后请求地址。
+
+    **刻意不读 `Origin` / `Referer` 头** —— 那等于把调用方可控的地址印到资产标签上。
+    """
+    for candidate in (settings.asset_label_base_url, settings.portal_base_url):
+        base = (candidate or "").strip().rstrip("/")
+        if base:
+            return base
+    return str(request.base_url).rstrip("/")
+
+
+@resource_router.get("/resources/{rid}/qr")
+def resource_label_qr(
+    rid: int,
+    request: Request,
+    scale: int = Query(6, ge=2, le=20),
+    current: User = Depends(require_perm("asset:resource:list")),
+    db: Session = Depends(get_db),
+):
+    """资产标签二维码（SVG）。
+
+    载荷是**短链** `{对外地址}/asset/scan?code={业务编码}` —— 不把资源属性塞进二维码。
+    `image/svg+xml` 不过响应信封，前端要用 `responseType: 'blob'` 取回再渲染。
+    """
+    res = rc.get_resource(db, rid)
+    code = registry.resource_code_of(res)
+    if not code:
+        raise BizException(R.METROLOGY_RESOURCE_NOT_FOUND, "该资源还没有业务编码，无法生成标签")
+    payload = f"{_label_base_url(request)}/asset/scan?code={quote(code, safe='')}"
+    return Response(content=qr_svg(payload, scale=scale), media_type="image/svg+xml")
+
+
+@resource_router.get("/scan/{code}")
+def scan_resource(
+    code: str,
+    current: User = Depends(require_perm("asset:resource:list")),
+    db: Session = Depends(get_db),
+):
+    """扫码直达（一物一档摘要）：资源 + 关联计量器具 + 最新证书。
+
+    **必须登录**（不提供免登录公开版）—— 资源台账含责任人 / 位置 / 部门等内部信息，
+    免登录扫码页等于对外公开内部资产清单。
+    """
+    return rc.scan_summary(db, code)
 
 
 # 保留：某些调用方需要按资源 id 直接查器具数量（列表页不 N+1）

@@ -44,6 +44,8 @@ from app.common.events import DocumentStatusChanged, subscribe, switch_key
 from app.modules.asset.flows import register_asset_maint_flows
 from app.modules.asset.maint_models import Fixture, MaintOrder, PlateLog
 from app.modules.asset.models import Bom, BomLine, Item
+from app.modules.asset.resource_check_service import write_check_events
+from app.modules.asset.resource_models import ResourceCheck
 from app.modules.digitalasset.flows import register_digitalasset_flows
 from app.modules.digitalasset.models import AssetFile, CamToolpath, ScanCheck
 from app.modules.ehs.flows import register_ehs_flows
@@ -59,7 +61,7 @@ from app.modules.mes.models import (
     Outsourcing,
     WorkOrder,
 )
-from app.modules.modelcenter.recipients import notify_by_role
+from app.modules.modelcenter.recipients import notify_by_perm, notify_by_role
 from app.modules.project import shipment_service as shipment_svc
 from app.modules.project.autodocs import register_builder
 from app.modules.project.models import Project, ProjectCostLedger, ProjectShipment
@@ -101,6 +103,7 @@ LINK_WASTE = "/modelcenter/waste-records"
 LINK_DESTROY = "/modelcenter/destroy-records"
 LINK_CHEMICALS = "/modelcenter/chemicals"
 LINK_PROJECTS = "/projects"
+LINK_RESOURCE_CHECKS = "/asset/resource-checks"
 
 #: 刀路下发后要打首件待判定的工单状态
 FIRST_PIECE_TARGET_STATUSES = ("pending", "in_progress")
@@ -921,6 +924,39 @@ def _on_project_closed(event: DocumentStatusChanged) -> None:
 # ---------------- 订阅清单（唯一来源） ----------------
 
 #: `(处理器, biz_type, to_status, critical)` —— `test_wiring_switches` 按这张表断言开关键
+def _on_resource_check_done(event: DocumentStatusChanged) -> None:
+    """资源盘点结盘（0.48.0）：未盘到的置 `missing`、写资源生命周期事件、通知。
+
+    **写库 → critical**：事件写失败等于「盘点结果没留痕」，必须回滚整笔流转。
+    """
+    if event.biz_type != "ast_resource_check" or event.to_status != "done" or event.db is None:
+        return
+    row = _load(event.db, ResourceCheck, event)
+    if row is None:
+        return
+    operator_id = int(getattr(event, "operator_id", 0) or 0)
+    from app.modules.auth.models import User  # 函数内导入：避免模块级循环
+
+    operator = event.db.get(User, operator_id) if operator_id else None
+    write_check_events(
+        event.db,
+        row,
+        operator_id=operator_id or None,
+        operator_name=(getattr(operator, "name", "") or "") if operator else "",
+    )
+    notify_by_perm(
+        event.db,
+        "asset:resourceCheck:list",
+        f"资源盘点 {row.check_no} 已结盘",
+        f"应盘 {row.total_lines} 项，未盘到 {row.missing_lines} 项，范围外 {row.extra_lines} 项。",
+        biz_type=event.biz_type,
+        biz_id=event.biz_id,
+        link=LINK_RESOURCE_CHECKS,
+        exclude_user_id=operator_id or None,
+        create_by=operator_id or None,
+    )
+
+
 SUBSCRIPTIONS: tuple[tuple[Callable[[DocumentStatusChanged], None], str, str, bool], ...] = (
     (_on_asset_frozen, "das_asset_file", "frozen", False),
     (_on_asset_void, "das_asset_file", "void", False),
@@ -958,6 +994,8 @@ SUBSCRIPTIONS: tuple[tuple[Callable[[DocumentStatusChanged], None], str, str, bo
     (_on_shipment_shipped, "prj_shipment", "shipped", False),
     (_on_chemical_disabled, "ehs_chemical", "disabled", False),
     (_on_project_closed, "project", "closed", False),
+    # 0.48.0 资源扫码盘点：结盘写资源事件（写库 → critical）
+    (_on_resource_check_done, "ast_resource_check", "done", True),
 )
 
 _installed = False

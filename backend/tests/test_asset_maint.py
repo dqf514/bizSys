@@ -4,7 +4,8 @@
 
 - 保养工单：`MT` 取号、`complete` 必填完成日期、**日期守卫的字符串 / `date` 归一回归**
   （请求里是字符串、库里是 `date`，归一前会 500）、`delay` 必填延迟原因、完工后锁定；
-- 计量校准 / 软件许可：编号手填唯一、**有效期读时算**（`statusHint`）、作废即锁定；
+- 旧计量校准（0.48.0 起只读归档）：写端点下线、读取仍**有效期读时算**（`statusHint`）；
+- 软件许可：编号手填唯一、**有效期读时算**（`statusHint`）、作废即锁定；
 - 工装夹具：`lifeRate` / `lifeHint` 读时算、**超额定不得验证投用**、被刀路引用禁删；
 - 铸铁平台 / 转台作业：停用平台不可被新作业引用（引用校验）、已建作业开工被守卫拦、
   被作业引用的平台禁删；
@@ -28,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.core import response as R
 from app.core.db import SessionLocal
 from app.modules.asset.equipment_models import Equipment
+from app.modules.asset.maint_models import Calibration
 from app.modules.asset.models import Item
 from app.modules.digitalasset.models import CamToolpath
 
@@ -214,57 +216,56 @@ def test_maint_order_delay_and_resume(client, admin_headers, ctx):
 # ---------------- 计量校准 ----------------
 
 
-def test_calibration_status_hint_is_computed_not_stored(client, admin_headers, ctx):
-    def mk(suffix: str, **extra) -> dict:
-        body = {"calibNo": f"CAL-{SUF}-{suffix}", "assetNo": ctx["equipmentNo"], "agency": "省计量院"}
-        body.update(extra)
-        r = client.post(f"{BASE}/calibrations", headers=admin_headers, json=body).json()
-        assert r["code"] == 0, r
-        return r["data"]
+def test_legacy_calibration_archive_is_read_only(client, admin_headers, ctx):
+    """旧校准台账（0.48.0 起**只读归档**）：写端点全部下线，读取仍按读时算 `statusHint`。"""
+    specs = {
+        "OK": (TODAY + timedelta(days=90), "valid"),
+        "SOON": (TODAY + timedelta(days=30), "due_soon"),
+        "OVER": (TODAY - timedelta(days=1), "overdue"),
+        "BLANK": (None, "valid"),  # 没填有效期 → 不预警
+    }
+    ids: dict[str, int] = {}
+    with _session(commit=True) as s:
+        for suffix, (until, _hint) in specs.items():
+            row = Calibration(
+                calib_no=f"CAL-{SUF}-{suffix}",
+                asset_no=ctx["equipmentNo"],
+                agency="省计量院",
+                valid_until=until,
+                status="active",
+            )
+            s.add(row)
+            s.flush()
+            ids[suffix] = row.id
 
-    ok = mk("OK", validUntil=D(90))
-    assert ok["cycleDays"] == 365  # 没传周期时的默认值
-    assert ok["status"] == "active" and ok["statusText"] == "在用"
-    assert ok["statusHint"] == "valid"
+    r = client.get(f"{BASE}/calibrations", headers=admin_headers, params={"q": f"CAL-{SUF}"}).json()
+    assert r["code"] == 0, r
+    hints = {i["calibNo"]: i["statusHint"] for i in r["data"]["items"]}
+    for suffix, (_until, hint) in specs.items():
+        assert hints[f"CAL-{SUF}-{suffix}"] == hint, (suffix, hints)
+    assert all(i["archived"] for i in r["data"]["items"])
+    assert all(i["statusText"] == "在用" for i in r["data"]["items"])
 
-    soon = mk("SOON", validUntil=D(30))
-    assert soon["statusHint"] == "due_soon"
-
-    overdue = mk("OVER", validUntil=D(-1))
-    assert overdue["statusHint"] == "overdue"
-
-    blank = mk("BLANK")
-    assert blank["statusHint"] == "valid"  # 没填有效期 → 不预警
-
-    # 证书号必填 + 唯一 + 路径防穿越
-    r = client.post(f"{BASE}/calibrations", headers=admin_headers, json={"assetNo": ctx["equipmentNo"]}).json()
-    assert r["code"] == R.GENERIC_PARAM, r
-    r = client.post(f"{BASE}/calibrations", headers=admin_headers, json={"calibNo": ok["calibNo"]}).json()
-    assert r["code"] == R.ASSET_MAINT_DUPLICATE, r
-    r = client.post(
-        f"{BASE}/calibrations",
-        headers=admin_headers,
-        json={"calibNo": f"CAL-{SUF}-PATH", "filePath": "../cert.pdf"},
-    ).json()
-    assert r["code"] == R.ASSET_MAINT_REF_INVALID, r
-
-    # 改有效期 → hint 立即翻转，而台账状态不变（证明读时算）
-    r = client.put(f"{BASE}/calibrations/{ok['id']}", headers=admin_headers, json={"validUntil": D(-5)}).json()
+    r = client.get(f"{BASE}/calibrations/{ids['OVER']}", headers=admin_headers).json()
     assert r["code"] == 0, r
     assert r["data"]["statusHint"] == "overdue"
-    assert r["data"]["status"] == "active" and r["data"]["statusText"] == "在用"
 
-    # 作废 = 台账生命周期终点：锁定编辑 / 删除；恢复后可改
-    r = _transition(client, admin_headers, "/calibrations", ok["id"], "void")
-    assert r["code"] == 0 and r["data"]["status"] == "void", r
-    r = client.put(f"{BASE}/calibrations/{ok['id']}", headers=admin_headers, json={"remark": "x"}).json()
-    assert r["code"] == R.ASSET_MAINT_INVALID_STATE, r
-    r = client.delete(f"{BASE}/calibrations/{ok['id']}", headers=admin_headers).json()
-    assert r["code"] == R.ASSET_MAINT_INVALID_STATE, r
-    r = _transition(client, admin_headers, "/calibrations", ok["id"], "restore")
-    assert r["code"] == 0 and r["data"]["status"] == "active", r
-    r = client.put(f"{BASE}/calibrations/{ok['id']}", headers=admin_headers, json={"remark": "已复检"}).json()
+    r = client.get(f"{BASE}/calibrations/counts", headers=admin_headers).json()
     assert r["code"] == 0, r
+    assert r["data"]["all"] >= len(specs)
+
+    # 写端点一律下线（GET 还在 → 405；没有该路径 → 404）
+    assert client.post(f"{BASE}/calibrations", headers=admin_headers, json={"calibNo": f"X-{SUF}"}).status_code == 405
+    assert client.put(f"{BASE}/calibrations/{ids['OK']}", headers=admin_headers, json={}).status_code == 405
+    assert client.delete(f"{BASE}/calibrations/{ids['OK']}", headers=admin_headers).status_code == 405
+    assert (
+        client.post(
+            f"{BASE}/calibrations/{ids['OK']}/transition", headers=admin_headers, json={"action": "void"}
+        ).status_code
+        == 404
+    )
+    # `/meta` 没有了：落到 `/calibrations/{rid}` 上，rid="meta" 解析不了 → 422
+    assert client.get(f"{BASE}/calibrations/meta", headers=admin_headers).status_code == 422
 
 
 # ---------------- 软件许可 ----------------
@@ -512,7 +513,6 @@ def test_static_paths_counts_and_meta(client, admin_headers, ctx):
     assert "order_type" in r["data"]["options"]
 
     for path, states in (
-        ("/calibrations", {"active", "void"}),
         ("/fixtures", {"in_use", "maintenance", "scrapped"}),
         ("/software-licenses", {"active", "void"}),
         ("/plate-logs", {"in_use", "verified", "disabled"}),

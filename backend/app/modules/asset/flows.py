@@ -1,13 +1,15 @@
 """资产运维域的状态机（模型中心 0.37.0）。
 
-6 条状态机：保养工单 / 计量校准 / 工装夹具 / 软件许可 / 铸铁平台 / 转台作业。
+5 条状态机：保养工单 / 工装夹具 / 软件许可 / 铸铁平台 / 转台作业。
 
 口径：
 
-- **校准与软件许可的 `status` 是台账生命周期**（`active` 在用 / `void` 作废），
+- **软件许可的 `status` 是台账生命周期**（`active` 在用 / `void` 作废），
   **不是有效期** —— 有效期一律读时算（出参 `statusHint`），库里不落。
 - **保养工单的 `delayed` 是落库状态**：逾期未完成时由每日扫描置位，手工也可走 `delay` 边
   （必须填 `delay_reason`）。
+- 0.48.0 起**旧校准台账 `ast_calibration` 不再有状态机**（只读归档，端点不再可写）；
+  计量状态机在 `metrology_flows.py` / `compliance_flows.py` / `resource_check_flows.py`。
 """
 
 from __future__ import annotations
@@ -70,32 +72,6 @@ MAINT_ORDER_FLOW = Flow(
             label="恢复执行",
             label_key="asset.maintOrder.action.resume",
             perm="asset:maintOrder:delay",
-        ),
-    ),
-)
-
-CALIBRATION_FLOW = Flow(
-    code="ast_calibration",
-    model="Calibration",
-    label="计量校准",
-    doc_no_field="calib_no",
-    states=("active", "void"),
-    edges=(
-        Edge(
-            src="active",
-            dst="void",
-            action="void",
-            label="作废",
-            label_key="asset.calibration.action.void",
-            perm="asset:calibration:void",
-        ),
-        Edge(
-            src="void",
-            dst="active",
-            action="restore",
-            label="恢复",
-            label_key="asset.calibration.action.restore",
-            perm="asset:calibration:void",
         ),
     ),
 )
@@ -242,10 +218,13 @@ TURNTABLE_JOB_FLOW = Flow(
 
 
 def register_asset_maint_flows() -> None:
-    """注册资产运维 + 计量状态机（幂等）。由 `modelcenter/wiring.py::install()` 显式调用。"""
+    """注册资产运维 + 计量状态机（幂等）。由 `modelcenter/wiring.py::install()` 显式调用。
+
+    0.48.0 起**不再注册 `ast_calibration`** —— 旧校准台账已收敛为只读归档（端点只读、
+    不再有流转），计量数据以器具 / 证书为准。
+    """
     register_flows(
         MAINT_ORDER_FLOW,
-        CALIBRATION_FLOW,
         FIXTURE_FLOW,
         SOFTWARE_LICENSE_FLOW,
         PLATE_LOG_FLOW,
@@ -254,6 +233,8 @@ def register_asset_maint_flows() -> None:
     # B1a 计量与校准：器具 / 计划 / 机构（证书库无状态机）
     from app.modules.asset.compliance_flows import register_compliance_flows
     from app.modules.asset.metrology_flows import register_metrology_flows
+    from app.modules.asset.resource_check_flows import register_resource_check_flows
 
     register_metrology_flows()
     register_compliance_flows()
+    register_resource_check_flows()

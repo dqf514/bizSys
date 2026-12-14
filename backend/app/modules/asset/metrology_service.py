@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import hashlib
 import math
+import mimetypes
 import re
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
 from pydantic.alias_generators import to_camel
@@ -36,6 +38,7 @@ from app.common.filters import apply_list_filters
 from app.common.notify import notify, users_with_perm
 from app.common.pagination import PageParams, page_result
 from app.core import response as R
+from app.core.config import settings
 from app.core.exceptions import BizException
 from app.core.redis import get_redis
 from app.modules.asset import resource_registry as registry
@@ -1265,6 +1268,77 @@ def legacy_cert_path_valid(cert: CalibrationCert) -> str:
     if not path or path.startswith(("/", "\\")) or ".." in path.replace("\\", "/").split("/"):
         return ""
     return path
+
+
+def import_legacy_cert_file(db: Session, cert: CalibrationCert, user: Any) -> dict:
+    """把 `legacy_file_path` 指向的旧证书文件登记成统一附件（B5）。
+
+    口径：
+
+    - **读字节 → 校验 → `att.create`**（`create` 只接受 bytes，存储名固定 uuid4hex），
+      所以磁盘上会多一份拷贝；**原文件不删**（保留原始件，`legacy_file_path` 继续作审计线索）；
+    - 路径必须落在 `settings.upload_dir` 内（相对路径、不含 `..`，由 `legacy_cert_path_valid` 把关）；
+    - 扩展名白名单 + 内容魔数与上传同一口径（`att.ensure_ext` / `att.verify_content`）；
+    - 已有附件时**幂等跳过**（返回 `{"skipped": "exists"}`），不覆盖人工上传的件。
+
+    Raises:
+        BizException: 97012 没有旧版文件 / 文件不存在 / 超限。
+    """
+    rel = legacy_cert_path_valid(cert)
+    if not rel:
+        raise BizException(R.ASSET_MAINT_NOT_FOUND, "该证书没有旧版文件")
+    if cert_file_attachment(db, cert) is not None:
+        return {"skipped": "exists"}
+    base = Path(settings.upload_dir).resolve()
+    path = (base / rel).resolve()
+    if not path.is_relative_to(base) or not path.is_file():
+        raise BizException(R.ASSET_MAINT_NOT_FOUND, "旧版证书文件不存在")
+    if path.stat().st_size > CERT_FILE_MAX_MB * 1024 * 1024:
+        raise BizException(R.ASSET_MAINT_REF_INVALID, f"旧版证书文件超过 {CERT_FILE_MAX_MB}MB，请人工上传")
+    data = path.read_bytes()
+    file_name = att.clean_file_name(path.name)
+    ext = att.ensure_ext(file_name, CERT_ALLOWED_EXT)
+    att.verify_content(ext, data)
+    row = att.create(
+        db,
+        domain=att.DOMAIN_METROLOGY,
+        data=data,
+        file_name=file_name,
+        content_type=mimetypes.guess_type(path.name)[0] or "",
+        uploader=user,
+        storage_dir="metrology",
+        owner_type="metrology_cert",
+        owner_id=cert.id,
+        category="certificate",
+        remark="旧版证书文件导入（B5）",
+        ext=ext,
+    )
+    if not cert.uploaded_by:
+        cert.uploaded_by = _operator_name(user)
+    bump(db, cert)
+    return {"id": row.id, "fileName": row.file_name, "size": row.size}
+
+
+def import_all_legacy_cert_files(db: Session, user: Any, *, limit: int = 500) -> dict:
+    """批量导入旧证书文件（**逐条 SAVEPOINT**，单条失败不回滚整批）。"""
+    rows = db.scalars(
+        select(CalibrationCert)
+        .where(CalibrationCert.deleted == 0, CalibrationCert.legacy_file_path != "")
+        .order_by(CalibrationCert.id)
+        .limit(limit)
+    ).all()
+    result: dict[str, Any] = {"scanned": len(rows), "imported": 0, "skipped": 0, "failed": []}
+    for cert in rows:
+        if cert_file_attachment(db, cert) is not None:
+            result["skipped"] += 1
+            continue
+        try:
+            with db.begin_nested():
+                import_legacy_cert_file(db, cert, user)
+            result["imported"] += 1
+        except BizException as exc:
+            result["failed"].append({"id": cert.id, "certNo": cert.cert_no, "reason": str(exc.message or exc)})
+    return result
 
 
 _OCR_DATE = r"(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})"

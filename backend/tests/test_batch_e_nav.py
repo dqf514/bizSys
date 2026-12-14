@@ -156,7 +156,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
 
     # 库存与资产：进出库管理（仓储/库存）+ 资产财务（折旧/处置/工具）
     stock = _find(tree, "StockAsset")
-    assert _children(stock) == ["ResourceConsole", "StockManagement", "AssetFinance"]
+    assert _children(stock) == ["ResourceConsole", "ResourceChecks", "StockManagement", "AssetFinance"]
     assert _children(_find(tree, "StockManagement")) == [
         "PurchaseOrders",
         "Receipts",

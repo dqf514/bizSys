@@ -343,6 +343,10 @@ export const ERR = {
   METROLOGY_UNCERTAINTY_INVALID: 97024,
   // 设备不合规，检测任务 / 报告登记被拦截
   DETECTION_TASK_BLOCKED: 97025,
+  // 扫到的编码解析不到资源（不存在 / 已删除 / 已报废）
+  RESOURCE_SCAN_INVALID: 97026,
+  // 盘点范围非法或范围内没有可盘点的资源
+  RESOURCE_CHECK_INVALID: 97027,
 
   /* ---------- 98xxx 访客与安全 ---------- */
   // 当前访客单据状态不允许该操作
@@ -6279,6 +6283,76 @@ export interface ResourceCategoryRow {
   deptName: string
   meter: string
   status: string
+}
+
+/* ---------------- 资源扫码盘点 / 标签（0.48.0） ---------------- */
+
+export interface ResourceCheckRow extends LedgerRow {
+  checkNo: string
+  name: string
+  scopeType: string
+  scopeValue: string
+  planDate: string
+  totalLines: number
+  foundLines: number
+  missingLines: number
+  extraLines: number
+  ownerId: number | null
+  ownerName: string
+  doneDate: string
+  remark: string
+}
+
+export interface ResourceCheckItemRow {
+  id: number
+  checkId: number
+  lineNo: number
+  resourceId: number
+  resourceCode: string
+  resourceName: string
+  objectType: string
+  deptName: string
+  location: string
+  expectedStatus: string
+  result: string
+  resultText: string
+  scannedAt: string
+  scannedBy: string
+  scannedCode: string
+  remark: string
+}
+
+export interface ResourceCheckSummary {
+  total: number
+  found: number
+  missing: number
+  extra: number
+  pending: number
+}
+
+export interface ResourceScanItemResult {
+  item: ResourceCheckItemRow
+  duplicate: boolean
+  summary: ResourceCheckSummary
+}
+
+export interface ResourceLatestCert {
+  id: number
+  certNo: string
+  version: number
+  conclusion: string
+  agencyName: string
+  issueDate: string
+  validTo: string
+  uncertainty: string
+}
+
+export interface ResourceScanSummary {
+  scannedCode: string
+  aliasOf: string
+  resource: ResourceRow
+  instruments: ResourceInstrumentRow[]
+  latestCert: ResourceLatestCert | null
 }
 
 /* ---------------- 资产合规（0.47.0） ---------------- */

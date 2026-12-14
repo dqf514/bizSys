@@ -4,9 +4,10 @@
  *
  * 这里只做**索引与分类**：专业属性仍回到设备 / 固定资产 / 物料 / 工具 / 工装 / 软件 / 危化品 / 样件各自页面维护。
  */
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import ListPage from '@/components/list/ListPage.vue'
 import ListTable from '@/components/list/ListTable.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
@@ -19,6 +20,7 @@ import {
   generateResourceCode,
   getResource,
   getResourceCounts,
+  getResourceLabelQrBlob,
   listResourceCategories,
   listResources,
   resolveResourceAlias,
@@ -38,6 +40,7 @@ defineOptions({ name: 'ResourceConsole' })
 const NS = 'asset.resource'
 const { t } = useI18n()
 const { isMobile } = useIsMobile()
+const router = useRouter()
 
 const columns: ListColumn[] = [
   { prop: 'code', minWidth: 190, slot: 'code' },
@@ -253,6 +256,7 @@ function rowActions(_row: ResourceRow): ActionItem[] {
     { key: 'detail', tip: 'common.action.view', icon: 'View' },
     { key: 'edit', tip: 'common.action.edit', icon: 'Edit', perm: 'asset:resource:edit' },
     { key: 'code', tip: `${NS}.action.generateCode`, icon: 'Key', perm: 'asset:resource:edit' },
+    { key: 'qr', tip: `${NS}.action.label`, icon: 'Postcard', perm: 'asset:resource:list' },
   ]
 }
 
@@ -260,10 +264,51 @@ async function onRowAction(key: string, row: ResourceRow) {
   if (key === 'detail') return openDetail(row)
   if (key === 'edit') return openEdit(row)
   if (key === 'code') return doGenerate(row)
+  if (key === 'qr') return openLabel(row)
+}
+
+/* ---------------- 标签二维码 / 扫码查询（0.48.0） ---------------- */
+
+const labelDialog = reactive({ visible: false, loading: false, url: '', code: '', name: '' })
+
+function revokeLabelUrl() {
+  if (labelDialog.url) {
+    URL.revokeObjectURL(labelDialog.url)
+    labelDialog.url = ''
+  }
+}
+
+async function openLabel(row: ResourceRow) {
+  revokeLabelUrl()
+  labelDialog.code = row.code || row.legacyCode || ''
+  labelDialog.name = row.name || ''
+  labelDialog.visible = true
+  labelDialog.loading = true
+  try {
+    // 二维码是 SVG（不过响应信封），必须 blob + objectURL —— `<img src>` 不带 Authorization 头
+    const blob = await getResourceLabelQrBlob(row.id)
+    labelDialog.url = URL.createObjectURL(blob)
+  } catch {
+    labelDialog.url = ''
+  } finally {
+    labelDialog.loading = false
+  }
+}
+
+function downloadLabel() {
+  if (!labelDialog.url) return
+  const a = document.createElement('a')
+  a.href = labelDialog.url
+  a.download = `${labelDialog.code || 'label'}.svg`
+  a.click()
 }
 
 onMounted(() => {
   void refreshCounts()
+})
+
+onUnmounted(() => {
+  revokeLabelUrl()
 })
 </script>
 
@@ -274,6 +319,9 @@ onMounted(() => {
       <el-button v-permission="'asset:resource:edit'" @click="doBackfill">{{ t(`${NS}.action.backfill`) }}</el-button>
       <el-button v-permission="'asset:resource:list'" @click="doAliasLookup">{{ t(`${NS}.action.alias`) }}</el-button>
       <el-button v-permission="'asset:resource:list'" @click="openCategories">{{ t(`${NS}.action.categories`) }}</el-button>
+      <el-button v-permission="'asset:resource:list'" @click="router.push('/asset/scan')">
+        {{ t(`${NS}.action.scan`) }}
+      </el-button>
     </template>
 
     <template #searchBar>
@@ -379,6 +427,19 @@ onMounted(() => {
     </template>
   </el-dialog>
 
+  <el-dialog v-model="labelDialog.visible" :title="t(`${NS}.labelTitle`)" width="var(--bs-layout-dialog-sm)" append-to-body>
+    <div v-loading="labelDialog.loading" class="label-body">
+      <img v-if="labelDialog.url" :src="labelDialog.url" :alt="labelDialog.code" class="label-qr" />
+      <el-empty v-else :description="t(`${NS}.labelEmpty`)" :image-size="60" />
+      <div class="label-code">{{ labelDialog.code }}</div>
+      <div class="label-name">{{ labelDialog.name }}</div>
+    </div>
+    <template #footer>
+      <el-button @click="labelDialog.visible = false">{{ t('common.action.close') }}</el-button>
+      <el-button type="primary" :disabled="!labelDialog.url" @click="downloadLabel">{{ t('common.action.download') }}</el-button>
+    </template>
+  </el-dialog>
+
   <el-drawer v-model="catDrawer.visible" :title="t(`${NS}.categoriesTitle`)" size="var(--bs-layout-drawer-lg)">
     <div class="cat-search">
       <el-input v-model="catDrawer.q" :placeholder="t(`${NS}.searchPlaceholder`)" @keyup.enter="openCategories" />
@@ -407,5 +468,24 @@ onMounted(() => {
   display: flex;
   gap: 8px;
   margin-bottom: 10px;
+}
+.label-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.label-qr {
+  width: 240px;
+  height: 240px;
+}
+.label-code {
+  font-weight: 600;
+  word-break: break-all;
+  text-align: center;
+}
+.label-name {
+  color: var(--bs-color-fg-secondary);
+  text-align: center;
 }
 </style>

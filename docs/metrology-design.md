@@ -18,7 +18,7 @@
 | B1b（0.46.0） | **已落地**：强检器具/类别标准、期间核查、测量不确定度、标准物质（CRM）、量值溯源链 |
 | B2（0.47.0） | **已落地**：17 位 7 段统一码、别名表、资源总控台、GB/T 14885 分类（216 条）、其他对象域批量同步 |
 | B3（0.47.0） | **已落地**：检测登记拦截 / 报告签章前置闸门 / 影响追溯 / 证据包 JSON / IQ-OQ-PQ / 改装单；证书审核与电子签名仍待接审批引擎 |
-| B5 | 旧 `ast_calibration` 表与端点收敛、标签二维码 / 扫码盘点 |
+| B5（0.48.0） | **已落地**：旧 `ast_calibration` 收敛为只读归档、旧证书文件搬进统一附件、标签二维码 / 扫码直达 / 扫码盘点 |
 
 ## 2. 数据模型
 
@@ -36,6 +36,7 @@
 | `ast_uncertainty_record` / `ast_uncertainty_component` | 测量不确定度评定 / A-B 类分量 |
 | `ast_crm_batch` / `ast_crm_issue` | 标准物质批次 / 领用（双人复核，通过才扣库存） |
 | `ast_trace_node` / `ast_trace_edge` | 量值溯源链节点 / 相邻层级边 |
+| `ast_resource_check` / `ast_resource_check_item` | 资源扫码盘点单 / 明细（0.48.0） |
 
 两列：`ast_equipment.resource_id`、`ast_asset.resource_id`（资源锚点，nullable）。
 
@@ -109,9 +110,22 @@ update / delete / transitions / transition）。
 - 「一键清空」已登记 8 张表与 `uploads/metrology`；`ast_resource_event` 可随测试数据清空。
 - 回收站：唯一键含 `deleted` 的 7 张表登记 `DELETED_AS_ID_TABLES`，软删写行 id。
 
-## 7. 已知限制
+## 7. B5（0.48.0）收敛与现场作业
+
+- **旧 `ast_calibration` 只读归档**：写端点全部下线，只留 `GET /asset/calibrations` · `/counts` · `/{rid}`；
+  状态机与状态词表删除；前端孤儿页与客户端一并删除。**表与数据保留**（未回填的存量行仍可查）。
+- **MES 守卫回落保留（只读）**：删掉它等于对「迁移时被整组跳过」的机台放开超期开工（fail-open）。
+- **旧证书文件导入统一附件**：`POST /asset/metrology/certificates/import-legacy`（批量，逐条 SAVEPOINT），
+  扩展名 + 魔数与上传同口径，**原文件不删**、已有附件幂等跳过。
+- **标签二维码**：`GET /asset/resources/{rid}/qr`（SVG，不过信封），载荷是短链
+  `{对外地址}/asset/scan?code={编码}`；地址只取服务端配置（`ASSET_LABEL_BASE_URL` → `PORTAL_BASE_URL` → 请求地址）。
+- **扫码直达**：`GET /asset/scan/{code}`，**必须登录**（不出免登录公开版）。
+- **扫码盘点**：`ast_resource_check` + `ast_resource_check_item`，建单即快照、范围不可改；
+  扫码只认「盘点中」、重复扫幂等、范围外记 `extra`；结盘副作用挂在 wiring 订阅（critical）。
+
+## 8. 已知限制
 
 - 证书 OCR 只做 PDF 文本层（`pypdf`），扫描件/图片请手工录入。
-- 旧证书文件不复制磁盘，只记录 `legacy_file_path`；B5 再搬进统一附件。
-- `ast_calibration` 端点仍可写，但新数据以器具/证书为准；不要在新代码里继续写旧表。
-- 资源统一码、别名、资源总控台与 GB/T 分类树在 B2。
+- 扫码**不做摄像头解码**（不引入前端解码依赖），现场用扫枪或手工输入编码。
+- 盘点**不改资源状态、不写库存** —— 「盘不到」怎么处置由人另行发起。
+- 证书审核与电子签名仍待接审批引擎（下一步）。

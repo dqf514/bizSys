@@ -826,6 +826,24 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 ],
             ),
             (
+                "menu.resourceChecks",
+                "ResourceChecks",
+                "/asset/resource-checks",
+                "asset/ResourceCheckList",
+                "Tickets",
+                "asset:resourceCheck:list",
+                [
+                    (None, "rc-check-create", "", "", "", "asset:resourceCheck:create", []),
+                    (None, "rc-check-edit", "", "", "", "asset:resourceCheck:edit", []),
+                    (None, "rc-check-delete", "", "", "", "asset:resourceCheck:delete", []),
+                    (None, "rc-check-export", "", "", "", "asset:resourceCheck:export", []),
+                    (None, "rc-check-transition", "", "", "", "asset:resourceCheck:transition", []),
+                    (None, "rc-check-start", "", "", "", "asset:resourceCheck:start", []),
+                    (None, "rc-check-finish", "", "", "", "asset:resourceCheck:finish", []),
+                    (None, "rc-check-scan", "", "", "", "asset:resourceCheck:scan", []),
+                ],
+            ),
+            (
                 "menu.stockMgmt",
                 "StockManagement",
                 "",
@@ -3113,6 +3131,8 @@ NUMBER_RULES = [
     ("uncertainty", "", "BD", 2, 0, 0, 4, 1, "-", "yearly", "BD-26-0001"),
     ("crm_issue", "", "CQ", 2, 0, 0, 4, 1, "-", "yearly", "CQ-26-0001"),
     ("asset_resource", "", "RS", 2, 0, 0, 4, 1, "-", "yearly", "RS-26-0001"),
+    # 0.48.0 资源扫码盘点
+    ("resource_check", "", "ZD", 2, 0, 0, 4, 1, "-", "yearly", "ZD-26-0001"),
     # 访客与安全域单号
     ("visit", "", "VT", 4, 2, 2, 4, 1, "", "daily", "VT202611210001"),
     ("visitor_credential", "", "VC", 4, 2, 2, 4, 1, "", "daily", "VC202611210001"),

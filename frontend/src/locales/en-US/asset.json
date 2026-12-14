@@ -1359,7 +1359,9 @@
       "backfill": "Backfill Codes",
       "alias": "Resolve Alias",
       "categories": "Categories",
-      "generateCode": "Generate Code"
+      "generateCode": "Generate Code",
+      "scan": "Scan Lookup",
+      "label": "Label QR"
     },
     "field": {
       "code": "Unified Code",
@@ -1419,7 +1421,9 @@
     "aliasHit": "Alias {aliasCode} -> {resourceCode}",
     "instruments": "Metrology Instruments",
     "events": "Lifecycle Events",
-    "categoriesTitle": "GB/T 14885 Categories"
+    "categoriesTitle": "GB/T 14885 Categories",
+    "labelTitle": "Asset Label QR",
+    "labelEmpty": "Failed to generate QR"
   },
   "metrologyDetection": {
     "title": "Detection Tasks & Reports",
@@ -1569,6 +1573,121 @@
         "approver": "Approver",
         "remark": "Remark"
       }
+    }
+  },
+  "resourceCheck": {
+    "title": "Resource Stocktake",
+    "create": "New Stocktake",
+    "edit": "Edit Stocktake",
+    "detail": "Stocktake Detail",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "No. / name / owner / scope value",
+    "items": "Stocktake Items",
+    "scanTitle": "Scan Registration",
+    "scanPlaceholder": "Scan or type the resource code (unified or legacy)",
+    "scan": "Register",
+    "scanEmpty": "Please scan or type a resource code first",
+    "scanDone": "Registered: {name}",
+    "scanDuplicate": "This code was already scanned (idempotent, not registered twice)",
+    "scanBlocked": "Only stocktakes in 'Counting' can be scanned",
+    "summary": "Expected {total} · Found {found} · Missing {missing} · Out of scope {extra} · Pending {pending}",
+    "tip": "Items are snapshotted at creation and the scope cannot change afterwards; scanning is only allowed while counting.",
+    "field": {
+      "check_no": "Stocktake No.",
+      "name": "Name",
+      "scope_type": "Scope",
+      "scope_value": "Scope Value",
+      "plan_date": "Planned Date",
+      "owner_name": "Owner",
+      "done_date": "Closed Date",
+      "total_lines": "Expected",
+      "found_lines": "Found",
+      "missing_lines": "Missing",
+      "extra_lines": "Out of Scope",
+      "remark": "Remark",
+      "resource_code": "Resource Code",
+      "resource_name": "Resource Name",
+      "object_type": "Object Type",
+      "dept_name": "Department",
+      "location": "Location",
+      "expected_status": "Book Status",
+      "result": "Result",
+      "scanned_at": "Scanned At",
+      "scanned_by": "Scanned By",
+      "scanned_code": "Scanned Code",
+      "line_no": "Line No."
+    },
+    "option": {
+      "scope_type": {
+        "all": "All",
+        "dept": "By Department",
+        "object_type": "By Object Type",
+        "status": "By Lifecycle Status",
+        "category": "By Asset Category"
+      }
+    },
+    "status": {
+      "draft": "Draft",
+      "counting": "Counting",
+      "done": "Closed"
+    },
+    "action": {
+      "start": "Start Counting",
+      "finish": "Close",
+      "items": "Items / Scan"
+    },
+    "result": {
+      "pending": "Pending",
+      "found": "Found",
+      "missing": "Missing",
+      "extra": "Out of Scope"
+    }
+  },
+  "resourceScan": {
+    "title": "Scan Lookup",
+    "placeholder": "Scan or type the resource code",
+    "search": "Search",
+    "notFound": "No resource matches this code",
+    "instruments": "Linked Instruments",
+    "cert": "Latest Certificate",
+    "noCert": "No certificate",
+    "openConsole": "Open Resource Record",
+    "aliasOf": "Legacy code scanned, resolved to unified code {code}",
+    "field": {
+      "code": "Unified Code",
+      "legacy_code": "Legacy / Business Code",
+      "name": "Resource Name",
+      "object_type": "Object Type",
+      "dept_name": "Department",
+      "location": "Location",
+      "custodian_name": "Custodian",
+      "status": "Lifecycle Status",
+      "metrology_status": "Metrology Status",
+      "next_calibration_date": "Next Calibration",
+      "instrument_no": "Instrument No.",
+      "instrument_name": "Instrument Name",
+      "instrument_status": "Conclusion",
+      "next_date": "Next Due",
+      "cert_no": "Certificate No.",
+      "version": "Version",
+      "conclusion": "Conclusion",
+      "agency_name": "Agency",
+      "issue_date": "Issue Date",
+      "valid_to": "Valid To"
+    },
+    "status": {
+      "in_use": "In Use",
+      "idle": "Idle",
+      "repairing": "Repairing",
+      "to_repair": "To Repair",
+      "planned_maint": "Planned Maintenance",
+      "sealed": "Sealed",
+      "to_calibrate": "To Calibrate",
+      "to_accept": "To Accept",
+      "renovating": "Renovating",
+      "to_scrap": "To Scrap",
+      "scrapped": "Scrapped",
+      "limited": "Limited"
     }
   }
 }
