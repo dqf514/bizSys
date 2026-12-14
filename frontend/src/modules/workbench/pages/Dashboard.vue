@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import { updatePrefs } from '@/api/auth'
 import type { DashboardPrefs, DashboardWidgetPref } from '@/api/types'
 import StatCards from '../components/StatCards.vue'
+import MyWorkCard from '../components/MyWorkCard.vue'
 import ApprovalTodoCard from '../components/ApprovalTodoCard.vue'
 import MyInitiatedCard from '../components/MyInitiatedCard.vue'
 import CcInboxCard from '../components/CcInboxCard.vue'
@@ -37,6 +38,7 @@ interface WidgetMeta {
 }
 
 const WIDGET_META: WidgetMeta[] = [
+  { key: 'myWork', labelKey: 'workbench.widget.myWork', component: MyWorkCard, span: 12 },
   { key: 'stats', labelKey: 'workbench.widget.stats', component: StatCards, span: 12 },
   { key: 'approvalTodo', labelKey: 'workbench.widget.approvalTodo', component: ApprovalTodoCard, span: 6 },
   { key: 'myInitiated', labelKey: 'workbench.widget.myInitiated', component: MyInitiatedCard, span: 6 },
@@ -73,9 +75,13 @@ function readPrefWidgets(): DashboardWidgetPref[] {
     const ordered = saved
       .filter((w) => w && typeof w.key === 'string' && known.has(w.key))
       .map((w) => ({ key: w.key, visible: w.visible !== false }))
-    // append widgets added after the pref was saved
-    for (const d of DEFAULT_WIDGETS) {
-      if (!ordered.some((w) => w.key === d.key)) ordered.push({ ...d })
+    // widgets added after the pref was saved go to their **default position**
+    // (not appended) —— 0.43.0 的「我今天要做的」要在第一屏，追加到末尾等于没人看得到。
+    // 用户自己排过的顺序不动：只有「没见过的新 widget」才被插进去。
+    for (const [index, d] of DEFAULT_WIDGETS.entries()) {
+      if (!ordered.some((w) => w.key === d.key)) {
+        ordered.splice(Math.min(index, ordered.length), 0, { ...d })
+      }
     }
     return ordered.length ? ordered : DEFAULT_WIDGETS.map((w) => ({ ...w }))
   } catch {

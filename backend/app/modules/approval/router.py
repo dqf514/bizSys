@@ -82,14 +82,20 @@ def list_tasks(
     q: str = Query("", max_length=64),
     sort: str = Query("", max_length=50),
     biz_type: str = Query("", alias="bizType", max_length=32),
+    instance_id: int = Query(0, alias="instanceId", ge=0),
     page: int = Query(1, ge=1, le=PAGE_MAX),
     size: int = Query(20, ge=1, le=200),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """审批中心列表；`bizType` 限定业务类型（原 OA「与我相关」页即 `bizType=oa`，已并入本端点）。"""
+    """审批中心列表；`bizType` 限定业务类型（原 OA「与我相关」页即 `bizType=oa`，已并入本端点）。
+
+    `instanceId`（N4 / 0.43.0）只对 `todo` 页签生效：工作台「我今天要做的」点审批待办时
+    用它精确定位那条待办（深链 `?instanceId=`），**仍限定 `assignee_id = 我`**。
+    """
     return service.list_tasks(
-        db, user, PageParams(page=page, size=size), tab, biz_type=biz_type or None, sort=sort, q=q
+        db, user, PageParams(page=page, size=size), tab, biz_type=biz_type or None, sort=sort, q=q,
+        instance_id=instance_id or None,
     )
 
 

@@ -67,7 +67,7 @@ CI（`.github/workflows/ci.yml`）：backend job = MySQL 8.4 + Redis 7 → ruff 
 
 `app/common/`（跨模块构件）：`models.py`（`BaseModel`：id + 审计四列 + `version` 乐观锁 + `deleted` 逻辑删除）、`pagination.py`、`filters.py`（白名单驱动的列表检索）、`audit.py`、`events.py`（进程内同步事件总线）。
 
-`app/modules/<domain>/` 共 21 个域：`admin` `aicenter` `approval` `asset` `auth` `contract` `crm` `finance` `hr` `integration` `maintenance` `oa` `portal` `procurement` `production` `project` `report` `sales` `settings` `task` `visitor`。每域遵循四件套：
+`app/modules/<domain>/` 共 22 个域：`admin` `aicenter` `approval` `asset` `auth` `contract` `crm` `finance` `hr` `integration` `maintenance` `oa` `portal` `procurement` `production` `project` `report` `sales` `settings` `task` `visitor` `workbench`。每域遵循四件套（**例外：`workbench` 只有 `__init__.py` / `service.py` / `router.py`，不建表、无 `models.py` / `schemas.py`**）：
 
 - `models.py` — SQLAlchemy 2.0 `Mapped[]` 声明式，继承 `BaseModel`，表名按域前缀（`sys_*` `crm_*` `task_*` `rpt_*` …）
 - `schemas.py` — Pydantic v2，入参 `XxxIn(CamelModel)`（camelCase 别名，`populate_by_name=True`），出参 `XxxOut(BaseModel)`；输出 dict 手工构造成 camelCase
@@ -747,6 +747,28 @@ current: User = Depends(get_current_user)              # 仅登录
   **一个权限码只能挂一个菜单** —— 成本归集明细与幂等重算因此并入 `BiSummary`（`modelcenter:bi:view` 已被它占用）。
   **本批已跑 `migrate_nav_zones.py`**。
 
+### 全站导航优化四批（0.40.0 ~ 0.43.0）
+
+| 批次 | 版本 | 做了什么 | 迁移 |
+| --- | --- | --- | --- |
+| N1 检索层 | 0.40.0 | 侧栏搜索框 / `pinyin-pro` 拼音与首字母 / `nav.json` 别名消歧 / 访问频次排序（`useNavSearch.ts`） | 无 |
+| N2 收藏 + 角色预设 | 0.41.0 | `ShortcutBar` 与侧栏「我的常用」**合并为一个收藏夹**（上限 20）；角色级导航预设（`nav.preset.<role_code>` 落 `sys_config`，独立端点，**不并进 `RoleIn`**） | `o2b3c4d5e6_nav_pref_widen` |
+| N3 结构治理 | 0.42.0 | 系统管理 21 页 → 3 组 + AI（新建 `SysAudit`）、模型中心新建 `McChange`；**只改 `parent` 与顺序** | 无 |
+| N4 员工任务入口 | 0.43.0 | 工作台「我今天要做的」四段聚合 + 三条深链；`QuickLinks` 改吃收藏夹 | 无 |
+
+**N4「我今天要做的」**（`GET /workbench/my-work`，**仅登录**，新域 `app/modules/workbench/`，**不建表**）：
+
+- 四段：审批待办（`approval:view`）/ 我负责的任务（`task:list`）/ 指派给我的工单（`mes:workOrder:list`）/ 待我处理的检验（`quality:inspection:list`）。
+  **无权限的段不返回**（不是空数组）；每行带服务端下发的 `link`，前端不做跳转规则判断。
+- **口径单一来源 = `app/services/my_work.py`**（跨域只读服务：只读、不 commit、模型函数内导入）。
+  `aicenter/digest.py::collect_todos` 已改为调用它（保留 `running_only=True` / `due_within_days=3` 的收窄）——
+  **别在别处再抄一份待办谓词**。
+- **工单 / 检验按 `username` 命中**（`operator_id` / `inspector` 存账号不是 id）；任务 `overdue` 读时现算、不落库；
+  `statusText` 由 `status_canon.label_of` 派生（不下发裸码）。
+- **检验段收 `pending` + `inspecting`**（`judged` 不收）—— 派给我还没开工的单同样在等我。
+- 深链：审批 `TodoList.vue` 认 `?instanceId=`（`GET /approval/tasks?instanceId=` **只对 todo 页签生效且仍限定本人**）；
+  台账 `LedgerPage.vue` 认 `?id=`（**只做加法**，无 query 时行为不变，对全部台账页生效）；任务走既有 `/task/tasks/:id`。
+
 ### 已知坑
 
 - `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
@@ -847,6 +869,12 @@ current: User = Depends(get_current_user)              # 仅登录
   每条检查都包 SAVEPOINT，某张表不存在只标 `skipped` / `error`，**整个接口不 500** —— 与产能看板「无台账数据」降级同思路，别改成直接抛错。
 - **成本重算只补齐、不覆盖**（0.39.0）：工单完工行金额 0 是占位，**人工核过价的行不许被重算改回 0**；外协验收行以单据 `price` 为权威（不一致就地更新）；报价基线只补缺失。
   成本汇总只有一个算法 = `project/service.py::cost_summary`，BI **不另写一套**，也**永不**与 `fin_settlement` 合并。
+
+- **`workbench` 域不建表**（0.43.0）：只有 `__init__.py` / `service.py` / `router.py`，所以 `alembic/env.py` / `scripts/check_migration_drift.py::MODEL_MODULES` / `maintenance::_PURGE_TABLES` / `recycle` **一处都不用登记** —— 想给它加表就得把四处一起补上，别只改一半。
+- **待办口径只有 `app/services/my_work.py` 一份**（0.43.0）：工作台与 AI 每日摘要共用；`approval_task` / `task_task` 的「我的待办 / 我负责的」谓词**不要再在别的域里就地写一遍**（原来 `aicenter/digest.py` 就有一份，已收敛）。
+- **工单 / 检验的「指派给我」认的是 `username` 不是 user id**（0.43.0）：`mes_work_order.operator_id` / `qms_inspection.inspector` 存的是账号 —— 按 id 查会永远查不到。
+- **`GET /approval/tasks?instanceId=` 只对 todo 页签生效**（0.43.0）：且仍限定 `assignee_id = 我` —— 别把它当「按实例查审批」的通用参数，也别为了深链去掉本人限定（那就是越权入口）。
+- **`LedgerPage.vue` 的 `?id=` 是纯加法**（0.43.0）：meta 加载完才调 `api.detail(id)`（早调会让 `fillForm` 没有字段）；查不到时静默不开弹窗。改这个页面时**别让无 query 的既有行为发生变化** —— 它被 20 多个台账页共用。
 
 ### 导航检索（0.40.0）
 

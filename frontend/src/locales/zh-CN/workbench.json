@@ -9,6 +9,7 @@
     "taskTotal": "任务总数"
   },
   "widget": {
+    "myWork": "我今天要做的",
     "stats": "概览",
     "approvalTodo": "我的审批待办",
     "myInitiated": "我发起的",
@@ -54,5 +55,17 @@
     "invoiceApproving": "开票审批中",
     "paymentTotal": "到账笔数"
   },
-  "emptyOaForms": "暂无可发起的 OA 表单"
+  "emptyOaForms": "暂无可发起的 OA 表单",
+  "myWork": {
+    "title": "我今天要做的",
+    "empty": "今天没有需要你处理的事项",
+    "sectionEmpty": "暂无",
+    "overdue": "已逾期",
+    "section": {
+      "approval": "审批待办",
+      "task": "我负责的任务",
+      "workOrder": "指派给我的工单",
+      "inspection": "待我处理的检验"
+    }
+  }
 }

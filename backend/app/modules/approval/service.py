@@ -116,7 +116,7 @@ def task_counts(db: Session, user: User, biz_type: str | None = None) -> dict:
 
 def list_tasks(
     db: Session, user: User, params: PageParams, tab: str = "todo", biz_type: str | None = None, sort: str = "",
-    q: str = "",
+    q: str = "", instance_id: int | None = None,
 ) -> dict:
     tab = tab or "todo"
     if tab == "todo":
@@ -125,6 +125,10 @@ def list_tasks(
             ApprovalTask.status == "pending",
             ApprovalTask.deleted == 0,
         )
+        # 深链 `?instanceId=`（工作台「我今天要做的」点审批待办直接开详情抽屉）：
+        # **只作用于 todo 页签**，且仍限定 `assignee_id = 我` —— 别人的待办拿不到。
+        if instance_id:
+            stmt = stmt.where(ApprovalTask.instance_id == instance_id)
         if biz_type or q:
             stmt = stmt.join(ApprovalInstance, ApprovalInstance.id == ApprovalTask.instance_id)
         if biz_type:

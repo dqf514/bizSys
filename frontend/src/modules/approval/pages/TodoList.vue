@@ -326,10 +326,29 @@ function useOpinion() {
   ElMessage.success(t('ai.approvalAssist.opinionUsed'))
 }
 
+/**
+ * 深链 `/approval?instanceId=<id>`（0.43.0 工作台「我今天要做的」点审批待办）：
+ * 拉回那一条待办并直接开详情抽屉。服务端 `GET /approval/tasks?instanceId=` **只对 todo
+ * 页签生效且仍限定 `assignee_id = 我`** —— 别人的实例查不到，此时静默不开抽屉（不报错）。
+ */
+async function openDeepLinkedTodo() {
+  const raw = route.query.instanceId
+  const instanceId = Number(typeof raw === 'string' ? raw : Array.isArray(raw) ? raw[0] : 0)
+  if (!Number.isInteger(instanceId) || instanceId <= 0) return
+  try {
+    const data = await listApprovalTasks('todo', { page: 1, size: 1, instanceId })
+    const row = data.items?.[0] as unknown as Row | undefined
+    if (row) await openDetail(row)
+  } catch {
+    /* http notifies */
+  }
+}
+
 onMounted(() => {
   list.refresh()
   void refreshTabCounts()
   void aiCaps.ensureLoaded()
+  void openDeepLinkedTodo()
 })
 </script>
 

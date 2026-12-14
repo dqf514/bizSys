@@ -8,6 +8,26 @@
 
 ---
 
+## [0.43.0] - 2026-12-14
+
+> 全站导航优化第 4 批 / 共 4 批（收官）：**员工侧任务入口化** —— 登录后第一屏不再只是「全量菜单减去没授权的」，而是「我今天要做的」。**零迁移、零新表、零新权限码**（新域不建表 → `alembic/env.py` / `_PURGE_TABLES` / `recycle` 都不用动）。
+
+### Added
+
+- **新域 `app/modules/workbench/`**（只有 `__init__.py` / `service.py` / `router.py`，**不建表**）：`GET /workbench/my-work`（**仅登录**）返回四段聚合 —— 审批待办 / 我负责的任务 / 指派给我的工单 / 待我处理的检验，**每行带服务端下发的 `link`**。**无权限的段不返回**（不是空数组）。
+- **跨域只读服务 `app/services/my_work.py`**：四段口径的**单一来源**（只读、不 commit、模型函数内导入）。`aicenter/digest.py::collect_todos` 改为调用它（保留自己的收窄：`running_only=True` / `due_within_days=3`），AI 每日摘要与工作台不再各查各的。
+- **工作台 widget「我今天要做的」**（`MyWorkCard.vue`，`span: 12`，默认置首）：四段分组、每行可点直跳单据；存量用户的自定义布局里，新 widget 插到**默认位置**而不是追加到末尾。
+- **审批深链 `/approval?instanceId=`**：`TodoList.vue` 挂载后精确拉回那一条待办并直接开详情抽屉；`GET /approval/tasks` 新增 `instanceId` 查询参数 —— **只对 todo 页签生效且仍限定 `assignee_id = 我`**，别人的实例查不到时静默不开抽屉。
+- **台账深链 `?id=`**（`LedgerPage.vue`，对全部台账页生效）：meta 加载完后拉一次详情并开只读弹窗；**只做加法**，地址栏没有 `id` 时行为与 0.36.0 完全一致。
+- 测试 `tests/test_my_work.py`（四段权限裁剪 / 跨用户隔离 / `link` 形状 / 审批深链过滤）。
+
+### Changed
+
+- **`QuickLinks.vue` 从硬编码 5 个入口改为消费收藏夹**：分「我的常用」（`useShortcuts()`，与标签栏 `ShortcutBar`、侧栏 hover 星标同一份数据）+「快捷操作」（原硬编码入口按权限过滤并去掉与收藏重复的 path）两块。
+- `CLAUDE.md` 域清单 +1（`workbench`）· `docs/api-contract.md` 同步 `GET /workbench/my-work` 与 `GET /approval/tasks?instanceId=`。
+
+---
+
 ## [0.42.0] - 2026-12-14
 
 > 全站导航优化第 3 批 / 共 4 批：**结构治理** —— 系统管理 21 页从 5 组收敛为「组织与权限 / 平台配置 / 审计与数据 / AI 中心」，模型中心把工程变更从「MES 执行」里独立出来。**零迁移、零新端点、零权限码变更、零菜单 `name` / `path` / `permission` 变更**（只改 `parent` 与顺序）。

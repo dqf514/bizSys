@@ -5656,3 +5656,71 @@ export interface McFlow {
   states: McFlowState[]
   edges: McFlowEdge[]
 }
+
+/* ---------------- 工作台「我今天要做的」（N4 / 0.43.0） ---------------- */
+
+/** 审批待办行（`GET /workbench/my-work`） */
+export interface MyWorkApprovalItem {
+  taskId: number
+  instanceId: number
+  bizType: string
+  bizId: number
+  title: string
+  nodeName: string
+  initiatorName: string
+  createTime: string
+  /** 服务端下发的深链，前端不做跳转规则判断 */
+  link: string
+}
+
+/** 我负责的任务行 */
+export interface MyWorkTaskItem {
+  id: number
+  taskNo: string
+  taskName: string
+  planFinishDate: string
+  overdue: boolean
+  link: string
+}
+
+/** 指派给我的工单行 */
+export interface MyWorkOrderItem {
+  id: number
+  workOrderNo: string
+  projectNo: string
+  partNo: string
+  processStepNo: string
+  status: string
+  statusText: string
+  link: string
+}
+
+/** 待我处理的检验行 */
+export interface MyWorkInspectionItem {
+  id: number
+  inspectionNo: string
+  inspectionType: string
+  projectNo: string
+  partNo: string
+  sourceNo: string
+  status: string
+  statusText: string
+  inspectDate: string
+  link: string
+}
+
+/**
+ * 一段聚合。`key` 决定用哪种行类型渲染：
+ * `approval` / `task` / `workOrder` / `inspection`。
+ * **无权限的段不返回**（不是空数组）。
+ */
+export interface MyWorkSection {
+  key: 'approval' | 'task' | 'workOrder' | 'inspection'
+  count: number
+  items: (MyWorkApprovalItem | MyWorkTaskItem | MyWorkOrderItem | MyWorkInspectionItem)[]
+}
+
+export interface MyWork {
+  sections: MyWorkSection[]
+  total: number
+}

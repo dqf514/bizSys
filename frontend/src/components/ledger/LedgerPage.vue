@@ -17,6 +17,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import ListPage from '@/components/list/ListPage.vue'
 import ListTable from '@/components/list/ListTable.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
@@ -82,6 +83,7 @@ const props = withDefaults(
 )
 
 const { t, te } = useI18n()
+const route = useRoute()
 const auth = useAuthStore()
 const busy = useRowBusy()
 const { isMobile } = useIsMobile()
@@ -120,6 +122,22 @@ function buildTabs() {
   ]
 }
 
+/**
+ * 深链 `?id=<行 id>`（0.43.0 工作台「我今天要做的」点工单 / 检验）：meta 加载完后拉一次
+ * 详情并直接开只读弹窗。**只做加法** —— 地址栏没有 `id` 时行为与 0.36.0 完全一致，
+ * 所以对全部台账页安全；查不到（已删除 / 无权限）时静默不开弹窗。
+ */
+async function openDeepLinkedRow() {
+  const raw = route.query.id
+  const id = Number(typeof raw === 'string' ? raw : Array.isArray(raw) ? raw[0] : 0)
+  if (!Number.isInteger(id) || id <= 0) return
+  try {
+    openView(await props.api.detail(id))
+  } catch {
+    /* http 已提示 */
+  }
+}
+
 onMounted(async () => {
   try {
     meta.value = await props.api.meta()
@@ -128,6 +146,7 @@ onMounted(async () => {
   }
   buildTabs()
   await refreshCounts()
+  await openDeepLinkedRow()
 })
 
 /* ---------------- 文案 ---------------- */

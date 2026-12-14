@@ -210,6 +210,7 @@ from app.modules.task.entrust_router import router as task_entrust_router  # noq
 from app.modules.task.process_router import router as task_process_router  # noqa: E402  工序/分配/追溯（B5）
 from app.modules.task.router import router as task_router  # noqa: E402
 from app.modules.visitor.router import router as visitor_router  # noqa: E402  访客与安全（B3）
+from app.modules.workbench.router import router as workbench_router  # noqa: E402  工作台「我今天要做的」（N4）
 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(wecom_router, prefix="/api/v1")
@@ -267,6 +268,7 @@ app.include_router(maint_router, prefix="/api/v1")
 app.include_router(ehs_router, prefix="/api/v1")
 app.include_router(project_shipment_router, prefix="/api/v1")
 app.include_router(integration_router, prefix="/api/v1")
+app.include_router(workbench_router, prefix="/api/v1")
 
 # F5：流程与事件订阅的**显式装配**。
 # 以前各域在 service.py 模块级 subscribe()，靠上面那些 noqa import 才会生效 ——

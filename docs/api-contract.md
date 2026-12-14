@@ -3887,3 +3887,48 @@ S1–S6 共 42 张新表全覆盖 `_PURGE_TABLES` 或 `RETAINED_AUDIT_TABLES`、
 `backend/tests/test_nav_preset.py`（10 例）：预设读写 + 审计落库 / 无 `admin:role:edit` → 403 /
 未知 path·未知分区·超 20 项·超长角色码 → 30014 / `/auth/me` 按可见菜单过滤 / 多角色合并去重保序 /
 20 项收藏（>255 字符）写读 / 超长键值 → 30013 / 软删偏好行复活 / 菜单路径基线。
+
+## 0.43.0 员工侧「我今天要做的」
+
+> 全站导航优化第 4 批（收官）。**零迁移、零新表、零新权限码、零新错误码** —— 新域 `app/modules/workbench/`
+> 只有 `__init__.py` / `service.py` / `router.py`（不建表 → `alembic/env.py` / `maintenance::_PURGE_TABLES` /
+> `recycle` 都不用动）。
+
+### 1. `GET /workbench/my-work`
+
+**仅需登录**（`get_current_user`），无审计、无 commit。→ `{sections: [{key, count, items[]}], total}`。
+
+| `key` | 谓词 | 权限点（无权限则**该段不返回**） | `link` |
+| --- | --- | --- | --- |
+| `approval` | `approval_task.assignee_id = 我` 且 `status='pending'` | `approval:view` | `/approval?instanceId=<instanceId>` |
+| `task` | `task_task.owner_id = 我` 且 `status='in_progress'` | `task:list` | `/task/tasks/<id>` |
+| `workOrder` | `mes_work_order.operator_id = 我的 username` 且 `status ∈ {pending,in_progress}` | `mes:workOrder:list` | `/modelcenter/work-orders?id=<id>` |
+| `inspection` | `qms_inspection.inspector = 我的 username` 且 `status ∈ {pending,inspecting}` | `quality:inspection:list` | `/modelcenter/inspections?id=<id>` |
+
+- **段顺序固定** `approval → task → workOrder → inspection`；`count` 是**全量**计数，`items` 每段最多 8 行（`DEFAULT_LIMIT`）。
+- `total` = 各段 `count` 之和。
+- **工单 / 检验按 `username` 命中**（`operator_id` / `inspector` 存的是账号不是 id），**不是** user id。
+- 任务段排序：计划完成日升序（**没填的排最后**，MySQL 不认 `NULLS LAST`，用 `case` 表达式），其次 `id desc`；
+  `overdue` 按「计划完成日 < 今天」**读时现算**，不落库。
+- **检验段比计划多收 `pending`**：`inspector` 已经是我的 `pending` 单同样在等我开工；`judged` 一律不收。
+- `statusText` 由 `modelcenter/status_canon.label_of()` 派生（不下发裸码）。
+- **口径单一来源** = `app/services/my_work.py`（跨域只读服务）；`aicenter/digest.py::collect_todos` 改为调用它，
+  保留自己的收窄（`running_only=True` / `due_within_days=3`），**不再各查各的**。
+
+### 2. `GET /approval/tasks?instanceId=`（深链）
+
+新增查询参数 `instanceId`（`ge=0`，缺省 0 = 不过滤）。**只对 `tab=todo` 生效，且仍限定 `assignee_id = 我`** ——
+别人的实例查不到，前端静默不开抽屉。既有参数与出参形状全部不变。
+
+### 3. 前端
+
+- 工作台 widget `myWork`（`MyWorkCard.vue`，`span: 12`，默认置首）；存量用户的自定义布局里，
+  新 widget 插到**默认位置**而不是追加到末尾。
+- `LedgerPage.vue` 新增 `?id=` 深链（meta 加载完后 `api.detail(id)` → 只读弹窗）—— **只做加法**，
+  地址栏没有 `id` 时行为与 0.36.0 完全一致，对全部台账页生效。
+- `QuickLinks.vue` 改为消费收藏夹（`useShortcuts()`，与 `ShortcutBar` / 侧栏星标同一份数据）+ 原有硬编码入口（去重）。
+
+### 4. 测试
+
+`backend/tests/test_my_work.py`（5 例）：四段齐全 + `link` 形状 + `total` / 跨用户隔离 /
+只授 `task:list` 的角色只返回任务段 / 未登录 401 / 审批深链精确命中且限定本人。

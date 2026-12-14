@@ -2,17 +2,14 @@
 
 import json
 import logging
-from datetime import date, timedelta
+from datetime import date
 
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.common import notify as notify_svc
-from app.modules.approval.models import ApprovalInstance, ApprovalTask
 from app.modules.auth.models import User
-from app.modules.task.models import Task
 from app.services import ai as ai_svc
-from app.services import prompts
+from app.services import my_work, prompts
 
 logger = logging.getLogger("bizsys.ai.digest")
 
@@ -20,59 +17,26 @@ DUE_SOON_DAYS = 3
 
 
 def collect_todos(db: Session, user: User) -> dict:
-    """今日待办原始数据（确定性查询，不经 AI）。"""
-    today = date.today()
-    approval_rows = db.execute(
-        select(ApprovalTask, ApprovalInstance.title)
-        .join(ApprovalInstance, ApprovalInstance.id == ApprovalTask.instance_id)
-        .where(
-            ApprovalTask.deleted == 0,
-            ApprovalTask.assignee_id == user.id,
-            ApprovalTask.status == "pending",
-            ApprovalInstance.status == "running",
-        )
-        .order_by(ApprovalTask.id.desc())
-        .limit(5)
-    ).all()
-    approvals = [{"title": title, "node": t.node_name} for t, title in approval_rows]
-    approval_count = db.scalar(
-        select(func.count(ApprovalTask.id))
-        .join(ApprovalInstance, ApprovalInstance.id == ApprovalTask.instance_id)
-        .where(
-            ApprovalTask.deleted == 0,
-            ApprovalTask.assignee_id == user.id,
-            ApprovalTask.status == "pending",
-            ApprovalInstance.status == "running",
-        )
-    ) or 0
+    """今日待办原始数据（确定性查询，不经 AI）。
 
-    task_rows = list(
-        db.scalars(
-            select(Task).where(
-                Task.deleted == 0,
-                Task.owner_id == user.id,
-                Task.status == "in_progress",
-                Task.plan_finish_date.is_not(None),
-                Task.plan_finish_date <= today + timedelta(days=DUE_SOON_DAYS),
-            )
-            .order_by(Task.plan_finish_date)
-            .limit(10)
-        ).all()
-    )
+    **查询口径不在这里** —— 审批待办 / 进行中任务两段谓词已收进
+    `app/services/my_work.py`（工作台「我今天要做的」用的是同一份）。
+    本函数只保留摘要自己的收窄：`running_only=True`（排除实例已结束的陈旧待办）、
+    `due_within_days=DUE_SOON_DAYS`（只看逾期 + 临期）。
+    """
+    today = date.today()
+    approvals = my_work.approval_todos(db, user, limit=5, running_only=True)
+    tasks = my_work.in_progress_tasks(db, user, limit=10, due_within_days=DUE_SOON_DAYS)
     overdue = [
-        {"title": t.task_name, "dueDate": str(t.plan_finish_date)}
-        for t in task_rows
-        if t.plan_finish_date < today
+        {"title": t["taskName"], "dueDate": t["planFinishDate"]} for t in tasks["items"] if t["overdue"]
     ]
     due_soon = [
-        {"title": t.task_name, "dueDate": str(t.plan_finish_date)}
-        for t in task_rows
-        if t.plan_finish_date >= today
+        {"title": t["taskName"], "dueDate": t["planFinishDate"]} for t in tasks["items"] if not t["overdue"]
     ]
     return {
         "date": today.isoformat(),
-        "approvalCount": approval_count,
-        "approvals": approvals,
+        "approvalCount": approvals["count"],
+        "approvals": [{"title": a["title"], "node": a["nodeName"]} for a in approvals["items"]],
         "overdueTasks": overdue,
         "dueSoonTasks": due_soon,
     }

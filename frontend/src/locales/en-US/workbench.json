@@ -9,6 +9,7 @@
     "taskTotal": "Tasks"
   },
   "widget": {
+    "myWork": "My Work Today",
     "stats": "Overview",
     "approvalTodo": "My Approval Todos",
     "myInitiated": "My Initiated",
@@ -54,5 +55,17 @@
     "invoiceApproving": "Invoices Approving",
     "paymentTotal": "Payments"
   },
-  "emptyOaForms": "No OA forms available"
+  "emptyOaForms": "No OA forms available",
+  "myWork": {
+    "title": "My Work Today",
+    "empty": "Nothing needs your attention today",
+    "sectionEmpty": "None",
+    "overdue": "Overdue",
+    "section": {
+      "approval": "Approval Todos",
+      "task": "Tasks I Own",
+      "workOrder": "Work Orders Assigned to Me",
+      "inspection": "Inspections Assigned to Me"
+    }
+  }
 }
