@@ -167,3 +167,15 @@ input:not(.el-input__inner):focus-visible,
   outline: 2px solid var(--bs-color-primary);
   outline-offset: 1px;
 }
+
+/* 焦点指示**统一由上面的 2px outline 承担**（与按钮 / 链接 / 菜单 / 分页的 a11y ring 同款）：
+   抑制 Element Plus 在 wrapper / textarea 上自带的 1px inset 焦点阴影，否则
+   「1px inset 蓝 + 2px outline 蓝」同色叠加 = 视觉上的双重蓝框（全站 el-input /
+   el-select / el-autocomplete / 日期选择器 / el-textarea 都中招）。
+   阴影回落到常态边框变量：保留 1px 灰边框（EP 用 inset shadow 画边框，直接 none 会丢边框）；
+   `.el-form-item.is-error` 的选择器权重更高，校验错的红色边框仍会覆盖本规则。 */
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--el-border-color) inset;
+}
