@@ -242,7 +242,7 @@ TURNTABLE_JOB_FLOW = Flow(
 
 
 def register_asset_maint_flows() -> None:
-    """注册资产运维状态机（幂等）。由 `modelcenter/wiring.py::install()` 显式调用。"""
+    """注册资产运维 + 计量状态机（幂等）。由 `modelcenter/wiring.py::install()` 显式调用。"""
     register_flows(
         MAINT_ORDER_FLOW,
         CALIBRATION_FLOW,
@@ -251,3 +251,7 @@ def register_asset_maint_flows() -> None:
         PLATE_LOG_FLOW,
         TURNTABLE_JOB_FLOW,
     )
+    # B1a 计量与校准：器具 / 计划 / 机构（证书库无状态机）
+    from app.modules.asset.metrology_flows import register_metrology_flows
+
+    register_metrology_flows()

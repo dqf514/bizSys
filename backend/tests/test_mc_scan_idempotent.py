@@ -27,7 +27,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
-from app.modules.asset.maint_models import Calibration, MaintOrder, SoftwareLicense
+from app.modules.asset.maint_models import MaintOrder, SoftwareLicense
+from app.modules.asset.metrology_models import MetrologyInstrument
 from app.modules.asset.models import PrototypeLoan
 from app.modules.modelcenter.models import ScanLog
 from app.modules.quality.models import Capa, ControlledDoc
@@ -88,13 +89,13 @@ def seeded():
     with _session(commit=True) as db:
         db.add_all(
             [
-                # 临期（warn）：有效期还有 10 天
-                Calibration(
-                    calib_no=CALIB_NO,
-                    asset_no=f"EQ{SUF}",
-                    asset_name="扫描幂等器具",
-                    valid_until=TODAY + timedelta(days=10),
-                    status="active",
+                # 临期（warn）：有效期还有 10 天（0.45.0 起扫描源是计量器具台账）
+                MetrologyInstrument(
+                    instrument_no=CALIB_NO,
+                    resource_code=f"EQ{SUF}",
+                    instrument_name="扫描幂等器具",
+                    next_date=TODAY + timedelta(days=10),
+                    status="qualified",
                 ),
                 # 已到期（critical）
                 SoftwareLicense(

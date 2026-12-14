@@ -25,6 +25,8 @@ import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import TransitionBar from '@/components/flow/TransitionBar.vue'
+import RemoteSelect from '@/components/form/RemoteSelect.vue'
+import { fetchRefOptions } from './refOptions'
 import { statusTag, toCamel, toSnake } from './util'
 import type { ListColumn } from '@/components/list/types'
 import { useListPage } from '@/composables/useListPage'
@@ -689,6 +691,13 @@ defineExpose({
               value-format="YYYY-MM-DD"
               style="width: 100%"
               @update:model-value="(v: string) => setValue(f.key, v)"
+            />
+            <RemoteSelect
+              v-else-if="f.kind === 'ref_select'"
+              :model-value="textValue(f.key) || null"
+              :disabled="fieldDisabled(f)"
+              :fetch="(q: string) => fetchRefOptions(f.ref, q)"
+              @update:model-value="(v: number | string | null) => setValue(f.key, v)"
             />
             <el-input
               v-else-if="f.kind === 'textarea'"

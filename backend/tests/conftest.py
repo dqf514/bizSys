@@ -456,7 +456,22 @@ _ensure_columns(
     "ast_equipment",
     {
         "source": "source VARCHAR(16) NOT NULL DEFAULT 'manual' COMMENT 'manual 手工 / sync 集成同步'",
+        "resource_id": "resource_id BIGINT NULL COMMENT '资源注册表 ast_resource.id（0.45.0）'",
     },
+)
+_ensure_indexes(
+    "ast_equipment",
+    {"ix_ast_equipment_resource_id": "CREATE INDEX ix_ast_equipment_resource_id ON ast_equipment (resource_id)"},
+)
+_ensure_columns(
+    "ast_asset",
+    {
+        "resource_id": "resource_id BIGINT NULL COMMENT '资源注册表 ast_resource.id（0.45.0）'",
+    },
+)
+_ensure_indexes(
+    "ast_asset",
+    {"ix_ast_asset_resource_id": "CREATE INDEX ix_ast_asset_resource_id ON ast_asset (resource_id)"},
 )
 _ensure_columns(
     "ast_item",
@@ -599,6 +614,11 @@ for _table, _col in (
 
 # 0.41.0 导航收藏夹扩容：sys_user_pref.pref_value 255 → 1024（create_all 不改既有列）
 _modify_column("sys_user_pref", "pref_value", "VARCHAR(1024) NOT NULL DEFAULT ''")
+# 0.45.0：资源统一码在 B2 才生成，B1 阶段必须允许 NULL（唯一键 (code, deleted) 靠 MySQL
+# 「多个 NULL 不冲突」放过存量行；写成空串会让所有资源撞同一个唯一键）。
+_modify_column("ast_resource", "code", "VARCHAR(32) NULL COMMENT '统一管理编码（B2 的 17 位码）'")
+with engine.begin() as _conn:
+    _conn.execute(text("UPDATE ast_resource SET code = NULL WHERE code = ''"))
 
 # hr_timesheet 唯一键换列：旧键（用户+日期+任务）→ 新键（加 kind 工种/设备）。
 # 新键是旧键的超集（多一列），不会比旧键更严格，存量行不会因此冲突。
@@ -613,6 +633,12 @@ with engine.begin() as conn:
                 "ON hr_timesheet (user_id, work_date, task_id, kind, deleted)"
             )
         )
+
+# 0.45.0：证书业务版本列从 `version` 改名为 `cert_version`（`BaseModel.version` 是乐观锁）。
+# `create_all` 不会改既有列 —— 测试库直接重建这张新表（无外键、无跨会话依赖数据）。
+with engine.begin() as _conn:
+    _conn.execute(text("DROP TABLE IF EXISTS ast_calibration_cert"))
+Base.metadata.tables["ast_calibration_cert"].create(bind=engine)
 
 from app.seeds import init_data as seed  # noqa: E402
 

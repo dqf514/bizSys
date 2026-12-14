@@ -556,38 +556,54 @@
     }
   },
   "calibration": {
-    "title": "计量校准",
-    "create": "新建",
-    "edit": "编辑",
-    "detail": "详情",
+    "title": "证书库",
+    "create": "新建证书",
+    "edit": "编辑证书",
+    "detail": "证书详情",
     "searchLabel": "关键词",
-    "searchPlaceholder": "证书号 / 器具编号 / 器具名称 / 校准机构",
+    "searchPlaceholder": "证书号 / 器具编号 / 器具名称 / 机构",
     "status": {
       "active": "在用",
       "void": "已作废"
     },
     "action": {
       "void": "作废",
-      "restore": "恢复"
+      "restore": "恢复",
+      "versions": "版本历史",
+      "revision": "修订",
+      "upload": "上传附件",
+      "download": "下载附件"
     },
     "field": {
-      "calib_no": "校准证书号",
-      "asset_no": "受校器具编号",
-      "asset_name": "受校器具名称",
-      "calib_type": "校准方式",
-      "agency": "校准机构",
-      "calib_date": "校准日期",
+      "cert_no": "证书号",
+      "asset_no": "器具",
+      "calib_type": "证书类型",
+      "agency": "签发机构",
+      "conclusion": "证书结论",
+      "calib_date": "签发日期",
       "valid_until": "有效期至",
+      "limit_scope": "限用范围",
+      "uncertainty": "不确定度",
+      "remark": "备注",
+      "calib_no": "校准证书号",
+      "asset_name": "受校器具名称",
       "cycle_days": "校准周期(天)",
       "result": "校准结论",
       "file_path": "证书文件",
-      "remark": "备注",
       "status_hint": "有效期"
     },
     "option": {
       "calib_type": {
         "internal": "内部校准",
-        "external": "外部校准"
+        "external": "外部校准",
+        "verify": "检定",
+        "calibrate": "校准",
+        "check": "验证"
+      },
+      "conclusion": {
+        "qualified": "合格",
+        "limited": "限用",
+        "unqualified": "不合格"
       },
       "result": {
         "pass": "合格",
@@ -599,7 +615,21 @@
       "valid": "有效",
       "due_soon": "即将到期",
       "overdue": "已超期"
-    }
+    },
+    "latestOnly": "只看最新版本",
+    "ocrLabel": "从 PDF 识别（草稿）",
+    "ocrLoading": "识别中…",
+    "ocrEmpty": "未识别到文本层，请手工录入",
+    "ocrDone": "已填入识别结果，请核对",
+    "uploadDone": "附件已上传",
+    "required": "请填写证书号、器具与签发日期",
+    "deleteConfirm": "确认删除该证书版本？",
+    "revisionTip": "修订会新建一个版本，旧版本保留为历史。",
+    "fileAttached": "已有附件",
+    "fileName": "附件",
+    "latest": "最新",
+    "yes": "是",
+    "version": "版本"
   },
   "fixture": {
     "title": "工装夹具",
@@ -790,5 +820,273 @@
       "duration_hours": "占用工时",
       "remark": "备注"
     }
+  },
+  "metrologyInstrument": {
+    "title": "器具台账",
+    "create": "新增器具",
+    "edit": "编辑器具",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "器具编号 / 名称 / 资源编码 / 机构",
+    "stat": {
+      "total": "器具总数",
+      "qualified": "合格",
+      "near": "临期",
+      "overdue": "逾期",
+      "stopped": "停用"
+    },
+    "status": {
+      "pending": "待检",
+      "qualified": "合格",
+      "limited": "准用",
+      "stopped": "停用"
+    },
+    "action": {
+      "initiate": "发起检定",
+      "certs": "归档证书",
+      "stop": "停用",
+      "reset": "恢复待检"
+    },
+    "field": {
+      "resource_code": "关联资源",
+      "instrument_no": "器具编号",
+      "instrument_name": "器具名称",
+      "model": "型号",
+      "spec": "规格",
+      "serial_no": "出厂编号",
+      "manufacturer": "制造单位",
+      "measure_range": "测量范围",
+      "accuracy": "准确度等级",
+      "category": "计量类别",
+      "mandatory": "是否强检",
+      "strong_category": "强检类别",
+      "legal_org": "法定机构",
+      "cycle_months": "周期(月)",
+      "cycle_days": "周期(天)",
+      "last_date": "上次检定/校准",
+      "next_date": "下次到期",
+      "agency_name": "计量机构",
+      "site_code": "场所码",
+      "dept_name": "使用部门",
+      "custodian_name": "责任人",
+      "applicable_standard": "适用规程",
+      "limit_params": "限用量程",
+      "trace_type": "溯源方式",
+      "exempt_reason": "免校理由",
+      "remark": "备注",
+      "plan_date": "计划日期",
+      "owner_name": "计量员",
+      "plan_type": "计划类型"
+    },
+    "option": {
+      "category": {
+        "verify": "检定",
+        "calibrate": "校准",
+        "check": "验证"
+      },
+      "trace_type": {
+        "external": "外校",
+        "self": "自校",
+        "exempt": "免校"
+      },
+      "mandatory": {
+        "yes": "是",
+        "no": "否"
+      }
+    },
+    "hint": {
+      "valid": "有效",
+      "due_soon": "即将到期",
+      "overdue": "已超期"
+    },
+    "certNo": "证书号",
+    "version": "版本",
+    "conclusion": "结论",
+    "issueDate": "签发日期",
+    "validTo": "有效期至",
+    "latest": "最新",
+    "yes": "是",
+    "noCerts": "暂无证书",
+    "strong": "强检",
+    "requiredName": "请填写器具名称",
+    "requiredExemptReason": "免校必须填写理由",
+    "limitPlaceholder": "参数:下限-上限;参数:下限-上限",
+    "stopPrompt": "停用原因",
+    "stopPlaceholder": "请填写停用原因",
+    "deleteConfirm": "确认删除该器具？已有证书或未完成计划时不允许删除",
+    "selectFirst": "请先选择器具",
+    "initiateDone": "已创建 {created} 条计划，跳过 {skipped} 条"
+  },
+  "metrologyPlan": {
+    "title": "检定/校准计划",
+    "create": "新建计划",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "计划号 / 器具编号 / 器具名称 / 计量员",
+    "status": {
+      "pending": "待安排",
+      "arranged": "已安排",
+      "done": "已完成",
+      "overdue": "已逾期"
+    },
+    "action": {
+      "assign": "指派",
+      "send": "送检",
+      "complete": "完成",
+      "generate": "生成年度计划",
+      "remind": "提醒"
+    },
+    "field": {
+      "instrument_no": "器具",
+      "plan_date": "计划日期",
+      "plan_type": "计划类型",
+      "owner_name": "计量员",
+      "remark": "备注",
+      "agency_name": "送检机构",
+      "sent_date": "送检日期",
+      "expect_back_at": "预计返回",
+      "done_date": "完成日期",
+      "cert_no": "证书号",
+      "conclusion": "证书结论",
+      "issue_date": "签发日期",
+      "valid_to": "有效期至",
+      "year": "年度",
+      "include_overdue": "包含已逾期"
+    },
+    "option": {
+      "plan_type": {
+        "verify": "检定",
+        "calibrate": "校准",
+        "check": "验证"
+      },
+      "source": {
+        "auto": "自动",
+        "manual": "手工"
+      },
+      "conclusion": {
+        "qualified": "合格",
+        "limited": "限用",
+        "unqualified": "不合格"
+      }
+    },
+    "viewList": "计划列表",
+    "viewCalendar": "日历视图",
+    "prevMonth": "上月",
+    "nextMonth": "下月",
+    "week": {
+      "0": "日",
+      "1": "一",
+      "2": "二",
+      "3": "三",
+      "4": "四",
+      "5": "五",
+      "6": "六"
+    },
+    "calendarSummary": "待安排 {pending} · 已安排 {arranged} · 完成 {done} · 逾期 {overdue}",
+    "required": "请选择器具并填写计划日期",
+    "requiredAgency": "请选择送检机构",
+    "requiredCert": "请填写证书号",
+    "agencyUnusable": "资质不可用",
+    "generateDone": "已生成 {created} 条，跳过 {skipped} 条",
+    "remindDone": "已发送 {messages} 条，跳过 {skipped} 条",
+    "deleteConfirm": "确认删除该计划？"
+  },
+  "metrologyAgency": {
+    "title": "合格机构名录",
+    "create": "新建机构",
+    "edit": "编辑机构",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "机构编码 / 名称 / 资质证书号",
+    "status": {
+      "active": "正常",
+      "suspended": "暂停",
+      "disabled": "停用"
+    },
+    "action": {
+      "suspend": "暂停",
+      "resume": "恢复",
+      "disable": "停用",
+      "enable": "启用"
+    },
+    "field": {
+      "name": "机构名称",
+      "qual_no": "资质证书号",
+      "type": "机构类型",
+      "qual_type": "资质类型",
+      "qual_valid_to": "资质有效期至",
+      "rating": "评级",
+      "contact": "联系人",
+      "phone": "电话",
+      "scope": "认可/授权范围",
+      "address": "地址",
+      "remark": "备注"
+    },
+    "option": {
+      "type": {
+        "calibration": "校准机构",
+        "testing": "检测机构",
+        "maintenance": "维保服务商",
+        "parts": "备件供应"
+      },
+      "qual_type": {
+        "CNAS": "CNAS",
+        "CMA": "CMA",
+        "LEGAL": "法定机构",
+        "ISO17025": "ISO 17025"
+      },
+      "rating": {
+        "A": "A",
+        "B": "B",
+        "C": "C"
+      }
+    },
+    "qualState": {
+      "valid": "有效",
+      "expiring": "临期",
+      "expired": "已过期",
+      "none": "未登记"
+    }
+  },
+  "metrologyAlert": {
+    "title": "有效期与预警",
+    "searchLabel": "关键词",
+    "searchPlaceholder": "器具编号 / 名称 / 资源编码 / 部门",
+    "stat": {
+      "qualified": "合格",
+      "near": "临期",
+      "overdue": "逾期",
+      "strongOverdue": "强检逾期",
+      "stopped": "停用"
+    },
+    "threshold": "预警阈值",
+    "threshold7": "7 天内",
+    "threshold30": "30 天内",
+    "threshold60": "60 天内",
+    "threshold90": "90 天内",
+    "level": {
+      "critical": "已逾期",
+      "high": "7 天内",
+      "warn": "临期"
+    },
+    "strong": "强检",
+    "action": {
+      "send": "发送提醒",
+      "sendAll": "一键提醒",
+      "exempt": "新增豁免",
+      "enforce": "超期停用",
+      "exemptions": "降级豁免"
+    },
+    "field": {
+      "instrument": "器具",
+      "reason": "豁免理由",
+      "validTo": "失效日期",
+      "exemptionNo": "豁免单号",
+      "instrumentId": "器具ID",
+      "approvedBy": "批准人"
+    },
+    "sendDone": "已发送 {messages} 条，跳过 {skipped} 条",
+    "enforceConfirm": "将把所有已过期且未豁免的合格/准用器具置为停用，确认执行？",
+    "enforceDone": "扫描 {stopped} 台停用，豁免 {exempted} 台",
+    "exemptRequired": "请选择器具并填写豁免理由",
+    "noExemptions": "暂无有效豁免单",
+    "cancel": "作废"
   }
 }

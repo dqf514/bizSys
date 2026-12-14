@@ -3976,3 +3976,98 @@ S1–S6 共 42 张新表全覆盖 `_PURGE_TABLES` 或 `RETAINED_AUDIT_TABLES`、
 
 `backend/tests/test_my_work.py`（5 例）：四段齐全 + `link` 形状 + `total` / 跨用户隔离 /
 只授 `task:list` 的角色只返回任务段 / 未登录 401 / 审批深链精确命中且限定本人。
+
+---
+
+## 0.45.0 资产计量与校准（B1a）
+
+> 来源：`资域智管系统` 的计量子域选择性移植；设计见 `docs/metrology-design.md`。
+> 所有端点挂在 `/api/v1/asset`（`asset/metrology_router.py`，`route_class=EnvelopeRoute`）。
+
+### 1. 资源候选
+
+`GET /asset/resources/options?q=`（`asset:metrologyInstrument:list`）→
+`{items: [{code, name, objectType, deptName, status}]}`；排除已删除 / 已报废；`code` 取
+`ast_resource.code or legacy_code`。
+
+### 2. 计量器具 / 计划 / 机构（Ledger 九件套）
+
+| 资源 | 路径 | 权限前缀 |
+| --- | --- | --- |
+| 器具 | `/asset/metrology/instruments` | `asset:metrologyInstrument` |
+| 计划 | `/asset/metrology/plans` | `asset:metrologyPlan` |
+| 机构 | `/asset/metrology/agencies` | `asset:metrologyAgency` |
+
+统一端点：`GET {path}`（q/filters/range/sort）· `GET {path}/counts` · `GET {path}/meta` ·
+`POST {path}/export` · `POST {path}` · `GET/PUT/DELETE {path}/{rid}` ·
+`GET {path}/{rid}/transitions` · `POST {path}/{rid}/transition`。
+
+- 器具状态机：`pending / qualified / limited / stopped`；`stop` 需 `stop_reason`，`limit` 需 `limit_params`；
+  `complete` 为 engine-bound（证书归档走定制端点）。
+- 计划状态机：`pending / arranged / done / overdue`；`complete` 为 engine-bound。
+- 机构状态机：`active / suspended / disabled`。
+- `ref_select` 字段：`resource_code`（资源）/ `instrument_no`（器具）。值仍是**业务编码**，
+  服务端用 `refs.check_ref` 做硬引用校验；前端 `LedgerPage` 用 `components/ledger/refOptions.ts` 取候选。
+
+### 3. 证书库（定制端点，不走 Ledger）
+
+| 方法 | 路径 | 权限 |
+| --- | --- | --- |
+| GET | `/asset/metrology/certificates` | `asset:calibration:list` |
+| GET | `/asset/metrology/certificates/{cid}` | `asset:calibration:list` |
+| POST | `/asset/metrology/certificates` | `asset:calibration:create` |
+| PUT | `/asset/metrology/certificates/{cid}` | `asset:calibration:edit` |
+| DELETE | `/asset/metrology/certificates/{cid}` | `asset:calibration:delete` |
+| GET | `/asset/metrology/certificates/versions?certNo=` | `asset:calibration:list` |
+| POST/GET | `/asset/metrology/certificates/{cid}/file` | `asset:calibration:upload` / `:list` |
+| POST | `/asset/metrology/certificates/ocr`（multipart `file`） | `asset:calibration:ocr` |
+
+入参 `certNo` / `instrumentNo` / `certType` / `conclusion` / `issueDate` / `validTo` /
+`agencyName` / `uncertainty` / `limitScope` / `planId` / `archiveAsNewVersion` / `remark`。
+**同号修订必须 `archiveAsNewVersion=true`**；`PUT` 只允许改说明性字段（编号 / 版本 / 日期 / 结论 / 器具变更 → `97018`）。
+附件走统一附件（`domain=metrology`、`owner_type=metrology_cert`）；旧文件 `legacyFilePath` 只读。
+
+### 4. 动作端点
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/asset/metrology/summary?threshold=30` | `asset:metrologyAlert:list` | 统计卡 |
+| GET | `/asset/metrology/alerts?threshold=30` | `asset:metrologyAlert:list` | 临期/逾期（读时算） |
+| POST | `/asset/metrology/alerts/export` | `asset:metrologyAlert:export` | xlsx |
+| POST | `/asset/metrology/alerts/send` | `asset:metrologyAlert:send` | `{threshold, ids, force}`；Redis 日去重 |
+| POST | `/asset/metrology/enforce-stop` | `asset:metrologyInstrument:verify` | 手动超期停用 |
+| GET | `/asset/metrology/exemptions?activeOnly=true` | `asset:metrologyAlert:list` | 豁免单 |
+| POST | `/asset/metrology/exemptions` | `asset:metrologyAlert:edit` | `{instrumentId, reason, validTo}` |
+| POST | `/asset/metrology/exemptions/{eid}/cancel` | `asset:metrologyAlert:edit` | 作废 |
+| POST | `/asset/metrology/instruments/initiate` | `asset:metrologyInstrument:initiate` | `{ids, ownerId, ownerName, planDate, planType}` |
+| GET | `/asset/metrology/plans/calendar?year=&month=` | `asset:metrologyPlan:list` | `{byDay, summary, ...}` |
+| POST | `/asset/metrology/plans/generate` | `asset:metrologyPlan:generate` | `{year, includeOverdue}` |
+| POST | `/asset/metrology/plans/remind` | `asset:metrologyPlan:remind` | `{ids}` |
+| PUT | `/asset/metrology/plans/{pid}/assign` | `asset:metrologyPlan:assign` | `{ownerId, ownerName}` |
+| PUT | `/asset/metrology/plans/{pid}/send` | `asset:metrologyPlan:assign` | `{agencyCode, sentDate, expectBackAt}` |
+| PUT | `/asset/metrology/plans/{pid}/complete` | `asset:metrologyPlan:complete` | `{doneDate, certNo, certData?}` |
+| GET | `/asset/metrology/strong-standards/options` | `asset:metrologyInstrument:list` | 强检类别 |
+| GET | `/asset/metrology/instruments/options?q=` | 器具/计划/证书任一 list | 器具候选（含 `id` / `code`） |
+| GET | `/asset/metrology/agencies/options?q=` | 机构/计划/证书任一 list | 机构候选（含资质可用性） |
+
+### 5. 错误码
+
+| 码 | 常量 | 含义 |
+| --- | --- | --- |
+| 97012 | `ASSET_MAINT_NOT_FOUND` | 台账行不存在 |
+| 97013 | `ASSET_MAINT_INVALID_STATE` | 状态不允许 / 被引用禁删 |
+| 97014 | `ASSET_MAINT_REF_INVALID` | 引用不存在 / 不可引用 |
+| 97015 | `ASSET_MAINT_GUARD_BLOCKED` | 前置守卫未通过 |
+| 97016 | `ASSET_MAINT_DUPLICATE` | 编号重复 |
+| 97017 | `METROLOGY_AGENCY_INVALID` | 机构不在名录 / 停用 / 资质过期 / 类型不符 |
+| 97018 | `METROLOGY_CERT_VERSION_CONFLICT` | 证书号需新建版本 / 已属于其他器具 |
+| 97019 | `METROLOGY_EXEMPTION_INVALID` | 豁免单无效 / 已作废 |
+| 97020 | `METROLOGY_RESOURCE_NOT_FOUND` | 资源编码不存在 / 已报废 |
+
+### 6. 扫描 / MES 守卫口径
+
+- `modelcenter/scan.py::calibration_due` 读 `ast_metrology_instrument`：
+  `deleted=0` + `next_date <= today + 30` + `status in (qualified, limited)` + 资源未删/未报废；
+  `ref_no = instrument_no`、跳转 `/asset/metrology/instruments`。
+- `mes/guards.py::calibration_valid` 先查器具台账（`resource_code = machine_id`，`next_date < 今天`）；
+  该机台无器具行时回落旧 `ast_calibration`（B5 再删回落）。

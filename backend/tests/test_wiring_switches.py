@@ -45,6 +45,10 @@ PERM_PREFIXES = (
     "asset:softwareLicense",
     "asset:plateLog",
     "asset:turntableJob",
+    # 0.45.0 计量与校准
+    "asset:metrologyInstrument",
+    "asset:metrologyPlan",
+    "asset:metrologyAgency",
     # 0.38.0 EHS + 交付
     "ehs:env",
     "ehs:oven",

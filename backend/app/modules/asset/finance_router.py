@@ -20,6 +20,7 @@ from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.approval import registry
+from app.modules.asset import resource_registry
 from app.modules.asset import schemas as S
 from app.modules.asset import service as svc
 from app.modules.asset.models import Depreciation, Disposal, FixedAsset, Tool, ToolLoan
@@ -170,6 +171,7 @@ def _asset_out(a: FixedAsset) -> dict:
     return {
         "id": a.id,
         "assetNo": a.asset_no,
+        "resourceId": a.resource_id,
         "name": a.name,
         "category": a.category or "",
         "categoryText": _text(CATEGORY_CN, a.category),
@@ -280,6 +282,7 @@ def create_asset(
     db.flush()
     # 净值口径与 _asset_out 一致：原值 - 累计折旧 - 残值
     a.net_value = svc.asset_net_value(a)
+    resource_registry.sync_fixed_asset(db, a)
     audit(
         db, user_id=current.id, module="asset", action="asset_create",
         biz_type="fixed_asset", biz_id=a.id, detail={"assetNo": a.asset_no},
@@ -324,6 +327,7 @@ def update_asset(
     a.version += 1
     a.update_by = current.id
     a.update_time = datetime.now()
+    resource_registry.sync_fixed_asset(db, a)
     audit(
         db, user_id=current.id, module="asset", action="asset_update",
         biz_type="fixed_asset", biz_id=aid, detail={"assetNo": a.asset_no},
@@ -355,6 +359,7 @@ def delete_asset(
         resource="FixedAsset",
         restore_fields={"asset_no": a.asset_no},
     )
+    resource_registry.on_fixed_asset_deleted(db, a, current)
     # P1-37：资产编号有物理唯一索引，软删后让位
     _release_unique_code(a, "asset_no", 32)
     a.update_time = datetime.now()
@@ -895,6 +900,7 @@ def complete_disposal(
         a.version += 1
         a.update_by = current.id
         a.update_time = datetime.now()
+        resource_registry.sync_fixed_asset(db, a)
     audit(
         db, user_id=current.id, module="asset", action="disposal_complete",
         biz_type="disposal", biz_id=did, detail={"disposalNo": d.disposal_no},

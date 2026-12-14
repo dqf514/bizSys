@@ -77,6 +77,12 @@ KINDS: dict[str, RefKind] = {
     "plate": RefKind("plate", "铸铁平台", "ast_plate_log", "plate_no", blocked=("disabled",)),
     "equipment": RefKind("equipment", "设备", "ast_equipment", "equipment_no", blocked=("scrapped",)),
     "ncr": RefKind("ncr", "不合格单", "qms_nonconformity", "ncr_no"),
+    # 0.45.0 计量与校准：资源注册表 / 器具 / 机构（B1 阶段资源编码取 legacy_code）
+    "resource": RefKind("resource", "资源", "ast_resource", "legacy_code", blocked=("scrapped",)),
+    "metrology_instrument": RefKind("metrology_instrument", "计量器具", "ast_metrology_instrument", "instrument_no"),
+    "metrology_agency": RefKind(
+        "metrology_agency", "计量机构", "ast_metrology_agency", "code", blocked=("disabled",)
+    ),
 }
 
 

@@ -833,10 +833,73 @@ current: User = Depends(get_current_user)              # 仅登录
 - 深链：审批 `TodoList.vue` 认 `?instanceId=`（`GET /approval/tasks?instanceId=` **只对 todo 页签生效且仍限定本人**）；
   台账 `LedgerPage.vue` 认 `?id=`（**只做加法**，无 query 时行为不变，对全部台账页生效）；任务走既有 `/task/tasks/:id`。
 
+### 资产计量与校准（B1a，0.45.0）
+
+> 来源：`资域智管系统` 计量子域选择性移植。设计见 [`docs/metrology-design.md`](docs/metrology-design.md)；
+> 接口见 `docs/api-contract.md` 的「0.45.0 资产计量与校准」。
+
+**新文件**（`app/modules/asset/`）：
+
+| 文件 | 职责 |
+| --- | --- |
+| `metrology_models.py` | 8 张表：`ast_resource` / `ast_resource_event` / `ast_metrology_instrument` / `ast_calibration_plan` / `ast_calibration_cert` / `ast_metrology_agency` / `ast_calibration_exemption` / `ast_strong_inspect_standard` |
+| `metrology_service.py` | 周期 / 到期 / 版本 / 送检 / 完成 / 预警 / 自动停用 / OCR |
+| `metrology_router.py` | `prefix="/asset"`；证书定制端点 + 3 个 Ledger（器具/计划/机构）+ 动作端点 |
+| `metrology_flows.py` | 器具 / 计划 / 机构 3 条状态机（**只有这 3 条**） |
+| `metrology_jobs.py` + `metrology_scheduler.py` | 每日 08:10 计划逾期 + 超期停用（Redis 日锁，fail-closed） |
+| `resource_registry.py` | 设备 / 固定资产 → `ast_resource` 单向同步（**不反向写专业域表**） |
+
+**核心口径**：
+
+- **单一数据源**：计量数据以 `ast_metrology_instrument` + `ast_calibration_cert` 为准；
+  `ast_calibration` 迁移时一次性回填，端点保留 CRUD 供兼容（菜单隐藏），B5 再收敛。
+- **资源编码 = `code or legacy_code`**：B1 阶段 `code` 为 NULL（B2 才生成 17 位码）；
+  迁移回填 `instrument.resource_code = ast_calibration.asset_no`（历史 MES 匹配值）。
+- **证书修订 = 新建版本**：`version = max+1`（含软删行）、旧行 `is_latest=0`、`prev_version_id` 指向旧行；
+  `PUT` 只改说明性字段，编号/版本/日期/结论/器具变更一律 `97018`。
+- **自动停用一条策略**：只处理 `qualified/limited`，跳过 `check` 类、免校、资源已删/报废；
+  资源状态 ∈ {repairing, to_repair, sealed, to_accept, to_calibrate, renovating, to_scrap, scrapped}
+  或有效豁免单时跳过。强检**只提高预警级别**，不另开停用路径。
+- **通知归属**：临期/逾期由 `modelcenter/scan.py` 每日 08:00 统一发送；计量页「一键提醒」只是人工补发；
+  `metrology_jobs` **不发同类提醒**。不发邮件/短信。
+- **附件**：证书文件走统一附件（`domain="metrology"`）；旧 `legacy_file_path` 只读，仅允许
+  `settings.upload_dir` 内的相对路径。
+- **权限**：`asset:metrologyInstrument:*` / `asset:metrologyPlan:*` / `asset:metrologyAlert:*` /
+  `asset:metrologyAgency:*`；证书库复用 `asset:calibration:*`。`biz_user` 的 `asset:` 批量授权**排除
+  `asset:metrology`**；`mc_equipment` 与新增 `metrology_admin` 持有。
+- **前端**：`asset/MetrologyInstrumentList` / `MetrologyPlanList` / `MetrologyCertList` /
+  `MetrologyAlertList` / `MetrologyAgencyList`；`LedgerPage` 新增 `ref_select`（`components/ledger/refOptions.ts`）。
+  i18n 全部在 `asset.json`（不新增命名空间）。
+
 ### 已知坑
 
-- `alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `o2b3c4d5e6_nav_pref_widen.py`（0.41.0 导航收藏夹扩容 `sys_user_pref.pref_value` 255 → 1024；其前是 `nz2b3c4d5e6_mc_scan_log` → `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- **证书修订绝不能原地改行**（0.45.0）：`ast_calibration_cert` 同号每次修订**新建一行**
+  （`version = max+1`，**含软删行**），旧行 `is_latest=0`；`PUT /certificates/{id}` 只允许改
+  不确定度 / 限用范围 / 机构名 / 备注，编号 / 版本 / 日期 / 结论 / 器具变更一律 `97018`。
+  资域原实现把 `prev_version_id` 指向自身，移植时已修正（`tests/test_metrology_http.py` 守这条）。
+- **`ast_calibration` 只作存量兼容**（0.45.0）：迁移已把旧行回填成器具/证书，端点保留 CRUD 但菜单隐藏；
+  **新代码不要再往旧表写**。MES 守卫按「机台有器具行 → 只认器具；没有 → 回落旧表」，
+  B5 再删回落。
+- **自动停用只有一条策略**（0.45.0）：`metrology_service.enforce_stop` 处理 `qualified/limited`，
+  跳过 `check` 类、免校、资源已删/报废；资源状态 ∈ {repairing,to_repair,sealed,to_accept,to_calibrate,
+  renovating,to_scrap,scrapped} 或有效豁免单时跳过。**别再照资域加第二条强检红线**（会误伤维修设备）。
+- **`calibration_due` 的源已切换到器具台账**（0.45.0）：`modelcenter/scan.py` 谓词为
+  `deleted=0` + `next_date <= today+30` + `status in (qualified,limited)` + 资源未删/未报废；
+  `pending/stopped` 不进临期预警。临期/逾期通知只由这个每日扫描发；`metrology_jobs` 只做逾期标记与停用。
+- **资源编码取 `code or legacy_code`**（0.45.0）：B1 阶段 `ast_resource.code` 为 NULL（B2 才生成 17 位码）；
+  `refs` / 选项 / MES 守卫 / 迁移回填一律用复合值；`resource_code` 的存量值是
+  `ast_calibration.asset_no`。
+- **`resource_id` 不建外键**（0.45.0）：`ast_equipment` / `ast_asset` → `ast_resource` 是单向同步索引，
+  域表仍是真相源；设备/固定资产删除时资源走 `recycle.soft_delete`（`deleted=id`），
+  历史器具仍可通过 `resource_id` 追溯。
+- **`LedgerPage` 的 `ref_select` 是前端提示**（0.45.0）：后端 `fieldspec` 按 `text` 校验 + `ref` 硬引用；
+  值仍是业务编码，不是数据库 id。新增 ref 时先在 `refs.KINDS` 与
+  `components/ledger/refOptions.ts` 两处登记，否则下拉为空。
+- **`biz_user` 的 `asset:` 批量授权必须排除 `asset:metrology`**（0.45.0）：否则计量页与提醒
+  会默认落到全体业务员；计量归 `mc_equipment` / `metrology_admin`。**一个权限码只能挂一个菜单** ——
+  证书库复用既有 `Calibrations` 菜单（`asset:calibration:*`），不要另建第二个证书菜单。
+- **`alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
+- 迁移链单线无分支，当前 head = `q2b3c4d5e6_asset_resource_metrology.py`（0.45.0 计量与校准；其前是 `p2b3c4d5e6_visitor_public_apply` → `o2b3c4d5e6_nav_pref_widen` → `nz2b3c4d5e6_mc_scan_log` → `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。

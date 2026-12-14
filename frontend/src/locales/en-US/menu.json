@@ -166,5 +166,11 @@
   "qualityView": "Quality System",
   "resourceCostView": "Resources & Cost",
   "qcCenter": "Data Quality",
-  "visitorGuard": "Guard Board"
+  "visitorGuard": "Guard Board",
+  "metrology": "Metrology & Calibration",
+  "metrologyInstruments": "Instrument Ledger",
+  "metrologyPlans": "Calibration Plans",
+  "metrologyCerts": "Certificate Library",
+  "metrologyAlerts": "Expiry & Alerts",
+  "metrologyAgencies": "Qualified Agencies"
 }

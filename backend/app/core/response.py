@@ -185,6 +185,15 @@ ASSET_MAINT_INVALID_STATE = 97013  # 当前状态不允许该操作（含被引�
 ASSET_MAINT_REF_INVALID = 97014  # 引用的主数据不存在或处于不可引用状态
 ASSET_MAINT_GUARD_BLOCKED = 97015  # 保养 / 验证前置守卫未通过
 ASSET_MAINT_DUPLICATE = 97016  # 唯一键冲突（单号 / 证书号 / 工装号 / 许可号 / 平台号）
+# 资产计量与校准（0.45.0，`app/modules/asset/metrology_router.py`）
+METROLOGY_AGENCY_INVALID = 97017  # 送检机构不存在 / 停用 / 资质过期 / 类型不符
+METROLOGY_CERT_VERSION_CONFLICT = 97018  # 证书号已存在但未声明新版本 / 已属于其他器具
+METROLOGY_EXEMPTION_INVALID = 97019  # 降级豁免单无效 / 已作废
+METROLOGY_RESOURCE_NOT_FOUND = 97020  # 资源编码不存在 / 已报废
+METROLOGY_CHECK_INVALID = 97021  # B1b：期间核查数据 / 判定非法
+METROLOGY_CRM_INVALID = 97022  # B1b：标准物质批次 / 领用非法
+METROLOGY_TRACE_INVALID = 97023  # B1b：溯源链层级 / 边非法
+METROLOGY_UNCERTAINTY_INVALID = 97024  # B1b：不确定度分量 / 计算非法
 
 # 98xxx 访客与安全（B3）
 VISITOR_INVALID_STATE = 98001
@@ -451,6 +460,14 @@ DEFAULT_MESSAGES: dict[int, str] = {
     ASSET_MAINT_REF_INVALID: "引用的主数据不存在或不可引用",
     ASSET_MAINT_GUARD_BLOCKED: "前置条件未满足，无法执行",
     ASSET_MAINT_DUPLICATE: "单据编号或编码已存在",
+    METROLOGY_AGENCY_INVALID: "机构不在合格名录，或资质已过期 / 类型不符",
+    METROLOGY_CERT_VERSION_CONFLICT: "证书号已存在，修订必须新建版本（或该号已属于其他器具）",
+    METROLOGY_EXEMPTION_INVALID: "降级豁免单无效或已作废",
+    METROLOGY_RESOURCE_NOT_FOUND: "资源编码不存在或已报废",
+    METROLOGY_CHECK_INVALID: "期间核查数据或判定非法",
+    METROLOGY_CRM_INVALID: "标准物质批次或领用非法",
+    METROLOGY_TRACE_INVALID: "量值溯源链层级或边非法",
+    METROLOGY_UNCERTAINTY_INVALID: "测量不确定度分量或计算非法",
     VISITOR_INVALID_STATE: "当前访客单据状态不允许该操作",
     VISITOR_NOT_FOUND: "访客记录不存在",
     VISITOR_ZONE_NOT_FOUND: "区域不存在或已停用",

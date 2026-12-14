@@ -521,22 +521,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                         ],
                     ),
                     (
-                        "menu.calibrations",
-                        "Calibrations",
-                        "/asset-maint/calibrations",
-                        "asset/CalibrationList",
-                        "Odometer",
-                        "asset:calibration:list",
-                        [
-                            (None, "am-cal-create", "", "", "", "asset:calibration:create", []),
-                            (None, "am-cal-edit", "", "", "", "asset:calibration:edit", []),
-                            (None, "am-cal-delete", "", "", "", "asset:calibration:delete", []),
-                            (None, "am-cal-export", "", "", "", "asset:calibration:export", []),
-                            (None, "am-cal-transition", "", "", "", "asset:calibration:transition", []),
-                            (None, "am-cal-void", "", "", "", "asset:calibration:void", []),
-                        ],
-                    ),
-                    (
                         "menu.fixtures",
                         "Fixtures",
                         "/asset-maint/fixtures",
@@ -602,6 +586,102 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "am-tt-transition", "", "", "", "asset:turntableJob:transition", []),
                             (None, "am-tt-start", "", "", "", "asset:turntableJob:start", []),
                             (None, "am-tt-complete", "", "", "", "asset:turntableJob:complete", []),
+                        ],
+                    ),
+                ],
+            ),
+            # —— 0.45.0 计量与校准（B1a）——
+            # 器具 → 计划 → 证书（Calibrations 从 AssetMaint 迁入，权限码保持 asset:calibration:*）
+            # → 预警 → 机构。强检 / 期间核查 / 不确定度 / 标准物质 / 溯源链在 B1b 追加。
+            (
+                "menu.metrology",
+                "Metrology",
+                "",
+                "",
+                "Odometer",
+                "",
+                [
+                    (
+                        "menu.metrologyInstruments",
+                        "MetrologyInstruments",
+                        "/asset/metrology/instruments",
+                        "asset/MetrologyInstrumentList",
+                        "Odometer",
+                        "asset:metrologyInstrument:list",
+                        [
+                            (None, "mt-inst-create", "", "", "", "asset:metrologyInstrument:create", []),
+                            (None, "mt-inst-edit", "", "", "", "asset:metrologyInstrument:edit", []),
+                            (None, "mt-inst-delete", "", "", "", "asset:metrologyInstrument:delete", []),
+                            (None, "mt-inst-export", "", "", "", "asset:metrologyInstrument:export", []),
+                            (None, "mt-inst-transition", "", "", "", "asset:metrologyInstrument:transition", []),
+                            (None, "mt-inst-verify", "", "", "", "asset:metrologyInstrument:verify", []),
+                            (None, "mt-inst-initiate", "", "", "", "asset:metrologyInstrument:initiate", []),
+                        ],
+                    ),
+                    (
+                        "menu.metrologyPlans",
+                        "MetrologyPlans",
+                        "/asset/metrology/plans",
+                        "asset/MetrologyPlanList",
+                        "Calendar",
+                        "asset:metrologyPlan:list",
+                        [
+                            (None, "mt-plan-create", "", "", "", "asset:metrologyPlan:create", []),
+                            (None, "mt-plan-edit", "", "", "", "asset:metrologyPlan:edit", []),
+                            (None, "mt-plan-delete", "", "", "", "asset:metrologyPlan:delete", []),
+                            (None, "mt-plan-export", "", "", "", "asset:metrologyPlan:export", []),
+                            (None, "mt-plan-transition", "", "", "", "asset:metrologyPlan:transition", []),
+                            (None, "mt-plan-assign", "", "", "", "asset:metrologyPlan:assign", []),
+                            (None, "mt-plan-complete", "", "", "", "asset:metrologyPlan:complete", []),
+                            (None, "mt-plan-generate", "", "", "", "asset:metrologyPlan:generate", []),
+                            (None, "mt-plan-remind", "", "", "", "asset:metrologyPlan:remind", []),
+                        ],
+                    ),
+                    (
+                        "menu.metrologyCerts",
+                        "Calibrations",
+                        "/asset/metrology/certificates",
+                        "asset/MetrologyCertList",
+                        "Stamp",
+                        "asset:calibration:list",
+                        [
+                            (None, "am-cal-create", "", "", "", "asset:calibration:create", []),
+                            (None, "am-cal-edit", "", "", "", "asset:calibration:edit", []),
+                            (None, "am-cal-delete", "", "", "", "asset:calibration:delete", []),
+                            (None, "am-cal-export", "", "", "", "asset:calibration:export", []),
+                            (None, "am-cal-transition", "", "", "", "asset:calibration:transition", []),
+                            (None, "am-cal-void", "", "", "", "asset:calibration:void", []),
+                            (None, "am-cal-upload", "", "", "", "asset:calibration:upload", []),
+                            (None, "am-cal-version", "", "", "", "asset:calibration:version", []),
+                            (None, "am-cal-ocr", "", "", "", "asset:calibration:ocr", []),
+                        ],
+                    ),
+                    (
+                        "menu.metrologyAlerts",
+                        "MetrologyAlerts",
+                        "/asset/metrology/alerts",
+                        "asset/MetrologyAlertList",
+                        "Bell",
+                        "asset:metrologyAlert:list",
+                        [
+                            (None, "mt-alert-export", "", "", "", "asset:metrologyAlert:export", []),
+                            (None, "mt-alert-send", "", "", "", "asset:metrologyAlert:send", []),
+                            (None, "mt-alert-edit", "", "", "", "asset:metrologyAlert:edit", []),
+                        ],
+                    ),
+                    (
+                        "menu.metrologyAgencies",
+                        "MetrologyAgencies",
+                        "/asset/metrology/agencies",
+                        "asset/MetrologyAgencyList",
+                        "OfficeBuilding",
+                        "asset:metrologyAgency:list",
+                        [
+                            (None, "mt-agency-create", "", "", "", "asset:metrologyAgency:create", []),
+                            (None, "mt-agency-edit", "", "", "", "asset:metrologyAgency:edit", []),
+                            (None, "mt-agency-delete", "", "", "", "asset:metrologyAgency:delete", []),
+                            (None, "mt-agency-export", "", "", "", "asset:metrologyAgency:export", []),
+                            (None, "mt-agency-transition", "", "", "", "asset:metrologyAgency:transition", []),
                         ],
                     ),
                 ],
@@ -2753,6 +2833,79 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             ("人工录入", "Manual", "manual"),
         ],
     ),
+    # —— 0.45.0 计量与校准 ——
+    "metrology_category": (
+        "计量类别",
+        [
+            ("检定", "Verification", "verify"),
+            ("校准", "Calibration", "calibrate"),
+            ("验证", "Check", "check"),
+        ],
+    ),
+    "metrology_trace_type": (
+        "溯源方式",
+        [
+            ("外校", "External", "external"),
+            ("自校", "Self", "self"),
+            ("免校", "Exempt", "exempt"),
+        ],
+    ),
+    "metrology_conclusion": (
+        "证书结论",
+        [
+            ("合格", "Qualified", "qualified"),
+            ("限用", "Limited", "limited"),
+            ("不合格", "Unqualified", "unqualified"),
+        ],
+    ),
+    "metrology_agency_type": (
+        "机构类型",
+        [
+            ("校准机构", "Calibration Body", "calibration"),
+            ("检测机构", "Testing Body", "testing"),
+            ("维保服务商", "Maintenance Vendor", "maintenance"),
+            ("备件供应", "Parts Supplier", "parts"),
+        ],
+    ),
+    "metrology_qual_type": (
+        "资质类型",
+        [
+            ("CNAS", "CNAS", "CNAS"),
+            ("CMA", "CMA", "CMA"),
+            ("法定机构", "Legal Metrology", "LEGAL"),
+            ("ISO 17025", "ISO 17025", "ISO17025"),
+        ],
+    ),
+    "metrology_rating": (
+        "机构评级",
+        [("A", "A", "A"), ("B", "B", "B"), ("C", "C", "C")],
+    ),
+    "metrology_status": (
+        "计量状态",
+        [
+            ("合格", "Qualified", "qualified"),
+            ("准用", "Limited", "limited"),
+            ("停用", "Stopped", "stopped"),
+            ("待检", "Pending", "pending"),
+        ],
+    ),
+    "metrology_resource_status": (
+        "资源生命周期",
+        [
+            ("在用", "In Use", "in_use"),
+            ("准用", "Limited", "limited"),
+            ("维修中", "Repairing", "repairing"),
+            ("待修", "To Repair", "to_repair"),
+            ("计划维保", "Planned Maintenance", "planned_maint"),
+            ("停用/封存", "Sealed", "sealed"),
+            ("闲置", "Idle", "idle"),
+            ("待校准", "To Calibrate", "to_calibrate"),
+            ("待验收", "To Accept", "to_accept"),
+            ("改造中", "Renovating", "renovating"),
+            ("待报废", "To Scrap", "to_scrap"),
+            ("已报废", "Scrapped", "scrapped"),
+        ],
+    ),
 }
 
 NUMBER_RULES = [
@@ -2781,6 +2934,16 @@ NUMBER_RULES = [
     ("asset_tool_loan", "", "LY", 4, 2, 2, 4, 1, "", "daily", "LY202611210001"),
     ("asset_disposal", "", "CZ", 4, 2, 2, 4, 1, "", "daily", "CZ202611210001"),
     ("asset_bom", "", "BM", 4, 2, 2, 4, 1, "", "daily", "BM202611210001"),
+    # 资产计量与校准（0.45.0）：器具 / 计划 / 送检 / 机构 / 豁免 / 期间核查 / 不确定度 / 标准物质领用
+    ("instrument", "", "JL", 2, 0, 0, 4, 1, "-", "yearly", "JL-26-0001"),
+    ("calibration_plan", "", "JD", 2, 0, 0, 4, 1, "-", "yearly", "JD-26-0001"),
+    ("metrology_send", "", "SJ", 2, 0, 0, 4, 1, "-", "yearly", "SJ-26-0001"),
+    ("metrology_agency", "", "JG", 2, 0, 0, 4, 1, "-", "yearly", "JG-26-0001"),
+    ("calibration_exemption", "", "MC", 2, 0, 0, 4, 1, "-", "yearly", "MC-26-0001"),
+    ("check_record", "", "HC", 2, 0, 0, 4, 1, "-", "yearly", "HC-26-0001"),
+    ("uncertainty", "", "BD", 2, 0, 0, 4, 1, "-", "yearly", "BD-26-0001"),
+    ("crm_issue", "", "CQ", 2, 0, 0, 4, 1, "-", "yearly", "CQ-26-0001"),
+    ("asset_resource", "", "RS", 2, 0, 0, 4, 1, "-", "yearly", "RS-26-0001"),
     # 访客与安全域单号
     ("visit", "", "VT", 4, 2, 2, 4, 1, "", "daily", "VT202611210001"),
     ("visitor_credential", "", "VC", 4, 2, 2, 4, 1, "", "daily", "VC202611210001"),
@@ -3121,6 +3284,8 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
             "asset:tool:",
             "asset:maintOrder:",
             "asset:calibration:",
+            # 0.45.0 计量与校准（设备管理员同时是计量器具的日常责任人）
+            "asset:metrology",
             "asset:fixture:",
             "asset:softwareLicense:",
             "asset:plateLog:",
@@ -3132,6 +3297,14 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
             "ehs:oven:",
             "ehs:energy:",
         ),
+    ),
+    (
+        "metrology_admin",
+        "计量管理员",
+        "all",
+        ("workbench:view", "asset:equipment:list"),
+        # 前缀展开：全部 asset:metrology* + 既有校准台账（证书库复用 asset:calibration:*）
+        ("asset:metrology", "asset:calibration:"),
     ),
     (
         "mc_reception",
@@ -3326,10 +3499,17 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
     for p in biz_perms:
         if p in perm_to_id:
             db.add(RoleMenu(role_id=biz_role.id, menu_id=perm_to_id[p]))
-    # 资产与库存域整域授权（按前缀批量，避免新增页面漏挂权限）
+    # 资产与库存域整域授权（按前缀批量，避免新增页面漏挂权限）。
+    # **排除 asset:metrology 与 asset:calibration**（0.45.0）：计量是专业岗位，业务人员默认不拿；
+    # 证书库复用旧校准权限码 asset:calibration:*，因此两者一起排除。
+    # 需要时由管理员给 metrology_admin / mc_equipment 授权。
     granted = set(biz_perms)
     for perm, mid in perm_to_id.items():
-        if perm.startswith("asset:") and perm not in granted:
+        if (
+            perm.startswith("asset:")
+            and not perm.startswith(("asset:metrology", "asset:calibration"))
+            and perm not in granted
+        ):
             db.add(RoleMenu(role_id=biz_role.id, menu_id=mid))
 
     # 业务分组角色（B5 CSV 21）：仿真 / 模型 / 试验 / 委外
@@ -4563,11 +4743,16 @@ def main() -> None:
 
         pt_summary = process_templates.import_process_templates(db)
         db.commit()
+        # 0.45.0 计量与校准：强检类别标准 20 类（幂等，按 category_code）
+        from app.seeds import metrology_standards  # noqa: PLC0415 避免种子与模块加载循环
+
+        ms_summary = metrology_standards.seed_strong_standards(db)
+        db.commit()
         print(
             f"seed ok: menus={len(perm_to_id)} perms, dicts={len(DICTS)}, rules={len(NUMBER_RULES)}, "
             f"wecom_org={wc_summary}, wecom_templates={wt_summary}, "
             f"equipment={eq_summary}, safety={sf_summary}, work_apply={wa_summary}, "
-            f"process_templates={pt_summary}, intg_links={intg_links}"
+            f"process_templates={pt_summary}, strong_standards={ms_summary}, intg_links={intg_links}"
         )
     except Exception:
         db.rollback()

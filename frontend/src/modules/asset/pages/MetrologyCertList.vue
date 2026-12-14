@@ -1,0 +1,436 @@
+<script setup lang="ts">
+/**
+ * 证书版本库（`ast_calibration_cert`，0.45.0）。
+ *
+ * **修订 = 新建版本**（`archiveAsNewVersion=true`）：旧行 `isLatest=false`、新行 `version+1`；
+ * 删除最新版会自动把上一版提升为 latest。附件走统一附件，下载必须带鉴权。
+ */
+import { computed, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { useI18n } from 'vue-i18n'
+import ListPage from '@/components/list/ListPage.vue'
+import ListTable from '@/components/list/ListTable.vue'
+import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
+import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
+import RemoteSelect from '@/components/form/RemoteSelect.vue'
+import { useListPage } from '@/composables/useListPage'
+import { useIsMobile } from '@/composables/useIsMobile'
+import {
+  createCert,
+  deleteCert,
+  downloadCertFile,
+  getCertVersions,
+  getInstrumentOptions,
+  listCerts,
+  ocrCertFile,
+  uploadCertFile,
+  type CertOcrDraft,
+} from '@/api/metrology'
+import type { ListColumn } from '@/components/list/types'
+import type { MetrologyCertRow } from '@/api/types'
+
+defineOptions({ name: 'MetrologyCertList' })
+
+const NS = 'asset.calibration'
+const { t } = useI18n()
+const { isMobile } = useIsMobile()
+
+const latestOnly = ref(true)
+
+const columns: ListColumn[] = [
+  { prop: 'certNo', minWidth: 170, showOverflowTooltip: true },
+  { prop: 'version', width: 80, slot: 'version' },
+  { prop: 'instrumentNo', minWidth: 150, showOverflowTooltip: true },
+  { prop: 'instrumentName', minWidth: 160, showOverflowTooltip: true },
+  { prop: 'certTypeText', width: 90 },
+  { prop: 'agencyName', minWidth: 150, showOverflowTooltip: true },
+  { prop: 'conclusion', width: 100, slot: 'conclusion' },
+  { prop: 'issueDate', width: 115 },
+  { prop: 'validTo', width: 115 },
+  { prop: 'hasFile', width: 90, slot: 'file' },
+  { prop: 'updateTime', labelKey: 'common.form.updateTime', width: 160 },
+]
+
+const searchFields = computed<SearchField[]>(() => [
+  { key: 'q', labelKey: `${NS}.searchLabel`, placeholderKey: `${NS}.searchPlaceholder`, width: 240 },
+  {
+    key: 'conclusion',
+    labelKey: `${NS}.field.conclusion`,
+    type: 'select',
+    options: [
+      { value: 'qualified', label: t(`${NS}.option.conclusion.qualified`) },
+      { value: 'limited', label: t(`${NS}.option.conclusion.limited`) },
+      { value: 'unqualified', label: t(`${NS}.option.conclusion.unqualified`) },
+    ],
+    width: 130,
+  },
+])
+
+const searchModel = ref<Record<string, unknown>>({ q: '' })
+
+const list = useListPage<MetrologyCertRow>({
+  fetch: async (params) => listCerts({ ...params, latestOnly: latestOnly.value }),
+  defaultStatus: 'all',
+})
+const { loading, items, pagination } = list
+
+function onSearch() {
+  const filters: Record<string, unknown> = {}
+  if (searchModel.value.conclusion) filters.conclusion = searchModel.value.conclusion
+  list.query.q = String(searchModel.value.q || '')
+  list.query.filters = filters
+  void list.search()
+}
+
+function onReset() {
+  searchModel.value = { q: '' }
+  list.query.filters = {}
+  list.query.q = ''
+  void list.reset()
+}
+
+function reload() {
+  void list.refresh()
+}
+
+/* ---------------- 新建 / 修订 ---------------- */
+
+interface CertForm {
+  certNo: string
+  instrumentNo: string
+  certType: string
+  conclusion: string
+  issueDate: string
+  validTo: string
+  uncertainty: string
+  limitScope: string
+  agencyName: string
+  remark: string
+  archiveAsNewVersion: boolean
+}
+
+const dialog = reactive({ visible: false, saving: false, mode: 'create' as 'create' | 'revision' })
+const form = reactive<CertForm>({
+  certNo: '',
+  instrumentNo: '',
+  certType: 'calibrate',
+  conclusion: 'qualified',
+  issueDate: '',
+  validTo: '',
+  uncertainty: '',
+  limitScope: '',
+  agencyName: '',
+  remark: '',
+  archiveAsNewVersion: true,
+})
+const ocr = reactive<{ loading: boolean; draft: CertOcrDraft | null }>({ loading: false, draft: null })
+
+function fetchInstruments(q: string) {
+  return getInstrumentOptions(q).then((data) =>
+    (data.items ?? []).map((i) => ({ id: i.code, label: `${i.code} · ${i.name}`, sub: i.statusText })),
+  )
+}
+
+function resetForm() {
+  Object.assign(form, {
+    certNo: '',
+    instrumentNo: '',
+    certType: 'calibrate',
+    conclusion: 'qualified',
+    issueDate: '',
+    validTo: '',
+    uncertainty: '',
+    limitScope: '',
+    agencyName: '',
+    remark: '',
+    archiveAsNewVersion: true,
+  })
+  ocr.draft = null
+}
+
+function openCreate() {
+  resetForm()
+  dialog.mode = 'create'
+  dialog.visible = true
+}
+
+function openRevision(row: MetrologyCertRow) {
+  resetForm()
+  dialog.mode = 'revision'
+  Object.assign(form, {
+    certNo: row.certNo,
+    instrumentNo: row.instrumentNo,
+    certType: row.certType,
+    conclusion: row.conclusion,
+    issueDate: '',
+    validTo: '',
+    uncertainty: row.uncertainty,
+    limitScope: row.limitScope,
+    agencyName: row.agencyName,
+    remark: row.remark,
+    archiveAsNewVersion: true,
+  })
+  dialog.visible = true
+}
+
+async function onOcrFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  ocr.loading = true
+  try {
+    const draft = await ocrCertFile(file)
+    ocr.draft = draft
+    if (draft.empty) {
+      ElMessage.warning(draft.reason || t(`${NS}.ocrEmpty`))
+      return
+    }
+    if (draft.certNo) form.certNo = draft.certNo
+    if (draft.issueDate) form.issueDate = draft.issueDate
+    if (draft.validTo) form.validTo = draft.validTo
+    if (draft.conclusion) form.conclusion = draft.conclusion
+    if (draft.certType) form.certType = draft.certType
+    if (draft.institution) form.agencyName = draft.institution
+    ElMessage.success(t(`${NS}.ocrDone`))
+  } catch {
+    /* http 已提示 */
+  } finally {
+    ocr.loading = false
+    input.value = ''
+  }
+}
+
+async function save() {
+  if (!form.certNo || !form.instrumentNo || !form.issueDate) {
+    ElMessage.warning(t(`${NS}.required`))
+    return
+  }
+  dialog.saving = true
+  try {
+    await createCert({ ...form, archiveAsNewVersion: dialog.mode === 'revision' })
+    ElMessage.success(t('common.message.saveSuccess'))
+    dialog.visible = false
+    reload()
+  } catch {
+    /* http 已提示 */
+  } finally {
+    dialog.saving = false
+  }
+}
+
+/* ---------------- 附件 / 版本 / 删除 ---------------- */
+
+const uploadInput = ref<HTMLInputElement | null>(null)
+const uploadTarget = ref<MetrologyCertRow | null>(null)
+
+function pickFile(row: MetrologyCertRow) {
+  uploadTarget.value = row
+  uploadInput.value?.click()
+}
+
+async function onUploadFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  const row = uploadTarget.value
+  if (!file || !row) return
+  try {
+    await uploadCertFile(row.id, file)
+    ElMessage.success(t(`${NS}.uploadDone`))
+    reload()
+  } catch {
+    /* http 已提示 */
+  } finally {
+    input.value = ''
+    uploadTarget.value = null
+  }
+}
+
+const versionDrawer = reactive({ visible: false, loading: false, rows: [] as MetrologyCertRow[], title: '' })
+
+async function openVersions(row: MetrologyCertRow) {
+  versionDrawer.visible = true
+  versionDrawer.loading = true
+  versionDrawer.title = row.certNo
+  try {
+    versionDrawer.rows = (await getCertVersions(row.certNo)).items ?? []
+  } catch {
+    versionDrawer.rows = []
+  } finally {
+    versionDrawer.loading = false
+  }
+}
+
+function rowActions(row: MetrologyCertRow): ActionItem[] {
+  const acts: ActionItem[] = [
+    { key: 'versions', tip: `${NS}.action.versions`, icon: 'DocumentCopy' },
+    { key: 'revision', tip: `${NS}.action.revision`, icon: 'Edit', perm: 'asset:calibration:create' },
+    { key: 'upload', tip: `${NS}.action.upload`, icon: 'Upload', perm: 'asset:calibration:upload' },
+  ]
+  if (row.hasFile) {
+    acts.push({ key: 'download', tip: `${NS}.action.download`, icon: 'Download' })
+  }
+  acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:calibration:delete' })
+  return acts
+}
+
+async function onRowAction(key: string, row: MetrologyCertRow) {
+  if (key === 'versions') return openVersions(row)
+  if (key === 'revision') return openRevision(row)
+  if (key === 'upload') return pickFile(row)
+  if (key === 'download') return downloadCertFile(row.id, row.fileName || `${row.certNo}.pdf`)
+  if (key === 'delete') {
+    await ElMessageBox.confirm(t(`${NS}.deleteConfirm`), t('common.action.delete'), { type: 'warning' })
+    await deleteCert(row.id)
+    ElMessage.success(t('common.message.deleteSuccess'))
+    reload()
+  }
+}
+
+</script>
+
+<template>
+  <ListPage :title="t(`${NS}.title`)" :loading="loading">
+    <template #actions>
+      <el-button v-permission="'asset:calibration:create'" type="primary" @click="openCreate">
+        {{ t(`${NS}.create`) }}
+      </el-button>
+    </template>
+
+    <template #searchBar>
+      <SearchBar v-model="searchModel" :fields="searchFields" @search="onSearch" @reset="onReset" />
+    </template>
+
+    <template #toolbar>
+      <el-checkbox v-model="latestOnly" @change="reload">{{ t(`${NS}.latestOnly`) }}</el-checkbox>
+    </template>
+
+    <template #table>
+      <ListTable
+        :columns="columns"
+        :data="items"
+        :loading="loading"
+        :total="pagination.total"
+        :page="pagination.page"
+        :size="pagination.size"
+        row-key="id"
+        @update:page="list.setPage"
+        @update:size="list.setSize"
+      >
+        <template #version="{ row }">
+          <el-tag size="small" :type="row.isLatest ? 'success' : 'info'">V{{ row.version }}</el-tag>
+        </template>
+        <template #conclusion="{ row }">
+          <el-tag size="small" :type="row.conclusion === 'unqualified' ? 'danger' : row.conclusion === 'limited' ? 'warning' : 'success'">
+            {{ t(`${NS}.option.conclusion.${row.conclusion}`) }}
+          </el-tag>
+        </template>
+        <template #file="{ row }">
+          <el-tag v-if="row.hasFile" size="small" type="success">{{ t(`${NS}.fileAttached`) }}</el-tag>
+          <span v-else>-</span>
+        </template>
+        <template #extraColumns>
+          <el-table-column :label="t('common.action.operate')" width="130" fixed="right">
+            <template #default="{ row }">
+              <ActionBar :actions="rowActions(row)" @select="(k: string) => onRowAction(k, row)" />
+            </template>
+          </el-table-column>
+        </template>
+        <template #cardFooter="{ row }">
+          <ActionBar :actions="rowActions(row)" @select="(k: string) => onRowAction(k, row)" />
+        </template>
+      </ListTable>
+    </template>
+  </ListPage>
+
+  <input ref="uploadInput" type="file" class="hidden-input" accept=".pdf,.png,.jpg,.jpeg,.webp" @change="onUploadFile" />
+
+  <el-dialog
+    v-model="dialog.visible"
+    :title="dialog.mode === 'create' ? t(`${NS}.create`) : t(`${NS}.action.revision`)"
+    width="var(--bs-layout-dialog-md)"
+    append-to-body
+    destroy-on-close
+  >
+    <el-alert :title="t(`${NS}.revisionTip`)" type="info" :closable="false" class="mb8" />
+    <el-form :label-position="isMobile ? 'top' : 'right'" :label-width="isMobile ? undefined : '110px'">
+      <el-form-item :label="t(`${NS}.ocrLabel`)">
+        <input type="file" accept="application/pdf" @change="onOcrFile" />
+        <span v-if="ocr.loading" class="ml8">{{ t(`${NS}.ocrLoading`) }}</span>
+      </el-form-item>
+      <el-form-item :label="t(`${NS}.field.cert_no`)" required>
+        <el-input v-model="form.certNo" :maxlength="64" :disabled="dialog.mode === 'revision'" />
+      </el-form-item>
+      <el-form-item :label="t(`${NS}.field.asset_no`)" required>
+        <RemoteSelect v-model="form.instrumentNo" :fetch="fetchInstruments" :disabled="dialog.mode === 'revision'" />
+      </el-form-item>
+      <el-form-item :label="t(`${NS}.field.calib_type`)">
+        <el-select v-model="form.certType" style="width: 100%">
+          <el-option :label="t(`${NS}.option.calib_type.verify`)" value="verify" />
+          <el-option :label="t(`${NS}.option.calib_type.calibrate`)" value="calibrate" />
+          <el-option :label="t(`${NS}.option.calib_type.check`)" value="check" />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t(`${NS}.field.agency`)">
+        <el-input v-model="form.agencyName" :maxlength="128" />
+      </el-form-item>
+      <el-form-item :label="t(`${NS}.field.conclusion`)" required>
+        <el-select v-model="form.conclusion" style="width: 100%">
+          <el-option :label="t(`${NS}.option.conclusion.qualified`)" value="qualified" />
+          <el-option :label="t(`${NS}.option.conclusion.limited`)" value="limited" />
+          <el-option :label="t(`${NS}.option.conclusion.unqualified`)" value="unqualified" />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t(`${NS}.field.calib_date`)" required>
+        <el-date-picker v-model="form.issueDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+      </el-form-item>
+      <el-form-item :label="t(`${NS}.field.valid_until`)">
+        <el-date-picker v-model="form.validTo" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+      </el-form-item>
+      <el-form-item v-if="form.conclusion === 'limited'" :label="t(`${NS}.field.limit_scope`)" required>
+        <el-input v-model="form.limitScope" :maxlength="300" />
+      </el-form-item>
+      <el-form-item :label="t(`${NS}.field.uncertainty`)">
+        <el-input v-model="form.uncertainty" :maxlength="128" />
+      </el-form-item>
+      <el-form-item :label="t(`${NS}.field.remark`)">
+        <el-input v-model="form.remark" type="textarea" :rows="2" :maxlength="500" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="dialog.visible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button type="primary" :loading="dialog.saving" @click="save">{{ t('common.action.save') }}</el-button>
+    </template>
+  </el-dialog>
+
+  <el-drawer v-model="versionDrawer.visible" :title="versionDrawer.title" size="var(--bs-layout-drawer-md)">
+    <div v-loading="versionDrawer.loading">
+      <el-table :data="versionDrawer.rows" size="small" border>
+        <el-table-column prop="version" :label="t(`${NS}.version`)" width="70">
+          <template #default="{ row }">V{{ row.version }}</template>
+        </el-table-column>
+        <el-table-column prop="conclusionText" :label="t(`${NS}.field.conclusion`)" width="90" />
+        <el-table-column prop="issueDate" :label="t(`${NS}.field.calib_date`)" width="110" />
+        <el-table-column prop="validTo" :label="t(`${NS}.field.valid_until`)" width="110" />
+        <el-table-column prop="isLatest" :label="t(`${NS}.latest`)" width="80">
+          <template #default="{ row }">
+            <el-tag v-if="row.isLatest" size="small" type="success">{{ t(`${NS}.yes`) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="fileName" :label="t(`${NS}.fileName`)" min-width="160" show-overflow-tooltip />
+      </el-table>
+    </div>
+  </el-drawer>
+</template>
+
+<style scoped>
+.hidden-input {
+  display: none;
+}
+.mb8 {
+  margin-bottom: 8px;
+}
+.ml8 {
+  margin-left: 8px;
+  color: var(--bs-color-fg-secondary);
+}
+</style>

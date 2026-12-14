@@ -54,6 +54,16 @@ from app.modules.asset.maint_models import (
     SoftwareLicense,
     TurntableJob,
 )
+from app.modules.asset.metrology_models import (
+    CalibrationCert,
+    CalibrationExemption,
+    CalibrationPlan,
+    MetrologyAgency,
+    MetrologyInstrument,
+    Resource,
+    ResourceEvent,
+    StrongInspectStandard,
+)
 from app.modules.asset.models import (
     Bom,
     BomLine,
@@ -289,6 +299,15 @@ _PURGE_TABLES = [
     SoftwareLicense,
     PlateLog,
     TurntableJob,
+    # 0.45.0 计量与校准（8 张，表间只有软引用、无外键；JL/JD/SJ/JG/MC 单号计数器会一起归零）
+    ResourceEvent,
+    CalibrationCert,
+    CalibrationPlan,
+    CalibrationExemption,
+    MetrologyInstrument,
+    MetrologyAgency,
+    StrongInspectStandard,
+    Resource,
     # 模型中心（0.38.0）：EHS + 集成（表间只有软引用、无外键，顺序不受约束；
     # OV / WR / ER / DS 单号计数器 sys_number_seq 会一起归零，漏登记会让下次取号撞唯一键）。
     # **ehs_destroy_record 不参与清空** —— 销毁留痕是合规证据，见 RETAINED_AUDIT_TABLES。
@@ -448,6 +467,7 @@ _PURGE_UPLOAD_DIRS = (
     "oa",
     "ai",
     "digital_asset",  # 数模文件（GB 级，0.36.0；软删不删盘，清空测试数据时一并清盘）
+    "metrology",  # 计量证书附件（0.45.0，统一附件 domain=metrology）
 )
 
 CONFIRM_WORD = "CLEAR"

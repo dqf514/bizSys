@@ -25,13 +25,42 @@ _JUDGED = ("pass", "fail")
 def calibration_valid(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
     """机台的计量已超期则禁止开工 / 复工 / 解冻。
 
-    **按 `valid_until < 今天` 读时判定**：`ast_calibration.status` 是台账生命周期
-    （`active` / `void`），**没有 `overdue` 这个值** —— 有效期不落库，出参给 `statusHint`。
-    早先这里查 `status = 'overdue'`，列上永远匹配不到，守卫会静默失效；现改为按有效期判定，
-    并只认 `status='active'` 的台账行（已作废的证书不算超期）。
+    0.45.0 起**先查计量器具台账** `ast_metrology_instrument`（`resource_code = machine_id`，
+    `next_date < 今天` 且状态为合格 / 准用 / 停用）；该机台**没有器具行**（或新表尚未落地）时
+    回落旧 `ast_calibration` —— 兼容存量数据与未迁移库，B5 再删回落。
+
+    **按 `next_date < 今天` 读时判定**：有效期不落库（`status` 是计量结论，不是「是否到期」）。
     """
     machine = str(getattr(obj, "machine_id", "") or "").strip()
-    if not machine or not table_exists(db, "ast_calibration"):
+    if not machine:
+        return None
+
+    if table_exists(db, "ast_metrology_instrument"):
+        try:
+            row = db.execute(
+                sa.text(
+                    "SELECT 1 FROM ast_metrology_instrument "
+                    "WHERE resource_code = :m AND deleted = 0 "
+                    "AND status IN ('qualified','limited','stopped') "
+                    "AND next_date IS NOT NULL AND next_date < :today LIMIT 1"
+                ),
+                {"m": machine, "today": date.today()},
+            ).first()
+            if row is not None:
+                return f"设备 {machine} 的计量已超期，禁止开工；请先送检"
+            exists = db.execute(
+                sa.text(
+                    "SELECT 1 FROM ast_metrology_instrument "
+                    "WHERE resource_code = :m AND deleted = 0 LIMIT 1"
+                ),
+                {"m": machine},
+            ).first()
+            if exists is not None:
+                return None  # 有器具台账且未超期 → 不再回落旧表
+        except Exception:  # noqa: BLE001 —— 列漂移时继续尝试旧表，不让开工 500
+            pass
+
+    if not table_exists(db, "ast_calibration"):
         return None
     try:
         row = db.execute(
@@ -42,7 +71,7 @@ def calibration_valid(db: Session, obj: Any, user: Any, values: Mapping[str, Any
             ),
             {"m": machine, "today": date.today()},
         ).first()
-    except Exception:  # noqa: BLE001 —— 列漂移 / 表结构未定型时降级放行，不让开工 500
+    except Exception:  # noqa: BLE001
         return None
     if row is not None:
         return f"设备 {machine} 的计量已超期，禁止开工；请先送检"

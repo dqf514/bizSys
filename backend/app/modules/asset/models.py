@@ -334,6 +334,9 @@ class FixedAsset(BaseModel):
     __tablename__ = "ast_asset"
 
     asset_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="资产编号 ZC...")
+    resource_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="资源注册表 ast_resource.id（B1a）"
+    )
     name: Mapped[str] = mapped_column(String(128), index=True, comment="资产名称")
     category: Mapped[str] = mapped_column(String(32), default="", index=True, comment="字典 asset_category")
     model: Mapped[str] = mapped_column(String(64), default="", comment="型号")

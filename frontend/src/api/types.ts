@@ -332,6 +332,15 @@ export const ERR = {
   ASSET_MAINT_GUARD_BLOCKED: 97015,
   // 唯一键冲突（单号 / 证书号 / 工装号 / 许可号 / 平台号）
   ASSET_MAINT_DUPLICATE: 97016,
+  // 计量：送检机构不合格 / 证书版本冲突 / 豁免单无效 / 资源不存在
+  METROLOGY_AGENCY_INVALID: 97017,
+  METROLOGY_CERT_VERSION_CONFLICT: 97018,
+  METROLOGY_EXEMPTION_INVALID: 97019,
+  METROLOGY_RESOURCE_NOT_FOUND: 97020,
+  METROLOGY_CHECK_INVALID: 97021,
+  METROLOGY_CRM_INVALID: 97022,
+  METROLOGY_TRACE_INVALID: 97023,
+  METROLOGY_UNCERTAINTY_INVALID: 97024,
 
   /* ---------- 98xxx 访客与安全 ---------- */
   // 当前访客单据状态不允许该操作
@@ -5174,7 +5183,15 @@ export interface PublicShareDocument {
 /* ---------------- 模型中心（0.36.0）：单据台账（数模资产与 CAM / MES 执行） ---------------- */
 
 /** 台账可写字段的控件类型（`modelcenter/fieldspec.py::Field.kind`） */
-export type LedgerFieldKind = 'text' | 'textarea' | 'number' | 'int' | 'date' | 'select' | 'soft_ref'
+export type LedgerFieldKind =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'int'
+  | 'date'
+  | 'select'
+  | 'soft_ref'
+  | 'ref_select'
 
 /** 台账的一个可写字段（`GET …/meta` 的 `fields[]`，`key` 是**列名** snake_case） */
 export interface LedgerField {
@@ -5877,4 +5894,197 @@ export interface PublicVisitPass {
   validTo: string
   zoneNames: string
   checkinAt: string
+}
+
+/* ---------------- 资产计量与校准（0.45.0） ---------------- */
+
+/** 资源候选（`GET /asset/resources/options`） */
+export interface MetrologyResourceOption {
+  code: string
+  name: string
+  objectType: string
+  deptName: string
+  status: string
+}
+
+/** 器具候选（`GET /asset/metrology/instruments/options`） */
+export interface MetrologyInstrumentOption {
+  id: number
+  code: string
+  name: string
+  resourceCode: string
+  status: string
+  statusText: string
+}
+
+/** 机构候选（`GET /asset/metrology/agencies/options`） */
+export interface MetrologyAgencyOption {
+  code: string
+  name: string
+  type: string
+  qualValidTo: string
+  status: string
+  usable: boolean
+}
+
+/** 器具台账行（`GET /asset/metrology/instruments`） */
+export interface MetrologyInstrumentRow extends LedgerRow {
+  instrumentNo: string
+  resourceCode: string
+  instrumentName: string
+  category: string
+  categoryText: string
+  measureRange: string
+  accuracy: string
+  cycleMonths: number | null
+  cycleDays: number | null
+  lastDate: string
+  nextDate: string
+  days: number | null
+  expireState: 'overdue' | 'near' | 'normal' | 'none'
+  mandatory: boolean
+  agencyName: string
+  deptName: string
+  custodianName: string
+  traceType: string
+  traceTypeText: string
+  lastCertNo: string
+}
+
+/** 计划台账行（`GET /asset/metrology/plans`） */
+export interface MetrologyPlanRow extends LedgerRow {
+  planNo: string
+  instrumentNo: string
+  instrumentName: string
+  planType: string
+  planTypeText: string
+  planDate: string
+  ownerName: string
+  source: string
+  certNo: string
+  agencyName: string
+  overdue: boolean
+}
+
+/** 机构台账行（`GET /asset/metrology/agencies`） */
+export interface MetrologyAgencyRow extends LedgerRow {
+  code: string
+  name: string
+  type: string
+  typeText: string
+  qualType: string
+  qualTypeText: string
+  qualNo: string
+  qualValidTo: string
+  qualState: 'valid' | 'expiring' | 'expired' | 'none'
+  rating: string
+  contact: string
+  phone: string
+  usable: boolean
+}
+
+/** 证书行（`GET /asset/metrology/certificates`） */
+export interface MetrologyCertRow {
+  id: number
+  certNo: string
+  version: number
+  isLatest: boolean
+  versionCount: number
+  prevVersionId: number | null
+  instrumentId: number
+  instrumentNo: string
+  instrumentName: string
+  planId: number | null
+  certType: string
+  certTypeText: string
+  agencyName: string
+  conclusion: string
+  conclusionText: string
+  issueDate: string
+  validTo: string
+  uncertainty: string
+  limitScope: string
+  ocrExtracted: boolean
+  uploadedBy: string
+  legacyFilePath: string
+  hasFile: boolean
+  fileId: number | null
+  fileName: string
+  fileSize: number
+  fileHash: string
+  remark: string
+  createTime: string
+  updateTime: string
+}
+
+/** 预警行（`GET /asset/metrology/alerts`） */
+export interface MetrologyAlertRow {
+  id: number
+  instrumentNo: string
+  instrumentName: string
+  resourceCode: string
+  nextDate: string
+  days: number
+  level: 'critical' | 'high' | 'warn'
+  mandatory: boolean
+  strongCategory: string
+  status: string
+  statusText: string
+  deptName: string
+  custodianName: string
+  agencyName: string
+}
+
+/** 统计卡（`GET /asset/metrology/summary`） */
+export interface MetrologySummary {
+  total: number
+  qualified: number
+  limited: number
+  stopped: number
+  pending: number
+  mandatory: number
+  overdue: number
+  near: number
+  strongOverdue: number
+  nearDays: number
+}
+
+/** 豁免单（`GET /asset/metrology/exemptions`） */
+export interface MetrologyExemptionRow {
+  id: number
+  exemptionNo: string
+  instrumentId: number
+  resourceId: number | null
+  reason: string
+  validFrom: string
+  validTo: string
+  approvedBy: string
+  status: string
+  remark: string
+  createTime: string
+}
+
+/** 计划日历（`GET /asset/metrology/plans/calendar`） */
+export interface MetrologyCalendar {
+  year: number
+  month: number
+  firstDay: string
+  lastDay: string
+  firstWeekday: number
+  daysInMonth: number
+  byDay: Record<string, Array<Record<string, unknown>>>
+  summary: Record<string, number>
+}
+
+/** 批量发起 / 年度生成 / 提醒 / 自动停用的出参 */
+export interface MetrologyActionResult {
+  requested?: number
+  created?: number
+  skipped?: number
+  messages?: number
+  scanned?: number
+  stopped?: number
+  exempted?: number
+  detail?: Array<Record<string, unknown>>
+  [key: string]: unknown
 }

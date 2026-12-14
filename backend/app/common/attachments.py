@@ -61,6 +61,8 @@ DOMAIN_OA = "oa"
 DOMAIN_FEEDBACK = "feedback"
 DOMAIN_KNOWLEDGE = "knowledge"
 DOMAIN_AI = "ai"
+#: 计量与校准（B1a）：证书 PDF / 图片，`owner_type="metrology_cert"`
+DOMAIN_METROLOGY = "metrology"
 
 #: 可直接内联展示的 content-type（其余一律按附件下载，防 XSS）
 INLINE_TYPES = frozenset(

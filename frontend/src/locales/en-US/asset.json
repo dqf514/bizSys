@@ -556,38 +556,54 @@
     }
   },
   "calibration": {
-    "title": "Calibrations",
-    "create": "Create",
-    "edit": "Edit",
-    "detail": "Detail",
+    "title": "Certificate Library",
+    "create": "New Certificate",
+    "edit": "Edit Certificate",
+    "detail": "Certificate Detail",
     "searchLabel": "Keyword",
-    "searchPlaceholder": "Certificate no / asset no / asset name / agency",
+    "searchPlaceholder": "Certificate No. / instrument No. / name / agency",
     "status": {
       "active": "Active",
       "void": "Void"
     },
     "action": {
       "void": "Void",
-      "restore": "Restore"
+      "restore": "Restore",
+      "versions": "Versions",
+      "revision": "Revise",
+      "upload": "Upload",
+      "download": "Download"
     },
     "field": {
+      "cert_no": "Certificate No.",
+      "asset_no": "Instrument",
+      "calib_type": "Certificate Type",
+      "agency": "Issuing Agency",
+      "conclusion": "Conclusion",
+      "calib_date": "Issue Date",
+      "valid_until": "Valid To",
+      "limit_scope": "Limit Scope",
+      "uncertainty": "Uncertainty",
+      "remark": "Remark",
       "calib_no": "Certificate no",
-      "asset_no": "Asset no",
       "asset_name": "Asset name",
-      "calib_type": "Calibration type",
-      "agency": "Agency",
-      "calib_date": "Calibration date",
-      "valid_until": "Valid until",
       "cycle_days": "Cycle (days)",
       "result": "Result",
       "file_path": "File path",
-      "remark": "Remark",
       "status_hint": "Validity"
     },
     "option": {
       "calib_type": {
         "internal": "Internal",
-        "external": "External"
+        "external": "External",
+        "verify": "Verification",
+        "calibrate": "Calibration",
+        "check": "Check"
+      },
+      "conclusion": {
+        "qualified": "Qualified",
+        "limited": "Limited",
+        "unqualified": "Unqualified"
       },
       "result": {
         "pass": "Pass",
@@ -599,7 +615,21 @@
       "valid": "Valid",
       "due_soon": "Due soon",
       "overdue": "Overdue"
-    }
+    },
+    "latestOnly": "Latest versions only",
+    "ocrLabel": "Extract from PDF (draft)",
+    "ocrLoading": "Extracting…",
+    "ocrEmpty": "No text layer found; please enter manually",
+    "ocrDone": "Fields filled, please verify",
+    "uploadDone": "Attachment uploaded",
+    "required": "Certificate No., instrument and issue date are required",
+    "deleteConfirm": "Delete this certificate version?",
+    "revisionTip": "Revising creates a new version; the old version is kept as history.",
+    "fileAttached": "Attached",
+    "fileName": "File",
+    "latest": "Latest",
+    "yes": "Yes",
+    "version": "Version"
   },
   "fixture": {
     "title": "Fixtures",
@@ -790,5 +820,273 @@
       "duration_hours": "Duration (h)",
       "remark": "Remark"
     }
+  },
+  "metrologyInstrument": {
+    "title": "Instrument Ledger",
+    "create": "New Instrument",
+    "edit": "Edit Instrument",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "No. / name / resource code / agency",
+    "stat": {
+      "total": "Total",
+      "qualified": "Qualified",
+      "near": "Due Soon",
+      "overdue": "Overdue",
+      "stopped": "Stopped"
+    },
+    "status": {
+      "pending": "Pending",
+      "qualified": "Qualified",
+      "limited": "Limited",
+      "stopped": "Stopped"
+    },
+    "action": {
+      "initiate": "Initiate",
+      "certs": "Certificates",
+      "stop": "Stop",
+      "reset": "Reset"
+    },
+    "field": {
+      "resource_code": "Resource",
+      "instrument_no": "Instrument No.",
+      "instrument_name": "Instrument Name",
+      "model": "Model",
+      "spec": "Spec",
+      "serial_no": "Serial No.",
+      "manufacturer": "Manufacturer",
+      "measure_range": "Range",
+      "accuracy": "Accuracy",
+      "category": "Category",
+      "mandatory": "Mandatory",
+      "strong_category": "Strong Category",
+      "legal_org": "Legal Body",
+      "cycle_months": "Cycle (months)",
+      "cycle_days": "Cycle (days)",
+      "last_date": "Last Calibration",
+      "next_date": "Next Due",
+      "agency_name": "Agency",
+      "site_code": "Site",
+      "dept_name": "Department",
+      "custodian_name": "Custodian",
+      "applicable_standard": "Standard",
+      "limit_params": "Limits",
+      "trace_type": "Traceability",
+      "exempt_reason": "Exempt Reason",
+      "remark": "Remark",
+      "plan_date": "Plan Date",
+      "owner_name": "Metrologist",
+      "plan_type": "Plan Type"
+    },
+    "option": {
+      "category": {
+        "verify": "Verification",
+        "calibrate": "Calibration",
+        "check": "Check"
+      },
+      "trace_type": {
+        "external": "External",
+        "self": "Self",
+        "exempt": "Exempt"
+      },
+      "mandatory": {
+        "yes": "Yes",
+        "no": "No"
+      }
+    },
+    "hint": {
+      "valid": "Valid",
+      "due_soon": "Due Soon",
+      "overdue": "Overdue"
+    },
+    "certNo": "Certificate No.",
+    "version": "Version",
+    "conclusion": "Conclusion",
+    "issueDate": "Issue Date",
+    "validTo": "Valid To",
+    "latest": "Latest",
+    "yes": "Yes",
+    "noCerts": "No certificates",
+    "strong": "Mandatory",
+    "requiredName": "Instrument name is required",
+    "requiredExemptReason": "Exempt reason is required",
+    "limitPlaceholder": "param:min-max;param:min-max",
+    "stopPrompt": "Stop reason",
+    "stopPlaceholder": "Enter the stop reason",
+    "deleteConfirm": "Delete this instrument? Instruments with certificates or open plans cannot be deleted.",
+    "selectFirst": "Select an instrument first",
+    "initiateDone": "{created} plan(s) created, {skipped} skipped"
+  },
+  "metrologyPlan": {
+    "title": "Calibration Plans",
+    "create": "New Plan",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Plan No. / instrument No. / name / owner",
+    "status": {
+      "pending": "Pending",
+      "arranged": "Arranged",
+      "done": "Done",
+      "overdue": "Overdue"
+    },
+    "action": {
+      "assign": "Assign",
+      "send": "Send Out",
+      "complete": "Complete",
+      "generate": "Generate Year",
+      "remind": "Remind"
+    },
+    "field": {
+      "instrument_no": "Instrument",
+      "plan_date": "Plan Date",
+      "plan_type": "Plan Type",
+      "owner_name": "Metrologist",
+      "remark": "Remark",
+      "agency_name": "Agency",
+      "sent_date": "Sent Date",
+      "expect_back_at": "Expected Back",
+      "done_date": "Done Date",
+      "cert_no": "Certificate No.",
+      "conclusion": "Conclusion",
+      "issue_date": "Issue Date",
+      "valid_to": "Valid To",
+      "year": "Year",
+      "include_overdue": "Include Overdue"
+    },
+    "option": {
+      "plan_type": {
+        "verify": "Verification",
+        "calibrate": "Calibration",
+        "check": "Check"
+      },
+      "source": {
+        "auto": "Auto",
+        "manual": "Manual"
+      },
+      "conclusion": {
+        "qualified": "Qualified",
+        "limited": "Limited",
+        "unqualified": "Unqualified"
+      }
+    },
+    "viewList": "List",
+    "viewCalendar": "Calendar",
+    "prevMonth": "Prev",
+    "nextMonth": "Next",
+    "week": {
+      "0": "Sun",
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat"
+    },
+    "calendarSummary": "Pending {pending} · Arranged {arranged} · Done {done} · Overdue {overdue}",
+    "required": "Select an instrument and a plan date",
+    "requiredAgency": "Select an agency",
+    "requiredCert": "Certificate No. is required",
+    "agencyUnusable": "Qualification unavailable",
+    "generateDone": "{created} created, {skipped} skipped",
+    "remindDone": "{messages} sent, {skipped} skipped",
+    "deleteConfirm": "Delete this plan?"
+  },
+  "metrologyAgency": {
+    "title": "Qualified Agencies",
+    "create": "New Agency",
+    "edit": "Edit Agency",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Code / name / qualification No.",
+    "status": {
+      "active": "Active",
+      "suspended": "Suspended",
+      "disabled": "Disabled"
+    },
+    "action": {
+      "suspend": "Suspend",
+      "resume": "Resume",
+      "disable": "Disable",
+      "enable": "Enable"
+    },
+    "field": {
+      "name": "Agency Name",
+      "qual_no": "Qualification No.",
+      "type": "Agency Type",
+      "qual_type": "Qualification",
+      "qual_valid_to": "Qualification Valid To",
+      "rating": "Rating",
+      "contact": "Contact",
+      "phone": "Phone",
+      "scope": "Scope",
+      "address": "Address",
+      "remark": "Remark"
+    },
+    "option": {
+      "type": {
+        "calibration": "Calibration",
+        "testing": "Testing",
+        "maintenance": "Maintenance",
+        "parts": "Parts"
+      },
+      "qual_type": {
+        "CNAS": "CNAS",
+        "CMA": "CMA",
+        "LEGAL": "Legal",
+        "ISO17025": "ISO 17025"
+      },
+      "rating": {
+        "A": "A",
+        "B": "B",
+        "C": "C"
+      }
+    },
+    "qualState": {
+      "valid": "Valid",
+      "expiring": "Expiring",
+      "expired": "Expired",
+      "none": "Unregistered"
+    }
+  },
+  "metrologyAlert": {
+    "title": "Expiry & Alerts",
+    "searchLabel": "Keyword",
+    "searchPlaceholder": "Instrument No. / name / resource code / department",
+    "stat": {
+      "qualified": "Qualified",
+      "near": "Due Soon",
+      "overdue": "Overdue",
+      "strongOverdue": "Mandatory Overdue",
+      "stopped": "Stopped"
+    },
+    "threshold": "Threshold",
+    "threshold7": "Within 7 days",
+    "threshold30": "Within 30 days",
+    "threshold60": "Within 60 days",
+    "threshold90": "Within 90 days",
+    "level": {
+      "critical": "Overdue",
+      "high": "Within 7 days",
+      "warn": "Due Soon"
+    },
+    "strong": "Mandatory",
+    "action": {
+      "send": "Send",
+      "sendAll": "Notify All",
+      "exempt": "Add Exemption",
+      "enforce": "Auto Stop",
+      "exemptions": "Exemptions"
+    },
+    "field": {
+      "instrument": "Instrument",
+      "reason": "Reason",
+      "validTo": "Valid To",
+      "exemptionNo": "Exemption No.",
+      "instrumentId": "Instrument ID",
+      "approvedBy": "Approved By"
+    },
+    "sendDone": "{messages} sent, {skipped} skipped",
+    "enforceConfirm": "Stop every overdue qualified/limited instrument without an active exemption?",
+    "enforceDone": "{stopped} stopped, {exempted} exempted",
+    "exemptRequired": "Select an instrument and enter a reason",
+    "noExemptions": "No active exemptions",
+    "cancel": "Cancel"
   }
 }

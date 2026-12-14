@@ -31,6 +31,9 @@ class Equipment(BaseModel):
     __tablename__ = "ast_equipment"
 
     equipment_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="设备编号")
+    resource_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="资源注册表 ast_resource.id（B1a）"
+    )
     name: Mapped[str] = mapped_column(String(128), index=True, comment="设备名称")
     category: Mapped[str] = mapped_column(
         String(32), default="other", index=True, comment="设备类别 wind_tunnel/cfd/machining/test/other"

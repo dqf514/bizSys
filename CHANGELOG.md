@@ -8,6 +8,56 @@
 
 ---
 
+## [0.45.0] - 2026-12-14
+
+> **资产计量与校准核心闭环（B1a）** —— 把「资域智管系统」的计量能力选择性移植进 bizSys：
+> 资源注册表 → 器具台账 → 检定/校准计划 → 证书版本库 → 到期预警 → 超期自动停用，
+> 全部复用 bizSys 的权限、审计、通知、附件、回收站与定时任务。**不搬 Java、不搬自建权限/审计表**。
+> 1 个迁移（`q2b3c4d5e6_asset_resource_metrology`）· 8 张新表 · 2 列 · 5 个页面 · 8 个新错误码（97017–97024）。
+
+### Added
+
+- **资源注册表 `ast_resource`**（最小版）：设备 / 固定资产单向同步身份、分类、生命周期、财务与计量状态；
+  B2 再补 17 位统一码、别名与资源总控台。`ast_resource_event` 只追加记录建账 / 证书 / 自动停用事件。
+- **计量器具台账 `ast_metrology_instrument`**：`JL` 自动取号、周期（月/天）算到期、强检类别（新建时拷贝法定周期）、
+  限用量程、免校理由、计量结论 `pending/qualified/limited/stopped`；同一资源可挂多台器具，
+  也可只填器具名称自动建独立标准器资源。
+- **检定/校准计划 `ast_calibration_plan`**（`JD` 取号）：批量发起、年度生成（幂等）、日历视图、指派、
+  送检（机构资质校验）、完成（一个事务内建证书版本 + 回写器具/资源）。
+- **证书版本库 `ast_calibration_cert`**：同号修订**新建版本**（旧行 `isLatest=false`），删除最新版自动提升上一版；
+  附件走统一附件（`domain=metrology`），PDF 文本层 OCR 草稿；存量 `ast_calibration.file_path` 保留为只读 `legacyFilePath`。
+- **合格机构名录 `ast_metrology_agency`**（`JG` 取号）+ **降级豁免单 `ast_calibration_exemption`**（`MC` 取号）+
+  **强检类别标准 20 类**种子（`app/seeds/metrology_standards.py`）。
+- **预警与自动停用**：临期/逾期列表、一键站内提醒（Redis 日去重）、每日 08:10 计划逾期标记 +
+  统一策略超期停用（资源维修中 / 有效豁免单不降级），手动 `POST /asset/metrology/enforce-stop`。
+- 前端「生产资源 → 计量与校准」5 页：器具台账 / 检定校准计划 / 证书库 / 有效期与预警 / 合格机构名录；
+  `LedgerPage` 新增 `ref_select` 远程下拉（`components/ledger/refOptions.ts`）。
+- 错误码 `97017`–`97024` 双侧登记；`docs/metrology-design.md` 记录移植范围与差异。
+
+### Changed
+
+- `modelcenter/scan.py::calibration_due` 改为读 `ast_metrology_instrument`（只算合格/准用、资源未删/未报废），
+  跳转链接改为 `/asset/metrology/instruments`；临期/逾期通知仍由该每日扫描统一发送。
+- `mes/guards.py::calibration_valid` 先查器具台账，机台无器具行时回落旧 `ast_calibration`（兼容存量）。
+- 「资产运维 → 计量校准」菜单迁入「计量与校准 → 证书库」，权限码保持 `asset:calibration:*`；
+  旧深链 `/asset-maint/calibrations` 重定向到新证书页。
+- `biz_user` 的 `asset:` 前缀批量授权**排除 `asset:metrology`**（计量是专业岗位）；`mc_equipment` 追加
+  `asset:metrology` 前缀；新增角色 `metrology_admin`。
+
+### Fixed
+
+- 证书修订不再原地改 `id`（资域实现有这个 bug）：每次修订新建版本，`version = max+1`（含软删行），
+  `is_latest` 只在未删除行里唯一。
+- 自动停用收敛为**一条策略**（资域的强检红线是第二条策略，会误伤维修中的设备）；强检器具只提高预警级别。
+
+### Security
+
+- 证书附件下载带归属鉴权；旧证书文件只允许读取 `settings.upload_dir` 内的相对路径（防目录穿越）。
+- 送检机构必须是名录内 `active` 且资质未过期（`97017`）；限用结论必须同时具备限用范围与器具限用量程。
+- 器具已有证书 / 未完成计划时禁删（`97013`），避免把合规证据删成孤儿。
+
+---
+
 ## [0.44.0] - 2026-12-14
 
 > **访客自助预约（对外免登录 · 手机友好 · 微信可发）+ 门岗看板** —— 「把链接发微信给来访者」这条真实场景此前走不通：预约只能由**已有门户账号**的合作方在 `/portal/visits` 提交，没账号的来访者只能靠前台代录或纸质登记。0.44.0 新增一条**真正免登录**的 H5 入口，与门户**共用同一张 `vis_visit`、同一套审批绑定（`visitor_visit`）与通行凭证**，只换掉入口鉴权；保安侧新增「门岗看板」页与独立权限码。

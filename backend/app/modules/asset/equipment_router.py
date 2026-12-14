@@ -25,6 +25,7 @@ from app.core.db import get_db
 from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.modules.asset import resource_registry
 from app.modules.asset import service as svc
 from app.modules.asset.equipment_models import Equipment, EquipmentAlert, EquipmentMetric
 from app.modules.asset.equipment_schemas import (
@@ -135,6 +136,7 @@ def _equipment_out(e: Equipment) -> dict:
     return {
         "id": e.id,
         "equipmentNo": e.equipment_no,
+        "resourceId": e.resource_id,
         "name": e.name,
         "category": e.category or "",
         "categoryText": _text(EQUIPMENT_CATEGORY_CN, e.category),
@@ -324,6 +326,8 @@ def create_equipment(
     )
     db.add(e)
     db.flush()
+    # 资源注册表单向同步（B1a 计量锚点；域表仍是真相源）
+    resource_registry.sync_equipment(db, e)
     audit(
         db,
         user_id=current.id,
@@ -380,6 +384,7 @@ def update_equipment(
     e.version = (e.version or 0) + 1
     e.update_by = current.id
     e.update_time = datetime.now()
+    resource_registry.sync_equipment(db, e)
     audit(
         db,
         user_id=current.id,
@@ -410,6 +415,8 @@ def delete_equipment(
         resource="Equipment",
         restore_fields={"equipment_no": e.equipment_no},
     )
+    # 资源注册表同步软删（保留历史器具对 resource_id 的引用）
+    resource_registry.on_equipment_deleted(db, e, current)
     # equipment_no 有物理唯一索引，逻辑删后释放编号，避免同名重建触发唯一键冲突
     suffix = f"#del{e.id}"
     e.equipment_no = f"{e.equipment_no[: max(1, 32 - len(suffix))]}{suffix}"

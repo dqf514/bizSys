@@ -62,6 +62,12 @@ export const extraRoutes: RouteRecordRaw[] = [
     name: 'OaRelatedRedirect',
     redirect: { path: '/approval', query: { bizType: 'oa' } },
   },
+  // 旧校准台账并入计量与校准 → 证书库（0.45.0）
+  {
+    path: '/asset-maint/calibrations',
+    name: 'CalibrationsRedirect',
+    redirect: { path: '/asset/metrology/certificates' },
+  },
   // 个人档案（批次B）：头像菜单"我的信息"进入，不占菜单
   {
     path: '/profile',

@@ -196,6 +196,24 @@ STATE_LABELS: dict[str, dict[str, str]] = {
         "in_progress": "作业中",
         "done": "已完成",
     },
+    # ---------- 0.45.0 计量与校准（asset/metrology_flows.py） ----------
+    "ast_metrology_instrument": {
+        "pending": "待检",
+        "qualified": "合格",
+        "limited": "准用",
+        "stopped": "停用",
+    },
+    "ast_calibration_plan": {
+        "pending": "待安排",
+        "arranged": "已安排",
+        "done": "已完成",
+        "overdue": "已逾期",
+    },
+    "ast_metrology_agency": {
+        "active": "正常",
+        "suspended": "暂停",
+        "disabled": "停用",
+    },
     # ---------- 0.38.0 EHS（ehs/flows.py） ----------
     # 环境 / 烘箱 / 能耗三条是「确认」二元机：现场补录后由 EHS 岗确认即可。
     "ehs_env_record": {

@@ -39,7 +39,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.common.events import DocumentStatusChanged, publish
-from app.modules.asset.maint_models import Calibration, MaintOrder, SoftwareLicense
+from app.modules.asset.maint_models import MaintOrder, SoftwareLicense
+from app.modules.asset.metrology_models import MetrologyInstrument, Resource
 from app.modules.asset.models import PrototypeLoan
 from app.modules.modelcenter.models import ScanLog
 from app.modules.modelcenter.recipients import notify_by_role
@@ -75,7 +76,7 @@ KIND_ROLES: dict[str, str] = {
 
 #: 通知里的跳转链接（与菜单 path 一致）
 KIND_LINKS: dict[str, str] = {
-    "calibration_due": "/asset-maint/calibrations",
+    "calibration_due": "/asset/metrology/instruments",
     "license_due": "/asset-maint/software-licenses",
     "maint_delayed": "/asset-maint/maint-orders",
     "capa_overdue": "/modelcenter/capas",
@@ -122,11 +123,22 @@ class Finding:
 
 
 def _calibration_live(today: date) -> tuple[Any, ...]:
+    """计量器具临期 / 逾期（0.45.0 起以 `ast_metrology_instrument` 为唯一源）。
+
+    只算「合格 / 准用」且有下次到期日的器具；`pending` / `stopped` 不进临期预警
+    （停用由计量域自己的页面与自动停用任务负责），已删除 / 已报废资源也不再打扰。
+    """
     return (
-        Calibration.deleted == 0,
-        Calibration.status == "active",
-        Calibration.valid_until.is_not(None),
-        Calibration.valid_until <= today + timedelta(days=WARN_DAYS),
+        MetrologyInstrument.deleted == 0,
+        MetrologyInstrument.status.in_(("qualified", "limited")),
+        MetrologyInstrument.next_date.is_not(None),
+        MetrologyInstrument.next_date <= today + timedelta(days=WARN_DAYS),
+        or_(
+            MetrologyInstrument.resource_id.is_(None),
+            MetrologyInstrument.resource_id.in_(
+                select(Resource.id).where(Resource.deleted == 0, Resource.status != "scrapped")
+            ),
+        ),
     )
 
 
@@ -193,7 +205,7 @@ def _doc_live(today: date) -> tuple[Any, ...]:
 
 #: 扫描类型 → 「当前风险」谓词（`live_counts` 用）
 _LIVE_PREDICATES = {
-    "calibration_due": (_calibration_live, Calibration),
+    "calibration_due": (_calibration_live, MetrologyInstrument),
     "license_due": (_license_live, SoftwareLicense),
     "loan_overdue": (_loan_live, PrototypeLoan),
     "maint_delayed": (_maint_live, MaintOrder),
@@ -206,23 +218,23 @@ _LIVE_PREDICATES = {
 
 
 def _collect_calibration(db: Session, today: date) -> list[Finding]:
-    """计量校准临期 / 逾期（`ast_calibration`，有效期读时算，扫描不改状态）。"""
-    rows = db.scalars(select(Calibration).where(*_calibration_live(today))).all()
+    """计量器具临期 / 逾期（`ast_metrology_instrument`，有效期读时算，扫描不改状态）。"""
+    rows = db.scalars(select(MetrologyInstrument).where(*_calibration_live(today))).all()
     out: list[Finding] = []
     for row in rows:
-        overdue = row.valid_until < today
+        overdue = row.next_date < today
         out.append(
             Finding(
                 kind="calibration_due",
-                ref_table="ast_calibration",
-                ref_no=row.calib_no,
+                ref_table="ast_metrology_instrument",
+                ref_no=row.instrument_no,
                 ref_id=row.id,
-                due_date=row.valid_until,
+                due_date=row.next_date,
                 severity="critical" if overdue else "warn",
-                title=f"计量校准 {row.calib_no} {'已逾期' if overdue else '临期'}",
+                title=f"计量器具 {row.instrument_no} {'已逾期' if overdue else '临期'}",
                 detail=(
-                    f"受校器具 {row.asset_no or '未填'}（{row.asset_name or '未填'}）"
-                    f"有效期至 {row.valid_until.isoformat()}，校准机构 {row.agency or '未填'}。"
+                    f"器具 {row.instrument_name or '未填'}（{row.resource_code or '未填'}）"
+                    f"下次到期 {row.next_date.isoformat()}，机构 {row.agency_name or '未填'}。"
                 ),
             )
         )

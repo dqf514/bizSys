@@ -11,6 +11,12 @@
     "WorkOrders": "加工工单,派工",
     "ChangeRequests": "工程变更,ECR,变更单",
     "RecycleBin": "回收站,已删除,还原",
-    "Maintenance": "数据维护,备份,清空"
+    "Maintenance": "数据维护,备份,清空",
+    "Metrology": "计量,校准,器具,仪表,检定",
+    "MetrologyInstruments": "器具,台账,仪表",
+    "MetrologyPlans": "检定,校准,计划",
+    "Calibrations": "证书,校准,检定",
+    "MetrologyAlerts": "预警,到期,临期",
+    "MetrologyAgencies": "机构,校准机构,资质"
   }
 }

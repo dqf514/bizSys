@@ -52,6 +52,15 @@ NEW_EXTRA = {
     "ast_software_license",
     "ast_plate_log",
     "ast_turntable_job",
+    # 0.45.0 计量与校准（8 张）
+    "ast_resource",
+    "ast_resource_event",
+    "ast_metrology_instrument",
+    "ast_calibration_plan",
+    "ast_calibration_cert",
+    "ast_metrology_agency",
+    "ast_calibration_exemption",
+    "ast_strong_inspect_standard",
 }
 
 #: 四张合规证据表（回收站级联清理不许碰）
@@ -73,8 +82,8 @@ def _unique_with_deleted(table_name: str) -> bool:
 
 
 def test_new_table_count_is_stable():
-    """42 张 —— 数量变了说明本文件的口径该跟着改（不是为了让测试变绿而放宽）。"""
-    assert len(NEW_TABLES) == 42, NEW_TABLES
+    """50 张（0.45.0 计量 +8）—— 数量变了说明本文件的口径该跟着改（不是为了让测试变绿而放宽）。"""
+    assert len(NEW_TABLES) == 50, NEW_TABLES
 
 
 def test_every_new_table_is_purge_or_retained():

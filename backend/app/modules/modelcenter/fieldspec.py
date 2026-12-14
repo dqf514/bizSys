@@ -36,7 +36,8 @@ class Field:
     Attributes:
         key: 模型列名（snake_case）。
         label: 中文名（报错文案用；界面文案走 i18n）。
-        kind: text / textarea / number / int / date / select / soft_ref。
+        kind: text / textarea / number / int / date / select / soft_ref / ref_select。
+            `ref_select` = 前端远程下拉（值仍是业务编码，校验走 `ref`），后端按 text 处理。
         required: 新建时必填（`partial=True` 的编辑场景只看「传了就不能是空」）。
         options: 枚举：英文码 → 中文标签。
         ref: 硬引用类型码（`refs.KINDS`）。
@@ -134,7 +135,7 @@ def validate_fields(
             out[f.key] = None if f.kind in ("date", "number", "int") else ""
             continue
 
-        if f.kind in ("text", "textarea"):
+        if f.kind in ("text", "textarea", "ref_select"):
             value = str(raw)
             if f.max_len and len(value) > f.max_len:
                 _fail(code, f"{f.label}最长 {f.max_len} 个字符")

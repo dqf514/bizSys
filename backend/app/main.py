@@ -27,15 +27,19 @@ _TRACE_ID_RE = re.compile(r"[0-9a-f]{16,32}")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 启动时可做探活/预热；迁移与种子走 alembic / scripts
+    from app.modules.asset import metrology_scheduler
     from app.modules.maintenance import scheduler as backup_scheduler
     from app.modules.modelcenter import scheduler as mc_scheduler
 
     backup_scheduler.start()
     # 模型中心每日扫描（0.39.0）：独立调度器，失败不影响主服务（start 内部吞异常）
     mc_scheduler.start()
+    # 资产计量每日任务（0.45.0）：计划逾期 + 超期自动停用
+    metrology_scheduler.start()
     try:
         yield
     finally:
+        metrology_scheduler.shutdown()
         mc_scheduler.shutdown()
         backup_scheduler.shutdown()
 
@@ -161,6 +165,7 @@ from app.modules.asset.bom_router import router as asset_bom_router  # noqa: E40
 from app.modules.asset.equipment_router import equipment_router  # noqa: E402  设备台账/能耗/预警（B6）
 from app.modules.asset.finance_router import router as asset_finance_router  # noqa: E402
 from app.modules.asset.maint_router import maint_router  # noqa: E402  资产运维六台账（0.37.0）
+from app.modules.asset.metrology_router import metrology_router  # noqa: E402  计量与校准（0.45.0）
 from app.modules.asset.router import router as asset_router  # noqa: E402
 from app.modules.auth.router import router as auth_router  # noqa: E402
 from app.modules.auth.wecom import router as wecom_router  # noqa: E402
@@ -267,6 +272,7 @@ app.include_router(digitalasset_router, prefix="/api/v1")
 app.include_router(mes_router, prefix="/api/v1")
 app.include_router(quality_router, prefix="/api/v1")
 app.include_router(maint_router, prefix="/api/v1")
+app.include_router(metrology_router, prefix="/api/v1")
 app.include_router(ehs_router, prefix="/api/v1")
 app.include_router(project_shipment_router, prefix="/api/v1")
 app.include_router(integration_router, prefix="/api/v1")

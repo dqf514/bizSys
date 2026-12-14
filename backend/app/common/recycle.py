@@ -97,6 +97,14 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
         "ast_software_license",  # (license_no, deleted)
         "ast_plate_log",  # (plate_no, deleted)
         "ast_turntable_job",  # (job_no, deleted)
+        # 0.45.0 资产计量与校准（7 张 BaseModel，唯一键均含 deleted）
+        "ast_resource",  # (legacy_type, legacy_id / legacy_code, code) + deleted
+        "ast_metrology_instrument",  # (instrument_no, deleted)
+        "ast_calibration_plan",  # (plan_no, deleted) + (instrument_id, plan_date, deleted)
+        "ast_calibration_cert",  # (cert_no, version, deleted)
+        "ast_metrology_agency",  # (code, deleted)
+        "ast_calibration_exemption",  # (exemption_no, deleted)
+        "ast_strong_inspect_standard",  # (category_code, deleted)
         # 模型中心 0.38.0：EHS + 交付 + 集成（8 张，唯一键均含 deleted；
         # `intg_job` 无业务唯一键，**刻意不登记**）
         "ehs_env_record",  # (point_code, record_date, shift, deleted)

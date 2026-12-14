@@ -166,5 +166,11 @@
   "qualityView": "质量体系看板",
   "resourceCostView": "资源与成本",
   "qcCenter": "数据质量",
-  "visitorGuard": "门岗看板"
+  "visitorGuard": "门岗看板",
+  "metrology": "计量与校准",
+  "metrologyInstruments": "器具台账",
+  "metrologyPlans": "检定/校准计划",
+  "metrologyCerts": "证书库",
+  "metrologyAlerts": "有效期与预警",
+  "metrologyAgencies": "合格机构名录"
 }

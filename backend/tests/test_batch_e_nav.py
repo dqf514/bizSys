@@ -124,14 +124,21 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "Procurement",
         "ProductionCapacity",
         "AssetMaint",
+        "Metrology",
     ]
     assert _children(_find(tree, "AssetMaint")) == [
         "MaintOrders",
-        "Calibrations",
         "Fixtures",
         "SoftwareLicenses",
         "PlateLogs",
         "TurntableJobs",
+    ]
+    assert _children(_find(tree, "Metrology")) == [
+        "MetrologyInstruments",
+        "MetrologyPlans",
+        "Calibrations",
+        "MetrologyAlerts",
+        "MetrologyAgencies",
     ]
     samples_dir = _find(tree, "AssetsSamples")
     # 「物料台账」（Materials）已下线：与库存物料（InventoryItems）是同一张表的两个页面，
