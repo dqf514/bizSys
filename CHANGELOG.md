@@ -8,6 +8,16 @@
 
 ---
 
+## [0.57.2] - 2026-12-15
+
+> 修复打开「项目工作台」菜单时因缓存旧项目 id 报「项目不存在」。
+
+### Fixed
+
+- **`McProjectWorkspace` 盲目信任 localStorage 缓存的项目 id**：从 `/modelcenter/workspace` 入口（无 `:id`）进入时直接 `router.replace('/modelcenter/projects/' + localStorage.bs.mcProjectId)`，一旦缓存指向已删除/不存在的项目（换库、清理演示数据后）立即报「项目不存在」并且页面空白。现在先拉项目列表校验缓存 id 仍存在，失效则清除缓存并落到列表第一个项目（无项目时不跳转）。
+
+---
+
 ## [0.57.1] - 2026-12-15
 
 > 修复 0.57.0 前端构建门禁失败（`pnpm scan:colors`）。

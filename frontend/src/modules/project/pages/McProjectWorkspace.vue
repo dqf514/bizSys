@@ -80,9 +80,16 @@ const projectId = computed(() => Number(route.params.id ?? 0) || 0)
 async function resolveProjectId(): Promise<number> {
   if (projectId.value) return projectId.value
   const last = Number(localStorage.getItem(LAST_KEY) ?? 0)
-  if (last) return last
-  const data = await listProjectsForPick()
-  return data
+  // 缓存的上次项目 id 必须**仍存在于项目列表**才可用：项目被删除/换库后 localStorage
+  // 还留着旧 id，直接跳 /modelcenter/projects/{旧id} 会报「项目不存在」。
+  const data = await listProjects({ page: 1, size: 200, status: 'all' })
+  const items = (data.items ?? []).filter(Boolean)
+  if (last && items.some((p) => Number(p?.id) === last)) return last
+  if (last) localStorage.removeItem(LAST_KEY)
+  const first = items[0]
+  if (first) return Number(first.id)
+  // 没有任何项目：回退到执行中查询（兼容旧行为），仍没有则返回 0（不跳转）
+  return listProjectsForPick()
 }
 
 async function listProjectsForPick(): Promise<number> {
