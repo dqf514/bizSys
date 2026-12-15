@@ -293,7 +293,9 @@
   "ledger": {
     "requiredMissing": "请先填写必填项：{fields}",
     "noChanges": "没有需要保存的改动",
-    "transitions": "状态流转"
+    "transitions": "状态流转",
+    "locked": "当前状态不允许删除",
+    "autoNoHint": "保存后自动生成单号，无需手填"
   },
   "guide": {
     "title": "系统指南",
@@ -307,5 +309,16 @@
     "title": "相关操作",
     "collapse": "收起相关操作",
     "expand": "展开相关操作"
+  },
+  "danger": {
+    "title": "删除确认",
+    "delete": "删除",
+    "confirm": "确认删除",
+    "target": "删除对象",
+    "recycleHint": "删除后先进回收站，保留期内可恢复；超过保留期（30 / 90 / 180 天）由系统自动清除。",
+    "impactTitle": "以下 {count} 条数据仍在引用它，删除后这些引用会悬空：",
+    "noImpact": "未发现关联引用。",
+    "acknowledge": "我已确认上述影响，并知晓删除后进入回收站",
+    "zoneHint": "删除会先进回收站，保留期内可恢复"
   }
 }

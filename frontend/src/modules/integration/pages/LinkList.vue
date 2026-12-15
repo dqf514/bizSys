@@ -9,6 +9,7 @@
  * 所以编辑必须原样回传它，并带上详情里的 `version` 做乐观锁。
  */
 import { computed, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -200,8 +201,14 @@ function rowActions(row: IntgLink): ActionItem[] {
       tip: 'common.action.delete',
       perm: 'integration:link:delete',
       danger: true,
-      confirm: 'common.message.deleteConfirm',
-      loading: busy.isBusy(`del-${row.id}`),
+      // 0.53.0：删除走全局「影响评估 + 确认」弹窗（先 dry_run，再进回收站）
+      dangerRequest: () => ({
+        title: pickTitle(row),
+        remove: () => deleteLink(row.id),
+        onDone: async () => {
+          await list.refresh()
+        },
+      }),
     },
   ]
 }

@@ -23,6 +23,7 @@ import {
 } from '@/api/asset'
 import type { AssetPrototypeLoan } from '@/api/types'
 import { useDeptTree, usePrototypeOptions } from '../composables/useAssetOptions'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'PrototypeLoanList' })
 
@@ -164,7 +165,6 @@ function rowActions(row: AssetPrototypeLoan): ActionItem[] {
   if (row.status === 'borrowed') {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'asset:prototypeLoan:edit' })
     acts.push({ key: 'return', tip: 'asset.prototypeLoan.return', icon: 'RefreshLeft', perm: 'asset:prototypeLoan:return' })
-    acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:prototypeLoan:delete' })
   }
   return acts
 }
@@ -449,6 +449,15 @@ watch(
         </el-descriptions>
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'asset:prototypeLoan:delete'"
+        :title="detail.loanNo"
+        :remove="() => deletePrototypeLoan(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

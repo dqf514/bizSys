@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 反馈截图上传器：**粘贴（Ctrl+V）/ 拖拽 / 点击选择**三路入口，支持多图。
+ * 反馈附件上传器：**粘贴（Ctrl+V）/ 拖拽 / 点击选择**三路入口，支持图片与常见文档。
  *
  * - 粘贴监听挂在 `window` 上（截图粘贴时焦点常在正文输入框里），但**只拦截图片**，
  *   普通文本粘贴原样放行；`e.defaultPrevented` 去重，避免同页多个上传器重复上传。
@@ -36,7 +36,7 @@ const { t } = useI18n()
 /** 本地副本：连续上传时不能依赖 props 刷新（异步渲染会丢项） */
 const local = ref<FeedbackAttachment[]>([...(props.modelValue ?? [])])
 const urls = useScreenshotUrls(local)
-const policy = ref<FeedbackPolicy>({ maxMb: 10, extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'], accept: '' })
+const policy = ref<FeedbackPolicy>({ maxMb: 20, extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'md', 'csv', 'rtf'], accept: '' })
 const uploading = ref(0)
 const dragOver = ref(false)
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -51,10 +51,22 @@ watch(
   { deep: true },
 )
 
-function isImage(file: File): boolean {
+function extOf(name: string): string {
+  return name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
+}
+
+function isImageFile(file: File): boolean {
   if (file.type && file.type.startsWith('image/')) return true
-  const ext = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : ''
-  return policy.value.extensions.includes(ext)
+  return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].includes(extOf(file.name))
+}
+
+function isAllowed(file: File): boolean {
+  if (file.type && file.type.startsWith('image/')) return true
+  return policy.value.extensions.includes(extOf(file.name))
+}
+
+function isImageAttachment(att: FeedbackAttachment): boolean {
+  return (att.contentType || '').startsWith('image/')
 }
 
 function pick() {
@@ -85,7 +97,7 @@ function onPaste(e: ClipboardEvent) {
     const file = item.getAsFile()
     if (file) files.push(file)
   }
-  const images = files.filter(isImage)
+  const images = files.filter(isImageFile)
   // 纯文本粘贴不拦截：否则正文输入框里粘贴文字会被吞掉
   if (!images.length) return
   e.preventDefault()
@@ -94,8 +106,8 @@ function onPaste(e: ClipboardEvent) {
 
 async function handleFiles(files: File[]) {
   if (props.disabled || !files.length) return
-  const images = files.filter(isImage)
-  if (!images.length) {
+  const picked = files.filter(isAllowed)
+  if (!picked.length) {
     ElMessage.warning(t('feedback.form.badType'))
     return
   }
@@ -104,9 +116,9 @@ async function handleFiles(files: File[]) {
     ElMessage.warning(t('feedback.form.maxCount', { n: props.max }))
     return
   }
-  if (images.length > room) ElMessage.warning(t('feedback.form.maxCount', { n: props.max }))
+  if (picked.length > room) ElMessage.warning(t('feedback.form.maxCount', { n: props.max }))
 
-  for (const file of images.slice(0, room)) {
+  for (const file of picked.slice(0, room)) {
     if (file.size > policy.value.maxMb * 1024 * 1024) {
       ElMessage.warning(t('feedback.form.tooLarge', { n: policy.value.maxMb }))
       continue
@@ -155,9 +167,19 @@ onBeforeUnmount(() => window.removeEventListener('paste', onPaste))
   <div class="fb-uploader">
     <div v-if="local.length" class="fb-uploader-list">
       <div v-for="att in local" :key="att.id" class="fb-uploader-item">
-        <el-image v-if="urls[att.id]" class="fb-uploader-img" :src="urls[att.id]" :alt="att.name" fit="cover" />
-        <div v-else class="fb-uploader-img fb-uploader-empty">
+        <el-image
+          v-if="isImageAttachment(att) && urls[att.id]"
+          class="fb-uploader-img"
+          :src="urls[att.id]"
+          :alt="att.name"
+          fit="cover"
+        />
+        <div v-else-if="isImageAttachment(att)" class="fb-uploader-img fb-uploader-empty">
           <el-icon><Picture /></el-icon>
+        </div>
+        <div v-else class="fb-uploader-file" :title="att.name">
+          <el-icon><Document /></el-icon>
+          <span class="fb-uploader-file-name">{{ att.name }}</span>
         </div>
         <button
           v-if="!props.disabled && att.feedbackId == null"
@@ -239,6 +261,31 @@ onBeforeUnmount(() => window.removeEventListener('paste', onPaste))
   font-size: var(--bs-typography-font-size-lg);
 }
 
+.fb-uploader-file {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--bs-space-1);
+  width: 96px;
+  min-height: 88px;
+  padding: var(--bs-space-1);
+  border: 1px solid var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-color-fill-light);
+  color: var(--bs-color-fg-secondary);
+  font-size: var(--bs-typography-font-size-lg);
+}
+
+.fb-uploader-file-name {
+  width: 100%;
+  overflow: hidden;
+  font-size: var(--bs-typography-font-size-xs);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .fb-uploader-remove {
   position: absolute;
   top: -6px;
@@ -298,5 +345,25 @@ onBeforeUnmount(() => window.removeEventListener('paste', onPaste))
 
 .fb-uploader-input {
   display: none;
+}
+.fb-uploader-doc {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--bs-space-1);
+  padding: var(--bs-space-1);
+  background: var(--bs-color-fill-light);
+  color: var(--bs-color-fg-secondary);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.fb-uploader-doc-name {
+  max-width: 100%;
+  font-size: var(--bs-typography-font-size-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

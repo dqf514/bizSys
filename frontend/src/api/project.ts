@@ -229,7 +229,7 @@ export function getTemplate(code: string) {
  */
 export function applyTemplate(
   projectId: number,
-  data: { templateCode: string; replace?: boolean; createTasks?: boolean },
+  data: { templateCode: string; replace?: boolean; createTasks?: boolean; ownerId?: number | null; ownerName?: string },
 ) {
   return request<ProjectGantt & { applied: ApplyTemplateStats }>({
     url: `/project/projects/${projectId}/apply-template`,

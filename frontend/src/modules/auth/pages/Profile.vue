@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Camera, Plus, View } from '@element-plus/icons-vue'
@@ -216,10 +217,30 @@ async function removeBank(row: BankAccount) {
   }
 }
 
-const rowActions: ActionItem[] = [
-  { key: 'edit', tip: 'common.action.edit' },
-  { key: 'delete', tip: 'common.action.delete' },
-]
+/** 联系人 / 银行卡共用一套行操作；删除走全局「影响评估 + 确认」弹窗（0.53.0） */
+function rowActions(row: { id: number }, kind: 'contact' | 'bank'): ActionItem[] {
+  return [
+    { key: 'edit', tip: 'common.action.edit' },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      dangerRequest: () => ({
+        title: pickTitle(row),
+        remove: async () => {
+          if (kind === 'contact') {
+            await authApi.deleteContact(row.id)
+          } else {
+            const token = await ensureStepUp()
+            await authApi.deleteBankAccount(row.id, token)
+          }
+        },
+        onDone: async () => {
+          await (kind === 'contact' ? loadContacts() : loadBanks())
+        },
+      }),
+    },
+  ]
+}
 
 // ---- 安全设置：MFA 开关（敏感操作，需 step-up） ----
 const mfaSaving = ref(false)
@@ -343,7 +364,7 @@ onMounted(() => {
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions"
+                :actions="rowActions(row, 'contact')"
                 @select="(key: string) => (key === 'edit' ? openContactDialog(row) : removeContact(row))"
               />
             </template>
@@ -378,7 +399,7 @@ onMounted(() => {
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions"
+                :actions="rowActions(row, 'bank')"
                 @select="(key: string) => (key === 'edit' ? openBankDialog(row) : removeBank(row))"
               />
             </template>

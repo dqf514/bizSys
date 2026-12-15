@@ -233,7 +233,8 @@
       "baseline": "Quote Baseline",
       "actual": "Actual",
       "total": "Total",
-      "hint": "Select a project to see its cost summary (baseline / actual / total)"
+      "hint": "Pick a project to see its cost summary (baseline / actual / variance; per type shows actual / baseline)",
+      "variance": "Variance (actual − baseline)"
     }
   },
   "closure": {
@@ -300,7 +301,8 @@
       "created": "Created",
       "skipped": "Already Exists",
       "pending": "Pending"
-    }
+    },
+    "ownerPlaceholder": "Default owner (optional, defaults to project manager)"
   },
   "progressLog": {
     "value": "Progress",

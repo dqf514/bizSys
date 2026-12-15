@@ -298,7 +298,22 @@ function batchActions(row: CrmBatchRow): ActionItem[] {
     { key: 'issue', tip: `${NS}.action.issue`, icon: 'Promotion', perm: 'asset:metrologyCrm:create' },
   ]
   if (row.status !== 'disabled') {
-    acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyCrm:delete' })
+    acts.push({
+      key: 'delete',
+      tip: 'common.action.delete',
+      icon: 'Delete',
+      danger: true,
+      perm: 'asset:metrologyCrm:delete',
+      dangerRequest: () => ({
+        title: row.batchNo,
+        remove: () => crmBatchApi.remove(row.id),
+        onDone: async () => {
+          await batches.refresh()
+          await refreshBatchCounts()
+          await refreshSummary()
+        },
+      }),
+    })
   }
   return acts
 }
@@ -322,7 +337,21 @@ function issueActions(row: CrmIssueRow): ActionItem[] {
     acts.push({ key: 'review', tip: `${NS}.action.review`, icon: 'CircleCheck', perm: 'asset:metrologyCrm:edit' })
   }
   if (row.status !== 'approved') {
-    acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyCrm:delete' })
+    acts.push({
+      key: 'delete',
+      tip: 'common.action.delete',
+      icon: 'Delete',
+      danger: true,
+      perm: 'asset:metrologyCrm:delete',
+      dangerRequest: () => ({
+        title: row.issueNo,
+        remove: () => crmIssueApi.remove(row.id),
+        onDone: async () => {
+          await issues.refresh()
+          await refreshIssueCounts()
+        },
+      }),
+    })
   }
   return acts
 }

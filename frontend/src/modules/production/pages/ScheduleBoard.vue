@@ -185,7 +185,19 @@ function planActions(row: ProdPlan): ActionItem[] {
     actions.push({ key: 'cancel', tip: 'production.schedule.cancelPlan', perm: 'production:schedule:publish' })
   }
   if (row.status !== 'confirmed') {
-    actions.push({ key: 'delete', tip: 'common.action.delete', perm: 'production:schedule:delete', danger: true })
+    actions.push({
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'production:schedule:delete',
+      danger: true,
+      dangerRequest: () => ({
+        title: row.planNo,
+        remove: () => deletePlan(row.id),
+        onDone: () => {
+          list.refresh()
+        },
+      }),
+    })
   }
   return actions
 }
@@ -327,6 +339,13 @@ function scheduleActions(row: ProdSchedule): ActionItem[] {
       tip: 'common.action.delete',
       perm: 'production:schedule:delete',
       danger: true,
+      dangerRequest: () => ({
+        title: row.resourceName || String(row.id),
+        remove: () => deleteSchedule(row.id),
+        onDone: async () => {
+          if (row.planId) await openDetail(row.planId)
+        },
+      }),
     })
   }
   return actions

@@ -152,6 +152,11 @@ function rowActions(row: PartnerAccount): ActionItem[] {
     icon: 'Delete',
     danger: true,
     perm: 'procurement:partner:delete',
+    dangerRequest: () => ({
+      title: row.companyName || row.username,
+      remove: () => deletePartnerAccount(row.id),
+      onDone: () => afterMutation(),
+    }),
   })
   return acts
 }

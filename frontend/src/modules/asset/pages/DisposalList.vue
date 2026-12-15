@@ -28,6 +28,7 @@ import {
 } from '@/api/asset'
 import type { AssetDisposal } from '@/api/types'
 import { useFixedAssetOptions } from '../composables/useAssetOptions'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'DisposalList' })
 
@@ -143,7 +144,6 @@ function rowActions(row: AssetDisposal): ActionItem[] {
     } else {
       acts.push({ key: 'approve', tip: 'asset.disposal.approve', perm: 'asset:disposal:approve' })
     }
-    acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:disposal:delete' })
   } else if (s === 'approved') {
     acts.push({ key: 'complete', tip: 'asset.disposal.complete', icon: 'CircleCheck', perm: 'asset:disposal:complete' })
   } else if (s === 'rejected') {
@@ -155,7 +155,6 @@ function rowActions(row: AssetDisposal): ActionItem[] {
         loading: busy.isBusy(row.id),
       })
     }
-    acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:disposal:delete' })
   }
   return acts
 }
@@ -481,6 +480,15 @@ watch(
         </el-descriptions>
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'asset:disposal:delete'"
+        :title="detail.disposalNo"
+        :remove="() => deleteDisposal(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

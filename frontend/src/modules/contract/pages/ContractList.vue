@@ -16,7 +16,6 @@ import { useDictOptions } from '@/composables/useDict'
 import {
   listContracts,
   contractCounts,
-  deleteContract,
   submitContract,
   voidContract,
   exportContracts,
@@ -90,7 +89,6 @@ function rowActions(row: Contract): ActionItem[] {
   if (['draft', 'rejected', 'approved'].includes(s)) {
     acts.push({ key: 'void', tip: 'contract.contract.void', icon: 'FolderDelete', danger: true, perm: 'contract:edit' })
   }
-  if (s === 'draft') acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'contract:delete' })
   return acts
 }
 
@@ -99,7 +97,6 @@ function onRowAction(key: string, row: Contract) {
   else if (key === 'edit') openEdit(row)
   else if (key === 'submit') void doSubmit(row)
   else if (key === 'void') void doVoid(row)
-  else if (key === 'delete') void remove(row)
 }
 
 function openCreate() {
@@ -129,20 +126,6 @@ async function doSubmit(row: Contract) {
   }
 }
 
-async function remove(row: Contract) {
-  try {
-    await ElMessageBox.confirm(t('common.message.deleteConfirm'), t('common.action.confirm'), { type: 'warning' })
-  } catch {
-    return
-  }
-  try {
-    await deleteContract(row.id)
-    ElMessage.success(t('common.message.deleteSuccess'))
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
-}
 
 async function doVoid(row: Contract) {
   try {

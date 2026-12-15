@@ -32,6 +32,14 @@ export interface LedgerApi<T extends LedgerRow = LedgerRow> {
   /** **不要在 payload 里带 `version`** —— 后端会把它当成普通字段覆盖乐观锁列 */
   update(id: number, payload: Record<string, unknown>): Promise<T>
   remove(id: number): Promise<{ id: number; deleted: boolean }>
+  /**
+   * 删除预演（0.53.0）：`DELETE …?dry_run=1` —— **不删任何东西**，只返回关联影响。
+   * 后端在 `recycle.track()` 里拦下并抛 `ImpactPreview`，由异常处理器包成正常信封返回。
+   */
+  previewRemove(id: number): Promise<{
+    dryRun: boolean
+    impact: Array<{ table: string; column: string; label: string; count: number }>
+  }>
   detail(id: number): Promise<T>
   /**
    * 当前可走的边。
@@ -65,6 +73,12 @@ export function createLedgerApi<T extends LedgerRow = LedgerRow>(
     update: (id, payload) => request<T>({ url: `${path}/${id}`, method: 'put', data: payload }),
     remove: (id) =>
       request<{ id: number; deleted: boolean }>({ url: `${path}/${id}`, method: 'delete' }),
+    previewRemove: (id) =>
+      request({
+        url: `${path}/${id}`,
+        method: 'delete',
+        params: { dry_run: 1 },
+      }),
     detail: (id) => request<T>({ url: `${path}/${id}`, method: 'get' }),
     transitions: (id, silent = false) =>
       request<LedgerTransitions>({ url: `${path}/${id}/transitions`, method: 'get', silent }),

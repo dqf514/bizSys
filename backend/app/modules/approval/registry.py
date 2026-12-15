@@ -617,6 +617,16 @@ def submit_flow(
 
     from app.modules.approval import engine
 
+    # **先置审批中再开实例**（P0-2）：`engine.start()` 内部若所有节点都解析不到人
+    # （空节点 / 失效用户 / 组织负责人为空）会**同步**走完并 `_finish()` → `ApprovalCompleted`
+    # → `registry.apply_result`；而 `apply_result` 只在单据**已处于 approving** 时才回写终态并跑钩子。
+    # 旧实现是 start 之后才置 approving —— 同步完成的实例会「实例已 approved、单据永久卡在 approving」，
+    # 既没有待办也无法撤回。
+    setattr(row, binding.status_field, binding.approving_status)
+    row.version = (row.version or 0) + 1
+    row.update_time = datetime.now()
+    db.flush()
+
     instance = engine.start(
         db,
         biz_type=binding.biz_type,
@@ -628,34 +638,34 @@ def submit_flow(
         variables=variables,
     )
 
-    setattr(row, binding.status_field, binding.approving_status)
     if binding.instance_field:
         setattr(row, binding.instance_field, instance.id)
-    row.version = (row.version or 0) + 1
-    row.update_time = datetime.now()
 
-    publish(
-        FlowStarted(
-            biz_type=binding.biz_type,
-            biz_id=biz_id,
-            instance_id=instance.id,
-            title=instance.title or "",
-            initiator_id=getattr(initiator, "id", 0) or 0,
-            definition_code=instance.definition_code or "",
-            db=db,
+    if instance.status == "running":
+        publish(
+            FlowStarted(
+                biz_type=binding.biz_type,
+                biz_id=biz_id,
+                instance_id=instance.id,
+                title=instance.title or "",
+                initiator_id=getattr(initiator, "id", 0) or 0,
+                definition_code=instance.definition_code or "",
+                db=db,
+            )
         )
-    )
-    publish(
-        DocumentStatusChanged(
-            biz_type=binding.biz_type,
-            biz_id=biz_id,
-            doc_label=_doc_title(row, binding),
-            from_status=current,
-            to_status=binding.approving_status,
-            operator_id=getattr(initiator, "id", 0) or 0,
-            db=db,
+        publish(
+            DocumentStatusChanged(
+                biz_type=binding.biz_type,
+                biz_id=biz_id,
+                doc_label=_doc_title(row, binding),
+                from_status=current,
+                to_status=binding.approving_status,
+                operator_id=getattr(initiator, "id", 0) or 0,
+                db=db,
+            )
         )
-    )
+    # 实例已同步结束（全部节点自动通过 / 被跳过）：终态与钩子已由 `_finish → apply_result` 写完，
+    # 这里**不再覆盖回 approving**，也不再重复发事件。
     return instance, row
 
 

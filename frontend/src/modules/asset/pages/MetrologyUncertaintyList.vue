@@ -6,6 +6,7 @@
  * 相对不确定度 = `U / 测量结果 × 100%`。前端只做实时预览，**以服务端计算为准**。
  */
 import { computed, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -249,7 +250,7 @@ function rowActions(row: UncertaintyRow): ActionItem[] {
   if (row.status === 'void') {
     acts.push({ key: 'restore', tip: `${NS}.action.restore`, icon: 'RefreshLeft', perm: 'asset:metrologyUncertainty:edit' })
   }
-  acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyUncertainty:delete' })
+  acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyUncertainty:delete' , dangerRequest: () => ({ title: pickTitle(row), remove: () => deleteUncertainty(row.id), onDone: async () => { await list.refresh(); }, }) })
   return acts
 }
 

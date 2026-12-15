@@ -196,14 +196,6 @@ function closureActions(row: ProjectClosure): ActionItem[] {
   // 审批中 / 已归档的单据是证据：服务端拒绝改删（99120），这里直接不渲染按钮
   if (row.status === 'docs_ready') {
     actions.push({ key: 'edit', tip: 'common.action.edit', perm: 'project:closure:edit' })
-    actions.push({
-      key: 'delete',
-      tip: 'common.action.delete',
-      perm: 'project:closure:delete',
-      danger: true,
-      confirm: 'common.message.deleteConfirm',
-      loading: busy.isBusy(row.id),
-    })
   }
   return actions
 }

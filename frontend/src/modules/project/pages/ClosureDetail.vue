@@ -8,19 +8,21 @@
  * 归档后的成本是**快照**（`costSummary` 文本），台账后续再变也不影响已归档单据。
  */
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BackButton from '@/components/common/BackButton.vue'
+import DangerZone from '@/components/common/DangerZone.vue'
 import { useFlowCapability } from '@/composables/useFlowCapability'
-import { getClosure, submitClosure } from '@/api/project'
+import { deleteClosure, getClosure, submitClosure } from '@/api/project'
 import type { ClosureGate, ProjectClosure } from '@/api/types'
 
 defineOptions({ name: 'ClosureDetail' })
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const { flowEnabled, canSubmit, loaded } = useFlowCapability()
 
 const closureId = computed(() => Number(route.params.id))
@@ -167,10 +169,22 @@ async function onSubmit() {
       </el-button>
       <el-empty v-else :description="t('project.closure.noTransition')" :image-size="60" />
     </div>
+
+    <div v-if="closure && closure.status === 'docs_ready'" v-permission="'project:closure:delete'" class="bs-page-card danger-card">
+      <DangerZone
+        :title="closure.projectNo || ''"
+        :remove="() => deleteClosure(closure!.id)"
+        @done="router.push('/project/closures')"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
+.danger-card {
+  margin-top: var(--bs-space-3);
+}
+
 .closure-card {
   margin-bottom: var(--bs-space-3);
 }

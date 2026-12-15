@@ -195,7 +195,6 @@ function ledgerActions(row: Equipment): ActionItem[] {
       perm: 'asset:equipment:metric:create',
     })
   }
-  acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:equipment:delete' })
   return acts
 }
 
@@ -655,6 +654,7 @@ watch(activeTab, (tab) => {
     v-model:visible="detailVisible"
     :loading="detailLoading"
     :detail="detail"
+    @deleted="detailVisible = false; ledger.refresh(); loadEquipmentOptions()"
   />
 </template>
 

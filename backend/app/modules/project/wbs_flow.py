@@ -27,6 +27,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.common.events import DocumentStatusChanged, publish
 from app.common.notify import notify
 from app.core import response as R
 from app.core.deps import SUPER_ROLE, user_perms, user_roles
@@ -63,6 +64,50 @@ def can_flow(db: Session, row: ProjectTask, user: Any) -> bool:
 def _require_flow(db: Session, row: ProjectTask, user: Any, action: str) -> None:
     if not can_flow(db, row, user):
         raise BizException(R.PROJECT_WBS_FLOW_INVALID, f"仅该工序负责人或项目经理可{action}")
+
+
+def sync_project_status(db: Session, project: Project | None, user: Any) -> str | None:
+    """WBS 进度 → 项目生命周期（**只前进、不后退**，P1-2）。
+
+    - 有工序进入「进行中」：planning → executing；
+    - 全部工序「完成」：planning / executing → accepting。
+
+    旧实现里项目状态与 WBS 完全脱节：一路停在 planning，直到结项审批才直接跳 closed，
+    `executing` / `accepting` 是永远到不了的死状态。
+    """
+    if project is None:
+        return None
+    rows = list(
+        db.scalars(
+            select(ProjectTask).where(ProjectTask.project_id == project.id, ProjectTask.deleted == 0)
+        ).all()
+    )
+    if not rows:
+        return None
+    current = project.status or ""
+    target = current
+    if current == "planning" and any((r.status or "") == "doing" for r in rows):
+        target = "executing"
+    if current in ("planning", "executing") and all((r.status or "") == "done" for r in rows):
+        target = "accepting"
+    if target == current:
+        return None
+    project.status = target
+    project.version = int(project.version or 0) + 1
+    project.update_by = getattr(user, "id", None)
+    db.flush()
+    publish(
+        DocumentStatusChanged(
+            biz_type="project",
+            biz_id=int(project.id),
+            doc_label=project.name or project.project_no,
+            from_status=current,
+            to_status=target,
+            operator_id=int(getattr(user, "id", 0) or 0),
+            db=db,
+        )
+    )
+    return target
 
 
 def _link(project: Project) -> str:
@@ -110,6 +155,7 @@ def accept(db: Session, row: ProjectTask, user: Any) -> dict:
             row,
             user,
         )
+    sync_project_status(db, project, user)
     return {"id": row.id, "status": row.status}
 
 
@@ -179,6 +225,7 @@ def submit(
             row,
             user,
         )
+    sync_project_status(db, project, user)
     return {
         "id": row.id,
         "status": row.status,

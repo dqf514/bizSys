@@ -1032,6 +1032,13 @@ def install() -> None:
     # 自动单据构造器（0.38.0 起第一个）：WBS 行声明 `auto_docs=shipment` → 建发运单草稿。
     # 构造器归**项目域**所有（`project/shipment_service.py`），本模块只负责装配。
     register_builder("shipment", exists=shipment_svc.shipment_exists, build=shipment_svc.build_shipment)
+    # 0.53.0（线上全流程测试 P1-1）：补工单 / 检验两个构造器 —— 之前只有发运能自动建，
+    # WBS 行声明的 work_order / inspection 永远返回 pending，「工序完工 → 自动建单」闭环是断的。
+    from app.modules.mes import autodocs as mes_autodocs
+    from app.modules.quality import autodocs as quality_autodocs
+
+    register_builder("work_order", exists=mes_autodocs.work_order_exists, build=mes_autodocs.build_work_order)
+    register_builder("inspection", exists=quality_autodocs.inspection_exists, build=quality_autodocs.build_inspection)
 
     for fn, biz_type, to_status, critical in SUBSCRIPTIONS:
         subscribe(

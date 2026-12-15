@@ -7,6 +7,7 @@ import { computed, resolveComponent } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useDangerDelete, type DangerDeleteRequest } from '@/composables/useDangerDelete'
 
 export interface ActionItem {
   key: string
@@ -26,7 +27,18 @@ export interface ActionItem {
   perm?: string
   /** 二次确认文案 i18n key；确认后才派发 select */
   confirm?: string
+  /**
+   * 危险动作的「删除预演」请求（0.53.0）。
+   *
+   * **删除类动作默认不渲染**（列表行里太容易误触）；只有两种情况会出现：
+   * ① 页面显式传 `allow-danger`（没有详情页可放的兜底）；
+   * ② 动作带了 `dangerRequest` —— 点击走全局「影响评估 + 确认」弹窗，而不是直接删。
+   */
+  dangerRequest?: () => DangerDeleteRequest
 }
+
+/** 删除类动作的 key（默认不在列表行里渲染） */
+const DELETE_KEYS = new Set(['delete', 'remove'])
 
 interface ActionMeta {
   icon: string
@@ -65,8 +77,10 @@ const props = withDefaults(
   defineProps<{
     actions: ActionItem[]
     maxInline?: number
+    /** 允许渲染删除类动作（仅用于**没有详情页**可放的列表兜底） */
+    allowDanger?: boolean
   }>(),
-  { maxInline: 3 },
+  { maxInline: 3, allowDanger: false },
 )
 
 const emit = defineEmits<{
@@ -76,7 +90,15 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const auth = useAuthStore()
 
-const visible = computed(() => props.actions.filter((a) => !a.perm || auth.hasPerm(a.perm)))
+const danger = useDangerDelete()
+
+const visible = computed(() =>
+  props.actions.filter((a) => {
+    if (a.perm && !auth.hasPerm(a.perm)) return false
+    if (DELETE_KEYS.has(a.key) && !props.allowDanger && !a.dangerRequest) return false
+    return true
+  }),
+)
 const inline = computed(() =>
   visible.value.length <= props.maxInline ? visible.value : visible.value.slice(0, props.maxInline - 1),
 )
@@ -93,6 +115,11 @@ function isDanger(a: ActionItem) {
 
 async function onClick(a: ActionItem) {
   if (a.disabled || a.loading) return
+  if (a.dangerRequest) {
+    // 删除一律走「先评估关联影响、再确认」的全局弹窗
+    void danger.request(a.dangerRequest())
+    return
+  }
   if (a.confirm) {
     try {
       await ElMessageBox.confirm(t(a.confirm), {

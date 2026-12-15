@@ -25,7 +25,11 @@ function menuToRoutes(nodes: MenuNode[], out: RouteRecordRaw[] = []) {
     if (node.menuType === 'menu' && node.path && node.componentKey) {
       const comp = resolveComponentKey(node.componentKey)
       if (comp) {
-        const name = node.componentKey.split('/')[1] ?? node.name
+        // 路由 name 必须**全局唯一**：旧实现只取 `componentKey.split('/')[1]`，
+        // 安全域 `safety/InspectionList` 与模型中心 `quality/InspectionList` 会撞名 →
+        // 后者被 vue-router 忽略 → `/modelcenter/inspections` 匹配不到路由 → 守卫判 403。
+        const componentName = node.componentKey.split('/')[1] ?? node.name
+        const name = node.componentKey.replace(/\//g, '-')
         out.push({
           path: node.path,
           name,
@@ -36,7 +40,8 @@ function menuToRoutes(nodes: MenuNode[], out: RouteRecordRaw[] = []) {
             title: node.name,
             icon: node.icon,
             keepAlive: true,
-            componentName: name,
+            // KeepAlive 的 include 用**组件自己的名字**（defineOptions.name），不能改成路由名
+            componentName,
             permission: node.permission,
             menuId: node.id,
           },

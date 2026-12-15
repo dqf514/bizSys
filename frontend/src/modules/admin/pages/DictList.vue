@@ -174,7 +174,7 @@ async function removeItem(row: DictItem) {
     return
   }
   try {
-    await deleteDictItem(row.id)
+    await deleteDictItem(row.id!)
     clearDictCache(row.dictTypeCode ?? activeType.value?.code ?? undefined)
     ElMessage.success(t('common.message.deleteSuccess'))
     void load()
@@ -193,10 +193,26 @@ const itemColumns: ListColumn[] = [
   { prop: 'extra', labelKey: 'admin.dict.itemExtra', minWidth: 100 },
 ]
 
-const itemActions: ActionItem[] = [
-  { key: 'edit', tip: 'common.action.edit', perm: 'admin:dict:edit' },
-  { key: 'delete', tip: 'common.action.delete', perm: 'admin:dict:edit' },
-]
+function itemActions(row: DictItem): ActionItem[] {
+  return [
+    { key: 'edit', tip: 'common.action.edit', perm: 'admin:dict:edit' },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'admin:dict:edit',
+      dangerRequest: () => ({
+        title: row.label || row.value,
+        remove: async () => {
+          await deleteDictItem(row.id!)
+          clearDictCache(row.dictTypeCode ?? activeType.value?.code ?? undefined)
+        },
+        onDone: () => {
+          void load()
+        },
+      }),
+    },
+  ]
+}
 
 function onItemAction(key: string, row: DictItem) {
   if (key === 'edit') openItemEdit(row)
@@ -260,12 +276,12 @@ function onItemAction(key: string, row: DictItem) {
           <template #extraColumns>
             <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
               <template #default="{ row }">
-                <ActionBar :actions="itemActions" @select="(key: string) => onItemAction(key, row as DictItem)" />
+                <ActionBar :actions="itemActions(row as DictItem)" @select="(key: string) => onItemAction(key, row as DictItem)" />
               </template>
             </el-table-column>
           </template>
           <template #cardFooter="{ row }">
-            <ActionBar :actions="itemActions" @select="(key: string) => onItemAction(key, row as DictItem)" />
+            <ActionBar :actions="itemActions(row as DictItem)" @select="(key: string) => onItemAction(key, row as DictItem)" />
           </template>
         </ListTable>
       </div>

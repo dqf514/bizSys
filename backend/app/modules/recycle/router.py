@@ -96,7 +96,7 @@ def get_settings(
     db: Session = Depends(get_db),
 ):
     """保留期设置（保留期内禁止彻底删除）。"""
-    return {"retentionDays": recycle.retention_days(db)}
+    return {"retentionDays": recycle.retention_days(db), "options": list(recycle.RETENTION_OPTIONS)}
 
 
 @router.put("/settings")
@@ -105,8 +105,14 @@ def update_settings(
     current=Depends(require_perm("admin:recycle:setting")),
     db: Session = Depends(get_db),
 ):
-    """调整保留期（天）。"""
+    """调整保留期（天）—— **只允许 30 / 90 / 180**（数据保护档位，不接受任意值）。"""
     from app.modules.settings.service import set_value
+
+    if body.retention_days not in recycle.RETENTION_OPTIONS:
+        raise BizException(
+            R.RECYCLE_SETTING_INVALID,
+            f"保留期只允许 {' / '.join(str(d) for d in recycle.RETENTION_OPTIONS)} 天",
+        )
 
     set_value(db, recycle.RETENTION_KEY, str(body.retention_days), getattr(current, "id", None), "回收站保留期（天）")
     audit(

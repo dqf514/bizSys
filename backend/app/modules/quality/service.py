@@ -50,7 +50,14 @@ from app.modules.quality.models import Capa, ControlledDoc, Inspection, Internal
 # ---------------- 枚举（英文码 → 中文标签；界面文案走 i18n） ----------------
 
 INSPECTION_TYPES = {"iqc": "来料", "first_article": "首件", "process": "过程", "final": "终检", "cmm": "三坐标"}
-INSPECTION_SOURCES = {"work_order": "工单", "outsourcing": "外协", "purchase": "采购", "audit": "内审"}
+# `wbs`：WBS 工序完工自动生成的检验单（0.53.0，构造器见 quality/autodocs.py）
+INSPECTION_SOURCES = {
+    "work_order": "工单",
+    "outsourcing": "外协",
+    "purchase": "采购",
+    "audit": "内审",
+    "wbs": "WBS 工序",
+}
 JUDGE_RESULTS = {"pass": "合格", "fail": "不合格"}
 #: 不合格处置（字典 `mc_disposition`；`return` 退货由本批次追加）
 DISPOSITIONS = {

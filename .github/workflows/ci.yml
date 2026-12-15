@@ -149,6 +149,12 @@ jobs:
         # 这是唯一能挡住「模型改了、忘了写迁移」的门禁。
         run: uv run alembic check
 
+      - name: 全库排序规则一致性（防 collation 混用）
+        working-directory: backend
+        # 只写 mysql_charset 不写 mysql_collate 的迁移会拿到 utf8mb4_0900_ai_ci，
+        # 与库默认不一致 → 跨表字符串比较报 1267，数据质量诊断整片被跳过。
+        run: uv run python scripts/check_collation.py
+
       - name: Seed
         working-directory: backend
         run: uv run python -m app.seeds.init_data

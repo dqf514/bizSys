@@ -378,7 +378,7 @@ export function recycleModules() {
 }
 
 export function getRecycleSettings() {
-  return request<{ retentionDays: number }>({ url: '/admin/recycle/settings', method: 'get' })
+  return request<{ retentionDays: number; options?: number[] }>({ url: '/admin/recycle/settings', method: 'get' })
 }
 
 export function updateRecycleSettings(retentionDays: number) {

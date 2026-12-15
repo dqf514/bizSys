@@ -244,11 +244,25 @@ function typeLabel(type: string) {
   return t('admin.menu.typeMenu')
 }
 
-const menuActions: ActionItem[] = [
-  { key: 'add', tip: 'common.action.create', perm: 'admin:menu:create' },
-  { key: 'edit', tip: 'common.action.edit', perm: 'admin:menu:edit' },
-  { key: 'delete', tip: 'common.action.delete', perm: 'admin:menu:delete' },
-]
+function menuActions(row: MenuNode): ActionItem[] {
+  return [
+    { key: 'add', tip: 'common.action.create', perm: 'admin:menu:create' },
+    { key: 'edit', tip: 'common.action.edit', perm: 'admin:menu:edit' },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'admin:menu:delete',
+      dangerRequest: () => ({
+        title: row.name,
+        remove: () => deleteMenu(row.id),
+        onDone: async () => {
+          await load()
+          await refreshNav()
+        },
+      }),
+    },
+  ]
+}
 
 function onMenuAction(key: string, row: MenuNode) {
   if (key === 'add') openCreate(row)
@@ -290,7 +304,7 @@ function onMenuAction(key: string, row: MenuNode) {
             <el-table-column :label="t('admin.menu.sort')" prop="sort" width="70" />
             <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
               <template #default="{ row }">
-                <ActionBar :actions="menuActions" @select="(key: string) => onMenuAction(key, row as MenuNode)" />
+                <ActionBar :actions="menuActions(row as MenuNode)" @select="(key: string) => onMenuAction(key, row as MenuNode)" />
               </template>
             </el-table-column>
           </el-table>

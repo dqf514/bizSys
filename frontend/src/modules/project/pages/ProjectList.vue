@@ -6,6 +6,7 @@
  * 甘特行由「任务输入 + 已发布排期」自动生成，也可手工维护里程碑。
  */
 import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
+import { listDepts, userOptions } from '@/api/admin'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -13,6 +14,8 @@ import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
+import DangerZone from '@/components/common/DangerZone.vue'
+import RemoteSelect from '@/components/form/RemoteSelect.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import BackButton from '@/components/common/BackButton.vue'
 import CustomerSelect from '@/components/form/CustomerSelect.vue'
@@ -134,7 +137,9 @@ const form = reactive({
   customerName: '',
   contractId: null as number | null,
   contractNo: '',
+  managerId: null as number | null,
   managerName: '',
+  deptId: null as number | null,
   deptName: '',
   startDate: '',
   endDate: '',
@@ -150,7 +155,9 @@ function resetForm() {
   form.customerName = ''
   form.contractId = null
   form.contractNo = ''
+  form.managerId = null
   form.managerName = ''
+  form.deptId = null
   form.deptName = ''
   form.startDate = ''
   form.endDate = ''
@@ -176,7 +183,9 @@ function openEdit(row: Project) {
   form.customerName = row.customerName
   form.contractId = row.contractId
   form.contractNo = row.contractNo
+  form.managerId = row.managerId ?? null
   form.managerName = row.managerName
+  form.deptId = row.deptId ?? null
   form.deptName = row.deptName
   form.startDate = row.startDate
   form.endDate = row.endDate
@@ -185,6 +194,34 @@ function openEdit(row: Project) {
   form.remark = row.remark
   form.status = row.status
   formDialog.visible = true
+}
+
+function fetchManagerOptions(q: string) {
+  return userOptions(q).then((items) =>
+    (items ?? []).map((u) => ({ id: u.id, label: u.label, sub: u.sub })),
+  )
+}
+
+let deptCache: Array<{ id: number; name: string }> | null = null
+async function fetchDeptOptions(q: string) {
+  if (!deptCache) {
+    const res = await listDepts()
+    deptCache = (Array.isArray(res) ? res : (res?.items ?? [])) as Array<{ id: number; name: string }>
+  }
+  const kw = q.trim().toLowerCase()
+  return deptCache
+    .filter((d) => !kw || (d.name || '').toLowerCase().includes(kw))
+    .map((d) => ({ id: d.id, label: d.name }))
+}
+
+function onManagerChange(v: number | string | null, opt?: { label?: string }) {
+  form.managerId = v ? Number(v) : null
+  form.managerName = opt?.label ?? ''
+}
+
+function onDeptChange(v: number | string | null, opt?: { label?: string }) {
+  form.deptId = v ? Number(v) : null
+  form.deptName = opt?.label ?? ''
 }
 
 function onContractChange(v: number | string | null, opt?: { customerId?: number | null; customerName?: string; label?: string }) {
@@ -212,7 +249,9 @@ async function saveProject(submit = false) {
     customerName: form.customerName,
     contractId: form.contractId,
     contractNo: form.contractNo,
+    managerId: form.managerId,
     managerName: form.managerName,
+    deptId: form.deptId,
     deptName: form.deptName,
     startDate: form.startDate || undefined,
     endDate: form.endDate || undefined,
@@ -278,9 +317,6 @@ function projectActions(row: Project): ActionItem[] {
     })
   }
   actions.push({ key: 'edit', tip: 'common.action.edit', perm: 'project:edit' })
-  if (row.status === 'draft' || row.status === 'cancelled') {
-    actions.push({ key: 'delete', tip: 'common.action.delete', perm: 'project:delete', danger: true })
-  }
   return actions
 }
 
@@ -449,12 +485,14 @@ const GROUP_OPTIONS = [
 
 const templates = ref<ProcessTemplate[]>([])
 const applyDialog = reactive({ visible: false, loading: false })
-const applyForm = reactive({ templateCode: '', replace: false, createTasks: true })
+const applyForm = reactive({ templateCode: '', replace: false, createTasks: true, ownerId: null as number | null, ownerName: '' })
 const applied = ref<ApplyTemplateStats | null>(null)
 
 async function openApply() {
   applyForm.replace = false
   applyForm.createTasks = true
+  applyForm.ownerId = null
+  applyForm.ownerName = ''
   applied.value = null
   applyDialog.visible = true
   if (!templates.value.length) {
@@ -480,6 +518,8 @@ async function runApply() {
       templateCode: applyForm.templateCode,
       replace: applyForm.replace,
       createTasks: applyForm.createTasks,
+      ownerId: applyForm.ownerId,
+      ownerName: applyForm.ownerName,
     })
     ganttItems.value = data.items ?? []
     applied.value = data.applied ?? null
@@ -582,12 +622,24 @@ async function openLogs(item: ProjectTask) {
   }
 }
 
-function rowActions(): ActionItem[] {
+function rowActions(row: ProjectTask): ActionItem[] {
   return [
     { key: 'progress', tip: 'project.wbs.recordProgress', perm: 'project:progress:edit' },
     { key: 'logs', tip: 'project.wbs.progressLogs', perm: 'project:list' },
     { key: 'edit', tip: 'common.action.edit', perm: 'project:edit' },
-    { key: 'delete', tip: 'common.action.delete', perm: 'project:edit', danger: true },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'project:edit',
+      danger: true,
+      dangerRequest: () => ({
+        title: row.wbsCode ? `${row.wbsCode} · ${row.taskName}` : row.taskName,
+        remove: () => deleteProjectTask(row.id),
+        onDone: async () => {
+          if (detail.project) await openDetail(detail.project)
+        },
+      }),
+    },
   ]
 }
 
@@ -763,13 +815,22 @@ function onRowAction(key: string, row: ProjectTask) {
             <el-table-column :label="t('project.source')" prop="source" width="90" />
             <el-table-column :label="t('common.action.operate')" width="150" fixed="right">
               <template #default="{ row }">
-                <ActionBar :actions="rowActions()" @select="(k) => onRowAction(k, row)" />
+                <ActionBar :actions="rowActions(row)" @select="(k) => onRowAction(k, row)" />
               </template>
             </el-table-column>
           </el-table>
         </el-tab-pane>
       </el-tabs>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail.project && ['draft', 'cancelled'].includes(detail.project.status)"
+        v-permission="'project:delete'"
+        :title="detail.project.projectNo"
+        :remove="() => deleteProject(detail.project!.id)"
+        @done="detail.visible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 
   <!-- 新建 / 编辑项目 -->
@@ -809,12 +870,24 @@ function onRowAction(key: string, row: ProjectTask) {
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('project.managerName')">
-            <el-input v-model="form.managerName" />
+            <RemoteSelect
+              :model-value="form.managerId"
+              :fetch="fetchManagerOptions"
+              :placeholder="t('project.managerName')"
+              @update:model-value="form.managerId = $event === null ? null : Number($event)"
+              @change="onManagerChange"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('project.deptName')">
-            <el-input v-model="form.deptName" />
+            <RemoteSelect
+              :model-value="form.deptId"
+              :fetch="fetchDeptOptions"
+              :placeholder="t('project.deptName')"
+              @update:model-value="form.deptId = $event === null ? null : Number($event)"
+              @change="onDeptChange"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -1006,6 +1079,15 @@ function onRowAction(key: string, row: ProjectTask) {
       </el-form-item>
       <el-form-item :label="t('project.wbs.createTasks')">
         <el-switch v-model="applyForm.createTasks" />
+      </el-form-item>
+      <el-form-item :label="t('project.managerName')">
+        <RemoteSelect
+          :model-value="applyForm.ownerId"
+          :fetch="fetchManagerOptions"
+          :placeholder="t('project.wbs.ownerPlaceholder')"
+          @update:model-value="applyForm.ownerId = $event === null ? null : Number($event)"
+          @change="(_v, opt) => { applyForm.ownerName = (opt?.label as string) ?? '' }"
+        />
       </el-form-item>
     </el-form>
     <el-descriptions v-if="applied" :column="3" border size="small" class="wbs-applied">

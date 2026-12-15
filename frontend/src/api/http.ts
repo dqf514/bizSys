@@ -218,11 +218,31 @@ export const http: AxiosInstance = axios.create({
   timeout: 60000,
 })
 
+/**
+ * 删除预演开关（0.53.0）：置位期间发出的 **DELETE** 请求自动带 `?dry_run=1` ——
+ * 后端只评估关联影响、不删任何东西（见 `app/common/impact.py`）。
+ *
+ * 这样预演就能**复用页面自己的删除函数**，不必为每个域再写一个「预演版」客户端。
+ */
+let dryRunFlag = false
+
+export async function withDryRun<T>(fn: () => Promise<T>): Promise<T> {
+  dryRunFlag = true
+  try {
+    return await fn()
+  } finally {
+    dryRunFlag = false
+  }
+}
+
 http.interceptors.request.use((config) => {
   const token = getAccessToken()
   if (token) {
     config.headers = config.headers ?? {}
     ;(config.headers as Record<string, string>).Authorization = `Bearer ${token}`
+  }
+  if (dryRunFlag && String(config.method ?? "").toLowerCase() === "delete") {
+    config.params = { ...(config.params ?? {}), dry_run: 1 }
   }
   return config
 })

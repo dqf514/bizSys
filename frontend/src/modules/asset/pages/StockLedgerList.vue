@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -170,7 +171,7 @@ function rowActions(row: AssetLedger): ActionItem[] {
   if (!row.editable) return []
   return [
     { key: 'edit', tip: 'common.action.edit', perm: 'asset:ledger:edit' },
-    { key: 'delete', tip: 'common.action.delete', perm: 'asset:ledger:delete' },
+    { key: 'delete', tip: 'common.action.delete', perm: 'asset:ledger:delete', dangerRequest: () => ({ title: pickTitle(row), remove: () => deleteLedger(row.id), onDone: async () => { await list.refresh(); }, }) },
   ]
 }
 

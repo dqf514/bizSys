@@ -127,7 +127,8 @@ class ReviewIn(CamelModel):
     wbs_code: str = Field("", max_length=32)
     review_date: OptionalDate = None
     participants: str = Field("", max_length=500)
-    conclusion: str = Field("pending", max_length=16)
+    #: 评审结论：留空 = 未关闭；关闭评审时必填（见 `project/flows.py::REVIEW_FLOW`）
+    conclusion: str = Field("", max_length=16)
     remark: str = Field("", max_length=500)
     version: int | None = None
 
@@ -166,6 +167,9 @@ class ApplyTemplateIn(CamelModel):
     template_code: str = Field(..., min_length=1, max_length=32)
     replace: bool = False
     create_tasks: bool = True
+    #: 可选：套用后新建行的默认负责人（缺省 = 项目经理）
+    owner_id: int | None = None
+    owner_name: str = Field("", max_length=64)
 
 
 class AutoDocsIn(CamelModel):

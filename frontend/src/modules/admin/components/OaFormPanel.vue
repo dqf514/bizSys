@@ -5,6 +5,7 @@
  * 不改变后端草稿/发布语义。绑定流程下拉右侧"去设计" → emit('goto-def', flowDefinitionId)。
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
@@ -463,7 +464,7 @@ function rowActions(row: OaForm): ActionItem[] {
     acts.push({ key: 'newVersion', tip: 'oa.design.newVersion', icon: 'DocumentCopy', perm: DESIGN_PERM })
   }
   if (flowStale(row)) acts.push({ key: 'bindLatest', tip: 'oa.design.bindLatest', icon: 'Link', perm: DESIGN_PERM })
-  if (row.status === 'draft') acts.push({ key: 'delete', tip: 'common.action.delete', perm: DESIGN_PERM })
+  if (row.status === 'draft') acts.push({ key: 'delete', tip: 'common.action.delete', perm: DESIGN_PERM, dangerRequest: () => ({ title: pickTitle(row), remove: () => deleteOaForm(row.id), onDone: async () => { await void load(); }, }) })
   return acts
 }
 

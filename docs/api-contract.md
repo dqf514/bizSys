@@ -2611,7 +2611,7 @@ TPC 的 `input` → `text`、`date_range` → `daterange`、`checkbox_group` →
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET | `/feedback/attachment-policy` | 登录 | 截图策略：`maxMb` / `extensions` / `accept` |
-| POST | `/feedback/attachments` | 登录 | 上传截图（multipart `file`，图片魔数 + 大小白名单）→ 未绑定附件 |
+| POST | `/feedback/attachments` | 登录 | 上传附件（multipart `file`，常见文档/图片 + 魔数 + 大小白名单）→ 未绑定附件 |
 | GET | `/feedback/attachments/{aid}` | 登录 | 下载截图（**归属鉴权**：上传人 / 提交人 / 开发者；不能 `<img src>` 直连） |
 | DELETE | `/feedback/attachments/{aid}` | 登录 | 删除**未绑定**的截图 |
 | GET | `/feedback/feedbacks/counts` | 登录 | 计数：`all` + 6 状态 + `mine` / `assigned` / `voted` / `unread`（`scope` 参数） |
@@ -4356,3 +4356,52 @@ WBS 行写入（`POST /projects/{pid}/tasks` · `PUT /project-tasks/{tid}`）新
 
 `GET /knowledge/permission-options?type=user|role|dept&q=&limit=`（权限 `knowledge:document:share`）
 → `[{id, label, sub}]`（人员 / 角色 / 部门；**不要求管理员权限**）。
+
+## 0.53.0 删除安全（影响评估 + 回收站保留期）/ 引用选择器 / 反馈附件 / 整改
+
+### 1. 删除预演（`dry_run=1`）
+
+任意 `DELETE` 端点带查询参数 `?dry_run=1` 时**不删除任何数据**，只评估关联影响并返回：
+
+```json
+{
+  "dryRun": true,
+  "title": "被删对象名",
+  "impact": [
+    { "table": "prj_project_task", "column": "project_id", "label": "WBS 工序", "count": 3 }
+  ]
+}
+```
+
+实现：`app/common/impact.py`（复用 `qc.ORPHAN_CHECKS` 反向引用 + `EXTRA_REF_RULES`）+
+`recycle.track()` 在 dry-run 上下文中抛 `ImpactPreview`，由 `core/exceptions.py` 转成 200 信封。
+前端所有删除统一走 `useDangerDelete`（先预演 → 弹窗列影响 → 勾选确认 → 真删进回收站）。
+
+### 2. 回收站保留期与自动清理
+
+- `GET /admin/recycle/settings` 出参新增 `options: [30, 90, 180]`；
+- `PUT /admin/recycle/settings` 仅接受 `retentionDays ∈ {30, 90, 180}`，否则 **30015 `RECYCLE_SETTING_INVALID`**（双侧登记）；
+- 超过保留期的条目由每日定时任务 `recycle/jobs.py::purge_expired` + `recycle/scheduler.py`（03:20，Redis 日锁，fail-closed）自动彻底删除，写入审计。
+
+### 3. 通用引用候选（P2-1 / P2-13）
+
+`GET /modelcenter/ref-options?ref=<kind>&q=`（**仅登录**）→ `{"items":[{code, name, sub}]}`。
+`kind` 取 `modelcenter/refs.py::KINDS`（项目 / 零件 / 数模资产 / 供应商 / 人员 / 排程方案 / 刀具 /
+油泥批次 / 工单 / 工装 / 受控文件 / 铁水平台 / 设备 / NCR / 资源 / 计量器具 / 计量机构 / 核查模板 / 标准物质批次）。
+按各类的 `blocked` / `where` 过滤；前端 `LedgerPage` 对所有带 `ref` 的字段自动渲染远程下拉。
+
+### 4. 反馈附件（常见文档格式）
+
+`POST /feedback/attachments` 与 `GET /feedback/attachment-policy` 放宽为图片 + 常见文档：
+`pdf / doc / docx / xls / xlsx / ppt / pptx / txt / md / csv`（上限 20MB，实际取 `min(upload_max_mb, 20)`，
+扩展名白名单 + 魔数校验仍生效）。前端反馈详情把图片走缩略图、文档显示为可点击下载的附件条。
+
+### 5. 整改补充
+
+- 流程状态机错误文案优先使用**本流程自己的边 label**（修复动作码复用串台），状态使用中文标签；
+- 数模资产首版（`parentRevision` 为空）不再要求 `changeReason`，升版时才要求；
+- `POST /project/projects/{pid}/apply-template` 新增可选 `ownerId` / `ownerName`，新建 WBS 行与任务使用该负责人（缺省 = 项目经理）；
+- `PUT /project/projects/{id}`：已结项项目只读；状态只能通过状态机变更（99101）；评审关闭必须选结论；
+- 项目成本汇总 `total` = 实际成本，并额外返回 `variance` / `baselineByType` / `actualByType`；
+- 新增迁移：`x2b3c4d5e6_unify_collation`（全站表 collation 统一为 `utf8mb4_unicode_ci`）、
+  `y2b3c4d5e6_review_conclusion`（评审结论默认空并校验）。

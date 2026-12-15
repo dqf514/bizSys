@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -150,10 +151,10 @@ const columns: ListColumn[] = [
 
 /* ---------------- 行操作 ---------------- */
 
-function rowActions(): ActionItem[] {
+function rowActions(row: HrPosition): ActionItem[] {
   return [
     { key: 'edit', tip: 'common.action.edit', perm: 'hr:position:edit' },
-    { key: 'delete', tip: 'common.action.delete', perm: 'hr:position:edit' },
+    { key: 'delete', tip: 'common.action.delete', perm: 'hr:position:edit', dangerRequest: () => ({ title: pickTitle(row), remove: () => deletePosition(row.id), onDone: async () => { await list.refresh(); }, }) },
   ]
 }
 
@@ -357,7 +358,7 @@ async function save() {
           >
             <template #default="{ row }">
               <ActionBar
-                :actions="rowActions()"
+                :actions="rowActions(row)"
                 @select="(k) => onRowAction(k, row)"
               />
             </template>

@@ -110,25 +110,8 @@ def _cost_totals(db: Session, project_id: int | None = None) -> dict[str, Any]:
     )
     if project_id is not None:
         stmt = stmt.where(ProjectCostLedger.project_id == project_id)
-    by_type: dict[str, float] = dict.fromkeys(project_svc.COST_TYPES, 0.0)
-    by_source: dict[str, float] = dict.fromkeys(project_svc.COST_SOURCES, 0.0)
-    baseline = 0.0
-    actual = 0.0
-    for cost_type, source_type, amount in db.execute(stmt).all():
-        value = float(amount or 0)
-        by_type[cost_type] = round(by_type.get(cost_type, 0.0) + value, 2)
-        by_source[source_type] = round(by_source.get(source_type, 0.0) + value, 2)
-        if source_type == "quote":
-            baseline += value
-        else:
-            actual += value
-    return {
-        "byType": by_type,
-        "bySource": by_source,
-        "baseline": round(baseline, 2),
-        "actual": round(actual, 2),
-        "total": round(baseline + actual, 2),
-    }
+    # 口径只有一份：`project/service.py::cost_buckets`（含 variance / baselineByType / actualByType）
+    return project_svc.cost_buckets(db.execute(stmt).all())
 
 
 def _cost_by_period(db: Session, project_id: int | None = None) -> list[dict[str, Any]]:

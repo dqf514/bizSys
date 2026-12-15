@@ -9,7 +9,7 @@ defineOptions({ name: 'CustomerContactTable' })
 
 const props = defineProps<{
   rows: PartnerContact[]
-  actions: ActionItem[]
+  actions: (row: PartnerContact) => ActionItem[]
 }>()
 
 const emit = defineEmits<{
@@ -50,7 +50,7 @@ function rawCell(row: PartnerContact, prop: string): unknown {
       </template>
       <ActionBar
         v-else-if="col.prop === '__operate'"
-        :actions="props.actions"
+        :actions="props.actions(row as PartnerContact)"
         @select="(key: string) => emit('row-action', key, row)"
       />
       <span v-else>{{ rawCell(row, col.prop) }}</span>

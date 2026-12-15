@@ -250,15 +250,18 @@ def apply_transition(
 
     edge = fl.edge(cur, action)
     if edge is None:
+        from app.modules.modelcenter.status_canon import label_of
+
+        cur_text = label_of(fl.code, cur) if cur else "-"
         raise BizException(
             R.MC_TRANSITION_NOT_ALLOWED,
-            f"{fl.label or fl.code} 当前状态 {cur or '-'} 不允许「{edge_label(action)}」",
+            f"{fl.label or fl.code} 当前状态「{cur_text}」不允许「{edge_label(action, fl)}」",
         )
     if edge.engine_bound:
         # 审批引擎驱动的边：人工流转等于绕过流程（提交审批 / 审批通过 / 驳回都归 registry）。
         raise BizException(
             R.MC_TRANSITION_ENGINE_BOUND,
-            f"{fl.label or fl.code} 的「{edge_label(action)}」由审批流程驱动，请走提交审批 / 审批中心",
+            f"{fl.label or fl.code} 的「{edge_label(action, fl)}」由审批流程驱动，请走提交审批 / 审批中心",
         )
 
     # 1) 权限
@@ -311,8 +314,15 @@ def apply_transition(
     return edge
 
 
-def edge_label(action: str) -> str:
-    """动作码的中文兜底名（边未给 label 时用）。"""
+def edge_label(action: str, flow: Flow | None = None) -> str:
+    """动作码的中文兜底名（**优先取本状态机自己的边**，避免动作码复用串台）。"""
+    scopes: Iterable[Flow] = (flow,) if flow is not None else FLOWS.values()
+    for fl in scopes:
+        for e in fl.edges:
+            if e.action == action and e.label:
+                return e.label
+    if flow is not None:
+        return action
     for fl in FLOWS.values():
         for e in fl.edges:
             if e.action == action and e.label:

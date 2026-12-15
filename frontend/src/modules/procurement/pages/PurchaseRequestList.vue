@@ -30,6 +30,7 @@ import {
 import { listTasks } from '@/api/task'
 import { customerOptions } from '@/api/crm'
 import { getPriceReference } from '@/api/ai'
+import DangerZone from '@/components/common/DangerZone.vue'
 import type {
   CustomerOption,
   PriceReferenceResult,
@@ -114,7 +115,6 @@ function rowActions(row: PurchaseRequest): ActionItem[] {
   if (['draft', 'rejected', 'approved'].includes(s)) {
     acts.push({ key: 'void', tip: 'procurement.request.void', icon: 'FolderDelete', danger: true, perm: 'procurement:request:edit' })
   }
-  if (s === 'draft') acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'procurement:request:delete' })
   return acts
 }
 
@@ -665,6 +665,15 @@ function fmtAmount(v: unknown) {
         <ApprovalTimeline :records="detail.timeline ?? []" />
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'procurement:request:delete'"
+        :title="detail.requestNo"
+        :remove="() => deletePurchaseRequest(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 
   <el-dialog v-model="genVisible" :title="t('procurement.request.generateContract')" width="var(--bs-layout-dialog-sm)" append-to-body>

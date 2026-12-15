@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -62,7 +63,7 @@ function rowActions(row: QuoteTemplate): ActionItem[] {
     acts.push({ key: 'disable', tip: 'sales.template.disable', perm: 'sales:template:publish' })
   }
   acts.push({ key: 'newVersion', tip: 'sales.template.newVersion', perm: 'sales:template:edit' })
-  if (row.status === 'draft') acts.push({ key: 'delete', tip: 'common.action.delete', danger: true, perm: 'sales:template:edit' })
+  if (row.status === 'draft') acts.push({ key: 'delete', tip: 'common.action.delete', danger: true, perm: 'sales:template:edit', dangerRequest: () => ({ title: pickTitle(row), remove: () => deleteQuoteTemplate(row.id), onDone: async () => { await load(); }, }) })
   return acts
 }
 

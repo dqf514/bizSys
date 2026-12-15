@@ -412,20 +412,48 @@ const columns = computed<ListColumn[]>(() => [
   { prop: 'actions', labelKey: 'common.action.operate', width: 120, fixed: 'right', align: 'center', slot: 'actions' },
 ])
 
-const folderActions = computed<ActionItem[]>(() => [
-  { key: 'enter', tip: 'knowledge.drive.enter', icon: 'FolderOpened' },
-  { key: 'link', tip: 'knowledge.drive.shareLink', icon: 'Link', perm: 'knowledge:link:create' },
-  { key: 'delete', tip: 'knowledge.doc.delete', icon: 'Delete', perm: 'knowledge:document:delete' },
-])
+function folderActions(row: DriveRow): ActionItem[] {
+  return [
+    { key: 'enter', tip: 'knowledge.drive.enter', icon: 'FolderOpened' },
+    { key: 'link', tip: 'knowledge.drive.shareLink', icon: 'Link', perm: 'knowledge:link:create' },
+    {
+      key: 'delete',
+      tip: 'knowledge.doc.delete',
+      icon: 'Delete',
+      perm: 'knowledge:document:delete',
+      dangerRequest: () => ({
+        title: row.name,
+        remove: () => deleteKnowledgeFolder(row.folder!.id),
+        onDone: () => {
+          void load()
+        },
+      }),
+    },
+  ]
+}
 
-const docActions = computed<ActionItem[]>(() => [
-  { key: 'preview', tip: 'knowledge.doc.preview', icon: 'View', perm: 'knowledge:preview' },
-  { key: 'versions', tip: 'knowledge.doc.versions', icon: 'CopyDocument', perm: 'knowledge:document:list' },
-  { key: 'perm', tip: 'knowledge.doc.share', icon: 'Lock', perm: 'knowledge:document:share' },
-  { key: 'link', tip: 'knowledge.drive.shareLink', icon: 'Link', perm: 'knowledge:link:create' },
-  { key: 'download', tip: 'knowledge.doc.download', icon: 'Download', perm: 'knowledge:download' },
-  { key: 'delete', tip: 'knowledge.doc.delete', icon: 'Delete', perm: 'knowledge:document:delete' },
-])
+function docActions(row: DriveRow): ActionItem[] {
+  return [
+    { key: 'preview', tip: 'knowledge.doc.preview', icon: 'View', perm: 'knowledge:preview' },
+    { key: 'versions', tip: 'knowledge.doc.versions', icon: 'CopyDocument', perm: 'knowledge:document:list' },
+    { key: 'perm', tip: 'knowledge.doc.share', icon: 'Lock', perm: 'knowledge:document:share' },
+    { key: 'link', tip: 'knowledge.drive.shareLink', icon: 'Link', perm: 'knowledge:link:create' },
+    { key: 'download', tip: 'knowledge.doc.download', icon: 'Download', perm: 'knowledge:download' },
+    {
+      key: 'delete',
+      tip: 'knowledge.doc.delete',
+      icon: 'Delete',
+      perm: 'knowledge:document:delete',
+      dangerRequest: () => ({
+        title: row.name,
+        remove: () => deleteKnowledgeDocument(row.document!.id),
+        onDone: () => {
+          void load()
+        },
+      }),
+    },
+  ]
+}
 
 function onAction(key: string, row: DriveRow) {
   if (key === 'enter' && row.folder) {
@@ -952,7 +980,7 @@ const {
           </template>
           <template #actions="{ row }">
             <ActionBar
-              :actions="row.kind === 'folder' ? folderActions : docActions"
+              :actions="row.kind === 'folder' ? folderActions(row) : docActions(row)"
               :max-inline="3"
               @select="(key: string) => onAction(key, row)"
             />
@@ -996,7 +1024,7 @@ const {
                 {{ t('knowledge.drive.restricted') }}
               </el-tag>
               <ActionBar
-                :actions="row.kind === 'folder' ? folderActions : docActions"
+                :actions="row.kind === 'folder' ? folderActions(row) : docActions(row)"
                 :max-inline="3"
                 @select="(key: string) => onAction(key, row)"
               />

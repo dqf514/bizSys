@@ -277,7 +277,7 @@ def test_upload_and_bind_screenshot(client, admin_headers, manager_headers):
     assert client.get(att["url"], headers=admin_headers).status_code == 200
 
 
-def test_upload_rejects_non_image(client, admin_headers):
+def test_upload_rejects_unsupported_file(client, admin_headers):
     r = client.post(
         f"{BASE}/attachments",
         headers=admin_headers,
@@ -291,6 +291,22 @@ def test_upload_rejects_non_image(client, admin_headers):
         files={"file": ("fake.png", b"not-a-png-at-all", "image/png")},
     )
     assert _code(r) != 0
+
+
+def test_upload_accepts_common_documents(client, admin_headers):
+    """0.53.0：反馈附件支持常见文档格式（pdf / docx / xlsx / pptx / txt 等）。"""
+    policy = _ok(client.get(f"{BASE}/attachment-policy", headers=admin_headers))
+    assert "pdf" in policy["extensions"] and "docx" in policy["extensions"]
+    for name, content, mime in [
+        ("说明.txt", b"plain text attachment", "text/plain"),
+        ("report.pdf", b"%PDF-1.4 fake", "application/pdf"),
+    ]:
+        up = client.post(
+            f"{BASE}/attachments",
+            headers=admin_headers,
+            files={"file": (name, content, mime)},
+        )
+        assert _code(up) == 0, up.text
 
 
 def test_cannot_bind_others_screenshot(client, admin_headers, manager_headers, leader_headers):
@@ -349,3 +365,27 @@ def test_third_party_cannot_delete(client, manager_headers, leader_headers):
     fb = _mk(client, manager_headers)
     r = client.delete(f"{BASE}/feedbacks/{fb['id']}", headers=leader_headers)
     assert _code(r) == 66003, r.text
+
+
+def test_upload_document_attachment(client, manager_headers):
+    """0.53.0：反馈支持常见文档格式（不只是图片）。"""
+    pdf = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+    up = client.post(
+        f"{BASE}/attachments",
+        headers=manager_headers,
+        files={"file": ("report.pdf", pdf, "application/pdf")},
+    )
+    att = _ok(up)
+    assert att["name"] == "report.pdf"
+
+    txt = client.post(
+        f"{BASE}/attachments",
+        headers=manager_headers,
+        files={"file": ("note.txt", b"hello feedback", "text/plain")},
+    )
+    assert _ok(txt)["name"] == "note.txt"
+
+    fb = _mk(client, manager_headers, attachmentIds=[att["id"]])
+    detail = _ok(client.get(f"{BASE}/feedbacks/{fb['id']}", headers=manager_headers))
+    assert [a["id"] for a in detail["attachments"]] == [att["id"]]
+    assert client.get(att["url"], headers=manager_headers).status_code == 200

@@ -12,6 +12,7 @@
  * 后端：`/api/v1/asset/items`（含呆滞预警字段与 `filters[stagnant|stagnant_level|warning|low_stock]`）。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -216,7 +217,7 @@ function rowActions(_row: AssetItem): ActionItem[] {
   }
   return [
     { key: 'edit', tip: 'common.action.edit', perm: 'asset:item:edit' },
-    { key: 'delete', tip: 'common.action.delete', perm: 'asset:item:delete' },
+    { key: 'delete', tip: 'common.action.delete', perm: 'asset:item:delete', dangerRequest: () => ({ title: pickTitle(_row), remove: () => deleteItem(_row.id), onDone: async () => { await list.refresh(); }, }) },
   ]
 }
 

@@ -8,6 +8,7 @@
  * - 统计卡来自 `GET /asset/metrology/summary`。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -359,7 +360,7 @@ function rowActions(row: MetrologyInstrumentRow): ActionItem[] {
   if (row.status === 'stopped') {
     acts.push({ key: 'reset', tip: `${NS}.action.reset`, icon: 'RefreshLeft', perm: 'asset:metrologyInstrument:verify' })
   }
-  acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyInstrument:delete' })
+  acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyInstrument:delete' , dangerRequest: () => ({ title: pickTitle(row), remove: () => instrumentApi.remove(row.id), onDone: async () => { await list.refresh(); await refreshSummary(); }, }) })
   return acts
 }
 

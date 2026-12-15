@@ -37,6 +37,7 @@ import type {
   AssetBomUsage,
 } from '@/api/types'
 import { useItemOptions } from '../composables/useAssetOptions'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'BomList' })
 
@@ -110,7 +111,6 @@ function rowActions(row: AssetBom): ActionItem[] {
   if (s === 'draft') {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'asset:bom:edit' })
     acts.push({ key: 'activate', tip: 'asset.bom.activate', icon: 'CircleCheck', perm: 'asset:bom:edit' })
-    acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:bom:delete' })
   } else if (s === 'effective') {
     acts.push({ key: 'obsolete', tip: 'asset.bom.obsolete', icon: 'CircleClose', perm: 'asset:bom:edit' })
   }
@@ -594,6 +594,15 @@ watch(
         <el-empty v-else :description="t('asset.bom.noChildren')" :image-size="60" />
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'asset:bom:delete'"
+        :title="detail.bomNo"
+        :remove="() => deleteBom(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

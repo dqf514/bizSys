@@ -144,7 +144,6 @@ const columns: ListColumn[] = [
 const rowActions: ActionItem[] = [
   { key: 'detail', tip: 'common.action.detail' },
   { key: 'edit', tip: 'common.action.edit', perm: 'crm:customer:edit' },
-  { key: 'delete', tip: 'common.action.delete', perm: 'crm:customer:delete' },
 ]
 
 function onRowAction(key: string, row: Customer) {
@@ -609,7 +608,7 @@ async function doImport() {
     </template>
   </el-dialog>
 
-  <CustomerDetailDrawer v-model="detailVisible" :customer-id="detailId" />
+  <CustomerDetailDrawer v-model="detailVisible" :customer-id="detailId" @deleted="detailVisible = false; list.refresh()" />
 
   <el-dialog
     v-model="importVisible"

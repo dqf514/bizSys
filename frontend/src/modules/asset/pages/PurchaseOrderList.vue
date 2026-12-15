@@ -26,6 +26,7 @@ import {
 } from '@/api/asset'
 import type { AssetPurchaseOrder, AssetPurchaseOrderItem } from '@/api/types'
 import { useDeptTree, useItemOptions, useSupplierOptions } from '../composables/useAssetOptions'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'PurchaseOrderList' })
 
@@ -107,7 +108,6 @@ function rowActions(row: AssetPurchaseOrder): ActionItem[] {
   if (s === 'draft') {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'asset:purchaseOrder:edit' })
     acts.push({ key: 'confirm', tip: 'asset.po.confirm', icon: 'CircleCheck', perm: 'asset:purchaseOrder:confirm' })
-    acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:purchaseOrder:delete' })
   } else if (s === 'confirmed') {
     acts.push({ key: 'close', tip: 'asset.po.close', icon: 'CircleClose', perm: 'asset:purchaseOrder:close' })
   }
@@ -563,6 +563,15 @@ watch(
         </template>
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'asset:purchaseOrder:delete'"
+        :title="detail.orderNo"
+        :remove="() => deletePurchaseOrder(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

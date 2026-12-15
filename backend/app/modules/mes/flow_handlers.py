@@ -50,8 +50,13 @@ def on_change_approved(db: Session, row: Any, event: Any) -> None:
                 WorkOrder.deleted == 0,
             )
         ).all()
+        change_no = str(getattr(row, "change_no", "") or "")
+        summary = str(getattr(row, "change_content", "") or "").strip()
+        reason = f"{change_no}：{summary[:60]}" if summary else f"{change_no} 已批准，请复核"
         for wo in orders:
             wo.anomaly_flag = "yes"
+            # P1-9：只打标记不写原因，现场不知道「为什么异常」；把变更单号与摘要写进 hold_reason
+            wo.hold_reason = reason[:500]
             wo.version = (wo.version or 0) + 1
             impacted += 1
         db.flush()

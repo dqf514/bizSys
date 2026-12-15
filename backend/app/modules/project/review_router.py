@@ -114,7 +114,7 @@ def _review_out(row: ProjectReview, item_count: int = 0, open_count: int = 0) ->
         "wbsCode": row.wbs_code or "",
         "reviewDate": _d(row.review_date),
         "participants": row.participants or "",
-        "conclusion": row.conclusion or "pending",
+        "conclusion": row.conclusion or "",
         "status": row.status,
         "statusText": label_of(REVIEW_FLOW.code, row.status),
         "remark": row.remark or "",

@@ -4,8 +4,9 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import StatusTag from '@/components/common/StatusTag.vue'
+import DangerZone from '@/components/common/DangerZone.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
-import { getQuotation, quotationToContract } from '@/api/sales'
+import { deleteQuotation, getQuotation, quotationToContract } from '@/api/sales'
 import type { Quotation } from '@/api/types'
 import QuotationPreview from './QuotationPreview.vue'
 
@@ -159,6 +160,16 @@ const aiSource = computed(() => {
         </div>
       </template>
     </div>
+
+    <template #footer>
+      <DangerZone
+        v-if="detail && detail.status === 'draft'"
+        v-permission="'sales:quote:edit'"
+        :title="detail.quoteNo"
+        :remove="() => deleteQuotation(detail!.id)"
+        @done="emit('update:modelValue', false); emit('changed')"
+      />
+    </template>
   </el-drawer>
 </template>
 

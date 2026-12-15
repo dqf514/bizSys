@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.responses import JSONResponse
 
+from app.common.impact import ImpactPreview
 from app.core import response as R
 
 logger = logging.getLogger("bizsys")
@@ -33,6 +34,17 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.http_status,
             content=R.err(exc.code, exc.message, _trace_id(request), exc.data),
+        )
+
+    @app.exception_handler(ImpactPreview)
+    async def _impact_preview(request: Request, exc: ImpactPreview):
+        """删除预演（`?dry_run=1`）：**不是错误**，按正常信封返回影响清单。"""
+        return JSONResponse(
+            status_code=200,
+            content=R.ok(
+                {"dryRun": True, "impact": exc.impact, "title": exc.title},
+                _trace_id(request),
+            ),
         )
 
     @app.exception_handler(RequestValidationError)

@@ -41,11 +41,26 @@ from app.core.db import get_db
 from app.core.deps import get_current_user, require_perm
 from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
-from app.modules.modelcenter import bi, qc, scan, service
+from app.modules.modelcenter import bi, qc, refs, scan, service
 from app.modules.modelcenter import schemas as S
 from app.modules.modelcenter.models import ScanLog
 
 router = APIRouter(prefix="/modelcenter", tags=["modelcenter"], route_class=EnvelopeRoute)
+
+
+@router.get("/ref-options")
+def ref_options(
+    ref: str = Query("", description="refs.KINDS 里的引用类型码"),
+    q: str = Query("", description="关键词（编码或名称）"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """通用引用候选（LedgerPage `ref_select` 远程下拉）。
+
+    仅需登录：候选值本就是各业务列表里已可见的编码 + 名称，不额外暴露敏感字段；
+    按引用类型自身 `blocked` / `where` 过滤，保证「能选到的都能写进去」。
+    """
+    return {"items": refs.options(db, ref, q)}
 
 
 @router.get("/ping")

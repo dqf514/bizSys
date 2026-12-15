@@ -178,6 +178,13 @@ class _FakeResult:
     def fetchall(self):
         return []
 
+    def scalars(self):
+        # 迁移里常见的 `.scalars().all()`（如排序规则统一）在重放时返回空集即可
+        return self
+
+    def all(self):
+        return []
+
     def fetchone(self):
         return None
 

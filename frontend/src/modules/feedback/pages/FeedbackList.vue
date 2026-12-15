@@ -162,9 +162,6 @@ function rowActions(row: FeedbackItem): ActionItem[] {
     { key: 'view', tip: 'common.action.detail' },
     { key: 'vote', tip: row.voted ? 'feedback.detail.voted' : 'feedback.detail.vote', icon: 'Top' },
   ]
-  if (row.reporterId === auth.user?.id || auth.hasPerm('feedback:item:delete')) {
-    acts.push({ key: 'delete', tip: 'common.action.delete', confirm: 'feedback.detail.deleteConfirm' })
-  }
   return acts
 }
 

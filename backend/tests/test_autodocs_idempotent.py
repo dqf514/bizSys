@@ -28,10 +28,10 @@ def _task(wbs_code: str = "0400", auto_docs: str = "work_order") -> SimpleNamesp
 
 def test_unregistered_doc_type_is_pending_not_error():
     project = SimpleNamespace(id=1, project_no="PJ1")
-    results = autodocs.build_for(None, project, _task("0400", "work_order,inspection"), None)
+    results = autodocs.build_for(None, project, _task("0400", "unknown_doc,another_doc"), None)
     assert [(r.doc_type, r.status) for r in results] == [
-        ("work_order", autodocs.STATUS_PENDING),
-        ("inspection", autodocs.STATUS_PENDING),
+        ("unknown_doc", autodocs.STATUS_PENDING),
+        ("another_doc", autodocs.STATUS_PENDING),
     ]
     assert all(r.doc_no == "" for r in results)
 
@@ -46,6 +46,7 @@ def test_build_for_is_idempotent_through_builder_exists():
         built.append((project.id, task.wbs_code))
         return f"WO-{task.wbs_code}"
 
+    prev = autodocs.builders().get("work_order")
     autodocs.register_builder("work_order", exists=_exists, build=_build)
     try:
         project = SimpleNamespace(id=7, project_no="PJ7")
@@ -63,12 +64,17 @@ def test_build_for_is_idempotent_through_builder_exists():
         assert other[0].status == autodocs.STATUS_CREATED
         assert len(built) == 2
     finally:
-        autodocs.unregister_builder("work_order")
-    assert "work_order" not in autodocs.builders()
+        if prev is None:
+            autodocs.unregister_builder("work_order")
+        else:
+            autodocs.register_builder(prev.doc_type, exists=prev.exists, build=prev.build)
+    if prev is None:
+        assert "work_order" not in autodocs.builders()
 
 
 def test_doc_types_override_and_empty_declaration():
     calls: list[str] = []
+    prev = autodocs.builders().get("shipment")
     autodocs.register_builder(
         "shipment",
         exists=lambda db, project, task: False,
@@ -85,7 +91,10 @@ def test_doc_types_override_and_empty_declaration():
         assert autodocs.build_for(None, project, _task("0100", ""), None) == []
         assert autodocs.build_for(None, project, _task("0100", None), None) == []
     finally:
-        autodocs.unregister_builder("shipment")
+        if prev is None:
+            autodocs.unregister_builder("shipment")
+        else:
+            autodocs.register_builder(prev.doc_type, exists=prev.exists, build=prev.build)
 
 
 def test_register_builder_rejects_empty_type_and_builders_returns_copy():
@@ -120,13 +129,13 @@ def _apply_template(client, headers, pid: int, code: str = "clay_full", **extra)
     return r["data"]
 
 
-def test_apply_template_then_autodocs_all_pending(client, admin_headers):
+def test_apply_template_then_autodocs_creates_docs(client, admin_headers):
     project = _mk_project(client, admin_headers)
     data = _apply_template(client, admin_headers, project["id"])
     assert data["applied"]["created"] == 12
     assert data["applied"]["tasksCreated"] == 0  # createTasks=False
 
-    # S2 还没有任何域登记构造器（工单 S3 / 检验 S4 / 发运 S5）→ 全部 pending，**不 500**
+    # 0.53.0 起工单 / 检验 / 发运三类构造器均已登记 → 全部自动建草稿单
     r = client.post(f"/api/v1/project/projects/{project['id']}/autodocs", headers=admin_headers, json={}).json()
     assert r["code"] == 0, r
     items = r["data"]["items"]
@@ -136,7 +145,8 @@ def test_apply_template_then_autodocs_all_pending(client, admin_headers):
         ("0800", "inspection"),
         ("1200", "shipment"),
     }
-    assert {i["status"] for i in items} == {autodocs.STATUS_PENDING}
+    assert {i["status"] for i in items} == {autodocs.STATUS_CREATED}
+    assert all(i["docNo"] for i in items)
 
 
 def test_autodocs_endpoint_is_idempotent_with_registered_builder(client, admin_headers):
@@ -152,6 +162,7 @@ def test_autodocs_endpoint_is_idempotent_with_registered_builder(client, admin_h
         built.append(f"{proj.id}:{task.wbs_code}")
         return f"WO-{task.wbs_code}"
 
+    prev = autodocs.builders().get("work_order")
     autodocs.register_builder("work_order", exists=_exists, build=_build)
     try:
         url = f"/api/v1/project/projects/{project['id']}/autodocs"
@@ -172,15 +183,18 @@ def test_autodocs_endpoint_is_idempotent_with_registered_builder(client, admin_h
         assert all(i["docNo"] == "" for i in second["data"]["items"])
         assert len(built) == 12
 
-        # 按 WBS 过滤 + 不指定 docTypes → 回到该行自己声明的类型（未登记 → pending）
+        # 按 WBS 过滤 + 不指定 docTypes → 回到该行自己声明的类型（检验构造器已登记 → 新建）
         third = client.post(url, headers=admin_headers, json={"wbsCodes": ["0800"]}).json()
         assert third["code"] == 0, third
         assert [(i["wbsCode"], i["docType"], i["status"]) for i in third["data"]["items"]] == [
-            ("0800", "inspection", autodocs.STATUS_PENDING)
+            ("0800", "inspection", autodocs.STATUS_CREATED)
         ]
         assert len(built) == 12
     finally:
-        autodocs.unregister_builder("work_order")
+        if prev is None:
+            autodocs.unregister_builder("work_order")
+        else:
+            autodocs.register_builder(prev.doc_type, exists=prev.exists, build=prev.build)
 
 
 def test_autodocs_on_project_without_wbs_returns_empty(client, admin_headers):

@@ -10,6 +10,7 @@ import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
+import DangerZone from '@/components/common/DangerZone.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useRowBusy } from '@/composables/useRowBusy'
 import { useFlowCapability } from '@/composables/useFlowCapability'
@@ -147,7 +148,6 @@ function rowActions(row: AssetReceipt): ActionItem[] {
     } else {
       acts.push({ key: 'accept', tip: 'asset.receipt.accept', icon: 'CircleCheck', perm: 'asset:receipt:accept' })
     }
-    acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:receipt:delete' })
   }
   if (s === 'rejected') {
     acts.push({
@@ -584,6 +584,15 @@ watch(
         </el-table>
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'asset:receipt:delete'"
+        :title="detail.receiptNo"
+        :remove="() => deleteReceipt(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

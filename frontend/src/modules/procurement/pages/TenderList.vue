@@ -41,6 +41,7 @@ import {
 } from '@/api/procurement'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import type { PurchaseRequest, TenderBid, TenderProject, TenderProjectDetail, TenderRegistration } from '@/api/types'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'TenderList' })
 
@@ -113,7 +114,6 @@ function rowActions(row: TenderProject): ActionItem[] {
   if (s === 'draft') {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'procurement:tender:edit' })
     acts.push({ key: 'publish', tip: 'procurement.tender.publish', icon: 'Promotion', perm: 'procurement:tender:publish' })
-    acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'procurement:tender:delete' })
   }
   if (s === 'published') {
     acts.push({ key: 'evaluate', tip: 'procurement.tender.startEvaluation', icon: 'EditPen', perm: 'procurement:tender:evaluate' })
@@ -778,6 +778,15 @@ function fmtAmount(v: unknown) {
         <ApprovalTimeline :records="detail.timeline ?? []" />
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'procurement:tender:delete'"
+        :title="detail.tenderNo"
+        :remove="() => deleteTender(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 
   <el-dialog

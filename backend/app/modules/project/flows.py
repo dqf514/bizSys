@@ -64,12 +64,29 @@ def open_review_items(db: Session, obj: Any) -> int:
     )
 
 
+#: 评审结论取值（字典 `mc_review_conclusion`）；`pending` 只用于「还没关闭」
+REVIEW_CONCLUSIONS = ("pass", "conditional", "fail")
+
+
 def _no_open_items(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
     """守卫：评审意见未全部关闭不得关闭本轮评审。"""
     n = open_review_items(db, obj)
     if n > 0:
         return f"还有 {n} 条评审意见未关闭，不能关闭本轮评审"
     return None
+
+
+def _conclusion_valid(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
+    """守卫：关闭评审必须给**有效结论**（P1-8；旧实现关闭后 conclusion 仍是 pending）。"""
+    value = str(values.get("conclusion") or values.get("conclusion") or "").strip()
+    if value not in REVIEW_CONCLUSIONS:
+        return f"关闭评审必须选择结论（{' / '.join(REVIEW_CONCLUSIONS)}）"
+    return None
+
+
+def _review_close_guard(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
+    """关闭评审 = 意见全闭环 + 结论有效（两个守卫合成一个，边上只挂一个）。"""
+    return _no_open_items(db, obj, user, values) or _conclusion_valid(db, obj, user, values)
 
 
 #: 项目报价：draft → approving → approved / rejected；rejected → draft（改稿）；approved → void。
@@ -151,7 +168,10 @@ REVIEW_FLOW = Flow(
             label="关闭评审",
             label_key="project.review.action.close",
             perm="project:review:close",
-            guard=_no_open_items,
+            # 关闭必须落结论（`need` 机制会把它写回 `prj_review.conclusion`）
+            need=("conclusion",),
+            need_labels={"conclusion": "评审结论"},
+            guard=_review_close_guard,
             guard_code=R.PROJECT_REVIEW_INVALID_STATE,
         ),
     ),

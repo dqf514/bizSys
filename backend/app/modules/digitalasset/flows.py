@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from app.common.transitions import Edge, Flow, register_flows
 from app.core import response as R
-from app.modules.digitalasset.guards import toolpath_checks_passed
+from app.modules.digitalasset.guards import asset_file_exists, toolpath_checks_passed
 
 ASSET_FILE_FLOW = Flow(
     code="das_asset_file",
@@ -33,6 +33,9 @@ ASSET_FILE_FLOW = Flow(
             perm="digitalasset:assetFile:confirm",
             need=("file_path",),
             need_labels={"file_path": "数模文件"},
+            # 文案承诺「需已上传文件」—— 真正校验文件存在（P1-11）
+            guard=asset_file_exists,
+            guard_code=R.DIGITAL_ASSET_FILE_INVALID,
         ),
         Edge(
             src="confirmed",

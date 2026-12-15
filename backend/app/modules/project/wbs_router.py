@@ -100,6 +100,8 @@ def apply_template(
         current,
         replace=body.replace,
         create_tasks=body.create_tasks,
+        owner_id=body.owner_id,
+        owner_name=body.owner_name,
     )
     audit(
         db, user_id=current.id, module="project", action="project_apply_template",
@@ -178,6 +180,8 @@ def record_progress(
         actual_date=body.actual_date,
         user=current,
     )
+    # WBS 进度同样驱动项目生命周期（planning → executing → accepting）
+    wbs_flow.sync_project_status(db, project, current)
     audit(
         db, user_id=current.id, module="project", action="project_task_progress",
         biz_type="prj_project_task", biz_id=row.id,

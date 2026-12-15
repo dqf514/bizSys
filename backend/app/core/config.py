@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     debug: bool = False
     # 应用版本号（语义化版本）：必须与 CHANGELOG.md 顶部版本、frontend/package.json、
     # backend/pyproject.toml 三处一致（tests/test_changelog.py 校验）
-    app_version: str = "0.52.0"
+    app_version: str = "0.53.0"
 
     db_url: str = "mysql+pymysql://root:bizsys123@127.0.0.1:3307/bizsys?charset=utf8mb4"
     redis_url: str = "redis://127.0.0.1:6379/0"
@@ -42,7 +42,7 @@ class Settings(BaseSettings):
 
     upload_dir: str = "./uploads"
     upload_max_mb: int = 50
-    upload_allowed_ext: str = "pdf,doc,docx,xls,xlsx,jpg,jpeg,png,webp,gif,bmp,zip"
+    upload_allowed_ext: str = "pdf,doc,docx,xls,xlsx,ppt,pptx,txt,md,csv,rtf,jpg,jpeg,png,webp,gif,bmp,zip"
     # 数模文件（模型中心 0.36.0）：GB 级，**不进统一附件** `sys_attachment`，落
     # `uploads/digital_asset/`（软删不删盘，回收站彻底删除时由 purge hook 清盘）。
     digital_asset_max_mb: int = 2048

@@ -8,43 +8,57 @@ export interface RemoteOption {
 }
 
 /**
- * `ref_select` 字段的远程候选源。
+ * `ref_select` / 引用字段的远程候选源（0.53.0 整改：P2-1 / P2-13）。
  *
- * 后端 `fieldspec.Field(kind="ref_select", ref="resource")` 只是**前端提示**：
- * 值仍是业务编码（`resource.legacy_code` / `instrument_no` / 机构 `code`），
- * 提交后由 `refs.check_ref` 做硬引用校验。这里把各 ref 映射到对应 options 端点。
+ * 后端 `GET /modelcenter/ref-options?ref=<kind>&q=` 统一按 `refs.KINDS` 查询
+ * （与写入校验同一份引用定义），返回 `{code, name, sub}`。
+ * 值仍是业务编码，提交后由 `refs.check_ref` 做硬引用校验。
  */
-const URLS: Record<string, string> = {
-  resource: '/asset/resources/options',
-  metrology_instrument: '/asset/metrology/instruments/options',
-  metrology_agency: '/asset/metrology/agencies/options',
-  // B1b 起启用
-  check_template: '/asset/metrology/check-templates/options',
-  crm_batch: '/asset/metrology/crm-batches/options',
-}
+export const REF_KINDS = new Set([
+  'project',
+  'part',
+  'asset',
+  'supplier',
+  'person',
+  'plan',
+  'tool',
+  'clay_batch',
+  'work_order',
+  'fixture',
+  'doc',
+  'plate',
+  'equipment',
+  'ncr',
+  'resource',
+  'metrology_instrument',
+  'metrology_agency',
+  'check_template',
+  'crm_batch',
+])
 
 interface OptionItem {
   code: string
   name: string
-  resourceCode?: string
-  statusText?: string
-  qualValidTo?: string
-  usable?: boolean
+  sub?: string
 }
 
 export function hasRefOptions(ref: string): boolean {
-  return Boolean(ref && URLS[ref])
+  return Boolean(ref && REF_KINDS.has(ref))
 }
 
 export async function fetchRefOptions(ref: string, q: string): Promise<RemoteOption[]> {
-  const url = URLS[ref]
-  if (!url) return []
+  if (!hasRefOptions(ref)) return []
   try {
-    const data = await request<{ items: OptionItem[] }>({ url, method: 'get', params: { q }, silent: true })
+    const data = await request<{ items: OptionItem[] }>({
+      url: '/modelcenter/ref-options',
+      method: 'get',
+      params: { ref, q },
+      silent: true,
+    })
     return (data.items ?? []).map((item) => ({
       id: item.code,
       label: item.name || item.code,
-      sub: item.resourceCode || item.statusText || item.qualValidTo || '',
+      sub: item.sub || '',
     }))
   } catch {
     return []

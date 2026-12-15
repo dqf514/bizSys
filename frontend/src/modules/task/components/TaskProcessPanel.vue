@@ -173,7 +173,20 @@ function processActions(row: TaskProcess): ActionItem[] {
     actions.push({ key: 'edit', tip: 'common.action.edit', perm: 'task:process:edit' })
   }
   if (row.status !== 'running') {
-    actions.push({ key: 'delete', tip: 'common.action.delete', perm: 'task:process:edit', danger: true })
+    actions.push({
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'task:process:edit',
+      danger: true,
+      dangerRequest: () => ({
+        title: row.processName || String(row.id),
+        remove: () => deleteProcess(row.id),
+        onDone: () => {
+          void loadAll()
+          emit('changed')
+        },
+      }),
+    })
   }
   return actions
 }
@@ -442,7 +455,20 @@ function assignTagType(status: string): 'success' | 'warning' | 'info' | 'danger
               <ActionBar
                 :actions="[
                   { key: 'edit', tip: 'common.action.edit', perm: 'task:assignment:edit' },
-                  { key: 'delete', tip: 'common.action.delete', perm: 'task:assignment:edit', danger: true },
+                  {
+                    key: 'delete',
+                    tip: 'common.action.delete',
+                    perm: 'task:assignment:edit',
+                    danger: true,
+                    dangerRequest: () => ({
+                      title: row.resourceName || String(row.id),
+                      remove: () => deleteAssignment(row.id),
+                      onDone: () => {
+                        void loadAll()
+                        emit('changed')
+                      },
+                    }),
+                  },
                 ]"
                 @select="(k) => onAssignAction(k, row)"
               />
@@ -482,7 +508,22 @@ function assignTagType(status: string): 'success' | 'warning' | 'info' | 'danger
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right">
             <template #default="{ row }">
               <ActionBar
-                :actions="[{ key: 'delete', tip: 'task.process.deleteTrace', perm: 'task:trace:edit', danger: true }]"
+                :actions="[
+                  {
+                    key: 'delete',
+                    tip: 'task.process.deleteTrace',
+                    perm: 'task:trace:edit',
+                    danger: true,
+                    dangerRequest: () => ({
+                      title: row.nodeName || String(row.id),
+                      remove: () => deleteTrace(row.id),
+                      onDone: () => {
+                        void loadAll()
+                        emit('changed')
+                      },
+                    }),
+                  },
+                ]"
                 @select="() => removeTrace(row)"
               />
             </template>

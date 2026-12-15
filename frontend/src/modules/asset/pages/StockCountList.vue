@@ -24,6 +24,7 @@ import {
 } from '@/api/asset'
 import type { AssetStockCount, AssetStockCountItem } from '@/api/types'
 import { useItemOptions, useLocationOptions, useWarehouseOptions } from '../composables/useAssetOptions'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'StockCountList' })
 
@@ -118,7 +119,6 @@ function rowActions(row: AssetStockCount): ActionItem[] {
   if (s === 'draft') {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'asset:count:edit' })
     acts.push({ key: 'start', tip: 'asset.count.start', icon: 'VideoPlay', perm: 'asset:count:start' })
-    acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:count:delete' })
   } else if (s === 'counting') {
     acts.push({ key: 'finish', tip: 'asset.count.finish', icon: 'CircleCheck', perm: 'asset:count:finish' })
   }
@@ -478,6 +478,15 @@ watch(
         </el-table>
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'asset:count:delete'"
+        :title="detail.countNo"
+        :remove="() => deleteStockCount(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

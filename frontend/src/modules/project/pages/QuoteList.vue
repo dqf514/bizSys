@@ -113,16 +113,6 @@ function quoteActions(row: ProjectQuote): ActionItem[] {
   if (row.status === 'draft' || row.status === 'rejected') {
     actions.push({ key: 'edit', tip: 'common.action.edit', perm: 'project:quote:edit' })
   }
-  if (row.status === 'draft' || row.status === 'rejected' || row.status === 'void') {
-    actions.push({
-      key: 'delete',
-      tip: 'common.action.delete',
-      perm: 'project:quote:delete',
-      danger: true,
-      confirm: 'common.message.deleteConfirm',
-      loading: busy.isBusy(row.id),
-    })
-  }
   return actions
 }
 

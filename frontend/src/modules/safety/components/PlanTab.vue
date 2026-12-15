@@ -7,7 +7,7 @@ import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import type { SortChange } from '@/components/list/types'
-import type { SafetyPlan } from '@/api/safety'
+import { deleteSafetyPlan, type SafetyPlan } from '@/api/safety'
 import { planStatusLabel, planStatusTag } from '../composables/useSafetyStatusMaps'
 
 defineOptions({ name: 'PlanTab' })
@@ -71,14 +71,18 @@ const planColumns: ListColumn[] = [
   { prop: 'status', labelKey: 'safety.plan.status', width: 100 },
 ]
 
-function planActions(_row: SafetyPlan): ActionItem[] {
+function planActions(row: SafetyPlan): ActionItem[] {
   return [
     { key: 'edit', tip: 'common.action.edit', perm: 'safety:inspection:edit' },
     {
       key: 'delete',
       tip: 'common.action.delete',
       perm: 'safety:inspection:delete',
-      confirm: 'safety.plan.deleteConfirm',
+      dangerRequest: () => ({
+        title: row.planNo,
+        remove: () => deleteSafetyPlan(row.id),
+        onDone: () => emit('search'),
+      }),
     },
   ]
 }

@@ -473,10 +473,23 @@ const defColumns: ListColumn[] = [
   { prop: 'nodes', labelKey: 'admin.flow.nodes', minWidth: 260 },
 ]
 
-const defActions: ActionItem[] = [
-  { key: 'edit', tip: 'common.action.edit', perm: 'admin:flow:edit' },
-  { key: 'delete', tip: 'common.action.delete', perm: 'admin:flow:edit' },
-]
+function defActions(row: FlowDef): ActionItem[] {
+  return [
+    { key: 'edit', tip: 'common.action.edit', perm: 'admin:flow:edit' },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'admin:flow:edit',
+      dangerRequest: () => ({
+        title: `${row.code} v${row.version ?? ''}`,
+        remove: () => deleteFlowDef(row.id),
+        onDone: () => {
+          void load()
+        },
+      }),
+    },
+  ]
+}
 
 function onDefAction(key: string, row: FlowDef) {
   if (key === 'edit') openEdit(row)
@@ -563,12 +576,12 @@ function onDefAction(key: string, row: FlowDef) {
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="defActions" @select="(key: string) => onDefAction(key, row as FlowDef)" />
+              <ActionBar :actions="defActions(row as FlowDef)" @select="(key: string) => onDefAction(key, row as FlowDef)" />
             </template>
           </el-table-column>
         </template>
         <template #cardFooter="{ row }">
-          <ActionBar :actions="defActions" @select="(key: string) => onDefAction(key, row as FlowDef)" />
+          <ActionBar :actions="defActions(row as FlowDef)" @select="(key: string) => onDefAction(key, row as FlowDef)" />
         </template>
       </ListTable>
 

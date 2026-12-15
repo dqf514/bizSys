@@ -58,6 +58,7 @@ MAINTENANCE_PURGE_EMAIL_MISSING = 30012
 # 导航优化 N2：用户偏好（收藏夹）/ 角色导航预设
 ADMIN_PREF_INVALID = 30013
 ADMIN_NAV_PRESET_INVALID = 30014
+RECYCLE_SETTING_INVALID = 30015  # 回收站保留期只允许 30 / 90 / 180 天
 
 CRM_TAX_NO_DUPLICATE = 40001
 # 客户自助体系（B2）：外来人员备案 / 客户自助账号
@@ -368,6 +369,7 @@ DEFAULT_MESSAGES: dict[int, str] = {
     MAINTENANCE_PURGE_EMAIL_MISSING: "当前管理员未登记邮箱，无法发送确认码",
     ADMIN_PREF_INVALID: "偏好设置不合法：键名或取值超长",
     ADMIN_NAV_PRESET_INVALID: "导航预设不合法：页面不存在、数量超限或角色编码过长",
+    RECYCLE_SETTING_INVALID: "回收站保留期只允许 30 / 90 / 180 天",
     CRM_TAX_NO_DUPLICATE: "纳税识别码已存在",
     CRM_STAFF_INVALID_STATE: "当前人员备案状态不允许该操作",
     CRM_STAFF_NOT_FOUND: "客户人员档案不存在",

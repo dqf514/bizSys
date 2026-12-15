@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 任务详情「检测条目」页签：条目列表 + 条目增改删弹窗。 */
-import { computed, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import StatusTag from '@/components/common/StatusTag.vue'
@@ -131,12 +131,23 @@ async function removeItem(row: TaskItem) {
 }
 
 /* ---------- 内嵌表格操作列（ActionBar） ---------- */
-const itemRowActions = computed<ActionItem[]>(() => {
+function itemRowActions(row: TaskItem): ActionItem[] {
   const acts: ActionItem[] = []
   if (props.canMaintainItems) acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'task:edit' })
-  if (props.isDraft) acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'task:edit' })
+  if (props.isDraft) {
+    acts.push({
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'task:edit',
+      dangerRequest: () => ({
+        title: row.name || String(row.id),
+        remove: () => deleteTaskItem(row.id!),
+        onDone: () => emit('reload'),
+      }),
+    })
+  }
   return acts
-})
+}
 
 function onItemRowAction(key: string, row: TaskItem) {
   if (key === 'edit') openItemEdit(row)
@@ -166,7 +177,7 @@ function onItemRowAction(key: string, row: TaskItem) {
       </template>
       <ActionBar
         v-else-if="col.prop === '__operate'"
-        :actions="itemRowActions"
+        :actions="itemRowActions(row as TaskItem)"
         @select="(key: string) => onItemRowAction(key, row)"
       />
       <span v-else>{{ (row as unknown as Record<string, unknown>)[col.prop] ?? '-' }}</span>
@@ -174,7 +185,7 @@ function onItemRowAction(key: string, row: TaskItem) {
     <template #cardFooter="{ row }">
       <ActionBar
         v-if="props.canMaintainItems || props.isDraft"
-        :actions="itemRowActions"
+        :actions="itemRowActions(row as TaskItem)"
         @select="(key: string) => onItemRowAction(key, row)"
       />
     </template>

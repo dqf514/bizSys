@@ -74,8 +74,11 @@ function itemActions(row: ProjectReviewItem): ActionItem[] {
       tip: 'common.action.delete',
       perm: 'project:reviewItem:delete',
       danger: true,
-      confirm: 'common.message.deleteConfirm',
-      loading: busy.isBusy(row.id),
+      dangerRequest: () => ({
+        title: row.description || row.viewName || String(row.id),
+        remove: () => deleteReviewItem(row.id),
+        onDone: () => emit('changed'),
+      }),
     },
   ]
 }

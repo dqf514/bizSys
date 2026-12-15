@@ -49,6 +49,10 @@ class TemplateRow:
     auto_docs: tuple[str, ...] = ()
 
 
+#: 压缩轮数（既有口径：最多 3 轮；3 轮后仍超窗口时用取整兜底收敛，不再计入轮数）
+MAX_COMPRESS_ROUNDS = 3
+
+
 @dataclass(frozen=True, slots=True)
 class ScheduledRow:
     """排期结果的一行。"""
@@ -76,6 +80,8 @@ class Schedule:
     total_days: int
     compress_rounds: int
     stretched: bool
+    #: 压到下限（每行至少 1 天）仍超出计划窗口 —— 调用方应提示「交期太紧」
+    overdue: bool = False
 
     @property
     def span_days(self) -> int:
@@ -237,7 +243,8 @@ def schedule(rows: Iterable[TemplateRow], start: date | str | None, due: date | 
     dur = durations(rows, total)
     rounds = 0
     scheduled = forward(rows, begin, dur)
-    for _ in range(3):
+    # 常规压缩最多 3 轮（保留既有口径）
+    for _ in range(MAX_COMPRESS_ROUNDS):
         span = (max(r.end for r in scheduled) - begin).days + 1
         if span <= total:
             break
@@ -245,6 +252,21 @@ def schedule(rows: Iterable[TemplateRow], start: date | str | None, due: date | 
         scale = total / span
         dur = {k: max(1, round(v * scale)) for k, v in dur.items()}
         scheduled = forward(rows, begin, dur)
+    # P1-4：3 轮后仍未收敛（取整导致不动/回弹，柔性工序会被撑出几十天）→
+    # 用向下取整兜底（不增加 compress_rounds），直到不超窗或已到每行 1 天下限。
+    span = (max(r.end for r in scheduled) - begin).days + 1
+    if span > total:
+        for _ in range(12):
+            scale = total / span
+            next_dur = {k: max(1, int(v * scale)) for k, v in dur.items()}
+            if next_dur == dur:
+                break
+            dur = next_dur
+            scheduled = forward(rows, begin, dur)
+            span = (max(r.end for r in scheduled) - begin).days + 1
+            if span <= total:
+                break
+    overdue = (max(r.end for r in scheduled) - begin).days + 1 > total
     stretched = False
     span = (max(r.end for r in scheduled) - begin).days + 1
     if span < total:
@@ -261,6 +283,7 @@ def schedule(rows: Iterable[TemplateRow], start: date | str | None, due: date | 
         total_days=total,
         compress_rounds=rounds,
         stretched=stretched,
+        overdue=overdue,
     )
 
 

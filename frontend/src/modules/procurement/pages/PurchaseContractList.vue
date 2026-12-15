@@ -28,6 +28,7 @@ import {
 } from '@/api/procurement'
 import { customerOptions } from '@/api/crm'
 import type { CustomerOption, PurchaseContract, PurchaseContractDetail } from '@/api/types'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'PurchaseContractList' })
 
@@ -103,7 +104,6 @@ function rowActions(row: PurchaseContract): ActionItem[] {
   if (['draft', 'rejected', 'approved'].includes(s)) {
     acts.push({ key: 'void', tip: 'procurement.contract.void', icon: 'FolderDelete', danger: true, perm: 'procurement:contract:edit' })
   }
-  if (s === 'draft') acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'procurement:contract:delete' })
   return acts
 }
 
@@ -522,6 +522,15 @@ function fmtAmount(v: unknown) {
         <ApprovalTimeline :records="detail.timeline ?? []" />
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'procurement:contract:delete'"
+        :title="detail.contractNo"
+        :remove="() => deletePurchaseContract(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

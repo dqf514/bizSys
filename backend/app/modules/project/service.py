@@ -16,6 +16,7 @@ WBS 进度日志（`record_progress`）、成本归集（`write_quote_baseline` 
 """
 
 import json
+from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Any
 
@@ -338,6 +339,8 @@ def apply_template(
     *,
     replace: bool = False,
     create_tasks: bool = True,
+    owner_id: int | None = None,
+    owner_name: str = "",
 ) -> dict:
     """把工艺模板排进项目窗口，生成 / 更新 WBS 行（甘特行）。
 
@@ -377,6 +380,8 @@ def apply_template(
             f"项目已有 {len(existing)} 行 WBS，如需按模板重排请传 replace",
         )
 
+    owner_id = owner_id if owner_id is not None else project.manager_id
+    owner_name = (owner_name or project.manager_name or "").strip()
     created: list[ProjectTask] = []
     updated: list[ProjectTask] = []
     for seq, row in enumerate(plan.rows, start=1):
@@ -387,8 +392,8 @@ def apply_template(
                 task_no=wbs_task_no(project.project_no, row.code),
                 task_name=row.name,
                 seq=seq,
-                owner_id=project.manager_id,
-                owner_name=project.manager_name or "",
+                owner_id=owner_id,
+                owner_name=owner_name,
                 progress=0,
                 status="pending",
                 source="template",
@@ -424,8 +429,8 @@ def apply_template(
                 biz_block="model_center",
                 dept_id=project.dept_id,
                 dept_name=project.dept_name or "",
-                owner_id=project.manager_id,
-                owner_name=project.manager_name or "",
+                owner_id=owner_id,
+                owner_name=owner_name,
                 plan_start_date=pt.start_date,
                 plan_finish_date=pt.end_date,
                 status="draft",
@@ -559,6 +564,43 @@ def write_quote_baseline(db: Session, quote: ProjectQuote) -> list[ProjectCostLe
     return created
 
 
+def cost_buckets(rows: Iterable[tuple[str, str, Any]]) -> dict:
+    """成本分桶（**唯一口径**，`cost_summary` 与 BI 跨项目汇总都调它）。
+
+    P1-6：旧实现 `total = baseline + actual` 把「报价基线」与「实际发生」两个**互斥口径**相加，
+    页面显示的「总成本」比预算还高，纯属误导；`byType` 也把两类混在一起。
+    现在：`total` = **实际发生合计**，`variance = actual - baseline`（偏差），
+    并按类型拆成 `baselineByType` / `actualByType` 两套。
+    """
+    by_type: dict[str, float] = dict.fromkeys(COST_TYPES, 0.0)
+    by_source: dict[str, float] = dict.fromkeys(COST_SOURCES, 0.0)
+    baseline_by_type: dict[str, float] = dict.fromkeys(COST_TYPES, 0.0)
+    actual_by_type: dict[str, float] = dict.fromkeys(COST_TYPES, 0.0)
+    baseline = 0.0
+    actual = 0.0
+    for cost_type, source_type, amount in rows:
+        value = float(amount or 0)
+        by_type[cost_type] = round(by_type.get(cost_type, 0.0) + value, 2)
+        by_source[source_type] = round(by_source.get(source_type, 0.0) + value, 2)
+        if source_type == "quote":
+            baseline += value
+            baseline_by_type[cost_type] = round(baseline_by_type.get(cost_type, 0.0) + value, 2)
+        else:
+            actual += value
+            actual_by_type[cost_type] = round(actual_by_type.get(cost_type, 0.0) + value, 2)
+    return {
+        "byType": by_type,
+        "bySource": by_source,
+        "baselineByType": baseline_by_type,
+        "actualByType": actual_by_type,
+        "baseline": round(baseline, 2),
+        "actual": round(actual, 2),
+        "variance": round(actual - baseline, 2),
+        # `total` 语义 = 实际发生合计（不再是 baseline + actual）
+        "total": round(actual, 2),
+    }
+
+
 def cost_summary(db: Session, project_id: int) -> dict:
     """项目成本汇总（按成本类型 / 按来源；基线 = 报价，实际 = 其它来源）。"""
     rows = db.execute(
@@ -570,25 +612,7 @@ def cost_summary(db: Session, project_id: int) -> dict:
         .where(ProjectCostLedger.project_id == project_id, ProjectCostLedger.deleted == 0)
         .group_by(ProjectCostLedger.cost_type, ProjectCostLedger.source_type)
     ).all()
-    by_type: dict[str, float] = dict.fromkeys(COST_TYPES, 0.0)
-    by_source: dict[str, float] = dict.fromkeys(COST_SOURCES, 0.0)
-    baseline = 0.0
-    actual = 0.0
-    for cost_type, source_type, amount in rows:
-        value = float(amount or 0)
-        by_type[cost_type] = round(by_type.get(cost_type, 0.0) + value, 2)
-        by_source[source_type] = round(by_source.get(source_type, 0.0) + value, 2)
-        if source_type == "quote":
-            baseline += value
-        else:
-            actual += value
-    return {
-        "byType": by_type,
-        "bySource": by_source,
-        "baseline": round(baseline, 2),
-        "actual": round(actual, 2),
-        "total": round(baseline + actual, 2),
-    }
+    return cost_buckets(rows)
 
 
 def closure_cost_snapshot(db: Session, project: Project) -> str:

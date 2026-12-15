@@ -29,6 +29,7 @@ import {
 import type { HrEmployee, HrEmployeeDetail } from '@/api/types'
 import { ApiError } from '@/api/http'
 import { ERR } from '@/api/types'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'StaffList' })
 
@@ -175,7 +176,6 @@ function rowActions(): ActionItem[] {
     { key: 'edit', tip: 'common.action.edit', perm: 'hr:staff:edit' },
     { key: 'control', tip: 'hr.staff.control', perm: 'hr:staff:edit' },
     { key: 'idno', tip: 'hr.staff.viewIdNo', perm: 'hr:staff:idno' },
-    { key: 'delete', tip: 'common.action.delete', perm: 'hr:staff:edit' },
   ]
 }
 
@@ -924,6 +924,15 @@ function timelineLabel(item: { kind: string; eventType: string }) {
         </section>
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'hr:staff:edit'"
+        :title="detail.employeeNo"
+        :remove="() => deleteEmployee(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

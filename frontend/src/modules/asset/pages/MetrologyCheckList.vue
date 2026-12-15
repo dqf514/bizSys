@@ -6,6 +6,7 @@
  * - 方法模板：周期 / SDR / 环境要求（Ledger 九件套）。
  */
 import { computed, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -184,7 +185,7 @@ function rowActions(row: CheckRecordRow): ActionItem[] {
   if (row.status !== 'closed') {
     acts.push({ key: 'close', tip: `${NS}.action.close`, icon: 'CircleCheck', perm: 'asset:metrologyCheck:close' })
   }
-  acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyCheck:delete' })
+  acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyCheck:delete' , dangerRequest: () => ({ title: pickTitle(row), remove: () => checkRecordApi.remove(row.id), onDone: async () => { await list.refresh(); await refreshCounts(); }, }) })
   return acts
 }
 

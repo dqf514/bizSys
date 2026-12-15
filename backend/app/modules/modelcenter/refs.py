@@ -164,3 +164,48 @@ def asset_revision_exists(db: Session, asset_id: str, revision_no: str) -> bool:
 def table_exists(db: Session, table: str) -> bool:
     """表是否存在（联动 / 守卫里的降级探针）。"""
     return _has_table(db, table)
+
+
+#: 各引用类型的「名称列」（通用候选接口 `ref_options` 用；缺省 `name`）。
+NAME_COLS: dict[str, str] = {
+    "asset": "file_name",
+    "clay_batch": "process_step",
+    "work_order": "part_no",
+    "fixture": "fixture_name",
+    "doc": "doc_name",
+    "plate": "plate_name",
+    "ncr": "description",
+    "metrology_instrument": "instrument_name",
+    "crm_batch": "material_name",
+}
+
+
+def options(db: Session, kind_code: str, q: str = "", limit: int = 30) -> list[dict]:
+    """通用引用候选（给 LedgerPage 的 `ref_select` 用）：返回 `[{code, name, sub}]`。"""
+    kind = KINDS.get(kind_code)
+    if kind is None or not _has_table(db, kind.table):
+        return []
+    name_col = NAME_COLS.get(kind_code, "name")
+    sql = f"SELECT {kind.key_col}, {name_col} FROM {kind.table} WHERE deleted = 0"
+    params: dict[str, object] = {}
+    if kind.where:
+        sql += f" AND {kind.where}"
+    if kind.status_col and kind.blocked:
+        placeholders = ", ".join(f":b{i}" for i in range(len(kind.blocked)))
+        sql += f" AND ({kind.status_col} IS NULL OR {kind.status_col} NOT IN ({placeholders}))"
+        params.update({f"b{i}": b for i, b in enumerate(kind.blocked)})
+    keyword = (q or "").strip()
+    if keyword:
+        sql += f" AND ({kind.key_col} LIKE :kw OR COALESCE({name_col}, '') LIKE :kw)"
+        params["kw"] = f"%{keyword}%"
+    sql += f" ORDER BY {kind.key_col} LIMIT {int(limit)}"
+    try:
+        rows = db.execute(sa.text(sql), params).all()
+    except Exception:  # noqa: BLE001 —— 列漂移 / 表结构异常时降级为空候选，不影响页面打开
+        return []
+    out = []
+    for code, name in rows:
+        key_val = str(code or "")
+        label = str(name or "")
+        out.append({"code": key_val, "name": label[:120] if label else key_val, "sub": kind.label})
+    return out

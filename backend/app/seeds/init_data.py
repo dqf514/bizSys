@@ -4393,6 +4393,21 @@ def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
             )
         )
         if node is None:
+            # 节点缺失（历史 seed 因用户不存在被跳过）→ 按声明**补建**，角色兜底，
+            # 否则这条流程永远没有审批人（与 P0-1 同一个坑）。
+            node_name = entry["name"] if isinstance(entry, dict) else entry[1]
+            db.add(
+                ApprovalNode(
+                    definition_id=d.id,
+                    seq=seq,
+                    node_name=node_name,
+                    node_type="approval",
+                    approver_type="ROLE",
+                    approver_value="super",
+                    approver_name=f"{node_name}（未找到账号，暂由超管审批）",
+                    sign_mode="or",
+                )
+            )
             continue
         ids = [v.strip() for v in (node.approver_value or "").split(",") if v.strip()]
         if len(ids) == len(usernames) and all(i.isdigit() for i in ids):
@@ -4405,7 +4420,7 @@ def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
             ).all()
             if len(alive) == len(ids):
                 continue  # 节点仍然有效 —— 不动（保留管理员改动）
-        # 失效 → 按用户名重新解析当前用户 id
+        # 失效 → 按用户名重新解析当前用户 id；解析不到就退回超管角色节点（不留死节点）
         new_ids, new_names = [], []
         for username in usernames:
             u = db.scalar(select(User).where(User.username == username, User.deleted == 0))
@@ -4416,6 +4431,10 @@ def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
         else:
             node.approver_value = ",".join(new_ids)
             node.approver_name = ",".join(new_names)
+            continue
+        node.approver_type = "ROLE"
+        node.approver_value = "super"
+        node.approver_name = f"{node.node_name}（未找到账号，暂由超管审批）"
 
 
 def _seed_flow(db: Session, *, code: str, name: str, biz_type: str, remark: str, nodes, variables_schema=None) -> None:
@@ -4485,13 +4504,20 @@ def _seed_flow(db: Session, *, code: str, name: str, biz_type: str, remark: str,
             if len(entry) == 3:
                 u = db.scalar(select(User).where(User.username == entry[2], User.deleted == 0))
                 if not u:
-                    continue
-                approver_type, approver_value, approver_name, chain_levels = (
-                    "USER",
-                    str(u.id),
-                    u.name or u.username,
-                    None,
-                )
+                    # **不能静默丢节点**：生产环境不播演示账号（manager1 / leader1），
+                    # 旧实现直接 continue → 定义变成「空节点」，提交审批报「流程定义未配置节点」，
+                    # 模型中心所有走审批的单据开箱即不可用。
+                    # 这里回退成**超管角色节点**保证流程可用，管理员在「流程设置」里改成实际审批人。
+                    approver_type, approver_value = "ROLE", "super"
+                    approver_name = f"{node_name}（未找到账号 {entry[2]}，暂由超管审批）"
+                    chain_levels = None
+                else:
+                    approver_type, approver_value, approver_name, chain_levels = (
+                        "USER",
+                        str(u.id),
+                        u.name or u.username,
+                        None,
+                    )
             else:
                 approver_type, approver_value = entry[2], entry[3]
                 approver_name = node_name

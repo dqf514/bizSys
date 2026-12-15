@@ -8,7 +8,7 @@ defineOptions({ name: 'CustomerAttachmentTable' })
 
 const props = defineProps<{
   rows: PartnerAttachment[]
-  actions: ActionItem[]
+  actions: (row: PartnerAttachment) => ActionItem[]
   categoryLabel: (value: unknown) => string
   formatSize: (value: number) => string
 }>()
@@ -44,7 +44,7 @@ function rawCell(row: PartnerAttachment, prop: string): unknown {
       <span v-else-if="col.prop === 'size'">{{ props.formatSize(row.size) }}</span>
       <ActionBar
         v-else-if="col.prop === '__operate'"
-        :actions="props.actions"
+        :actions="props.actions(row as PartnerAttachment)"
         @select="(key: string) => emit('row-action', key, row)"
       />
       <span v-else>{{ rawCell(row, col.prop) }}</span>

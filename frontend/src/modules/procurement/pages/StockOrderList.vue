@@ -26,6 +26,7 @@ import {
   type StockItemOption,
 } from '@/api/procurement'
 import type { PurchaseContract, StockOrder, StockOrderItem } from '@/api/types'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'StockOrderList' })
 
@@ -119,7 +120,6 @@ function rowActions(row: StockOrder): ActionItem[] {
   if (s === 'registered') {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'procurement:stock:edit' })
     acts.push({ key: 'confirm', tip: 'procurement.stock.confirm', icon: 'CircleCheck', perm: 'procurement:stock:confirm' })
-    acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'procurement:stock:delete' })
   }
   return acts
 }
@@ -586,6 +586,15 @@ function fmtAmount(v: unknown) {
         </el-table>
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'procurement:stock:delete'"
+        :title="detail.orderNo"
+        :remove="() => deleteStockOrder(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

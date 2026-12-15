@@ -40,6 +40,8 @@ from app.core.exceptions import BizException
 
 RETENTION_KEY = "recycle.retention_days"
 DEFAULT_RETENTION_DAYS = 180
+#: 保留期可选档位（0.53.0：数据保护只给 30 / 90 / 180 三档，不接受任意值）
+RETENTION_OPTIONS: tuple[int, ...] = (30, 90, 180)
 
 STATUS_RECYCLED = "recycled"
 STATUS_RESTORED = "restored"
@@ -236,6 +238,15 @@ def track(
     2. 调用方自己设了特殊 `deleted` 值（如 `deleted = obj.id` 让唯一键不撞）时，
        先自己改标记，再调本函数登记。
     """
+
+    # 删除预演（0.53.0）：请求带 `?dry_run=1` → 只评估关联影响、**一个字节都不写**。
+    # 放在 `track`（而不是 `soft_delete`）是为了覆盖「直接调 track 登记回收站」的删除端点；
+    # 事务不会 commit，异常处理器把影响清单包成正常信封返回。
+    from app.common import impact as impact_mod
+
+    if impact_mod.DRY_RUN.get():
+        raise impact_mod.ImpactPreview(impact_mod.impact_of(db, model, obj), title=title or _title_of(obj))
+
     from app.modules.recycle.models import RecycleBin
 
     now = datetime.now()
@@ -285,6 +296,8 @@ def soft_delete(
 
     P1-32①：唯一键含 `deleted` 的表写 `deleted = obj.id`（见 DELETED_AS_ID_TABLES），
     其余表写 1。判定软删一律 `deleted != 0`，两种写法都能被正确识别。
+
+    删除预演（0.53.0）挂在 `track()` 上（见该函数），这里只做软删 + 登记。
     """
     if hasattr(obj, "deleted"):
         obj.deleted = _soft_delete_value(obj, model)

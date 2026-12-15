@@ -6,6 +6,7 @@
  * 但拦截尝试仍会以 `blocked` 行落库（便于复盘），页面随即刷新列表。
  */
 import { reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -176,7 +177,7 @@ function rowActions(row: DetectionTaskRow): ActionItem[] {
     acts.push({ key: 'report', tip: `${NS}.action.report`, icon: 'Document', perm: 'asset:metrologyDetection:edit' })
   }
   if (!row.reportNo) {
-    acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyDetection:delete' })
+    acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyDetection:delete' , dangerRequest: () => ({ title: pickTitle(row), remove: () => deleteDetectionTask(row.id), onDone: async () => { await list.refresh(); }, }) })
   }
   return acts
 }

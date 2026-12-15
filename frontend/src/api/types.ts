@@ -115,6 +115,8 @@ export const ERR = {
   ADMIN_PREF_INVALID: 30013,
   // 导航预设不合法：页面不存在、数量超限或角色编码过长
   ADMIN_NAV_PRESET_INVALID: 30014,
+  // 回收站保留期只允许 30 / 90 / 180 天
+  RECYCLE_SETTING_INVALID: 30015,
 
   /* ---------- 4xxx CRM ---------- */
   // 纳税识别码已存在
@@ -4465,12 +4467,20 @@ export interface ProjectCostLedger {
 export interface ProjectCostSummary {
   projectId: number
   projectNo: string
+  /** 基线 + 实际合计（仅用于对账，**不是**「总成本」） */
   byType: Record<string, number>
   bySource: Record<string, number>
+  /** 按成本类型的基线（`source_type='quote'`） */
+  baselineByType: Record<string, number>
+  /** 按成本类型的实际发生 */
+  actualByType: Record<string, number>
   /** 报价基线（`source_type='quote'`） */
   baseline: number
   /** 其余来源合计（实际发生） */
   actual: number
+  /** 偏差 = 实际 − 基线（正数 = 超支） */
+  variance: number
+  /** 语义 = **实际发生合计**（0.52.1 起不再是 baseline + actual） */
   total: number
 }
 

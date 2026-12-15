@@ -7,7 +7,7 @@ import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import type { SortChange } from '@/components/list/types'
-import type { SafetyInspection } from '@/api/safety'
+import { deleteSafetyInspection, type SafetyInspection } from '@/api/safety'
 import {
   inspectionStatusLabel,
   inspectionStatusTag,
@@ -87,7 +87,11 @@ function inspectionActions(row: SafetyInspection): ActionItem[] {
       key: 'delete',
       tip: 'common.action.delete',
       perm: 'safety:inspection:delete',
-      confirm: 'safety.inspection.deleteConfirm',
+      dangerRequest: () => ({
+        title: row.recordNo,
+        remove: () => deleteSafetyInspection(row.id),
+        onDone: () => emit('search'),
+      }),
     })
   }
   if (row.status === 'submitted') {

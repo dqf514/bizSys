@@ -209,14 +209,6 @@ function reviewActions(row: ProjectReview): ActionItem[] {
   // 已关闭的轮次是证据：服务端拒绝改删（99113），这里直接不渲染按钮
   if (row.status === 'open') {
     actions.push({ key: 'edit', tip: 'common.action.edit', perm: 'project:review:edit' })
-    actions.push({
-      key: 'delete',
-      tip: 'common.action.delete',
-      perm: 'project:review:delete',
-      danger: true,
-      confirm: 'common.message.deleteConfirm',
-      loading: busy.isBusy(row.id),
-    })
   }
   return actions
 }

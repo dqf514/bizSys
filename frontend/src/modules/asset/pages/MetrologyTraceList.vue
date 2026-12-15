@@ -202,11 +202,22 @@ async function saveNode() {
   }
 }
 
-function nodeActions(_row: TraceNodeRow): ActionItem[] {
+function nodeActions(row: TraceNodeRow): ActionItem[] {
   return [
     { key: 'chain', tip: `${NS}.action.chain`, icon: 'Connection' },
     { key: 'edit', tip: 'common.action.edit', icon: 'Edit', perm: 'asset:metrologyTrace:edit' },
-    { key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyTrace:delete' },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      icon: 'Delete',
+      danger: true,
+      perm: 'asset:metrologyTrace:delete',
+      dangerRequest: () => ({
+        title: row.name || row.code,
+        remove: () => deleteTraceNode(row.id),
+        onDone: () => load(),
+      }),
+    },
   ]
 }
 

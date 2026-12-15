@@ -242,7 +242,10 @@ class ProjectReview(BaseModel):
     review_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="评审日期")
     participants: Mapped[str] = mapped_column(String(500), default="", comment="参与人（姓名，逗号分隔）")
     conclusion: Mapped[str] = mapped_column(
-        String(16), default="pending", index=True, comment="pending/pass/conditional/fail（字典 mc_review_conclusion）"
+        String(16),
+        default="",
+        index=True,
+        comment="评审结论：空 = 未关闭；关闭时必填 pass/conditional/fail（字典 mc_review_conclusion）",
     )
     status: Mapped[str] = mapped_column(String(16), default="open", index=True, comment="open/closed，见 REVIEW_FLOW")
     remark: Mapped[str] = mapped_column(String(500), default="")

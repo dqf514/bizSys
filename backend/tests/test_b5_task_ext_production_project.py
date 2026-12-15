@@ -491,13 +491,20 @@ def test_project_crud_and_gantt(client, admin_headers):
     cur = client.get(f"/api/v1/project/projects/{pid}", headers=admin_headers).json()["data"]
     assert cur["status"] == "planning", cur
 
-    # 策划 → 执行中
+    # 策划 → 执行中：生命周期状态不再允许 PUT 手工改（P1-3），由 WBS 工序接收驱动（P1-2）
     r = client.put(
         f"/api/v1/project/projects/{pid}",
         headers=admin_headers,
         json={"name": project["name"], "status": "executing", "version": cur["version"]},
     ).json()
-    assert r["code"] == 0 and r["data"]["status"] == "executing", r
+    assert r["code"] == 99101, r
+    pending_row = next(i for i in g["data"]["items"] if i["id"] != auto_row["id"])
+    r = client.post(
+        f"/api/v1/project/project-tasks/{pending_row['id']}/accept", headers=admin_headers
+    ).json()
+    assert r["code"] == 0, r
+    cur = client.get(f"/api/v1/project/projects/{pid}", headers=admin_headers).json()["data"]
+    assert cur["status"] == "executing", cur
 
     # 执行中的项目不可删除
     r = client.delete(f"/api/v1/project/projects/{pid}", headers=admin_headers).json()

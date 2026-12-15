@@ -18,6 +18,27 @@ _REQUIRED_CHECKS = (
 )
 
 
+def asset_file_exists(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
+    """确认入链要求**文件真实存在**（P1-11）。
+
+    旧实现只校验 `file_path` 非空 —— 手填一个不存在的路径也能「确认入链」，
+    而按钮文案写的是「确认入链（需已上传文件）」。这里按 `settings.upload_dir` 解析并校验存在，
+    路径仍必须落在 `digital_asset/` 下（与下载端点同一口径）。
+    """
+    from pathlib import Path
+
+    from app.core.config import settings
+
+    rel = str(getattr(obj, "file_path", "") or values.get("file_path") or "").strip()
+    if not rel:
+        return "请先上传数模文件"
+    base = Path(settings.upload_dir).resolve()
+    path = (base / rel).resolve()
+    if not path.is_relative_to(base) or not path.is_file():
+        return "数模文件不存在或已被移除，请重新上传后再确认入链"
+    return None
+
+
 def toolpath_checks_passed(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
     """行程 / 碰撞 / 过切三项必须都是 `pass`。
 

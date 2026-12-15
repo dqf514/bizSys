@@ -155,7 +155,18 @@ function sampleRowActions(row: TaskSample): ActionItem[] {
     if (row.inStock === 'in') acts.push({ key: 'sampleOut', tip: 'task.task.sampleOut', icon: 'Upload' })
   }
   if (props.canMaintainSamples) acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'task:edit' })
-  if (props.isDraft && !pending) acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'task:edit' })
+  if (props.isDraft && !pending) {
+    acts.push({
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'task:edit',
+      dangerRequest: () => ({
+        title: row.sampleNo || String(row.id),
+        remove: () => deleteTaskSample(row.id!),
+        onDone: () => emit('reload'),
+      }),
+    })
+  }
   return acts
 }
 

@@ -823,7 +823,18 @@ const delegateColumns: ListColumn[] = [
               <ActionBar
                 :actions="[
                   { key: 'edit', tip: 'common.action.edit', perm: 'hr:delegate:edit' },
-                  { key: 'delete', tip: 'common.action.delete', perm: 'hr:delegate:edit' },
+                  {
+                    key: 'delete',
+                    tip: 'common.action.delete',
+                    perm: 'hr:delegate:edit',
+                    dangerRequest: () => ({
+                      title: row.principalName,
+                      remove: () => deleteDelegate(row.id),
+                      onDone: async () => {
+                        await loadDelegates()
+                      },
+                    }),
+                  },
                 ]"
                 @select="(k) => (k === 'edit' ? openDelegateEdit(row) : doDeleteDelegate(row))"
               />

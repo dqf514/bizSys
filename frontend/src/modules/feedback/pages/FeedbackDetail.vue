@@ -8,11 +8,12 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BackButton from '@/components/common/BackButton.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { useAuthStore } from '@/stores/auth'
+import { useDangerDelete } from '@/composables/useDangerDelete'
 import {
   deleteFeedback,
   deleteFeedbackReply,
@@ -34,6 +35,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const danger = useDangerDelete()
 const { isMobile } = useIsMobile()
 const {
   categoryLabel,
@@ -103,22 +105,17 @@ async function onVote() {
   }
 }
 
-async function onDelete() {
-  if (!detail.value) return
-  try {
-    await ElMessageBox.confirm(t('feedback.detail.deleteConfirm'), t('common.action.delete'), {
-      type: 'warning',
-    })
-  } catch {
-    return
-  }
-  try {
-    await deleteFeedback(detail.value.id)
-    ElMessage.success(t('feedback.detail.deleted'))
-    void router.replace('/feedback')
-  } catch {
-    /* http 层已提示（含 66002 已进入处理流程） */
-  }
+function onDelete() {
+  const d = detail.value
+  if (!d) return
+  // 0.53.0：删除先进影响评估弹窗，确认后进回收站
+  void danger.request({
+    title: d.caseNo,
+    remove: () => deleteFeedback(d.id),
+    onDone: () => {
+      void router.replace('/feedback')
+    },
+  })
 }
 
 function onReplyPosted(payload: { reply: FeedbackReply; feedback: FeedbackItem }) {

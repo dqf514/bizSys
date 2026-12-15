@@ -24,6 +24,7 @@ import {
 } from '@/api/asset'
 import type { AssetPrototype, AssetPrototypeLoan, SampleMovement } from '@/api/types'
 import { useDeptTree, useLocationOptions } from '../composables/useAssetOptions'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'PrototypeList' })
 
@@ -132,7 +133,6 @@ function rowActions(_row: AssetPrototype): ActionItem[] {
   return [
     { key: 'detail', tip: 'common.action.detail' },
     { key: 'edit', tip: 'common.action.edit', perm: 'asset:prototype:edit' },
-    { key: 'delete', tip: 'common.action.delete', perm: 'asset:prototype:delete' },
   ]
 }
 
@@ -491,6 +491,15 @@ watch(
         </el-table>
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'asset:prototype:delete'"
+        :title="detail.code"
+        :remove="() => deletePrototype(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

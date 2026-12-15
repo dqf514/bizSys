@@ -9,6 +9,8 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import StatusTag from '@/components/common/StatusTag.vue'
+import DangerZone from '@/components/common/DangerZone.vue'
+import { deleteEquipment } from '@/api/asset'
 import type { EquipmentDetail } from '@/api/asset'
 
 defineOptions({ name: 'EquipmentDetailDrawer' })
@@ -21,6 +23,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:visible', v: boolean): void
+  (e: 'deleted'): void
 }>()
 
 const { t } = useI18n()
@@ -151,6 +154,16 @@ const visible = computed({
         </el-table>
       </template>
     </div>
+
+    <template #footer>
+      <DangerZone
+        v-if="props.detail"
+        v-permission="'asset:equipment:delete'"
+        :title="props.detail.equipmentNo"
+        :remove="() => deleteEquipment(props.detail!.id)"
+        @done="emit('deleted')"
+      />
+    </template>
   </el-drawer>
 </template>
 

@@ -8,21 +8,23 @@
  * 关闭评审后整张单据变成证据：意见不再允许新增 / 编辑 / 关闭 / 重新打开。
  */
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BackButton from '@/components/common/BackButton.vue'
+import DangerZone from '@/components/common/DangerZone.vue'
 import TransitionBar from '@/components/flow/TransitionBar.vue'
 import ReviewItemTable from '../components/ReviewItemTable.vue'
 import { useDictOptions } from '@/composables/useDict'
-import { getReview, reviewTransitions, transitionReview } from '@/api/project'
+import { deleteReview, getReview, reviewTransitions, transitionReview } from '@/api/project'
 import type { ProjectReview, TransitionItem } from '@/api/types'
 
 defineOptions({ name: 'ReviewDetail' })
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const conclusionDict = useDictOptions('mc_review_conclusion')
 
 const reviewId = computed(() => Number(route.params.id))
@@ -145,10 +147,22 @@ async function onTransition(action: string, values: Record<string, unknown>) {
         @changed="load"
       />
     </div>
+
+    <div v-if="review && review.status === 'open'" v-permission="'project:review:delete'" class="bs-page-card danger-card">
+      <DangerZone
+        :title="`${review.projectNo || review.title} r${review.roundNo}`"
+        :remove="() => deleteReview(review!.id)"
+        @done="router.push('/project/reviews')"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
+.danger-card {
+  margin-top: var(--bs-space-3);
+}
+
 .review-card,
 .review-actions {
   margin-bottom: var(--bs-space-3);

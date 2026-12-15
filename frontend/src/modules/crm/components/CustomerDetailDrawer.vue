@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type UploadFile } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import StatusTag from '@/components/common/StatusTag.vue'
+import DangerZone from '@/components/common/DangerZone.vue'
 import CountUp from '@/components/common/CountUp.vue'
 import { type ActionItem } from '@/components/list/ActionBar.vue'
 import SettlementDetailDrawer from '@/modules/finance/components/SettlementDetailDrawer.vue'
@@ -20,6 +21,7 @@ import CustomerAccountTable from './CustomerAccountTable.vue'
 import { useDictOptions } from '@/composables/useDict'
 import { useAuthStore } from '@/stores/auth'
 import {
+  deleteCustomer,
   getCustomer,
   listPartnerContacts,
   createPartnerContact,
@@ -57,6 +59,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
+  (e: 'deleted'): void
 }>()
 
 const { t } = useI18n()
@@ -336,10 +339,21 @@ async function removeContact(row: PartnerContact) {
   }
 }
 
-function contactRowActions(): ActionItem[] {
+function contactRowActions(row: PartnerContact): ActionItem[] {
   return [
     { key: 'edit', tip: 'common.action.edit', perm: 'crm:customer:edit' },
-    { key: 'delete', tip: 'common.action.delete', perm: 'crm:customer:edit' },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'crm:customer:edit',
+      dangerRequest: () => ({
+        title: row.name,
+        remove: () => deletePartnerContact(row.id!),
+        onDone: () => {
+          void loadContacts()
+        },
+      }),
+    },
   ]
 }
 
@@ -424,10 +438,21 @@ async function removeAttachment(row: PartnerAttachment) {
   }
 }
 
-function attachmentRowActions(): ActionItem[] {
+function attachmentRowActions(row: PartnerAttachment): ActionItem[] {
   return [
     { key: 'download', tip: 'common.action.download', perm: 'crm:customer:list' },
-    { key: 'delete', tip: 'common.action.delete', perm: 'crm:customer:edit' },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'crm:customer:edit',
+      dangerRequest: () => ({
+        title: row.fileName,
+        remove: () => deletePartnerAttachment(row.id),
+        onDone: () => {
+          void loadAttachments()
+        },
+      }),
+    },
   ]
 }
 
@@ -500,6 +525,13 @@ function accountRowActions(row: PartnerAccount): ActionItem[] {
     icon: 'Delete',
     danger: true,
     perm: 'procurement:partner:delete',
+    dangerRequest: () => ({
+      title: row.companyName || row.username,
+      remove: () => deletePartnerAccount(row.id),
+      onDone: () => {
+        void loadAccounts()
+      },
+    }),
   })
   return acts
 }
@@ -803,7 +835,7 @@ async function disableAccount(row: PartnerAccount) {
             </div>
             <CustomerContactTable
               :rows="contacts"
-              :actions="contactRowActions()"
+              :actions="contactRowActions"
               @row-action="onContactAction"
             />
           </el-tab-pane>
@@ -840,7 +872,7 @@ async function disableAccount(row: PartnerAccount) {
             </div>
             <CustomerAttachmentTable
               :rows="attachments"
-              :actions="attachmentRowActions()"
+              :actions="attachmentRowActions"
               :category-label="attCatLabel"
               :format-size="fmtSize"
               @row-action="onAttachmentAction"
@@ -954,6 +986,16 @@ async function disableAccount(row: PartnerAccount) {
     </el-dialog>
 
     <SettlementDetailDrawer v-model="settleDrawerVisible" :settlement-id="settleDrawerId" />
+
+    <template #footer>
+      <DangerZone
+        v-if="detail && !isSupplier"
+        v-permission="'crm:customer:delete'"
+        :title="detail.name"
+        :remove="() => deleteCustomer(detail!.id)"
+        @done="emit('deleted')"
+      />
+    </template>
   </el-drawer>
 </template>
 

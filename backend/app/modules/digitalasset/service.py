@@ -50,7 +50,7 @@ ASSET_FILE_FIELDS = (
     Field("file_size_mb", "文件大小(MB)", kind="number"),
     Field("checksum_sha256", "校验和", max_len=_SHA_LEN),
     Field("parent_revision", "父版本号", max_len=32),
-    Field("change_reason", "变更原因", kind="textarea", required=True),
+    Field("change_reason", "变更原因", kind="textarea"),
     Field("affected_cam", "受影响刀路", kind="textarea"),
     Field("encrypted_flag", "是否加密", kind="select", options=YES_NO),
     Field("file_path", "数模文件", max_len=_PATH_LEN),
@@ -189,6 +189,8 @@ def create_asset_file(db: Session, data: dict, user: Any) -> AssetFile:
     values = validate_fields(
         db, ASSET_FILE_FIELDS, data, code=R.GENERIC_PARAM, ref_code=R.DIGITAL_ASSET_REF_INVALID
     )
+    if values.get("parent_revision") and not str(values.get("change_reason") or "").strip():
+        raise BizException(R.GENERIC_PARAM, "升级版本请填写变更原因")
     asset_id = (values.pop("asset_id", "") or "").strip() or next_unique_no(db, "asset_file", AssetFile, "asset_id")
     revision = (values.get("revision_no") or "").strip()
     dup = db.scalar(

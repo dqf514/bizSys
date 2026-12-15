@@ -9,20 +9,23 @@
  * 所以「提交审批」是独立按钮，走 `POST /project/quotes/{id}/submit`。
  */
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BackButton from '@/components/common/BackButton.vue'
+import DangerZone from '@/components/common/DangerZone.vue'
 import TransitionBar from '@/components/flow/TransitionBar.vue'
 import { useFlowCapability } from '@/composables/useFlowCapability'
-import { getQuote, quoteTransitions, submitQuote, transitionQuote } from '@/api/project'
+import { deleteQuote, getQuote, quoteTransitions, submitQuote, transitionQuote } from '@/api/project'
 import type { ProjectQuote, TransitionItem } from '@/api/types'
 
 defineOptions({ name: 'QuoteDetail' })
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
+const canDelete = computed(() => ['draft', 'rejected', 'void'].includes(quote.value?.status ?? ''))
 const { flowEnabled, canSubmit, loaded } = useFlowCapability()
 
 const quoteId = computed(() => Number(route.params.id))
@@ -157,10 +160,21 @@ async function onSubmit() {
         :image-size="60"
       />
     </div>
+    <div v-if="quote && canDelete" v-permission="'project:quote:delete'" class="bs-page-card danger-card">
+      <DangerZone
+        :title="`${quote.projectName || ''} v${quote.versionNo}`"
+        :remove="() => deleteQuote(quote!.id)"
+        @done="router.push('/project/quotes')"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
+.danger-card {
+  margin-top: var(--bs-space-3);
+}
+
 .quote-card {
   margin-bottom: var(--bs-space-3);
 }

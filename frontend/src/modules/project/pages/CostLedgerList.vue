@@ -219,8 +219,14 @@ function costActions(row: ProjectCostLedger): ActionItem[] {
       tip: 'common.action.delete',
       perm: 'project:cost:delete',
       danger: true,
-      confirm: 'common.message.deleteConfirm',
-      loading: busy.isBusy(row.id),
+      dangerRequest: () => ({
+        title: row.sourceNo || row.costTypeText || String(row.id),
+        remove: () => deleteCost(row.id),
+        onDone: async () => {
+          await list.refresh()
+          await loadSummary()
+        },
+      }),
     },
   ]
 }
@@ -287,12 +293,19 @@ onMounted(() => void loadSummary())
           <span class="cost-summary-value">{{ summary.actual }}</span>
         </span>
         <span class="cost-summary-item">
-          <span class="cost-summary-label">{{ t('project.cost.summary.total') }}</span>
-          <span class="cost-summary-value cost-summary-total">{{ summary.total }}</span>
+          <span class="cost-summary-label">{{ t('project.cost.summary.variance') }}</span>
+          <span
+            class="cost-summary-value cost-summary-total"
+            :class="{ 'cost-over': summary.variance > 0 }"
+          >
+            {{ summary.variance }}
+          </span>
         </span>
-        <span v-for="(value, code) in summary.byType" :key="code" class="cost-summary-item">
+        <span v-for="(value, code) in summary.actualByType" :key="code" class="cost-summary-item">
           <span class="cost-summary-label">{{ typeLabel(String(code)) }}</span>
-          <span class="cost-summary-value">{{ value }}</span>
+          <span class="cost-summary-value">
+            {{ value }} / {{ summary.baselineByType?.[code] ?? 0 }}
+          </span>
         </span>
       </div>
       <el-alert
@@ -440,6 +453,10 @@ onMounted(() => void loadSummary())
 .cost-summary-value {
   font-weight: 600;
   color: var(--bs-color-fg-default);
+}
+
+.cost-over {
+  color: var(--bs-color-semantic-danger);
 }
 
 .cost-summary-total {

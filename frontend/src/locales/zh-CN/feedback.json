@@ -57,22 +57,22 @@
     "module": "所属模块",
     "modulePlaceholder": "例如：合同管理",
     "page": "所在页面",
-    "screenshots": "截图",
+    "screenshots": "附件",
     "isPublic": "全员可见",
     "isPublicTip": "关闭后仅提交人与开发者可见",
     "submit": "提交反馈",
     "cancel": "取消",
     "needTitle": "请填写标题",
     "needContent": "请填写详细说明",
-    "uploading": "正在上传截图，请稍候",
+    "uploading": "正在上传附件，请稍候",
     "submitted": "反馈已提交，单号 {caseNo}",
-    "pasteHint": "可直接 Ctrl+V 粘贴截图，或拖拽 / 点击选择图片",
+    "pasteHint": "可直接 Ctrl+V 粘贴截图，或拖拽 / 点击选择图片或文档",
     "count": "已添加 {n} / {max}",
     "remove": "移除",
-    "tooLarge": "单张截图不能超过 {n} MB",
-    "badType": "仅支持图片格式的截图",
-    "uploadFailed": "截图上传失败",
-    "maxCount": "最多 {n} 张截图"
+    "tooLarge": "单个附件不能超过 {n} MB",
+    "badType": "仅支持图片或常见文档格式（PDF/Office/txt 等）",
+    "uploadFailed": "附件上传失败",
+    "maxCount": "最多 {n} 个附件"
   },
   "detail": {
     "title": "反馈详情",
@@ -97,7 +97,7 @@
     "delete": "删除",
     "deleteConfirm": "删除后进入回收站，确认删除该反馈？",
     "deleted": "反馈已删除",
-    "screenshots": "提交截图",
+    "screenshots": "附件",
     "timeline": "处理轨迹",
     "noReplies": "暂无答复",
     "internal": "内部备注",
@@ -105,7 +105,8 @@
     "reporterBadge": "提交人",
     "statusChanged": "{from} → {to}",
     "notFound": "反馈不存在或无权查看",
-    "readReceipt": "已标记为已读"
+    "readReceipt": "已标记为已读",
+    "downloadFailed": "附件下载失败"
   },
   "reply": {
     "title": "答复",
@@ -146,8 +147,8 @@
     "noChange": "没有需要保存的变更"
   },
   "upload": {
-    "add": "添加截图",
-    "dropHere": "松开鼠标即可添加截图",
+    "add": "添加附件",
+    "dropHere": "松开鼠标即可添加附件",
     "maxMb": "单张不超过 {n} MB"
   }
 }

@@ -24,6 +24,7 @@ const { t } = useI18n()
 const items = ref<RecycleEntry[]>([])
 const modules = ref<{ module: string; count: number }[]>([])
 const retentionDays = ref(180)
+const retentionOptions = ref<number[]>([30, 90, 180])
 const loading = ref(false)
 const query = reactive({ keyword: '', module: '' })
 /** 服务端分页：回收站保留期 180 天，条目很容易超过 200 —— 拉全量会让第 201 条起凭空消失 */
@@ -78,6 +79,7 @@ async function loadSettings() {
   try {
     const data = await getRecycleSettings()
     retentionDays.value = data.retentionDays
+    if (data.options?.length) retentionOptions.value = data.options
   } catch {
     /* http 层已提示 */
   }
@@ -168,7 +170,9 @@ async function saveRetention() {
     <div class="bs-page-card">
       <div class="recycle-setting">
         <span class="recycle-setting-label">{{ t('admin.recycle.retentionDays') }}</span>
-        <el-input-number v-model="retentionDays" :min="1" :max="3650" size="small" />
+        <el-select v-model="retentionDays" size="small" style="width: 120px">
+          <el-option v-for="d in retentionOptions" :key="d" :label="`${d} ${t('admin.recycle.days')}`" :value="d" />
+        </el-select>
         <span class="recycle-setting-tip">{{ t('admin.recycle.retentionTip') }}</span>
         <el-button
           v-permission="'admin:recycle:setting'"

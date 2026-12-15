@@ -120,10 +120,22 @@ function resetSearch() {
 }
 
 /* ---------- tool actions ---------- */
-function toolActions(_row: AssetTool): ActionItem[] {
+function toolActions(row: AssetTool): ActionItem[] {
   return [
     { key: 'edit', tip: 'common.action.edit', perm: 'asset:tool:edit' },
-    { key: 'delete', tip: 'common.action.delete', perm: 'asset:tool:delete' },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'asset:tool:delete',
+      dangerRequest: () => ({
+        title: row.name || row.toolNo,
+        remove: () => deleteTool(row.id),
+        onDone: async () => {
+          if (currentId.value === row.id) currentId.value = null
+          await refreshAll()
+        },
+      }),
+    },
   ]
 }
 
@@ -235,7 +247,19 @@ function loanActions(row: AssetToolLoan): ActionItem[] {
   if (row.status === 'borrowed') {
     acts.push({ key: 'edit', tip: 'common.action.edit', perm: 'asset:toolLoan:edit' })
     acts.push({ key: 'return', tip: 'asset.tool.return', icon: 'RefreshLeft', perm: 'asset:toolLoan:return' })
-    acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:toolLoan:delete' })
+    acts.push({
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'asset:toolLoan:delete',
+      dangerRequest: () => ({
+        title: row.borrowerName || row.toolName || String(row.id),
+        remove: () => deleteToolLoan(row.id),
+        onDone: async () => {
+          await refreshAll()
+          if (currentId.value) await selectTool(currentId.value)
+        },
+      }),
+    })
   }
   return acts
 }

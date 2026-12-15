@@ -57,22 +57,22 @@
     "module": "Module",
     "modulePlaceholder": "e.g. Contract management",
     "page": "Page",
-    "screenshots": "Screenshots",
+    "screenshots": "Attachments",
     "isPublic": "Visible to everyone",
     "isPublicTip": "When off, only you and the developers can see it",
     "submit": "Submit feedback",
     "cancel": "Cancel",
     "needTitle": "Please enter a title",
     "needContent": "Please enter the details",
-    "uploading": "Uploading screenshots, please wait",
+    "uploading": "Uploading attachments, please wait",
     "submitted": "Feedback submitted, case {caseNo}",
-    "pasteHint": "Paste a screenshot with Ctrl+V, or drag / click to pick images",
+    "pasteHint": "Paste a screenshot with Ctrl+V, or drag / click to pick images or documents",
     "count": "{n} / {max} added",
     "remove": "Remove",
-    "tooLarge": "A screenshot cannot exceed {n} MB",
-    "badType": "Only image screenshots are supported",
-    "uploadFailed": "Screenshot upload failed",
-    "maxCount": "At most {n} screenshots"
+    "tooLarge": "An attachment cannot exceed {n} MB",
+    "badType": "Only images or common document formats (PDF/Office/txt, etc.) are supported",
+    "uploadFailed": "Attachment upload failed",
+    "maxCount": "At most {n} attachments"
   },
   "detail": {
     "title": "Feedback detail",
@@ -97,7 +97,7 @@
     "delete": "Delete",
     "deleteConfirm": "The feedback will be moved to the recycle bin. Delete it?",
     "deleted": "Feedback deleted",
-    "screenshots": "Submitted screenshots",
+    "screenshots": "Attachments",
     "timeline": "Activity",
     "noReplies": "No replies yet",
     "internal": "Internal note",
@@ -105,7 +105,8 @@
     "reporterBadge": "Reporter",
     "statusChanged": "{from} → {to}",
     "notFound": "The feedback does not exist or you are not allowed to view it",
-    "readReceipt": "Marked as read"
+    "readReceipt": "Marked as read",
+    "downloadFailed": "Failed to download attachment"
   },
   "reply": {
     "title": "Reply",
@@ -146,8 +147,8 @@
     "noChange": "Nothing to save"
   },
   "upload": {
-    "add": "Add screenshot",
-    "dropHere": "Drop to add screenshots",
+    "add": "Add attachment",
+    "dropHere": "Drop to add attachments",
     "maxMb": "Up to {n} MB each"
   }
 }

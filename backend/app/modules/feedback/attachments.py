@@ -1,8 +1,8 @@
 """反馈截图适配层（0.30.0）：校验 / 存储 / 归属 / 下载 / 删除全部下沉到 `app.common.attachments`。
 
-本文件只保留**反馈自己的业务语义**：只收图片（截图场景）、上限 `min(系统上限, 10MB)`、
+本文件只保留**反馈自己的业务语义**：收图片与常见文档格式、上限 `min(系统上限, 20MB)`、
 绑定反馈单 / 回复、以及「按反馈单可见性」的下载鉴权。表是统一的 `sys_attachment`
-（`domain='feedback'`，`owner_type='feedback'`，回复截图再写 `ref_type='feedback_reply'`）。
+（`domain='feedback'`，`owner_type='feedback'`，回复附件再写 `ref_type='feedback_reply'`）。
 """
 
 from fastapi import UploadFile
@@ -22,18 +22,22 @@ DOMAIN = common_att.DOMAIN_FEEDBACK
 OWNER_FEEDBACK = "feedback"
 REF_REPLY = "feedback_reply"
 
-#: 允许的截图格式（图片子集）
+#: 允许的图片格式（截图 / 照片）
 IMAGE_EXTS = frozenset({"jpg", "jpeg", "png", "gif", "webp", "bmp"})
-#: 单张截图上限（MB）。截图不该有 50MB，取 `min(系统上限, 10)`。
-MAX_SCREENSHOT_MB = 10
+#: 允许的常见文档格式（与统一附件魔数校验口径一致）
+DOC_EXTS = frozenset({"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "rtf"})
+#: 反馈附件允许的全部格式
+ATTACHMENT_EXTS = IMAGE_EXTS | DOC_EXTS
+#: 单个附件上限（MB）。取 `min(系统上限, 20)`。
+MAX_ATTACHMENT_MB = 20
 
 
 def max_mb() -> int:
-    return max(1, min(int(settings.upload_max_mb or MAX_SCREENSHOT_MB), MAX_SCREENSHOT_MB))
+    return max(1, min(int(settings.upload_max_mb or MAX_ATTACHMENT_MB), MAX_ATTACHMENT_MB))
 
 
 def allowed_exts() -> frozenset[str]:
-    return frozenset(IMAGE_EXTS & settings.upload_ext_set) or IMAGE_EXTS
+    return frozenset(ATTACHMENT_EXTS & settings.upload_ext_set) or ATTACHMENT_EXTS
 
 
 def attachment_policy() -> dict:
@@ -41,7 +45,7 @@ def attachment_policy() -> dict:
 
 
 def save_screenshot(db: Session, file: UploadFile, user: User) -> common_att.Attachment:
-    """上传截图：先归属上传人、**不绑单据**（提交反馈 / 回复时才绑定）。"""
+    """上传反馈附件（图片或常见文档）：先归属上传人、**不绑单据**（提交反馈 / 回复时才绑定）。"""
     return common_att.save_upload(
         db,
         file,
@@ -49,7 +53,7 @@ def save_screenshot(db: Session, file: UploadFile, user: User) -> common_att.Att
         allowed_ext=allowed_exts(),
         uploader=user,
         max_bytes=max_upload_bytes(max_mb()),
-        image_only=True,
+        image_only=False,
         code=R.GENERIC_PARAM,
     )
 

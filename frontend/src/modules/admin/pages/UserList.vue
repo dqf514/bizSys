@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -84,7 +85,7 @@ function rowActions(row: AdminUser): ActionItem[] {
       tip: enabled ? 'common.action.disable' : 'common.action.enable',
       perm: 'admin:user:edit',
     },
-    { key: 'delete', tip: 'common.action.delete', perm: 'admin:user:delete' },
+    { key: 'delete', tip: 'common.action.delete', perm: 'admin:user:delete', dangerRequest: () => ({ title: pickTitle(row), remove: () => deleteUser(row.id), onDone: async () => { await list.refresh(); }, }) },
   ]
 }
 

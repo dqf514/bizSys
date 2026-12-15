@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -42,12 +43,25 @@ const columns: ListColumn[] = [
   { prop: 'createTime', labelKey: 'common.form.createTime', width: 160, sortable: 'create_time' },
 ]
 
-const rowActions: ActionItem[] = [
-  { key: 'grant', tip: 'admin.role.grantMenus', icon: 'Key', perm: 'admin:role:edit' },
-  { key: 'preset', tip: 'admin.role.navPreset', icon: 'Star', perm: 'admin:role:edit' },
-  { key: 'edit', tip: 'common.action.edit', perm: 'admin:role:edit' },
-  { key: 'delete', tip: 'common.action.delete', perm: 'admin:role:delete' },
-]
+function rowActions(row: Role): ActionItem[] {
+  return [
+    { key: 'grant', tip: 'admin.role.grantMenus', icon: 'Key', perm: 'admin:role:edit' },
+    { key: 'preset', tip: 'admin.role.navPreset', icon: 'Star', perm: 'admin:role:edit' },
+    { key: 'edit', tip: 'common.action.edit', perm: 'admin:role:edit' },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'admin:role:delete',
+      dangerRequest: () => ({
+        title: pickTitle(row),
+        remove: () => deleteRole(row.id),
+        onDone: async () => {
+          await list.refresh()
+        },
+      }),
+    },
+  ]
+}
 
 function onRowAction(key: string, row: Role) {
   if (key === 'grant') void openGrant(row)
@@ -268,7 +282,7 @@ async function savePreset() {
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="160" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="rowActions" :max-inline="4" @select="(k) => onRowAction(k, row)" />
+              <ActionBar :actions="rowActions(row)" :max-inline="4" @select="(k) => onRowAction(k, row)" />
             </template>
           </el-table-column>
         </template>

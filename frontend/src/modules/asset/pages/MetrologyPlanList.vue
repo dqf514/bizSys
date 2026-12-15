@@ -7,6 +7,7 @@
  * - 批量：年度生成（幂等）、计划提醒。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -369,7 +370,7 @@ function rowActions(row: MetrologyPlanRow): ActionItem[] {
     acts.push({ key: 'complete', tip: `${NS}.action.complete`, icon: 'CircleCheck', perm: 'asset:metrologyPlan:complete' })
   }
   if (row.status !== 'done') {
-    acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyPlan:delete' })
+    acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:metrologyPlan:delete' , dangerRequest: () => ({ title: pickTitle(row), remove: () => planApi.remove(row.id), onDone: async () => { await list.refresh(); await refreshCounts(); }, }) })
   }
   return acts
 }

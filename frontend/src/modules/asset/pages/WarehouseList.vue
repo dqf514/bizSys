@@ -106,10 +106,22 @@ function resetSearch() {
 }
 
 /* ---------- warehouse actions ---------- */
-function warehouseActions(_row: AssetWarehouse): ActionItem[] {
+function warehouseActions(row: AssetWarehouse): ActionItem[] {
   return [
     { key: 'edit', tip: 'common.action.edit', perm: 'asset:warehouse:edit' },
-    { key: 'delete', tip: 'common.action.delete', perm: 'asset:warehouse:delete' },
+    {
+      key: 'delete',
+      tip: 'common.action.delete',
+      perm: 'asset:warehouse:delete',
+      dangerRequest: () => ({
+        title: row.name,
+        remove: () => deleteWarehouse(row.id),
+        onDone: async () => {
+          if (currentId.value === row.id) currentId.value = null
+          await refreshAll()
+        },
+      }),
+    },
   ]
 }
 
@@ -275,6 +287,11 @@ async function saveLocation() {
   }
 }
 
+async function onLocationDeleted() {
+  if (currentId.value) await selectWarehouse(currentId.value)
+  await Promise.all([loadStats(), loadWarehouses()])
+}
+
 async function removeLocation(row: AssetLocation) {
   try {
     await ElMessageBox.confirm(t('common.message.deleteConfirm'), t('common.action.confirm'), { type: 'warning' })
@@ -393,7 +410,16 @@ async function removeLocation(row: AssetLocation) {
                 <ActionBar
                   :actions="[
                     { key: 'edit', tip: 'common.action.edit', perm: 'asset:warehouse:edit' },
-                    { key: 'delete', tip: 'common.action.delete', perm: 'asset:warehouse:delete' },
+                    {
+                      key: 'delete',
+                      tip: 'common.action.delete',
+                      perm: 'asset:warehouse:delete',
+                      dangerRequest: () => ({
+                        title: row.name,
+                        remove: () => deleteLocation(row.id),
+                        onDone: () => onLocationDeleted(),
+                      }),
+                    },
                   ]"
                   @select="(k) => (k === 'edit' ? openLocationEdit(row) : removeLocation(row))"
                 />

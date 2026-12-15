@@ -6,6 +6,7 @@
  * 删除最新版会自动把上一版提升为 latest。附件走统一附件，下载必须带鉴权。
  */
 import { computed, reactive, ref } from 'vue'
+import { pickTitle } from '@/composables/useDangerDelete'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -281,7 +282,7 @@ function rowActions(row: MetrologyCertRow): ActionItem[] {
   if (row.status === 'draft') {
     acts.push({ key: 'submit', tip: `${NS}.action.submit`, icon: 'Promotion', perm: 'asset:calibration:submit' })
   }
-  acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:calibration:delete' })
+  acts.push({ key: 'delete', tip: 'common.action.delete', icon: 'Delete', danger: true, perm: 'asset:calibration:delete' , dangerRequest: () => ({ title: pickTitle(row), remove: () => deleteCert(row.id), onDone: async () => { await reload(); }, }) })
   return acts
 }
 

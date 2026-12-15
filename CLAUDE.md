@@ -1007,7 +1007,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`modelcenter/refs.py` 的 `resource` 引用同时匹配 `code` 与 `legacy_code`**（0.47.0）：
   新主码与旧业务码都能解析；新增对象域同步时先登记 `legacy_type` / `legacy_code`，否则别名反查不到。
 - **`alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `q2b3c4d5e6_asset_resource_metrology.py`（0.45.0 计量与校准；其前是 `p2b3c4d5e6_visitor_public_apply` → `o2b3c4d5e6_nav_pref_widen` → `nz2b3c4d5e6_mc_scan_log` → `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `y2b3c4d5e6_review_conclusion.py`（0.53.0；其前 `x2b3c4d5e6_unify_collation.py` → `w2b3c4d5e6_wbs_lifecycle.py` → `v2b3c4d5e6_cert_review.py` → `u2b3c4d5e6_resource_check.py` → `t2b3c4d5e6_compliance_trace.py` → `s2b3c4d5e6_resource_master.py` → `r2b3c4d5e6_metrology_compliance.py` → `q2b3c4d5e6_asset_resource_metrology.py`（0.45.0 计量与校准；其前是 `p2b3c4d5e6_visitor_public_apply` → `o2b3c4d5e6_nav_pref_widen` → `nz2b3c4d5e6_mc_scan_log` → `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -1217,6 +1217,26 @@ current: User = Depends(get_current_user)              # 仅登录
 - **授权对象候选** `GET /knowledge/permission-options?type=user|role|dept`（挂 `knowledge:document:share`，
   不要求管理员权限）—— 别再让用户手填对象 id。
 - 侧栏「我的常用」与 `ShortcutBar` 共用 `useShortcuts().reorder`，两边都支持拖动排序。
+
+### 删除安全 / 引用选择器 / 反馈附件 / 全流程整改（0.53.0）
+
+- **删除三步**（`common/impact.py` + `useDangerDelete.ts` + `DangerDeleteDialog.vue` + `DangerZone.vue`）：
+  列表 `ActionBar` 默认隐藏 `delete` / `remove` 动作；有详情页的删除统一放到详情 / 抽屉底部 `DangerZone`，
+  没有详情页的台账才用 `dangerRequest` 在行内触发。点击先 `DELETE ?dry_run=1` 预演关联影响（`recycle.track()`
+  在 `DRY_RUN` 上下文抛 `ImpactPreview` → 200 信封），弹窗列出引用计数并要求勾选确认，确认后真删仍走回收站。
+  **不要在列表行里再直接 `key: 'delete'`**；新删除动作记得配 `dangerRequest` 或放进详情 `DangerZone`。
+- **回收站保留期**：只允许 `30 / 90 / 180` 天（`recycle.RETENTION_OPTIONS`，非法 → `30015`）；
+  每日 03:20 `recycle/scheduler.py` → `jobs.purge_expired` 自动彻底清除超期条目（Redis 日锁、fail-closed）。
+- **通用引用候选** `GET /modelcenter/ref-options?ref=<kind>&q=`（`refs.options`，按 `KINDS` 的 `blocked`/`where`
+  过滤）；`LedgerPage` 对所有 `f.ref && hasRefOptions(f.ref)` 的字段自动渲染远程下拉（`refOptions.ts`）。
+  **新增 ref kind**：`refs.KINDS` + `NAME_COLS`（名称列）+ 前端 `REF_KINDS` 三处同步。
+- **反馈附件**：`feedback/attachments.py` 允许图片 + 常见文档（PDF/Office/txt/md/csv），上限 20MB，
+  校验仍走统一附件的扩展名白名单 + 魔数；前端详情把图片渲染为缩略图、文档渲染为下载条。
+- **整改要点**：流程状态机错误文案用本流程自己的 `edge_label` + 中文状态；`apply-transition`/`ledger` 的
+  `dryRun` 不落库；项目已结项只读 / 状态走状态机；评审 close 必须选结论；成本汇总 `total` = 实际成本；
+  数模资产首版不要求 `changeReason`、升版必填；`apply-template` 支持指定新建行默认负责人。
+- **迁移 head** 更新为 `y2b3c4d5e6_review_conclusion.py`（其前 `x2b3c4d5e6_unify_collation.py`、
+  `w2b3c4d5e6_wbs_lifecycle.py` …）。
 
 ## 合规基线（B9）
 

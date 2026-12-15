@@ -6,9 +6,10 @@ import { useI18n } from 'vue-i18n'
 import StatusTag from '@/components/common/StatusTag.vue'
 import CountUp from '@/components/common/CountUp.vue'
 import BackButton from '@/components/common/BackButton.vue'
+import DangerZone from '@/components/common/DangerZone.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
 import SettlementDetailDrawer from '@/modules/finance/components/SettlementDetailDrawer.vue'
-import { getContract, getContractFinanceSummary, downloadAttachment, voidContract } from '@/api/contract'
+import { getContract, getContractFinanceSummary, downloadAttachment, deleteContract, voidContract } from '@/api/contract'
 import { getCustomer } from '@/api/crm'
 import { getTimeline } from '@/api/approval'
 import { listTasks } from '@/api/task'
@@ -515,10 +516,22 @@ async function doVoid() {
     </el-tabs>
 
     <SettlementDetailDrawer v-model="settleDrawerVisible" :settlement-id="settleDrawerId" />
+
+    <div v-if="detail && detail.status === 'draft'" v-permission="'contract:delete'" class="bs-page-card danger-card">
+      <DangerZone
+        :title="detail.contractNo || detail.name"
+        :remove="() => deleteContract(detail!.id)"
+        @done="router.push('/contract/contracts')"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
+.danger-card {
+  margin-top: var(--bs-space-3);
+}
+
 .detail-title {
   display: flex;
   align-items: center;

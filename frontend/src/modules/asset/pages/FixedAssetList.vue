@@ -24,6 +24,7 @@ import {
 } from '@/api/asset'
 import type { AssetDepreciation, AssetDisposal, AssetFixedAsset } from '@/api/types'
 import { useDeptTree } from '../composables/useAssetOptions'
+import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'FixedAssetList' })
 
@@ -135,7 +136,6 @@ function rowActions(row: AssetFixedAsset): ActionItem[] {
   if (row.status !== 'scrapped') {
     acts.push({ key: 'depreciate', tip: 'asset.asset.depreciate', icon: 'TrendCharts', perm: 'asset:depreciation:create' })
   }
-  acts.push({ key: 'delete', tip: 'common.action.delete', perm: 'asset:asset:delete' })
   return acts
 }
 
@@ -550,6 +550,15 @@ watch(
         </el-table>
       </template>
     </div>
+    <template #footer>
+      <DangerZone
+        v-if="detail"
+        v-permission="'asset:asset:delete'"
+        :title="detail.assetNo"
+        :remove="() => deleteFixedAsset(detail!.id)"
+        @done="detailVisible = false; list.refresh()"
+      />
+    </template>
   </el-drawer>
 </template>
 

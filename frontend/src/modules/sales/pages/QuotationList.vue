@@ -96,7 +96,6 @@ function rowActions(row: Quotation): ActionItem[] {
     acts.push({ key: 'toContract', tip: 'sales.quotation.toContract', perm: 'sales:quote:to-contract' })
   }
   acts.push({ key: 'print', tip: 'sales.quotation.print' })
-  if (s === 'draft') acts.push({ key: 'delete', tip: 'common.action.delete', danger: true, perm: 'sales:quote:edit' })
   return acts
 }
 

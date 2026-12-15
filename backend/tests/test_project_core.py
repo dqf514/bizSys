@@ -197,7 +197,9 @@ def test_item_reopen_only_while_review_open(client, admin_headers):
     # 轮次关闭后再想重开意见 → 拒绝
     _close_item(client, admin_headers, item["id"])
     r = client.post(
-        f"/api/v1/project/reviews/{review['id']}/transition", headers=admin_headers, json={"action": "close"}
+        f"/api/v1/project/reviews/{review['id']}/transition",
+        headers=admin_headers,
+        json={"action": "close", "values": {"conclusion": "pass"}},
     ).json()
     assert r["code"] == 0, r
     r = client.post(f"/api/v1/project/review-items/{item['id']}/reopen", headers=admin_headers).json()
@@ -209,29 +211,52 @@ def test_review_close_is_guarded_by_open_items(client, admin_headers):
     review = _mk_review(client, admin_headers, project["id"])
     item = _mk_item(client, admin_headers, review["id"])
 
-    # 守卫在出参里给理由（前端按钮据此置灰）
+    # 出参：结论还没填 → 缺必填（前端据此弹补齐表单；守卫排在必填之后）
     r = client.get(f"/api/v1/project/reviews/{review['id']}/transitions", headers=admin_headers).json()
     assert r["code"] == 0, r
     close_edge = next(i for i in r["data"]["items"] if i["action"] == "close")
     assert close_edge["allowed"] is False
-    assert "未关闭" in close_edge["reason"]
+    assert close_edge["reason"] == "need_fields", close_edge
 
+    # 补齐结论后仍被「意见未关闭」守卫拦住
     r = client.post(
-        f"/api/v1/project/reviews/{review['id']}/transition", headers=admin_headers, json={"action": "close"}
+        f"/api/v1/project/reviews/{review['id']}/transition",
+        headers=admin_headers,
+        json={"action": "close", "values": {"conclusion": "pass"}},
     ).json()
     assert r["code"] == R.PROJECT_REVIEW_INVALID_STATE, r
+    assert "未关闭" in r["message"], r
 
     _close_item(client, admin_headers, item["id"])
     r = client.get(f"/api/v1/project/reviews/{review['id']}/transitions", headers=admin_headers).json()
-    assert next(i for i in r["data"]["items"] if i["action"] == "close")["allowed"] is True
+    close_edge = next(i for i in r["data"]["items"] if i["action"] == "close")
+    # 结论还没填 → 缺必填（前端据此弹补齐表单）
+    assert close_edge["allowed"] is False
+    assert close_edge["reason"] == "need_fields", close_edge
 
+    # 不给结论 → 缺必填（67002）；给非法结论 → 守卫拦（99113）
     r = client.post(
         f"/api/v1/project/reviews/{review['id']}/transition", headers=admin_headers, json={"action": "close"}
+    ).json()
+    assert r["code"] == 67002, r
+    r = client.post(
+        f"/api/v1/project/reviews/{review['id']}/transition",
+        headers=admin_headers,
+        json={"action": "close", "values": {"conclusion": "pending"}},
+    ).json()
+    assert r["code"] == R.PROJECT_REVIEW_INVALID_STATE, r
+
+    r = client.post(
+        f"/api/v1/project/reviews/{review['id']}/transition",
+        headers=admin_headers,
+        json={"action": "close", "values": {"conclusion": "pass"}},
     ).json()
     assert r["code"] == 0, r
     assert r["data"]["status"] == "closed"
     assert r["data"]["statusText"] == "已关闭"
     assert r["data"]["closedAt"] and r["data"]["closedBy"]
+    # P1-8：关闭必须落结论
+    assert r["data"]["conclusion"] == "pass"
 
     # 已关闭的轮次是证据
     r = client.put(

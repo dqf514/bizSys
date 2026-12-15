@@ -24,13 +24,13 @@ import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
+import DangerZone from '@/components/common/DangerZone.vue'
 import TransitionBar from '@/components/flow/TransitionBar.vue'
 import RemoteSelect from '@/components/form/RemoteSelect.vue'
-import { fetchRefOptions } from './refOptions'
+import { fetchRefOptions, hasRefOptions } from './refOptions'
 import { statusTag, toCamel, toSnake } from './util'
 import type { ListColumn } from '@/components/list/types'
 import { useListPage } from '@/composables/useListPage'
-import { useRowBusy } from '@/composables/useRowBusy'
 import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { useAuthStore } from '@/stores/auth'
@@ -87,7 +87,6 @@ const props = withDefaults(
 const { t, te } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
-const busy = useRowBusy()
 const { isMobile } = useIsMobile()
 const { flowEnabled, submitFrom } = useFlowCapability()
 
@@ -225,18 +224,14 @@ function isLocked(row: LedgerRow | null): boolean {
   return !!row && props.lockedStates.includes(String(row.status))
 }
 
+/**
+ * 行操作（0.53.0 起**不含删除**）：删除是「先评估影响、再确认」的动作，
+ * 放在列表行里太容易误触 —— 统一挪到详情弹窗的「危险操作」区。
+ */
 function rowActions(row: LedgerRow): ActionItem[] {
   const actions: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
   if (!isLocked(row)) {
     actions.push({ key: 'edit', tip: 'common.action.edit', perm: `${props.permPrefix}:edit` })
-    actions.push({
-      key: 'delete',
-      tip: 'common.action.delete',
-      perm: `${props.permPrefix}:delete`,
-      danger: true,
-      confirm: 'common.message.deleteConfirm',
-      loading: busy.isBusy(`del-${row.id}`),
-    })
   }
   return [...actions, ...(props.extraRowActions?.(row) ?? [])]
 }
@@ -250,19 +245,13 @@ async function onRowSelect(key: string, row: LedgerRow) {
     openEdit(row)
     return
   }
-  if (key === 'delete') {
-    try {
-      await busy.run(`del-${row.id}`, async () => {
-        await props.api.remove(row.id)
-        ElMessage.success(t('common.message.deleteSuccess'))
-        list.refresh()
-      })
-    } catch {
-      /* http 已提示（被引用的单据服务端会拦） */
-    }
-    return
-  }
   await props.extraActionHandler?.(key, row)
+}
+
+/** 详情里删除成功：关弹窗 + 刷新列表 */
+function onDeleted() {
+  dialog.visible = false
+  list.refresh()
 }
 
 /* ---------------- 弹窗（新建 / 编辑 / 详情）---------------- */
@@ -535,6 +524,14 @@ const dialogTitle = computed(() => {
  * 用 computed 而不是 `#[props.docNoProp || 'docNo']` —— 后者 eslint-plugin-vue 解析不了
  * （动态槽名里带 `||` 会被当成属性名的一部分）。
  */
+/** 危险操作区回显的被删对象名（单号优先，其次名称） */
+const dangerTitle = computed(() => {
+  const row = (dialog.row ?? null) as Record<string, unknown> | null
+  if (!row) return dialogTitle.value
+  const docNo = props.docNoProp ? row[props.docNoProp] : ''
+  return String(docNo || row.name || row.title || dialogTitle.value)
+})
+
 const docNoSlot = computed(() => props.docNoProp || 'docNo')
 
 /**
@@ -645,6 +642,13 @@ defineExpose({
     destroy-on-close
   >
     <el-alert
+      v-if="dialog.mode === 'create' && props.systemFields.length"
+      :title="t('common.ledger.autoNoHint')"
+      type="info"
+      :closable="false"
+      class="ledger-hint"
+    />
+    <el-alert
       v-if="props.approval && dialog.mode !== 'view'"
       :title="t(`${props.ns}.submitTip`)"
       type="info"
@@ -693,7 +697,7 @@ defineExpose({
               @update:model-value="(v: string) => setValue(f.key, v)"
             />
             <RemoteSelect
-              v-else-if="f.kind === 'ref_select'"
+              v-else-if="f.kind === 'ref_select' || hasRefOptions(f.ref)"
               :model-value="textValue(f.key) || null"
               :disabled="fieldDisabled(f)"
               :fetch="(q: string) => fetchRefOptions(f.ref, q)"
@@ -734,33 +738,68 @@ defineExpose({
     </div>
 
     <template #footer>
-      <el-button @click="dialog.visible = false">
-        {{ dialog.mode === 'view' ? t('common.action.close') : t('common.action.cancel') }}
-      </el-button>
-      <template v-if="dialog.mode !== 'view'">
-        <el-button
-          :loading="dialog.saving"
-          :disabled="dialog.submitting"
-          @click="save(false)"
-        >
-          {{ props.approval ? t('common.action.saveDraft') : t('common.action.save') }}
-        </el-button>
-        <el-button
-          v-if="canSubmit"
-          v-permission="submitPermCode"
-          type="primary"
-          :loading="dialog.submitting"
-          :disabled="dialog.saving"
-          @click="save(true)"
-        >
-          {{ t('common.action.submitApproval') }}
-        </el-button>
-      </template>
+      <div class="ledger-footer">
+        <!-- 删除只在详情里，且必须先看关联影响再确认（0.53.0） -->
+        <DangerZone
+          v-if="dialog.mode === 'view'"
+          class="ledger-danger"
+          :title="dangerTitle"
+          :disabled="isLocked(dialog.row)"
+          :disabled-reason="t('common.ledger.locked')"
+          :remove="() => props.api.remove(dialog.id)"
+          :preview="() => props.api.previewRemove(dialog.id)"
+          @done="onDeleted"
+        />
+        <span v-else />
+        <div class="ledger-footer-btns">
+          <el-button @click="dialog.visible = false">
+            {{ dialog.mode === 'view' ? t('common.action.close') : t('common.action.cancel') }}
+          </el-button>
+          <template v-if="dialog.mode !== 'view'">
+            <el-button
+              :loading="dialog.saving"
+              :disabled="dialog.submitting"
+              @click="save(false)"
+            >
+              {{ props.approval ? t('common.action.saveDraft') : t('common.action.save') }}
+            </el-button>
+            <el-button
+              v-if="canSubmit"
+              v-permission="submitPermCode"
+              type="primary"
+              :loading="dialog.submitting"
+              :disabled="dialog.saving"
+              @click="save(true)"
+            >
+              {{ t('common.action.submitApproval') }}
+            </el-button>
+          </template>
+        </div>
+      </div>
     </template>
   </el-dialog>
 </template>
 
 <style scoped>
+.ledger-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bs-space-3);
+}
+
+.ledger-danger {
+  flex: 1;
+  min-width: 0;
+}
+
+.ledger-footer-btns {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
+  flex: none;
+}
+
 .ledger-hint {
   margin-bottom: var(--bs-space-3);
 }

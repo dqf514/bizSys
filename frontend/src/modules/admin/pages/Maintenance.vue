@@ -281,7 +281,18 @@ function backupActions(row: BackupFile): ActionItem[] {
   }
   // 校验不需要 step-up（只读重算哈希），但仍是 admin:backup:manage
   actions.push({ key: 'verify', tip: 'admin.maintenance.verify', perm: 'admin:backup:manage' })
-  actions.push({ key: 'delete', tip: 'common.action.delete', perm: 'admin:backup:manage' })
+  actions.push({
+    key: 'delete',
+    tip: 'common.action.delete',
+    perm: 'admin:backup:manage',
+    dangerRequest: () => ({
+      title: row.name,
+      remove: () => deleteBackup(row.name),
+      onDone: () => {
+        void refreshBackups()
+      },
+    }),
+  })
   return actions
 }
 

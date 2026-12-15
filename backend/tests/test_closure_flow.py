@@ -181,7 +181,7 @@ def test_review_open_blocks_closure_gate(client, admin_headers, db):
     r = client.post(
         f"/api/v1/project/reviews/{review['id']}/transition",
         headers=admin_headers,
-        json={"action": "close"},
+        json={"action": "close", "values": {"conclusion": "pass"}},
     ).json()
     assert r["code"] == 0, r
     r = client.get(f"/api/v1/project/closures/gates?projectId={project['id']}", headers=admin_headers).json()

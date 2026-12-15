@@ -30,15 +30,19 @@ async def lifespan(app: FastAPI):
     from app.modules.asset import metrology_scheduler
     from app.modules.maintenance import scheduler as backup_scheduler
     from app.modules.modelcenter import scheduler as mc_scheduler
+    from app.modules.recycle import scheduler as recycle_scheduler
 
     backup_scheduler.start()
     # 模型中心每日扫描（0.39.0）：独立调度器，失败不影响主服务（start 内部吞异常）
     mc_scheduler.start()
     # 资产计量每日任务（0.45.0）：计划逾期 + 超期自动停用
     metrology_scheduler.start()
+    # 回收站超期自动清理（0.53.0）：只有过了保留期（30/90/180 天）的条目才会被移除
+    recycle_scheduler.start()
     try:
         yield
     finally:
+        recycle_scheduler.shutdown()
         metrology_scheduler.shutdown()
         mc_scheduler.shutdown()
         backup_scheduler.shutdown()
@@ -59,6 +63,24 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def dry_run_middleware(request: Request, call_next):
+    """删除预演（0.53.0）：`DELETE ?dry_run=1` → `recycle.soft_delete` 只评估影响、不删。
+
+    前端「删除」按钮先发一次预演拿到关联影响清单，弹警告后再真删。
+    """
+    from app.common import impact as impact_mod
+
+    token = None
+    if request.method == "DELETE" and str(request.query_params.get("dry_run") or "").lower() in ("1", "true"):
+        token = impact_mod.DRY_RUN.set(True)
+    try:
+        return await call_next(request)
+    finally:
+        if token is not None:
+            impact_mod.DRY_RUN.reset(token)
 
 
 @app.middleware("http")

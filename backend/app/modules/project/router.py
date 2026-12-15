@@ -25,7 +25,7 @@ from app.modules.contract.models import Contract
 from app.modules.project import schemas as S
 from app.modules.project import service as svc
 from app.modules.project.flows import PROJECT_STATUS_LABELS, TASK_STATUS_LABELS
-from app.modules.project.models import Project, ProjectTask
+from app.modules.project.models import Project, ProjectCostLedger, ProjectTask
 from app.modules.task.models import Task
 from app.services.excel import export_xlsx_styled, now_filename
 from app.services.numbering import next_no
@@ -87,7 +87,27 @@ def _load_task(db: Session, tid: int) -> ProjectTask:
     return row
 
 
-def _out(p: Project, task_count: int = 0) -> dict:
+def _actual_amounts(db: Session, project_ids: list[int]) -> dict[int, float]:
+    """各项目**实际发生成本**（`source_type != 'quote'` 的合计）。
+
+    与 `project/service.py::cost_summary` 同一口径 —— 项目表上的 `actual_amount` 列不维护，
+    出参一律现算（P1-5：旧实现恒为 0，与成本报表对不上）。
+    """
+    if not project_ids:
+        return {}
+    rows = db.execute(
+        select(ProjectCostLedger.project_id, func.coalesce(func.sum(ProjectCostLedger.amount), 0))
+        .where(
+            ProjectCostLedger.project_id.in_(project_ids),
+            ProjectCostLedger.deleted == 0,
+            ProjectCostLedger.source_type != "quote",
+        )
+        .group_by(ProjectCostLedger.project_id)
+    ).all()
+    return {int(pid): float(value or 0) for pid, value in rows}
+
+
+def _out(p: Project, task_count: int = 0, actual: float | None = None) -> dict:
     return {
         "id": p.id,
         "projectNo": p.project_no,
@@ -107,7 +127,7 @@ def _out(p: Project, task_count: int = 0) -> dict:
         "flowInstanceId": p.flow_instance_id,
         "progress": p.progress,
         "budgetAmount": float(p.budget_amount or 0),
-        "actualAmount": float(p.actual_amount or 0),
+        "actualAmount": float(p.actual_amount or 0) if actual is None else round(float(actual), 2),
         "description": p.description or "",
         "remark": p.remark or "",
         "taskCount": task_count,
@@ -149,8 +169,9 @@ def list_projects(
     )
     rows = list(db.scalars(stmt).all())
     counts = _task_counts(db, [p.id for p in rows])
+    actuals = _actual_amounts(db, [p.id for p in rows])
     return {
-        "items": [_out(p, counts.get(p.id, 0)) for p in rows],
+        "items": [_out(p, counts.get(p.id, 0), actuals.get(p.id, 0.0)) for p in rows],
         "total": total,
         "page": page,
         "size": size,
@@ -197,7 +218,7 @@ def get_project(
     db: Session = Depends(get_db),
 ):
     p = _load(db, pid)
-    data = _out(p, _task_counts(db, [pid]).get(pid, 0))
+    data = _out(p, _task_counts(db, [pid]).get(pid, 0), _actual_amounts(db, [pid]).get(pid, 0.0))
     data["gantt"] = svc.gantt_data(db, p)
     return data
 
@@ -341,6 +362,17 @@ def update_project(
     p = _load(db, pid)
     if body.version is not None and body.version != p.version:
         raise BizException(R.GENERIC_OPTIMISTIC_LOCK)
+    # 已结项项目只读（P1-3）：结项门禁（WBS 完成 / 评审闭环 / 发运签收）过了才到 closed，
+    # 结项后再改基本信息等于让门禁形同虚设。
+    if (p.status or "") == "closed":
+        raise BizException(R.PROJECT_INVALID_STATE, "项目已结项，只读；如需变更请先撤销结项")
+    # 状态**一律不能通过编辑接口改**（P1-3）：立项状态由审批驱动、生命周期由 WBS 联动与结项驱动。
+    # 旧实现允许在 LIFECYCLE_STATUSES 之间任意互转（实测 closed → executing 成功）。
+    if body.status and body.status != p.status:
+        raise BizException(
+            R.PROJECT_INVALID_STATE,
+            "项目状态不能手工修改：由立项审批、WBS 工序流转与结项审批驱动",
+        )
     p.name = body.name or p.name
     p.customer_id = body.customer_id if body.customer_id is not None else p.customer_id
     p.customer_name = body.customer_name or p.customer_name
@@ -352,13 +384,6 @@ def update_project(
     p.dept_name = body.dept_name or p.dept_name
     p.start_date = body.start_date if body.start_date is not None else p.start_date
     p.end_date = body.end_date if body.end_date is not None else p.end_date
-    if body.status and body.status != p.status:
-        # 立项阶段的状态由审批流程驱动，不允许手工改（否则等于绕过流程）
-        if p.status in FLOW_STATUSES or body.status in FLOW_STATUSES:
-            raise BizException(R.PROJECT_INVALID_STATE, "立项状态由审批流程驱动，不能手工修改")
-        if body.status not in LIFECYCLE_STATUSES:
-            raise BizException(R.PROJECT_INVALID_STATE, f"不支持的项目状态：{body.status}")
-        p.status = body.status
     if body.budget_amount is not None:
         p.budget_amount = body.budget_amount
     p.description = body.description or p.description
@@ -370,7 +395,7 @@ def update_project(
         trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
-    return _out(p, _task_counts(db, [pid]).get(pid, 0))
+    return _out(p, _task_counts(db, [pid]).get(pid, 0), _actual_amounts(db, [pid]).get(pid, 0.0))
 
 
 @router.delete("/projects/{pid}")
@@ -586,7 +611,8 @@ def export_projects(
     )
     rows = list(db.scalars(stmt).all())
     counts = _task_counts(db, [p.id for p in rows])
-    items = [_out(p, counts.get(p.id, 0)) for p in rows]
+    actuals = _actual_amounts(db, [p.id for p in rows])
+    items = [_out(p, counts.get(p.id, 0), actuals.get(p.id, 0.0)) for p in rows]
     payload = export_xlsx_styled(items, EXPORT_COLS, "projects")
     audit(
         db, user_id=current.id, module="project", action="project_export",

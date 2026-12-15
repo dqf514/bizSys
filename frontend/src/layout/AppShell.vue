@@ -7,6 +7,8 @@ import SideNav from './SideNav.vue'
 import TabWorkspace from './TabWorkspace.vue'
 import ContextPanel from './ContextPanel.vue'
 import RelatedPanel from './RelatedPanel.vue'
+import DangerDeleteDialog from '@/components/common/DangerDeleteDialog.vue'
+import { useDangerDelete } from '@/composables/useDangerDelete'
 import CommandPalette from './CommandPalette.vue'
 import MobileDock from './MobileDock.vue'
 import MobileNavDrawer from './MobileNavDrawer.vue'
@@ -23,6 +25,7 @@ const router = useRouter()
 const { t } = useI18n()
 const navCollapsed = ref(localStorage.getItem('bs.navCollapsed') === '1')
 const { commandVisible } = useCommandPalette()
+const danger = useDangerDelete()
 const { isMobile } = useIsMobile()
 
 /**
@@ -105,6 +108,16 @@ const gridStyle = computed(() => {
       <MobileDock />
       <DockSettingsDialog />
     </template>
+    <!-- 全局危险删除确认（0.53.0）：任何入口触发，只弹一次 -->
+    <DangerDeleteDialog
+      :visible="danger.state.visible"
+      :title="danger.state.title"
+      :items="danger.state.items"
+      :loading="danger.state.loading"
+      :deleting="danger.state.deleting"
+      @update:visible="(v: boolean) => !v && danger.cancel()"
+      @confirm="danger.confirm"
+    />
     <CommandPalette v-model:visible="commandVisible" />
     <AiAssistant />
   </div>
