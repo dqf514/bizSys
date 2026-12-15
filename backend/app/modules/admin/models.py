@@ -297,3 +297,51 @@ class Notify(BaseModel):
     link: Mapped[str] = mapped_column(String(255), default="")
     read_flag: Mapped[int] = mapped_column(Integer, default=0, index=True)
     expire_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class ApiKey(BaseModel):
+    """后台发放的 API Key（0.54.0）。
+
+    只存 `key_hash = sha256(raw)` 与可公开的 `key_prefix`，**明文只在创建 / 轮换响应里出现一次**。
+    权限走显式 `permissions`（JSON 数组：权限码 / `prefix:*` / `*`），不继承归属账号的角色；
+    调用频率按分钟 / 天两档计数（0 = 不限）。
+    """
+
+    __tablename__ = "sys_api_key"
+    __table_args__ = (
+        UniqueConstraint("key_hash", name="uq_sys_api_key_hash"),
+        Index("ix_sys_api_key_status", "status"),
+        Index("ix_sys_api_key_owner", "owner_id"),
+    )
+
+    name: Mapped[str] = mapped_column(String(64), default="", comment="用途名称")
+    key_prefix: Mapped[str] = mapped_column(String(32), default="", comment="可见前缀（非密钥）")
+    key_hash: Mapped[str] = mapped_column(String(64), comment="sha256(raw key)")
+    owner_id: Mapped[int] = mapped_column(BigInteger, comment="归属账号 sys_user.id")
+    owner_name: Mapped[str] = mapped_column(String(64), default="", comment="归属账号名快照")
+    permissions: Mapped[str] = mapped_column(Text, default="[]", comment="JSON 权限码数组")
+    rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=60, comment="每分钟上限，0=不限")
+    rate_limit_per_day: Mapped[int] = mapped_column(Integer, default=0, comment="每天上限，0=不限")
+    status: Mapped[str] = mapped_column(String(16), default="enabled", comment="enabled/disabled")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="过期时间")
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="最近调用时间")
+    last_used_ip: Mapped[str] = mapped_column(String(64), default="", comment="最近调用 IP")
+    remark: Mapped[str] = mapped_column(String(255), default="", comment="备注")
+
+
+class ApiKeyCallLog(AppendOnlyModel):
+    """API Key 调用历史（只追加，不可改删）。"""
+
+    __tablename__ = "sys_api_key_call_log"
+    __table_args__ = (Index("ix_sys_api_key_call_key_time", "api_key_id", "create_time"),)
+
+    api_key_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="sys_api_key.id")
+    api_key_name: Mapped[str] = mapped_column(String(64), default="", comment="Key 名称快照")
+    owner_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="归属账号快照")
+    method: Mapped[str] = mapped_column(String(10), default="", comment="HTTP 方法")
+    path: Mapped[str] = mapped_column(String(255), default="", comment="请求路径")
+    status_code: Mapped[int] = mapped_column(Integer, default=0, comment="HTTP 状态码")
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, comment="耗时（毫秒）")
+    client_ip: Mapped[str] = mapped_column(String(64), default="", comment="客户端 IP")
+    user_agent: Mapped[str] = mapped_column(String(255), default="", comment="User-Agent")
+    trace_id: Mapped[str] = mapped_column(String(32), default="", comment="trace id")

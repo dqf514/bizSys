@@ -88,6 +88,7 @@
   "sysOps": "系统与审计",
   "sysAudit": "审计与数据",
   "users": "用户管理",
+  "apiKeys": "API Key 管理",
   "roles": "角色管理",
   "menus": "菜单管理",
   "dict": "字典管理",

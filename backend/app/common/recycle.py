@@ -157,6 +157,8 @@ PURGE_PROTECTED_TABLES: frozenset[str] = frozenset(
         # 「什么时候发现过什么风险」本身就是证据，与审计日志同口径
         # （同时进 maintenance.RETAINED_AUDIT_TABLES，一键清空也不碰）
         "mc_scan_log",
+        # 0.54.0：API Key 调用历史（只追加的接口调用证据，无改删端点）
+        "sys_api_key_call_log",
     }
 )
 

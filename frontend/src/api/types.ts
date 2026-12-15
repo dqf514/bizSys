@@ -85,6 +85,10 @@ export const ERR = {
   AUTH_EMAIL_AMBIGUOUS: 20019,
   // 该邮箱尚未开通账号，请联系管理员
   AUTH_EMAIL_NOT_REGISTERED: 20020,
+  // API Key 无效、已停用或已过期
+  API_KEY_INVALID: 20021,
+  // API Key 调用频率超限
+  API_KEY_RATE_LIMITED: 20022,
 
   /* ---------- 3xxx 系统管理（审计 / 回收站） ---------- */
   // 用户名已存在
@@ -117,6 +121,10 @@ export const ERR = {
   ADMIN_NAV_PRESET_INVALID: 30014,
   // 回收站保留期只允许 30 / 90 / 180 天
   RECYCLE_SETTING_INVALID: 30015,
+  // API Key 配置不合法
+  ADMIN_API_KEY_INVALID: 30016,
+  // API Key 不存在
+  ADMIN_API_KEY_NOT_FOUND: 30017,
 
   /* ---------- 4xxx CRM ---------- */
   // 纳税识别码已存在

@@ -396,3 +396,102 @@ export function restoreRecycleEntry(id: number) {
 export function purgeRecycleEntry(id: number) {
   return request<{ id: number }>({ url: `/admin/recycle/${id}/purge`, method: 'post' })
 }
+
+// ---- API Key 管理（0.54.0）----
+export interface ApiKeyItem {
+  id: number
+  name: string
+  keyPrefix: string
+  ownerId: number
+  ownerName: string
+  permissions: string[]
+  rateLimitPerMinute: number
+  rateLimitPerDay: number
+  status: 'enabled' | 'disabled'
+  expired: boolean
+  expiresAt: string
+  lastUsedAt: string
+  lastUsedIp: string
+  remark: string
+  createdByName: string
+  createTime: string
+  updateTime: string
+}
+
+export interface ApiKeyLogItem {
+  id: number
+  apiKeyId: number
+  apiKeyName: string
+  method: string
+  path: string
+  statusCode: number
+  durationMs: number
+  clientIp: string
+  userAgent: string
+  traceId: string
+  createTime: string
+}
+
+export interface ApiKeyPermissionOption {
+  code: string
+  label: string
+}
+
+export interface ApiKeyPayload {
+  name: string
+  ownerId?: number | null
+  permissions: string[]
+  rateLimitPerMinute: number
+  rateLimitPerDay: number
+  expiresAt?: string | null
+  remark?: string
+}
+
+export function listApiKeys(params: ListQuery) {
+  return request<PageResult<ApiKeyItem>>({
+    url: '/admin/api-keys',
+    method: 'get',
+    params: toQuery(params as Record<string, unknown>),
+  })
+}
+
+export function apiKeyCounts() {
+  return request<{ all: number; enabled: number; disabled: number }>({
+    url: '/admin/api-keys/counts',
+    method: 'get',
+  })
+}
+
+export function apiKeyPermissions() {
+  return request<{ items: ApiKeyPermissionOption[]; wildcardAllowed: boolean }>({
+    url: '/admin/api-keys/permissions',
+    method: 'get',
+  })
+}
+
+export function createApiKey(data: ApiKeyPayload) {
+  return request<{ item: ApiKeyItem; key: string }>({ url: '/admin/api-keys', method: 'post', data })
+}
+
+export function updateApiKey(id: number, data: Partial<ApiKeyPayload> & { status?: string }) {
+  return request<ApiKeyItem>({ url: `/admin/api-keys/${id}`, method: 'put', data })
+}
+
+export function rotateApiKey(id: number) {
+  return request<{ item: ApiKeyItem; key: string }>({
+    url: `/admin/api-keys/${id}/rotate`,
+    method: 'post',
+  })
+}
+
+export function deleteApiKey(id: number) {
+  return request<{ id: number }>({ url: `/admin/api-keys/${id}`, method: 'delete' })
+}
+
+export function listApiKeyLogs(id: number, params: ListQuery) {
+  return request<PageResult<ApiKeyLogItem>>({
+    url: `/admin/api-keys/${id}/logs`,
+    method: 'get',
+    params: toQuery(params as Record<string, unknown>),
+  })
+}

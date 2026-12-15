@@ -4405,3 +4405,31 @@ WBS 行写入（`POST /projects/{pid}/tasks` · `PUT /project-tasks/{tid}`）新
 - 项目成本汇总 `total` = 实际成本，并额外返回 `variance` / `baselineByType` / `actualByType`；
 - 新增迁移：`x2b3c4d5e6_unify_collation`（全站表 collation 统一为 `utf8mb4_unicode_ci`）、
   `y2b3c4d5e6_review_conclusion`（评审结论默认空并校验）。
+
+## 0.54.0 后台 API Key 管理
+
+### 认证
+
+任意 `/api/v1/**` 内部接口（非公开 / 非门户）均可用请求头 `X-API-Key: <bsk_...>` 调用；
+`X-API-Key` 优先于 `Authorization: Bearer`。Key 的权限只来自发放时配置的 `permissions`
+（不继承归属账号角色）。无效 / 停用 / 过期 / 归属账号不可用 → `20021`（HTTP 401）；
+调用频率超限 → `20022`（HTTP 429）。每次有效 Key 请求都会写一条 `sys_api_key_call_log`（只追加）。
+
+### 管理端点（前缀 `/admin/api-keys`）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/admin/api-keys` | `admin:api_key:list` | 列表（`page`/`size`/`q`/`status`/`sort`/`range[create_time|last_used_at|expires_at]`），只回前缀不回明文 / 哈希 |
+| GET | `/admin/api-keys/counts` | `admin:api_key:list` | `{all, enabled, disabled}` |
+| GET | `/admin/api-keys/permissions` | `admin:api_key:list` | 可授予权限目录 `{items:[{code,label}], wildcardAllowed}`（非超管只返回自己拥有的权限） |
+| POST | `/admin/api-keys` | `admin:api_key:create` | 发放：`{name, ownerId?, permissions[], rateLimitPerMinute, rateLimitPerDay, expiresAt?, remark}` → `{item, key}`（**key 明文只返回这一次**） |
+| GET | `/admin/api-keys/{id}` | `admin:api_key:list` | 详情（不含明文 / 哈希） |
+| PUT | `/admin/api-keys/{id}` | `admin:api_key:edit` | 局部更新（按提交字段合并；`expiresAt: null` 清空过期时间；`status: enabled/disabled` 启停） |
+| POST | `/admin/api-keys/{id}/rotate` | `admin:api_key:edit` | 重置密钥 → `{item, key}`，旧 Key 立即失效 |
+| DELETE | `/admin/api-keys/{id}` | `admin:api_key:delete` | 软删进回收站（支持 `?dry_run=1` 预演）；`sys_api_key_call_log` 保留 |
+| GET | `/admin/api-keys/{id}/logs` | `admin:api_key:list` | 调用历史（`page`/`size`/`q`/`filters[method|status_code]`/`range[create_time]`） |
+
+- `permissions` 元素为权限码（取自 `sys_menu.permission`），支持 `prefix:*` 与 `*`；不存在或无权授予 → `30016`。
+- 频率 `rateLimitPerMinute` / `rateLimitPerDay` 为 0 表示不限；到期时间支持 `YYYY-MM-DD HH:mm:ss` 或纯日期（当日 23:59:59）。
+- 新错误码：`20021 API_KEY_INVALID`、`20022 API_KEY_RATE_LIMITED`、`30016 ADMIN_API_KEY_INVALID`、`30017 ADMIN_API_KEY_NOT_FOUND`。
+

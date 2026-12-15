@@ -2,6 +2,7 @@
 
 import logging
 import re
+import time
 import uuid
 from contextlib import asynccontextmanager
 
@@ -108,6 +109,27 @@ async def trace_middleware(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def api_key_log_middleware(request: Request, call_next):
+    """API Key 调用历史（0.54.0）：只对带 X-API-Key 的请求记日志，失败不影响主响应。"""
+    started = time.perf_counter()
+    response = await call_next(request)
+    ctx = getattr(request.state, "api_key_ctx", None)
+    if ctx:
+        try:
+            from app.modules.admin import api_keys as api_key_mod
+
+            api_key_mod.log_call(
+                request,
+                ctx,
+                response.status_code,
+                int((time.perf_counter() - started) * 1000),
+            )
+        except Exception as exc:  # noqa: BLE001 —— 调用日志尽力而为，不阻断业务
+            logging.getLogger("bizsys.api_key").warning("api key log failed: %s", exc.__class__.__name__)
+    return response
+
+
 # 统一响应信封（必须在注册路由前设置，对后续 add/include 的路由生效）
 from app.core.route import EnvelopeRoute  # noqa: E402
 
@@ -179,6 +201,7 @@ def health_detail(user=Depends(require_perm("admin:setting:list"))):
 register_exception_handlers(app)
 
 # --- 路由注册（按模块递增挂载） ---
+from app.modules.admin.api_key_router import router as admin_api_key_router  # noqa: E402
 from app.modules.admin.router import router as admin_router  # noqa: E402
 from app.modules.aicenter.router import cap_router as ai_cap_router  # noqa: E402
 from app.modules.aicenter.router import router as aicenter_router  # noqa: E402
@@ -247,6 +270,7 @@ from app.modules.workbench.router import router as workbench_router  # noqa: E40
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(wecom_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
+app.include_router(admin_api_key_router, prefix="/api/v1")
 app.include_router(settings_router, prefix="/api/v1")
 app.include_router(public_router, prefix="/api/v1")
 app.include_router(approval_router, prefix="/api/v1")

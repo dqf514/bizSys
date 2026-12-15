@@ -23,7 +23,7 @@ import time
 from typing import Any
 
 import jwt as pyjwt
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
 from sqlalchemy.orm import Session
 
 from app.core import response as R
@@ -62,10 +62,26 @@ def _bearer(authorization: str | None) -> str:
 
 
 def get_current_user(
+    request: Request,
     authorization: str | None = Header(None),
+    x_api_key: str | None = Header(None, alias="X-API-Key"),
     db: Session = Depends(get_db),
 ) -> Any:
     from app.modules.auth.models import User  # 函数内导入：core 不在模块级依赖业务模型
+
+    # 0.54.0：X-API-Key 优先于 Bearer；有效期 / 状态 / 频率在服务层校验。
+    if x_api_key:
+        from app.modules.admin import api_keys as api_key_svc
+
+        principal = api_key_svc.authenticate(db, x_api_key)
+        # 先记录上下文，限流拒绝（429）也要进入调用历史
+        request.state.api_key_ctx = {
+            "id": principal.key.id,
+            "name": principal.key.name,
+            "ownerId": principal.key.owner_id,
+        }
+        api_key_svc.check_rate_limit(principal)
+        return principal
 
     token = _bearer(authorization)
     try:
@@ -94,6 +110,10 @@ def user_perms(user: Any, db: Session) -> frozenset[str]:
     2. 进程内 `_perm_cache`（默认 5s TTL）—— 砍掉每请求 roles + menus 两条 selectin。
        代价是权限撤销最长 5 秒生效；置 `PERM_CACHE_TTL_SECONDS=0` 可关闭。
     """
+    # API Key 主体：权限只来自 Key 自身授权，**不能走按 user.id 的缓存**（会与归属账号串权限）
+    if getattr(user, "is_api_key", False):
+        return frozenset(user.perm_codes)
+
     memo = db.info.get("_perm_codes")
     if memo is not None and memo[0] == user.id:
         return memo[1]
@@ -114,6 +134,8 @@ def user_perms(user: Any, db: Session) -> frozenset[str]:
 
 def user_roles(user: Any, db: Session) -> frozenset[str]:
     """启用角色码集合（与 `user_perms` 同一套缓存口径）。"""
+    if getattr(user, "is_api_key", False):
+        return frozenset(user.role_codes)
     user_perms(user, db)  # 一次算齐 roles + perms 并写入两级缓存
     memo = db.info.get("_role_codes")
     if memo is not None and memo[0] == user.id:

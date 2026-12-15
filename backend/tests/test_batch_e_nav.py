@@ -230,7 +230,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     # 系统管理（0.42.0 结构治理）：21 页从 5 组收敛为 3 组 + AI 中心。
     # SysOps / OaAdmin 已迁空并下线（RETIRE_ONLY_IF_EMPTY 保证不会连坐软删页面）。
     assert _children(_find(tree, "System")) == ["SysOrg", "SysData", "SysAudit", "AiCenter"]
-    assert _children(_find(tree, "SysOrg")) == ["Users", "Roles", "Depts", "Menus"]
+    assert _children(_find(tree, "SysOrg")) == ["Users", "ApiKeys", "Roles", "Depts", "Menus"]
     assert _children(_find(tree, "SysData")) == [
         "Dicts",
         "NumberRules",

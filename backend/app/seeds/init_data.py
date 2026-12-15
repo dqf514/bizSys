@@ -2243,6 +2243,19 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                         ],
                     ),
                     (
+                        "menu.apiKeys",
+                        "ApiKeys",
+                        "/admin/api-keys",
+                        "admin/ApiKeyList",
+                        "Key",
+                        "admin:api_key:list",
+                        [
+                            (None, "api-key-create", "", "", "", "admin:api_key:create", []),
+                            (None, "api-key-edit", "", "", "", "admin:api_key:edit", []),
+                            (None, "api-key-delete", "", "", "", "admin:api_key:delete", []),
+                        ],
+                    ),
+                    (
                         "menu.roles",
                         "Roles",
                         "/admin/roles",

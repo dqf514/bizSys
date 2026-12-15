@@ -32,7 +32,17 @@ from app.core import response as R
 from app.core.config import settings
 from app.core.exceptions import BizException
 from app.core.security import verify_password
-from app.modules.admin.models import AuditLog, LoginLog, Notify, NumberSeq, UserDept, UserPref, UserRole
+from app.modules.admin.models import (
+    ApiKey,
+    ApiKeyCallLog,
+    AuditLog,
+    LoginLog,
+    Notify,
+    NumberSeq,
+    UserDept,
+    UserPref,
+    UserRole,
+)
 from app.modules.aicenter.models import AiUsageLog, KnowledgeEntry
 from app.modules.approval.models import (
     ApprovalCc,
@@ -352,6 +362,8 @@ _PURGE_TABLES = [
     # 0.48.0 资源扫码盘点（子表在前）
     ResourceCheckItem,
     ResourceCheck,
+    # 0.54.0 API Key（凭据；清空测试数据时应一并移除，调用历史见 RETAINED_AUDIT_TABLES）
+    ApiKey,
     # 模型中心（0.38.0）：EHS + 集成（表间只有软引用、无外键，顺序不受约束；
     # OV / WR / ER / DS 单号计数器 sys_number_seq 会一起归零，漏登记会让下次取号撞唯一键）。
     # **ehs_destroy_record 不参与清空** —— 销毁留痕是合规证据，见 RETAINED_AUDIT_TABLES。
@@ -497,6 +509,8 @@ RETAINED_AUDIT_TABLES = (
     # **注意它不发号**（ref_no 记的是被扫单据的号，不是自己的号），不进 _PURGE_TABLES
     # 也不会造成单号计数器归零撞唯一键。
     ScanLog,
+    # 0.54.0 API Key 调用历史（只追加的接口调用证据，清空不可恢复）
+    ApiKeyCallLog,
 )
 
 # uploads 下属于业务数据的子目录（branding 等品牌文件保留）

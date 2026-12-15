@@ -44,6 +44,7 @@ EXPECTED_RETAINED = {
     "qms_controlled_doc",  # 受控文件登记册（0.37.0；体系文件是审厂证据，不发号故不清空）
     "ehs_destroy_record",  # 数据与样件销毁单（0.38.0；不可逆动作的留痕，发 DS 单号但不清空）
     "mc_scan_log",  # 模型中心每日扫描发现留痕（0.39.0；只追加、无改删端点、不发号）
+    "sys_api_key_call_log",  # API Key 调用历史（0.54.0；只追加的接口调用证据）
 }
 
 
