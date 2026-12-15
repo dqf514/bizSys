@@ -84,6 +84,17 @@ export function me() {
   return request<UserProfile>({ url: '/auth/me', method: 'get' })
 }
 
+export interface SsoTicketOut {
+  ticket: string
+  ssoUrl: string
+  expireAt: string
+}
+
+/** SSO 联合认证：签发一次性票据（仅登录；票据 60s 一次性，ssoUrl 服务端拼装） */
+export function ssoTicket() {
+  return request<SsoTicketOut>({ url: '/auth/sso/ticket', method: 'post' })
+}
+
 export function changePassword(oldPassword: string, newPassword: string, refreshToken?: string) {
   return request<void>({
     url: '/auth/password',

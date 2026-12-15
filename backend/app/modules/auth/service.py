@@ -502,6 +502,10 @@ def me(db: Session, user: User) -> dict:
     # 角色导航预设（N2）：默认展开分区 + 默认常用页，已按本用户可见菜单过滤；
     # 个人偏好（prefs）优先，前端只在用户没手动改过时用它播种。
     data["navPreset"] = nav_preset_for_user(db, user)
+    # SSO 联合认证（bizSys → MeetingRoom）：侧栏据此注入「会议系统」入口
+    from app.modules.settings import service as settings_service
+
+    data["ssoMeetingEnabled"] = settings_service.flag(db, "sso.meetingroom.enabled", False)
     return data
 
 

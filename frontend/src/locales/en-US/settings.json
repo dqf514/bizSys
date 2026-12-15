@@ -107,5 +107,17 @@
     "baseUrlAllowlist": "Outbound domain allowlist",
     "baseUrlAllowlistTip": "Comma separated; empty = public addresses only (private / loopback / metadata blocked). When set, the endpoint host must match.",
     "connection": "Model connection"
+  },
+  "sso": {
+    "title": "Meeting Room Integration (SSO)",
+    "enabled": "Enable SSO",
+    "enabledTip": "When enabled, a Meeting Room entry appears under the workflow zone; logged-in users jump in without signing in again",
+    "baseUrl": "Target system base URL",
+    "baseUrlPlaceholder": "https://vc.hmvic.cn",
+    "baseUrlTip": "Used server-side to build the jump link (/sso/enter?ticket=…); frontend-supplied redirects are rejected",
+    "ticketTtl": "Ticket TTL (seconds)",
+    "ticketTtlTip": "One-time ticket, 10–300 seconds",
+    "keyTip": "Service credentials (API Key) are not configured here: issue one with the auth:sso:verify permission on the API Key page and hand the plaintext to the target system's operator",
+    "keyManage": "Open API Key management"
   }
 }

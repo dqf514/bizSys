@@ -634,6 +634,8 @@ export interface UserProfile {
   allMenuPaths?: string[]
   /** B14：邮箱验证码自助注册的「待开通」账号（挂着 pending 角色且没有任何权限点） */
   pendingActivation?: boolean
+  /** SSO 联合认证（bizSys → MeetingRoom）总开关：侧栏据此注入「会议系统」入口 */
+  ssoMeetingEnabled?: boolean
   /** 0.41.0：按启用角色合并、并已按本人可见菜单过滤后的导航预设 */
   navPreset?: NavPreset
 }

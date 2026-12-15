@@ -4464,3 +4464,20 @@ WBS 行写入（`POST /projects/{pid}/tasks` · `PUT /project-tasks/{tid}`）新
 - `GET /feedback/feedbacks/{fid}` 出参新增 `canConfirm`（提交人且 resolved）与 `canReopen`（提交人且 resolved/closed）。
 - 回复类型新增 `verify` / `reopen`（仅由上述接口产生，普通 `/replies` 不接受）。
 - `backend/scripts/feedback_api.py` 新增 `resolve` 命令（fix 回复 → resolved）；不再直接关闭。
+
+## SSO 联合认证（bizSys → MeetingRoom，0.57.0）
+
+> 设计与协议细节见 [sso-meetingroom-design.md](sso-meetingroom-design.md)（v1.2）。单向：bizSys 为身份源，
+> 不共享令牌、不共享会话；只共享一次性身份票据。
+
+- `POST /auth/sso/ticket`（仅登录，不另设权限码）：签发 60 秒一次性票据；出参 `{ticket, ssoUrl, expireAt}`；
+  `ssoUrl` 由 `sso.meetingroom.base_url` 服务端拼装，不接受前端传入跳转地址。
+  限流每用户 10 次/60s；总开关关闭或地址未配置 → `20023`。
+- `POST /auth/sso/verify`（**仅服务间**）：请求头 `X-API-Key`（0.54.0 治理：限流 / 调用历史 / 归属账号停用即失败），
+  权限点 `auth:sso:verify`；请求 `{ticket}`；出参白名单 `{userId, username, name, email, deptName}`。
+  票据 `GETDEL` 原子消费：二次使用 → `20024`；身份源侧实时回库查 `deleted/status`，停用 → `20026`；
+  Key 无效 → `20021`；Key 未授予权限点 → `20025`。
+- 管理侧 `GET/PUT /admin/sso`（`admin:setting:list/edit`）：开关 / 地址 / 票据 TTL，写 sys_config 即时生效；
+  服务凭证不在配置内（API Key 管理页签发）。
+- `/auth/me` 出参新增 `ssoMeetingEnabled`（侧栏入口注入依据）。
+- 错误码 `20023`–`20026` 双侧登记（`app/core/response.py` + `frontend/src/api/types.ts`）。

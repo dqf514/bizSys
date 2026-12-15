@@ -229,3 +229,19 @@ export function getEmailLoginSettings() {
 export function updateEmailLoginSettings(data: Partial<EmailLoginSettings>) {
   return request<EmailLoginSettings>({ url: '/admin/email-login', method: 'put', data })
 }
+
+/* ---------- SSO 联合认证（bizSys → MeetingRoom） ---------- */
+
+export interface SsoSettings {
+  enabled: boolean
+  baseUrl: string
+  ticketTtl: number
+}
+
+export function getSsoSettings() {
+  return request<SsoSettings>({ url: '/admin/sso', method: 'get' })
+}
+
+export function updateSsoSettings(data: Partial<SsoSettings>) {
+  return request<SsoSettings>({ url: '/admin/sso', method: 'put', data })
+}

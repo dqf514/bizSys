@@ -110,3 +110,9 @@ class BankAccountIn(CamelModel):
     bank_name: str = Field(min_length=1, max_length=64)
     card_no: str = Field(min_length=8, max_length=30, pattern=r"^\d+$")
     holder_name: str = Field(min_length=1, max_length=64)
+
+
+class SsoVerifyIn(CamelModel):
+    """SSO 票据换身份入参（服务间调用，见 docs/sso-meetingroom-design.md §4.2）。"""
+
+    ticket: str = Field(min_length=8, max_length=128)

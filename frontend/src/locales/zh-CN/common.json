@@ -7,6 +7,15 @@
     "accountMenu": "账户菜单",
     "accentColor": "强调色 {name}"
   },
+  "meetingRoom": {
+    "title": "会议系统",
+    "opening": "正在打开会议系统…",
+    "opened": "已在新标签页打开会议系统；若未看到新标签页，请使用下方按钮。",
+    "blocked": "浏览器拦截了新标签页，请点击下方按钮打开会议系统。",
+    "openAgain": "再次打开",
+    "retry": "重试",
+    "disabledDesc": "会议系统联合登录未启用，请联系管理员在系统设置中开启 SSO。"
+  },
   "context": {
     "title": "关联信息",
     "collapse": "收起关联面板",

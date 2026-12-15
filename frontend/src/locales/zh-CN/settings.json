@@ -107,5 +107,17 @@
     "baseUrlAllowlist": "出网域名白名单",
     "baseUrlAllowlistTip": "逗号分隔；留空 = 只允许公网地址（禁私网 / 回环 / 元数据地址）。配了白名单则端点主机必须命中。",
     "connection": "模型连接"
+  },
+  "sso": {
+    "title": "会议系统对接（SSO）",
+    "enabled": "启用 SSO",
+    "enabledTip": "开启后侧栏「流程与办公」分区出现「会议系统」入口，登录用户点击后免登录跳转目标系统",
+    "baseUrl": "目标系统地址",
+    "baseUrlPlaceholder": "https://vc.hmvic.cn",
+    "baseUrlTip": "服务端据此拼装跳转链接（/sso/enter?ticket=…），不接受前端传入跳转地址",
+    "ticketTtl": "票据有效期（秒）",
+    "ticketTtlTip": "一次性票据，10–300 秒",
+    "keyTip": "服务凭证（API Key）不在此配置：请在「API Key 管理」页签发带 auth:sso:verify 权限的 Key，明文交目标系统运维保管",
+    "keyManage": "前往 API Key 管理"
   }
 }

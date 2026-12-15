@@ -5,11 +5,14 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core import ratelimit
+from app.core import response as R
 from app.core.client_ip import client_ip
 from app.core.db import get_db
 from app.core.deps import get_current_user
+from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
-from app.modules.auth import email_login, service
+from app.modules.admin import api_keys
+from app.modules.auth import email_login, service, sso
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
     BankAccountIn,
@@ -23,6 +26,7 @@ from app.modules.auth.schemas import (
     PasswordIn,
     ProfilePatchIn,
     RefreshIn,
+    SsoVerifyIn,
     StepUpIn,
 )
 
@@ -51,6 +55,45 @@ def login(
     ua = request.headers.get("user-agent", "")
     return service.login(db, body.username, body.password, body.captcha_id, body.captcha_text, ip, ua,
                          body.remember)
+
+
+@router.post("/sso/ticket")
+def sso_issue_ticket(
+    request: Request,
+    db: Session = Depends(get_db),
+    current: User = Depends(get_current_user),
+):
+    """签发一次性 SSO 票据（仅登录，不另设权限码 —— 目标系统权限自治）。
+
+    票据 60 秒一次性、``aud`` 绑定会议系统；``ssoUrl`` 服务端拼装。详见
+    ``docs/sso-meetingroom-design.md``。
+    """
+    return sso.issue_ticket(db, current, client_ip(request))
+
+
+@router.post("/sso/verify")
+def sso_verify(
+    body: SsoVerifyIn,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """票据换身份（**仅服务间**）：X-API-Key 鉴权 + 权限点 ``auth:sso:verify``。
+
+    不认用户登录态：Bearer 与票据在本端点互斥；权限检查失败 20025 / HTTP 403。
+    """
+    try:
+        principal = api_keys.authenticate(db, request.headers.get("X-API-Key", ""))
+    except BizException as exc:
+        if exc.code == R.API_KEY_INVALID:
+            # 本端点上 Key 类失败（缺失/无效/停用/过期/归属账号不可用）统一归为
+            # 「服务间鉴权失败」20025：relying party 据此提示检查 SSO 配置（fail-closed），
+            # 不与 API Key 管理自身的 20021 语义混用。
+            raise BizException(R.SSO_VERIFY_UNAUTHORIZED, http_status=401) from exc
+        raise
+    if "*" not in principal.perm_codes and "auth:sso:verify" not in principal.perm_codes:
+        raise BizException(R.SSO_VERIFY_UNAUTHORIZED, "API Key 未授予 SSO 票据校验权限", http_status=403)
+    api_keys.check_rate_limit(principal)
+    return sso.verify_ticket(db, body.ticket, principal.api_key_name, client_ip(request))
 
 
 @router.post("/email-code")

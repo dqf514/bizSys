@@ -2253,6 +2253,8 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "api-key-create", "", "", "", "admin:api_key:create", []),
                             (None, "api-key-edit", "", "", "", "admin:api_key:edit", []),
                             (None, "api-key-delete", "", "", "", "admin:api_key:delete", []),
+                            # SSO 票据校验权限点：只授予服务账号的 API Key（见 docs/sso-meetingroom-design.md）
+                            (None, "api-key-sso-verify", "", "", "", "auth:sso:verify", []),
                         ],
                     ),
                     (

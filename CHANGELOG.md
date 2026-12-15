@@ -8,6 +8,30 @@
 
 ---
 
+## [0.57.0] - 2026-12-15
+
+> **SSO 联合认证（bizSys → MeetingRoom，单向票据 SSO）**：侧栏「流程与办公」分区新增「会议系统」入口，
+> 登录用户点击后以一次性票据免登录跳转目标系统；目标系统侧按邮箱白名单自动建号。
+> 设计与协议见 [`docs/sso-meetingroom-design.md`](docs/sso-meetingroom-design.md)。
+
+### Added
+
+- `auth/sso.py`：票据签发 / 验签（Redis `sso:mr:{jti}`，60 秒一次性、`GETDEL` 原子消费、`aud` 绑定防跨系统复用）；
+  `POST /auth/sso/ticket`（仅登录）与 `POST /auth/sso/verify`（仅服务间，`X-API-Key` + 权限点 `auth:sso:verify`）。
+- 错误码 `20023`–`20026`（`SSO_MEETINGROOM_DISABLED` / `SSO_TICKET_INVALID` / `SSO_VERIFY_UNAUTHORIZED` /
+  `SSO_ACCOUNT_DISABLED`）双侧登记；权限点 `auth:sso:verify` 挂 API Key 菜单按钮子项。
+- 系统设置新增「会议系统对接（SSO）」卡片：开关 / 目标地址 / 票据 TTL（sys_config `sso.meetingroom.*`，运行期生效）；
+  服务凭证在 API Key 管理页签发（0.54.0），配置页不存秘密。
+- 前端：「流程与办公」分区注入虚拟菜单（`useNavZones`，不入 sys_menu、零角色授权成本）+ `/meeting-room` 中间页
+  （发票后新窗口打开，弹窗被拦截时降级手动按钮）+ i18n 中英。
+- 测试 `backend/tests/test_sso_meetingroom.py`（开关 / 往返 / 一次性 / 权限隔离 / 撤销联动 / 配置校验）。
+
+### Changed
+
+- `/auth/me` 出参新增 `ssoMeetingEnabled`（侧栏入口注入依据）。
+
+---
+
 ## [0.56.1] - 2026-12-15
 
 > **反馈详情页布局修复**：右侧信息栏标签竖排挤压、左侧大片空白。

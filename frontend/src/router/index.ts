@@ -138,6 +138,20 @@ export const extraRoutes: RouteRecordRaw[] = [
       componentName: 'KnowledgeAsk',
     },
   },
+  // 会议系统 SSO 入口（bizSys → MeetingRoom 单向票据跳转）：侧栏「流程与办公」分区的
+  // 虚拟菜单指向这里；中间页换一次性票据后新窗口打开目标系统
+  {
+    path: '/meeting-room',
+    name: 'MeetingRoomEnter',
+    component: () => import('@/modules/meeting/pages/MeetingRoomEnter.vue'),
+    meta: {
+      tabKey: '/meeting-room',
+      titleKey: 'menu.meetingRoom',
+      title: 'Meeting Room',
+      keepAlive: false,
+      componentName: 'MeetingRoomEnter',
+    },
+  },
   // 用户反馈 BBS（B13）：入口是侧栏左下角固定按钮，菜单行隐藏（只承载权限点），故走 extraRoutes
   {
     path: '/feedback',

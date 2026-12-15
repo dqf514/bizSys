@@ -15,6 +15,9 @@ export function openNavSort() {
 /** 分区展开状态记忆键（localStorage，与 bs.navCollapsed 同风格） */
 export const NAV_ZONE_OPEN_KEY = 'bs.navZoneOpen'
 
+/** 会议系统入口的虚拟菜单 id（不入 sys_menu / 不参与角色授权；见 docs/sso-meetingroom-design.md） */
+export const MEETING_ROOM_VIRTUAL_ID = -901
+
 function visibleMenus(nodes: MenuNode[]): MenuNode[] {
   return nodes
     .filter((n) => n.visible !== 0 && (n.menuType === 'dir' || n.menuType === 'menu'))
@@ -146,11 +149,40 @@ export function useNavZones() {
     return order
   })
 
+  /**
+   * 会议系统是「虚拟菜单」：SSO 总开关开启时注入「流程与办公」分区（不入 sys_menu，
+   * 因此没有角色授权与种子迁移成本）；点击走 /meeting-room 中间页换一次性票据后跳目标系统。
+   * 分区识别用种子固定 name=OaSystem（与 isSystemZone 同套路）。
+   */
+  function withMeetingRoom(zone: MenuNode): MenuNode {
+    if (!auth.ssoMeetingEnabled || zone.name !== 'OaSystem') return zone
+    const children = zone.children ?? []
+    if (children.some((c) => c.name === 'MeetingRoom')) return zone
+    const node: MenuNode = {
+      id: MEETING_ROOM_VIRTUAL_ID,
+      parentId: zone.id,
+      name: 'MeetingRoom',
+      titleKey: 'menu.meetingRoom',
+      path: '/meeting-room',
+      componentKey: 'meeting/MeetingRoomEnter',
+      icon: 'VideoCamera',
+      permission: '',
+      menuType: 'menu',
+      sort: 99,
+      visible: 1,
+      children: [],
+    }
+    return { ...zone, children: [...children, node] }
+  }
+
   const zones = computed(() => {
     const order = validOrder.value
-    if (!order.length) return navZoneDirs.value
-    const rank = new Map(order.map((id, i) => [id, i]))
-    return [...navZoneDirs.value].sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
+    let list = navZoneDirs.value
+    if (order.length) {
+      const rank = new Map(order.map((id, i) => [id, i]))
+      list = [...list].sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
+    }
+    return list.map(withMeetingRoom)
   })
 
   async function persistOrder(csv: string) {

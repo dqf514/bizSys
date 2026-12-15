@@ -7,6 +7,15 @@
     "accountMenu": "Account menu",
     "accentColor": "Accent {name}"
   },
+  "meetingRoom": {
+    "title": "Meeting Room",
+    "opening": "Opening the meeting room…",
+    "opened": "Opened in a new tab. If you do not see it, use the button below.",
+    "blocked": "Your browser blocked the new tab. Use the button below to open the meeting room.",
+    "openAgain": "Open again",
+    "retry": "Retry",
+    "disabledDesc": "Meeting room SSO is not enabled. Ask an administrator to enable SSO in system settings."
+  },
   "context": {
     "title": "Related",
     "collapse": "Collapse context panel",

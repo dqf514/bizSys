@@ -25,6 +25,8 @@ export const useAuthStore = defineStore('auth', () => {
   const perms = ref<string[]>([])
   const menus = ref<MenuNode[]>([])
   const allMenuPaths = ref<string[]>([])
+  /** SSO 联合认证总开关（/auth/me 下发）：侧栏「流程与办公」分区据此注入会议入口 */
+  const ssoMeetingEnabled = ref(false)
   const loaded = ref(false)
 
   const isSuper = computed(() => (user.value?.roles ?? []).includes('super'))
@@ -121,6 +123,7 @@ export const useAuthStore = defineStore('auth', () => {
     perms.value = profile.perms ?? []
     menus.value = profile.menus ?? []
     allMenuPaths.value = profile.allMenuPaths ?? []
+    ssoMeetingEnabled.value = Boolean(profile.ssoMeetingEnabled)
     const theme = useThemeStore()
     theme.applyFromPrefs(profile.prefs)
     loaded.value = true
@@ -174,6 +177,7 @@ export const useAuthStore = defineStore('auth', () => {
     perms.value = []
     menus.value = []
     allMenuPaths.value = []
+    ssoMeetingEnabled.value = false
     loaded.value = false
     // drop dynamic routes and tab state so the next session starts clean
     resetRoutes()
@@ -202,6 +206,7 @@ export const useAuthStore = defineStore('auth', () => {
     perms,
     menus,
     allMenuPaths,
+    ssoMeetingEnabled,
     loaded,
     isSuper,
     isLoggedIn,

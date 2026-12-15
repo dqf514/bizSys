@@ -2,7 +2,18 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, type UploadRequestOptions } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import { getSettings, updateSettings, uploadLogo, uploadFavicon, clearFavicon, testMessaging } from '@/api/settings'
+import {
+  clearFavicon,
+  getSettings,
+  getSsoSettings,
+  testMessaging,
+  updateSettings,
+  updateSsoSettings,
+  uploadFavicon,
+  uploadLogo,
+} from '@/api/settings'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 import { useBrandingStore } from '@/stores/branding'
 import PageHeader from '@/components/common/PageHeader.vue'
 
@@ -100,7 +111,47 @@ async function load() {
   }
 }
 
-onMounted(() => void load())
+const savingSso = ref(false)
+const ssoForm = reactive({ enabled: false, baseUrl: '', ticketTtl: 60 })
+const router = useRouter()
+const auth = useAuthStore()
+
+async function loadSso() {
+  try {
+    const data = await getSsoSettings()
+    ssoForm.enabled = data.enabled
+    ssoForm.baseUrl = data.baseUrl
+    ssoForm.ticketTtl = data.ticketTtl
+  } catch {
+    /* http notifies */
+  }
+}
+
+async function saveSso() {
+  savingSso.value = true
+  try {
+    const data = await updateSsoSettings({
+      enabled: ssoForm.enabled,
+      baseUrl: ssoForm.baseUrl.trim(),
+      ticketTtl: ssoForm.ticketTtl,
+    })
+    ssoForm.enabled = data.enabled
+    ssoForm.baseUrl = data.baseUrl
+    ssoForm.ticketTtl = data.ticketTtl
+    ElMessage.success(t('common.message.saveSuccess'))
+    // 侧栏入口与中间页依赖 /auth/me 的 ssoMeetingEnabled：改完开关立即刷新
+    await auth.fetchMe()
+  } catch {
+    /* http notifies */
+  } finally {
+    savingSso.value = false
+  }
+}
+
+onMounted(() => {
+  void load()
+  void loadSso()
+})
 
 async function saveBasic() {
   if (!basic.siteName.trim()) {
@@ -411,6 +462,39 @@ async function copyCallback() {
           </ol>
         </el-collapse-item>
       </el-collapse>
+    </el-card>
+
+    <el-card class="settings-card" shadow="never">
+      <template #header>
+        <span class="card-title">{{ t('settings.sso.title') }}</span>
+      </template>
+      <el-form label-width="140px" class="settings-form">
+        <el-form-item :label="t('settings.sso.enabled')">
+          <el-switch v-model="ssoForm.enabled" />
+          <span class="form-tip inline-tip">{{ t('settings.sso.enabledTip') }}</span>
+        </el-form-item>
+        <el-form-item :label="t('settings.sso.baseUrl')">
+          <el-input v-model="ssoForm.baseUrl" :placeholder="t('settings.sso.baseUrlPlaceholder')" class="form-input" />
+          <div class="form-tip">{{ t('settings.sso.baseUrlTip') }}</div>
+        </el-form-item>
+        <el-form-item :label="t('settings.sso.ticketTtl')">
+          <el-input-number v-model="ssoForm.ticketTtl" :min="10" :max="300" />
+          <div class="form-tip">{{ t('settings.sso.ticketTtlTip') }}</div>
+        </el-form-item>
+        <el-form-item>
+          <div class="form-tip">
+            {{ t('settings.sso.keyTip') }}
+            <el-link type="primary" :underline="false" @click="router.push('/admin/api-keys')">
+              {{ t('settings.sso.keyManage') }}
+            </el-link>
+          </div>
+        </el-form-item>
+        <el-form-item>
+          <el-button v-permission="'admin:setting:edit'" type="primary" :loading="savingSso" @click="saveSso">
+            {{ t('common.action.save') }}
+          </el-button>
+        </el-form-item>
+      </el-form>
     </el-card>
 
     <el-card class="settings-card" shadow="never">
