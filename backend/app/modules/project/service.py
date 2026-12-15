@@ -201,6 +201,11 @@ def gantt_data(db: Session, project: Project) -> dict:
                 "autoDocs": [x for x in (r.auto_docs or "").split(",") if x],
                 "templateCode": r.template_code or "",
                 "actualDate": r.actual_date.strftime("%Y-%m-%d") if r.actual_date else "",
+                # —— 工序流转（0.51.0）：实际工时与最近更新 ——
+                "actualManHours": float(r.actual_man_hours or 0),
+                "actualCncHours": float(r.actual_cnc_hours or 0),
+                "lastProgressAt": r.last_progress_at.strftime("%Y-%m-%d %H:%M:%S") if r.last_progress_at else "",
+                "lastProgressBy": r.last_progress_by or "",
             }
         )
     milestones = [i for i in items if i["milestone"]]
@@ -480,6 +485,9 @@ def record_progress(
         project_task.actual_date = date.today()
     if getattr(user, "id", None):
         project_task.update_by = user.id
+    # 表格「最近更新」列直接读这两列（读时不再反查日志表）
+    project_task.last_progress_at = datetime.now()
+    project_task.last_progress_by = (getattr(user, "name", "") or getattr(user, "username", "") or "")[:64]
 
     log = ProjectTaskProgressLog(
         project_task_id=project_task.id,

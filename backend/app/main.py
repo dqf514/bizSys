@@ -200,6 +200,7 @@ from app.modules.procurement.router import router as procurement_router  # noqa:
 from app.modules.procurement.tender_router import router as tender_router  # noqa: E402
 from app.modules.production.capacity_router import capacity_router  # noqa: E402  产能利用率看板（B7）
 from app.modules.production.router import router as production_router  # noqa: E402  生产排程（B5）
+from app.modules.project.center_router import project_center_router  # noqa: E402  模型中心·项目中心（0.51.0）
 from app.modules.project.closure_router import router as project_closure_router  # noqa: E402  结项（0.35.0）
 from app.modules.project.cost_router import router as project_cost_router  # noqa: E402  成本归集（0.35.0）
 from app.modules.project.quote_router import router as project_quote_router  # noqa: E402  报价/费率卡/模板（0.34.0）
@@ -278,6 +279,7 @@ app.include_router(maint_router, prefix="/api/v1")
 app.include_router(metrology_router, prefix="/api/v1")
 app.include_router(resource_router, prefix="/api/v1")
 app.include_router(resource_check_router, prefix="/api/v1")
+app.include_router(project_center_router, prefix="/api/v1")
 app.include_router(compliance_router, prefix="/api/v1")
 app.include_router(ehs_router, prefix="/api/v1")
 app.include_router(project_shipment_router, prefix="/api/v1")

@@ -18,6 +18,9 @@ import type {
   ProjectReview,
   ProjectReviewItem,
   ProjectTask,
+  ProjectTaskPayload,
+  ProjectWorkspace,
+  OpsBoard,
   RateCardItem,
   TransitionItem,
 } from './types'
@@ -74,7 +77,7 @@ export function listProjectTasks(projectId: number) {
   })
 }
 
-export function createProjectTask(projectId: number, data: Partial<ProjectTask>) {
+export function createProjectTask(projectId: number, data: ProjectTaskPayload) {
   return request<ProjectGantt>({
     url: `/project/projects/${projectId}/tasks`,
     method: 'post',
@@ -82,7 +85,7 @@ export function createProjectTask(projectId: number, data: Partial<ProjectTask>)
   })
 }
 
-export function updateProjectTask(id: number, data: Partial<ProjectTask>) {
+export function updateProjectTask(id: number, data: ProjectTaskPayload) {
   return request<ProjectGantt>({ url: `/project/project-tasks/${id}`, method: 'put', data })
 }
 
@@ -264,11 +267,56 @@ export function recordProgress(
   })
 }
 
+/* ---------- WBS 工序流转（0.51.0）：接收 / 提交 / 回退 ---------- */
+
+/** 接收 / 开工：未开始或待接收 → 进行中 */
+export function acceptTask(taskId: number) {
+  return request<{ id: number; status: string }>({
+    url: `/project/project-tasks/${taskId}/accept`,
+    method: 'post',
+  })
+}
+
+/** 提交完工：进行中 → 完成（前置必须全部完成，且必须填报工时） */
+export function submitTask(
+  taskId: number,
+  data: { manHours: number; cncHours: number; note?: string; workDate?: string },
+) {
+  return request<{ id: number; status: string; progress: number; actualManHours: number; actualCncHours: number }>({
+    url: `/project/project-tasks/${taskId}/submit`,
+    method: 'post',
+    data,
+  })
+}
+
+/** 回退：本行回未开始、上一道回进行中（两边进度归零，必须填原因） */
+export function rollbackTask(taskId: number, reason: string) {
+  return request<{ id: number; status: string; prev: { id: number; wbsCode: string; name: string; status: string } }>(
+    {
+      url: `/project/project-tasks/${taskId}/rollback`,
+      method: 'post',
+      data: { reason },
+    },
+  )
+}
+
 export function progressLogs(taskId: number) {
   return request<{ items: ProjectProgressLog[]; total: number }>({
     url: `/project/project-tasks/${taskId}/progress-logs`,
     method: 'get',
   })
+}
+
+/* ---------- 模型中心·项目中心（0.51.0） ---------- */
+
+/** 项目工作台概览（合同引用 / 闭环状态 / 今日进度 / 当前工序 / 里程碑） */
+export function getProjectWorkspace(projectId: number) {
+  return request<ProjectWorkspace>({ url: `/project/center/workspace/${projectId}`, method: 'get' })
+}
+
+/** 运营看板（工序视角） */
+export function getOpsBoard() {
+  return request<OpsBoard>({ url: '/project/center/board', method: 'get' })
 }
 
 /* ---------- 项目评审 ---------- */

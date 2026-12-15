@@ -458,6 +458,8 @@ export const ERR = {
   PROJECT_SHIPMENT_INVALID_STATE: 99123,
   // 发运单号已存在
   PROJECT_SHIPMENT_DUPLICATE: 99124,
+  // WBS 工序流转不合法（状态 / 前置未完成 / 缺工时 / 回退无上一道）
+  PROJECT_WBS_FLOW_INVALID: 99125,
 
   /* ---------- 67xxx 模型中心统一状态机 ---------- */
   // 当前状态不允许该流转
@@ -4086,9 +4088,145 @@ export interface Project {
   description: string
   remark: string
   taskCount: number
+  /** —— 模型中心扩列（0.34.0 建表，0.51.0 起下发）—— */
+  secrecyLevel: string
+  projectType: string
+  budgetManHour: number
+  budgetCncHour: number
+  currentRevision: string
   version: number
   createTime: string
   updateTime: string
+}
+
+/* ---------------- 模型中心·项目中心（0.51.0） ---------------- */
+
+export interface ProjectWorkspaceContract {
+  id: number
+  contractNo: string
+  name: string
+  customerName: string
+  amount: number | null
+  startDate: string
+  endDate: string
+  status: string
+  /** 跳合同详情（模型中心只读引用，不双写） */
+  link: string
+}
+
+export interface ProjectWbsBrief {
+  id: number
+  taskId: number | null
+  wbsCode: string
+  name: string
+  ownerId: number | null
+  ownerName: string
+  startDate: string
+  endDate: string
+  progress: number
+  status: string
+  isCritical: boolean
+  milestone: boolean
+}
+
+export interface ProjectWorkspace {
+  projectId: number
+  projectNo: string
+  name: string
+  contract: ProjectWorkspaceContract | null
+  summary: {
+    status: string
+    quoteCount: number
+    wbsCount: number
+    milestoneCount: number
+    milestoneDelayed: number
+    reviewRounds: number
+    openReviewItems: number
+    criticalCount: number
+  }
+  progress: {
+    total: number
+    updatedToday: number
+    notUpdatedToday: number
+    notUpdatedRows: ProjectWbsBrief[]
+    lastUpdatedAt: string
+    lastUpdatedBy: string
+  }
+  currentWbs: ProjectWbsBrief | null
+  milestones: ProjectWbsBrief[]
+}
+
+export interface OpsBoardProjectRow {
+  id: number
+  projectNo: string
+  name: string
+  customerName: string
+  status: string
+  managerName: string
+  progress: number
+  endDate: string
+  currentWbs: ProjectWbsBrief | null
+  alerts: { overdueWbs: number; criticalWbs: number; pendingAccept: number }
+}
+
+export interface OpsBoardWbsRow extends ProjectWbsBrief {
+  projectId: number
+  projectNo: string
+  projectName: string
+  overdueDays?: number
+}
+
+export interface OpsBoardOwnerRow {
+  ownerName: string
+  projects: number
+  openWbs: number
+  pendingAccept: number
+  overdueWbs: number
+  hours: number
+}
+
+export interface OpsBoard {
+  kpi: {
+    total: number
+    running: number
+    overdue: number
+    milestoneDelayed: number
+    openReviewItems: number
+    pendingQuotes: number
+    myTodos: number
+  }
+  projects: OpsBoardProjectRow[]
+  pendingAccept: OpsBoardWbsRow[]
+  overdueWbs: OpsBoardWbsRow[]
+  owners: OpsBoardOwnerRow[]
+  generatedAt: string
+}
+
+/**
+ * WBS 行写入载荷（后端 `ProjectTaskIn` 的 camelCase 形态）。
+ *
+ * 与 `ProjectTask`（出参）的差别：`milestone` / `isCritical` 入参是 0/1（后端按 int 收），
+ * 出参才归一成 boolean。
+ */
+export interface ProjectTaskPayload {
+  taskId?: number | null
+  taskNo?: string
+  taskName?: string
+  seq?: number
+  groupCode?: string
+  ownerId?: number | null
+  ownerName?: string
+  startDate?: string
+  endDate?: string
+  progress?: number
+  milestone?: number | boolean
+  weight?: number
+  status?: string
+  dependsOn?: string
+  remark?: string
+  wbsCode?: string
+  phase?: string
+  isCritical?: number | boolean
 }
 
 /** 项目任务（甘特行）：prj_project_task */
@@ -4107,7 +4245,8 @@ export interface ProjectTask {
   progress: number
   milestone: boolean
   weight: number
-  status: 'pending' | 'doing' | 'done' | 'delayed'
+  /** 未开始 pending / 待接收 to_accept / 进行中 doing / 完成 done / 延期 delayed */
+  status: 'pending' | 'to_accept' | 'doing' | 'done' | 'delayed'
   dependsOn: string
   /** `template` = 套用工艺模板生成的 WBS 行（模型中心 0.35.0） */
   source: 'auto' | 'manual' | 'template'
@@ -4122,6 +4261,11 @@ export interface ProjectTask {
   autoDocs: string[]
   templateCode: string
   actualDate: string
+  /** —— 工序流转（0.51.0）—— */
+  actualManHours: number
+  actualCncHours: number
+  lastProgressAt: string
+  lastProgressBy: string
 }
 
 /** 项目甘特数据（GET /project/projects/{id}/gantt） */

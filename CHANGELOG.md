@@ -8,6 +8,48 @@
 
 ---
 
+## [0.51.0] - 2026-12-15
+
+> **模型中心·项目中心** —— 把用户最看重的「项目工作台六页签 / WBS 甘特 / 运营看板」放回模型中心，
+> 并补上 WBS 工序闭环（接收 / 提交 / 回退）。
+> 1 个迁移（`w2b3c4d5e6_wbs_lifecycle`）· 4 个新列 · 4 个新页面 · 5 个新端点 · 1 个新错误码。
+
+### Added
+
+- **模型中心 → 项目中心**（菜单 `McProject`，排在模型中心第一位）：
+  - **项目台账** `/modelcenter/projects`：编号 / 名称 / 类型 / 客户 / 密级 / 当前版本 / 状态 / 工序数 / 交期；
+  - **项目工作台** `/modelcenter/workspace`（深链 `/modelcenter/projects/:id`）：**六页签**
+    概览 / 报价 / WBS / 工时日报 / 里程碑 / 评审 —— 概览含合同信息（**只读引用** `ctr_contract`，带跳转链接）、
+    闭环状态、今日进度与当前工序；
+  - **运营看板** `/modelcenter/ops-board`：**工序视角** —— 在管项目 / 待接收工序 / 逾期未完成工序 / 负责人负荷；
+  - **全景对照** `/modelcenter/atlas`：把旧系统 12 个模块的结构逐条列出，标明本系统落位与跳转
+    （已对齐 / 整合到其它域 / 部分提供 / 缺口）。
+- **WBS 甘特增强**：关键路径描边（橙）、今日线（红）、**前置连线**（按 `dependsOn` 画折线）、
+  表格补「实际工时(人员/设备, h)」与「最近更新」列、行内「今日未更新」徽标。
+- **WBS 工序流转**（对齐塑车云脑，UI 一致、底层仍是统一底座）：
+  - `POST /project/project-tasks/{tid}/accept` 接收 / 开工（未开始·待接收 → 进行中，仅负责人 / 项目经理 / 超管）；
+  - `POST /project/project-tasks/{tid}/submit` 提交完工（仅进行中；**前置工序必须全部完成**；
+    **必须填报人员 / 设备工时**；→ 完成 + 进度 100）；
+  - `POST /project/project-tasks/{tid}/rollback` 回退（本行回未开始、上一道回进行中，两边进度归零，必须填原因）。
+  - 通知走 `common/notify.py`（统一底座），进度与日志仍走 `project/service.py::record_progress`（单一真相）。
+  - **全流程自动触发**：工序提交完工时，按该行 `auto_docs` 声明**自动建下游单据**
+    （工单 / 检验 / 发运，构造器幂等；未登记的类型返回 `pending` 不报错），出参 `autoDocs` 带回结果。
+- 手工 WBS 行也能填 `wbsCode` / `phase` / `isCritical`（模板行之外也能标关键路径）。
+- 错误码 `99125`（`PROJECT_WBS_FLOW_INVALID`）双侧登记。
+
+### Changed
+
+- `prj_project_task` 扩 4 列：`actual_man_hours` / `actual_cnc_hours` / `last_progress_at` / `last_progress_by`。
+- 项目出参补模型中心扩列（`secrecyLevel` / `projectType` / `budgetManHour` / `budgetCncHour` / `currentRevision`）。
+- 业务中心原有的「项目」页**保留不动** —— 项目中心只是同一份数据的第二个入口与另一种呈现。
+
+### Security
+
+- 工序流转资格：仅本行负责人、有 `project:edit` 的角色（项目经理 / 主任）或超管；
+  客户门户账号不参与工序流转。
+
+---
+
 ## [0.50.1] - 2026-12-15
 
 ### Changed

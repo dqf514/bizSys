@@ -1175,6 +1175,31 @@ current: User = Depends(get_current_user)              # 仅登录
   **铁律：以后任何功能新增 / 下线 / 流程变化，都要同步更新 `guide.md`**（它是给用户看的说明书，
   不更新就等于系统没有说明书）；`markdown.test.ts` 会校验目录锚点唯一、章节标题不重复。
 
+### 模型中心·项目中心与 WBS 工序流转（0.51.0）
+
+> 用户在旧系统里最看重的是**项目工作台六页签 + WBS 甘特 + 运营看板**；整合后它们不在模型中心、
+> 甘特也没画关键路径/连线/今日线，于是「找不到了」。本批把它们放回模型中心（数据仍是同一份 `prj_*`）。
+
+- **菜单**：`ModelCenter → McProject`（**排第一位**，项目是主干）→ `McProjects`（项目台账）·
+  `McWorkspace`（项目工作台，路径 `/modelcenter/workspace`，深链 `/modelcenter/projects/:id` 走 extraRoutes）·
+  `McOpsBoard`（运营看板）· `McAtlas`（全景对照）。权限码 `project:center:{list,workspace,board,atlas}`
+  —— **一个权限码只能挂一个菜单**，所以不能用 `project:list`；`mc_pm` 的 `project:` 前缀授权会自动带上。
+- **后端**：`project/center_service.py`（聚合口径）+ `project/center_router.py`（同前缀分文件）：
+  `GET /project/center/workspace/{pid}` · `GET /project/center/board`。
+  权限用 `require_any_perm(新码, "project:list")` —— 只拿到模型中心菜单的角色也能读。
+- **合同信息只读引用**（`_contract`）：项目表**不双写**合同金额/日期，从 `ctr_contract` 读并给跳转链接。
+- **WBS 工序流转**（`project/wbs_flow.py`）：`accept`（未开始/待接收 → 进行中）·
+  `submit`（仅进行中；**前置必须全部完成**；**必须填报工时**；→ 完成 + 100%）·
+  `rollback`（本行回未开始、上一道回进行中，两边进度归零，必须填原因）。
+  进度与日志仍走 `service.record_progress`（**单一真相**），通知走 `common/notify.py`
+  —— **UI 与旧系统一致，底层是我们自己的统一底座**。
+- `prj_project_task` 扩 4 列（`actual_man_hours` / `actual_cnc_hours` / `last_progress_at` / `last_progress_by`）；
+  手工行也能填 `wbs_code` / `phase` / `is_critical`。
+- 甘特（`ProjectGantt.vue`）在**本行 renderItem 里**画关键路径描边、今日线与前置折线
+  （`api.coord` 直接算坐标，**不新增 series** —— custom 系列上 `markLine` 不生效）；
+  `dependsOn` 既认 WBS 编码也认行 id（模板写编码、手工行可能写 id）。
+- 全景对照的数据在 `project/data/mcAtlas.json`（**菜单改版要同步改它**，否则对照表会过期）。
+
 ## 合规基线（B9）
 
 > 详细逐条对照见 [`docs/compliance-baseline.md`](docs/compliance-baseline.md)（原则 → 现状 → 机制 → 验收方法）。

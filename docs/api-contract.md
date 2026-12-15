@@ -4303,3 +4303,32 @@ S1–S6 共 42 张新表全覆盖 `_PURGE_TABLES` 或 `RETAINED_AUDIT_TABLES`、
 ### 5. 错误码
 
 `97028 METROLOGY_CERT_REVIEW_SOD` —— 证书复核人不能是录入人本人（整笔审批回滚）。
+
+## 0.51.0 模型中心·项目中心与 WBS 工序流转
+
+### 1. 项目中心聚合（`project/center_router.py`）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/project/center/workspace/{pid}` | `project:center:workspace` 或 `project:list` | 工作台概览：`contract`（只读引用 `ctr_contract`，带 `link`）/ `summary`（闭环状态计数）/ `progress`（今日进度）/ `currentWbs` / `milestones` |
+| GET | `/project/center/board` | `project:center:board` 或 `project:list` | 运营看板：`kpi` / `projects`（含 `currentWbs` 与 `alerts`）/ `pendingAccept` / `overdueWbs` / `owners` |
+
+出参新增（`GET /project/projects`、`/projects/{pid}`）：`secrecyLevel` / `projectType` /
+`budgetManHour` / `budgetCncHour` / `currentRevision`；甘特行新增 `actualManHours` /
+`actualCncHours` / `lastProgressAt` / `lastProgressBy`。
+WBS 行写入（`POST /projects/{pid}/tasks` · `PUT /project-tasks/{tid}`）新增 `wbsCode` / `phase` / `isCritical`。
+
+### 2. WBS 工序流转（`project/wbs_router.py`）
+
+| 方法 | 路径 | 权限 | 状态与校验 |
+| --- | --- | --- | --- |
+| POST | `/project/project-tasks/{tid}/accept` | `project:progress:edit` | 未开始 / 待接收 → 进行中；仅本行负责人 / `project:edit` / 超管 |
+| POST | `/project/project-tasks/{tid}/submit` | `project:progress:edit` | 仅「进行中」；**前置工序必须全部完成**；**必须填报工时**（`manHours` / `cncHours`）→ 完成 + 进度 100 |
+| POST | `/project/project-tasks/{tid}/rollback` | `project:progress:edit` | 非「未开始」；必须有上一道工序；必须填 `reason`；本行回未开始、上一道回进行中，两边进度归零 |
+
+口径：进度与日志仍走 `project/service.py::record_progress`（单一真相），通知走 `common/notify.py`；
+`dependsOn` 解析时剥离 `FS/SS/FF/SF` 后缀。
+
+### 3. 错误码
+
+`99125 PROJECT_WBS_FLOW_INVALID` —— 工序当前状态不允许该操作（状态 / 前置未完成 / 缺工时 / 回退无上一道）。

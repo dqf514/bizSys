@@ -182,5 +182,10 @@
   "resourceChecks": "Resource Stocktake",
   "metrologyDetection": "Detection Tasks",
   "metrologyImpact": "Impact Trace",
-  "metrologyLifecycle": "Installation & Modification"
+  "metrologyLifecycle": "Installation & Modification",
+  "mcProject": "Project Center",
+  "mcProjects": "Project Ledger",
+  "mcWorkspace": "Project Workspace",
+  "mcOpsBoard": "Operations Board",
+  "mcAtlas": "Structure Atlas"
 }

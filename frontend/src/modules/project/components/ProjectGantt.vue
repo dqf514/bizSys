@@ -64,7 +64,8 @@ const rows = computed<GanttRow[]>(() => {
     if (Number.isNaN(start)) continue
     let end = parseTime(it.endDate)
     if (Number.isNaN(end) || end < start) end = start + DAY
-    list.push({ item: it, start, end, label: it.taskName || it.taskNo || '-' })
+    const name = it.taskName || it.taskNo || '-'
+    list.push({ item: it, start, end, label: it.wbsCode ? `${it.wbsCode} ${name}` : name })
   }
   return list.sort((a, b) => a.start - b.start)
 })
@@ -75,6 +76,43 @@ const legendStatuses = computed(() => {
   const present = new Set<string>(rows.value.map((r) => r.item.status))
   return STATUS_KEYS.filter((s) => present.has(s.value))
 })
+
+/**
+ * 关键路径 / 今日线 / 前置连线（0.51.0，对齐塑车云脑的 WBS 甘特）。
+ *
+ * - **关键路径**：条的描边用告警色（橙色），状态色仍然表达进度；
+ * - **今日线**：每行画一段细矩形（不新增 series，避免 markLine 在 custom 系列上不生效）；
+ * - **前置连线**：在本行的 renderItem 里按 `api.coord` 画折线（不新增 series），
+ *   `dependsOn` 既认 WBS 编码也认行 id（模板写编码、手工行可能写 id）。
+ */
+const criticalColor = ref('')
+const todayColor = ref('')
+const linkColor = ref('')
+
+function refreshExtraColors() {
+  // 兜底字面值与 resolveToken 同行（scan:colors 只放行含 resolveToken( 的行）
+  criticalColor.value = resolveToken('--bs-color-semantic-warning', '#e6a23c')
+  todayColor.value = resolveToken('--bs-color-semantic-danger', '#f56c6c')
+  linkColor.value = resolveToken('--bs-color-fg-muted', '#909399')
+}
+
+/** 本行的前置行（按 WBS 编码或行 id 匹配，找不到就跳过） */
+function predecessors(idx: number): GanttRow[] {
+  const row = rows.value[idx]
+  if (!row) return []
+  const keys = String(row.item.dependsOn || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean)
+  const out: GanttRow[] = []
+  for (const key of keys) {
+    const hit = rows.value.find(
+      (r, i) => i !== idx && (String(r.item.id) === key || (!!r.item.wbsCode && r.item.wbsCode === key)),
+    )
+    if (hit) out.push(hit)
+  }
+  return out
+}
 
 const chartEl = ref<HTMLDivElement>()
 let chart: echarts.ECharts | null = null
@@ -106,6 +144,7 @@ function renderItem(_params: any, api: any) {
   }
 
   const width = Math.max((end[0] ?? 0) - (start[0] ?? 0), 3)
+  const critical = Boolean(api.value(6))
   const children: any[] = [
     {
       type: 'rect',
@@ -116,9 +155,41 @@ function renderItem(_params: any, api: any) {
         height,
         r: 3,
       },
-      style: { fill: resolveToken('--bs-color-fill-light', '#ebeef5') },
+      style: {
+        fill: resolveToken('--bs-color-fill-light', '#ebeef5'),
+        ...(critical ? { stroke: criticalColor.value, lineWidth: 1.5 } : {}),
+      },
     },
   ]
+
+  // 今日线：按行画一段细矩形（整列连起来就是一条竖线）
+  const todayX = api.coord([Date.now(), idx])[0] as number
+  const rowHeight = (size[1] ?? 24) as number
+  if (Number.isFinite(todayX)) {
+    children.push({
+      type: 'rect',
+      shape: { x: todayX, y: (start[1] ?? 0) - rowHeight / 2, width: 1.5, height: rowHeight },
+      style: { fill: todayColor.value },
+    })
+  }
+
+  // 前置连线：前置行尾部 → 本行起点的折线
+  for (const pred of predecessors(idx)) {
+    const predIdx = rows.value.indexOf(pred)
+    const from = api.coord([pred.end, predIdx])
+    const to = api.coord([api.value(1), idx])
+    const fx = from[0] as number
+    const fy = from[1] as number
+    const tx = to[0] as number
+    const ty = to[1] as number
+    if (![fx, fy, tx, ty].every(Number.isFinite)) continue
+    const elbow = Math.max(fx + 8, Math.min(tx - 8, fx + 14))
+    children.push({
+      type: 'polyline',
+      shape: { points: [[fx, fy], [elbow, fy], [elbow, ty], [tx, ty]] },
+      style: { stroke: linkColor.value, lineWidth: 1, fill: 'none' },
+    })
+  }
   if (progress > 0) {
     children.push({
       type: 'rect',
@@ -153,7 +224,9 @@ function buildOption() {
         const statusKey = STATUS_KEYS.find((s) => s.value === r.item.status)
         const statusLabel = statusKey ? t(statusKey.labelKey) : r.item.status
         return [
-          `<b>${r.item.taskNo || '-'}</b> ${r.item.taskName || ''}`,
+          `<b>${r.item.wbsCode || r.item.taskNo || '-'}</b> ${r.item.taskName || ''}`,
+          `${t('project.center.col.critical')}: ${r.item.isCritical ? t('common.action.yes') : t('common.action.no')}`,
+          `${t('project.center.col.depends')}: ${r.item.dependsOn || '-'}`,
           `${t('project.status.pending')}: ${statusLabel}`,
           `${t('project.groupCode')}: ${r.item.groupText || r.item.groupCode || '-'}`,
           `${t('project.ownerName')}: ${r.item.ownerName || '-'}`,
@@ -197,6 +270,7 @@ function buildOption() {
             r.item.progress || 0,
             r.item.milestone,
             r.item.status,
+            r.item.isCritical ? 1 : 0,
           ],
         })),
       },
@@ -230,11 +304,13 @@ function unmountChart() {
 
 onMounted(() => {
   refreshColors()
+  refreshExtraColors()
   if (chartEl.value) mountChart(chartEl.value)
 })
 
 watchChartTheme(() => {
   refreshColors()
+  refreshExtraColors()
   render()
 })
 
@@ -258,6 +334,14 @@ onBeforeUnmount(() => unmountChart())
       <span v-for="s in legendStatuses" :key="s.value" class="legend-item">
         <i class="legend-dot" :style="{ background: statusColors[s.value] }" />
         {{ t(s.labelKey) }}
+      </span>
+      <span class="legend-item">
+        <i class="legend-dot legend-critical" />
+        {{ t('project.center.col.critical') }}
+      </span>
+      <span class="legend-item">
+        <i class="legend-dot legend-today" />
+        {{ t('project.center.today') }}
       </span>
       <span v-if="noDateCount > 0" class="gantt-hint">
         {{ t('task.task.ganttNoDate', { count: noDateCount }) }}
@@ -301,6 +385,17 @@ onBeforeUnmount(() => unmountChart())
   width: 10px;
   height: 10px;
   border-radius: 2px;
+}
+
+.legend-critical {
+  background: transparent;
+  border: 1.5px solid var(--bs-color-semantic-warning);
+}
+
+.legend-today {
+  width: 2px;
+  height: 12px;
+  background: var(--bs-color-semantic-danger);
 }
 
 .gantt-hint {

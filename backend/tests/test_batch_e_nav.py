@@ -255,6 +255,8 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     # 0.39.0：追加平台能力（BI / 看板 / 数据质量，5 叶子）
     mc = _find(tree, "ModelCenter")
     assert _children(mc) == [
+        # 0.51.0 项目中心（项目是主干，排在最前）
+        "McProject",
         "McDigitalAsset",
         "McMes",
         "McChange",
@@ -264,6 +266,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "McIntegration",
         "McAnalytics",
     ]
+    assert _children(_find(tree, "McProject")) == ["McProjects", "McWorkspace", "McOpsBoard", "McAtlas"]
     assert _children(_find(tree, "McDigitalAsset")) == ["AssetFiles", "CamToolpaths", "ScanChecks"]
     assert _children(_find(tree, "McMes")) == [
         "ClayBatches",

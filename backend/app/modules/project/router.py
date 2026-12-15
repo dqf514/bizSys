@@ -111,6 +111,14 @@ def _out(p: Project, task_count: int = 0) -> dict:
         "description": p.description or "",
         "remark": p.remark or "",
         "taskCount": task_count,
+        # —— 模型中心扩列（0.34.0 建表，0.51.0 起在出参里下发）：项目台账 / 工作台要用
+        # 类型 / 密级 / 当前版本 / 人工与 CNC 工时预算。合同金额与日期**刻意不在这里**
+        # （由 ctr_contract 派生，见 project/center_service.py::_contract）。
+        "secrecyLevel": p.secrecy_level or "",
+        "projectType": p.project_type or "",
+        "budgetManHour": float(p.budget_man_hour or 0),
+        "budgetCncHour": float(p.budget_cnc_hour or 0),
+        "currentRevision": p.current_revision or "",
         "version": p.version,
         "createTime": _t(p.create_time),
         "updateTime": _t(p.update_time),
@@ -443,6 +451,9 @@ def create_project_task(
         depends_on=body.depends_on,
         source="manual",
         remark=body.remark,
+        wbs_code=body.wbs_code,
+        phase=body.phase,
+        is_critical=int(bool(body.is_critical)),
     )
     db.add(row)
     db.flush()
@@ -480,6 +491,10 @@ def update_project_task(
     row.status = body.status or row.status
     row.depends_on = body.depends_on or row.depends_on
     row.remark = body.remark or row.remark
+    row.wbs_code = body.wbs_code or row.wbs_code
+    row.phase = body.phase or row.phase
+    if body.is_critical is not None:
+        row.is_critical = int(bool(body.is_critical))
     db.flush()
     svc.recompute_progress(db, p)
     audit(

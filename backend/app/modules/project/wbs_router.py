@@ -29,7 +29,7 @@ from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
-from app.modules.project import autodocs
+from app.modules.project import autodocs, wbs_flow
 from app.modules.project import schemas as S
 from app.modules.project import service as svc
 from app.modules.project.models import ProcessTemplate, Project, ProjectTask, ProjectTaskProgressLog
@@ -200,6 +200,79 @@ def record_progress(
         },
         "projectProgress": project.progress,
     }
+
+
+@router.post("/project-tasks/{tid}/accept")
+def accept_task(
+    tid: int,
+    request: Request,
+    current: User = Depends(require_perm("project:progress:edit")),
+    db: Session = Depends(get_db),
+):
+    """接收 / 开工：未开始或待接收 → 进行中（仅负责人 / 项目经理 / 超管）。"""
+    row = _load_project_task(db, tid)
+    result = wbs_flow.accept(db, row, current)
+    audit(
+        db, user_id=current.id, module="project", action="project_task_accept",
+        biz_type="prj_project_task", biz_id=row.id, detail={"wbsCode": row.wbs_code},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return result
+
+
+@router.post("/project-tasks/{tid}/submit")
+def submit_task(
+    tid: int,
+    body: S.WbsSubmitIn,
+    request: Request,
+    current: User = Depends(require_perm("project:progress:edit")),
+    db: Session = Depends(get_db),
+):
+    """提交完工：进行中 → 完成（前置工序必须全部完成，且必须填报工时）。"""
+    row = _load_project_task(db, tid)
+    project = _load_project(db, row.project_id)
+    result = wbs_flow.submit(
+        db,
+        row,
+        current,
+        man_hours=body.man_hours,
+        cnc_hours=body.cnc_hours,
+        note=body.note,
+        work_date=body.work_date,
+    )
+    svc.recompute_progress(db, project)
+    audit(
+        db, user_id=current.id, module="project", action="project_task_submit",
+        biz_type="prj_project_task", biz_id=row.id,
+        detail={"wbsCode": row.wbs_code, "manHours": body.man_hours, "cncHours": body.cnc_hours},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return result
+
+
+@router.post("/project-tasks/{tid}/rollback")
+def rollback_task(
+    tid: int,
+    body: S.WbsRollbackIn,
+    request: Request,
+    current: User = Depends(require_perm("project:progress:edit")),
+    db: Session = Depends(get_db),
+):
+    """回退：本行回未开始、上一道工序回进行中（两边进度归零，必须填原因）。"""
+    row = _load_project_task(db, tid)
+    project = _load_project(db, row.project_id)
+    result = wbs_flow.rollback(db, row, current, reason=body.reason)
+    svc.recompute_progress(db, project)
+    audit(
+        db, user_id=current.id, module="project", action="project_task_rollback",
+        biz_type="prj_project_task", biz_id=row.id,
+        detail={"wbsCode": row.wbs_code, "reason": body.reason},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return result
 
 
 @router.get("/project-tasks/{tid}/progress-logs")

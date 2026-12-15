@@ -94,6 +94,19 @@ export const extraRoutes: RouteRecordRaw[] = [
       componentName: 'GuidePage',
     },
   },
+  // 模型中心·项目工作台深链（0.51.0）：从项目台账 / 运营看板点进来
+  {
+    path: '/modelcenter/projects/:id',
+    name: 'McProjectWorkspaceDetail',
+    component: () => import('@/modules/project/pages/McProjectWorkspace.vue'),
+    meta: {
+      tabKey: '/modelcenter/workspace',
+      titleKey: 'project.center.listTitle',
+      title: 'Project Workspace',
+      keepAlive: false,
+      componentName: 'McProjectWorkspace',
+    },
+  },
   // 个人档案（批次B）：头像菜单"我的信息"进入，不占菜单
   {
     path: '/profile',

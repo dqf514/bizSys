@@ -1547,6 +1547,55 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
         "Brush",
         "",
         [
+            # 0.51.0 项目中心：塑车云脑用户最看重的「项目工作台 / WBS 甘特 / 运营看板」入口，
+            # 放在模型中心第一位（项目是主干，其它模块的数据都挂在项目与工序上）。
+            # 数据仍是同一份 prj_*（业务中心「项目」页保留不动），这里只是换了入口与呈现。
+            (
+                "menu.mcProject",
+                "McProject",
+                "",
+                "",
+                "Files",
+                "",
+                [
+                    (
+                        "menu.mcProjects",
+                        "McProjects",
+                        "/modelcenter/projects",
+                        "project/McProjectList",
+                        "List",
+                        "project:center:list",
+                        [],
+                    ),
+                    (
+                        "menu.mcWorkspace",
+                        "McWorkspace",
+                        "/modelcenter/workspace",
+                        "project/McProjectWorkspace",
+                        "Monitor",
+                        "project:center:workspace",
+                        [],
+                    ),
+                    (
+                        "menu.mcOpsBoard",
+                        "McOpsBoard",
+                        "/modelcenter/ops-board",
+                        "project/McOpsBoard",
+                        "DataAnalysis",
+                        "project:center:board",
+                        [],
+                    ),
+                    (
+                        "menu.mcAtlas",
+                        "McAtlas",
+                        "/modelcenter/atlas",
+                        "project/McAtlas",
+                        "Grid",
+                        "project:center:atlas",
+                        [],
+                    ),
+                ],
+            ),
             (
                 "menu.mcDigitalAsset",
                 "McDigitalAsset",

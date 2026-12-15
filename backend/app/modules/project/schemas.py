@@ -40,6 +40,25 @@ class ProjectTaskIn(CamelModel):
     status: str = Field("pending", max_length=16)
     depends_on: str = Field("", max_length=255)
     remark: str = Field("", max_length=500)
+    # —— WBS 语义（0.51.0 起手工行也能填；模板行由 apply-template 写入）——
+    wbs_code: str = Field("", max_length=32)
+    phase: str = Field("", max_length=32)
+    is_critical: int | None = None
+
+
+class WbsSubmitIn(CamelModel):
+    """工序提交完工（0.51.0）：必须填报人员 / 设备工时。"""
+
+    man_hours: float = 0
+    cnc_hours: float = 0
+    note: str = Field("", max_length=500)
+    work_date: OptionalDate = None
+
+
+class WbsRollbackIn(CamelModel):
+    """工序回退：必须填原因。"""
+
+    reason: str = Field("", max_length=500)
 
 
 class GenerateTasksIn(CamelModel):

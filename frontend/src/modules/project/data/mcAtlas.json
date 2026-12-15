@@ -1,0 +1,122 @@
+{
+  "groups": [
+    {
+      "title": "一、项目与客户协同",
+      "items": [
+        { "name": "客户档案", "where": "业务中心 → 客户（同一份主数据）", "path": "/crm/customers", "state": "moved" },
+        { "name": "项目台账与立项", "where": "模型中心 → 项目中心 → 项目台账", "path": "/modelcenter/projects", "state": "ok" },
+        { "name": "项目工作台（六页签）", "where": "模型中心 → 项目中心 → 项目工作台", "path": "/modelcenter/workspace", "state": "ok" },
+        { "name": "运营看板与延期预警", "where": "模型中心 → 项目中心 → 运营看板", "path": "/modelcenter/ops-board", "state": "ok" },
+        { "name": "报价（编制 / 提交 / 审批）", "where": "业务中心 → 项目报价（已接审批引擎，编制人不得自批）", "path": "/project/quotes", "state": "ok" },
+        { "name": "WBS 与甘特", "where": "项目工作台 → WBS 页签", "path": "/modelcenter/workspace", "state": "ok" },
+        { "name": "工时日报", "where": "项目工作台 → 工时日报页签（台账待补）", "path": "/modelcenter/workspace", "state": "partial" },
+        { "name": "里程碑", "where": "项目工作台 → 里程碑页签（暂由 WBS 里程碑行呈现）", "path": "/modelcenter/workspace", "state": "partial" },
+        { "name": "造型评审与意见闭环", "where": "业务中心 → 项目评审", "path": "/project/reviews", "state": "ok" }
+      ]
+    },
+    {
+      "title": "二、数字资产与版本中心",
+      "items": [
+        { "name": "数模资产与版本链", "where": "模型中心 → 数模与刀路", "path": "/modelcenter/asset-files", "state": "ok" },
+        { "name": "刀路与 NC 校验", "where": "模型中心 → 数模与刀路", "path": "/modelcenter/cam-toolpaths", "state": "ok" },
+        { "name": "扫描回灌与偏差比对", "where": "模型中心 → 数模与刀路", "path": "/modelcenter/scan-checks", "state": "ok" }
+      ]
+    },
+    {
+      "title": "三、油泥模型专项",
+      "items": [
+        { "name": "油泥批次与工序报工", "where": "模型中心 → 加工执行", "path": "/modelcenter/clay-batches", "state": "ok" },
+        { "name": "油泥材料与回收台账", "where": "模型中心 → 加工执行", "path": "/modelcenter/clay-materials", "state": "ok" }
+      ]
+    },
+    {
+      "title": "四、样车改制与样件 MES",
+      "items": [
+        { "name": "BOM 与工艺路线", "where": "生产资源 → 样品与物料 → BOM", "path": "/assets/boms", "state": "moved" },
+        { "name": "排产计划与校验", "where": "生产资源 → 排程（时段独占 + 冲突校验）", "path": "/production/schedule", "state": "moved" },
+        { "name": "工单执行与报工", "where": "模型中心 → 加工执行", "path": "/modelcenter/work-orders", "state": "ok" },
+        { "name": "刀具与寿命管理", "where": "暂未提供（缺口）", "path": "", "state": "gap" },
+        { "name": "检验与三坐标", "where": "模型中心 → 质量 → 检验单", "path": "/modelcenter/inspections", "state": "ok" },
+        { "name": "工程变更 ECR/ECO", "where": "模型中心 → 变更管理", "path": "/modelcenter/change-requests", "state": "ok" },
+        { "name": "增材制造任务", "where": "模型中心 → 加工执行", "path": "/modelcenter/am-jobs", "state": "ok" },
+        { "name": "喷涂与烘烤作业", "where": "模型中心 → 加工执行", "path": "/modelcenter/coat-jobs", "state": "ok" }
+      ]
+    },
+    {
+      "title": "五、仓储、外协与成本",
+      "items": [
+        { "name": "线边仓与安全库存", "where": "库存与资产 → 进出库管理 → 库存物料", "path": "/asset/items", "state": "moved" },
+        { "name": "齐套检查", "where": "模型中心 → 加工执行", "path": "/modelcenter/kittings", "state": "ok" },
+        { "name": "外协加工与验收", "where": "模型中心 → 加工执行", "path": "/modelcenter/outsourcings", "state": "ok" },
+        { "name": "项目成本归集", "where": "业务中心 → 成本归集", "path": "/project/costs", "state": "ok" }
+      ]
+    },
+    {
+      "title": "六、原型安全与合规",
+      "items": [
+        { "name": "TISAX 分区与管控要求", "where": "暂未提供（缺口）", "path": "", "state": "gap" },
+        { "name": "门禁与手机寄存记录", "where": "暂未提供（缺口，对方也是接口桩）", "path": "", "state": "gap" },
+        { "name": "访客与 NDA", "where": "访客与安全 → 访客 / NDA（另含免登录自助预约与门岗看板）", "path": "/visitor/visits", "state": "ok" },
+        { "name": "数据与样件销毁", "where": "模型中心 → EHS → 销毁单（接审批 + 见证人）", "path": "/modelcenter/destroy-records", "state": "ok" }
+      ]
+    },
+    {
+      "title": "七、平台公共能力",
+      "items": [
+        { "name": "统一身份与权限", "where": "系统管理 → 用户 / 角色 / 部门 / 菜单", "path": "/admin/users", "state": "ok" },
+        { "name": "消息中枢与待办", "where": "流程与办公 → 消息中心 / 流程待办", "path": "/messages", "state": "ok" },
+        { "name": "集成网关", "where": "模型中心 → 系统集成", "path": "/modelcenter/intg-links", "state": "ok" },
+        { "name": "BI 看板", "where": "模型中心 → 看板与数据质量", "path": "/modelcenter/analytics/bi", "state": "ok" }
+      ]
+    },
+    {
+      "title": "八、采购与供应商管理",
+      "items": [
+        { "name": "供应商准入与考核", "where": "业务中心 → 客户（伙伴类型=供应商；准入考核字段待补）", "path": "/crm/customers", "state": "partial" },
+        { "name": "采购申请", "where": "生产资源 → 采购", "path": "/procurement/requests", "state": "moved" },
+        { "name": "采购订单与到货", "where": "生产资源 → 采购 / 库存与资产 → 采购订单", "path": "/asset/purchase-orders", "state": "moved" },
+        { "name": "来料检验 IQC", "where": "模型中心 → 质量 → 检验单（IQC 分类）", "path": "/modelcenter/inspections", "state": "ok" }
+      ]
+    },
+    {
+      "title": "九、设备、计量与工装",
+      "items": [
+        { "name": "设备台账", "where": "生产资源 → 设备台账（原生模块，非外链）", "path": "/assets/equipment", "state": "ok" },
+        { "name": "保养与故障停机", "where": "生产资源 → 资产运维 → 保养工单", "path": "/asset-maint/maint-orders", "state": "ok" },
+        { "name": "计量校准", "where": "生产资源 → 计量与校准（器具 / 计划 / 证书 / 预警 / 机构）", "path": "/asset/metrology/instruments", "state": "ok" },
+        { "name": "工装夹具", "where": "生产资源 → 资产运维", "path": "/asset-maint/fixtures", "state": "ok" },
+        { "name": "备件管理", "where": "暂未提供（缺口）", "path": "", "state": "gap" },
+        { "name": "软件资产与许可证", "where": "生产资源 → 资产运维", "path": "/asset-maint/software-licenses", "state": "ok" },
+        { "name": "铸铁平台 / 展示转台", "where": "生产资源 → 资产运维", "path": "/asset-maint/plate-logs", "state": "ok" }
+      ]
+    },
+    {
+      "title": "十、质量体系与持续改进",
+      "items": [
+        { "name": "受控文件", "where": "模型中心 → 质量", "path": "/modelcenter/controlled-docs", "state": "ok" },
+        { "name": "不合格品处置", "where": "模型中心 → 质量", "path": "/modelcenter/nonconformities", "state": "ok" },
+        { "name": "8D 与纠正预防", "where": "模型中心 → 质量 → CAPA", "path": "/modelcenter/capas", "state": "ok" },
+        { "name": "内审与管理评审", "where": "模型中心 → 质量", "path": "/modelcenter/internal-audits", "state": "ok" },
+        { "name": "质量目标 KPI", "where": "模型中心 → 质量", "path": "/modelcenter/quality-kpis", "state": "ok" }
+      ]
+    },
+    {
+      "title": "十一、交付、发运与项目结项",
+      "items": [
+        { "name": "包装发运与验收", "where": "模型中心 → 交付发运", "path": "/modelcenter/shipments", "state": "ok" },
+        { "name": "样件借出与返还", "where": "库存与资产 → 进出库管理 → 样件借出", "path": "/asset/prototype-loans", "state": "moved" },
+        { "name": "项目结项归档", "where": "业务中心 → 项目结项（带门禁）", "path": "/project/closures", "state": "ok" }
+      ]
+    },
+    {
+      "title": "十二、环境、健康与安全",
+      "items": [
+        { "name": "温湿度环境监测", "where": "模型中心 → EHS", "path": "/modelcenter/env-records", "state": "ok" },
+        { "name": "烤箱作业与温度曲线", "where": "模型中心 → EHS", "path": "/modelcenter/oven-records", "state": "ok" },
+        { "name": "危化品与 MSDS", "where": "模型中心 → EHS", "path": "/modelcenter/chemicals", "state": "ok" },
+        { "name": "危废与转移联单", "where": "模型中心 → EHS", "path": "/modelcenter/waste-records", "state": "ok" },
+        { "name": "分项能耗", "where": "模型中心 → EHS", "path": "/modelcenter/energy-records", "state": "ok" }
+      ]
+    }
+  ]
+}

@@ -96,6 +96,11 @@ class ProjectTask(BaseModel):
     )
     template_code: Mapped[str] = mapped_column(String(32), default="", comment="来源工艺模板 code（手工行为空）")
     actual_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="实际完成日期")
+    # --- 工序流转（0.51.0，对齐塑车云脑 WBS 行：接收 / 提交 / 回退）---
+    actual_man_hours: Mapped[float] = mapped_column(Numeric(10, 2), default=0, comment="实际人员工时（h，提交时累加）")
+    actual_cnc_hours: Mapped[float] = mapped_column(Numeric(10, 2), default=0, comment="实际设备工时（h，提交时累加）")
+    last_progress_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="最近一次进度更新时间")
+    last_progress_by: Mapped[str] = mapped_column(String(64), default="", comment="最近一次进度更新人")
 
 
 class ProjectQuote(BaseModel):

@@ -642,6 +642,17 @@ with engine.begin() as conn:
             )
         )
 
+# 0.51.0：WBS 工序流转扩 4 列（create_all 不给已存在的表加列）
+_ensure_columns(
+    "prj_project_task",
+    {
+        "actual_man_hours": "actual_man_hours DECIMAL(10,2) NOT NULL DEFAULT 0",
+        "actual_cnc_hours": "actual_cnc_hours DECIMAL(10,2) NOT NULL DEFAULT 0",
+        "last_progress_at": "last_progress_at DATETIME NULL",
+        "last_progress_by": "last_progress_by VARCHAR(64) NOT NULL DEFAULT ''",
+    },
+)
+
 # 0.45.0：证书业务版本列从 `version` 改名为 `cert_version`（`BaseModel.version` 是乐观锁）。
 # `create_all` 不会改既有列 —— 测试库直接重建这张新表（无外键、无跨会话依赖数据）。
 with engine.begin() as _conn:

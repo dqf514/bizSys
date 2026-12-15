@@ -182,5 +182,10 @@
   "resourceChecks": "资源盘点",
   "metrologyDetection": "检测任务登记",
   "metrologyImpact": "影响追溯",
-  "metrologyLifecycle": "安装验证与改装"
+  "metrologyLifecycle": "安装验证与改装",
+  "mcProject": "项目中心",
+  "mcProjects": "项目台账",
+  "mcWorkspace": "项目工作台",
+  "mcOpsBoard": "运营看板",
+  "mcAtlas": "全景对照"
 }
