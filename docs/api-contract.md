@@ -4452,3 +4452,15 @@ WBS 行写入（`POST /projects/{pid}/tasks` · `PUT /project-tasks/{tid}`）新
   - `GET /project/projects/{pid}/tasks` / `GET /project/projects/{pid}/gantt` 行新增
     `suggestedManHours`、`suggestedCncHours`、`lastUpdateAt`、`lastUpdateBy`。
 - 迁移：`a12b3c4d5e6_wbs_feedback`（`prj_project_task` 加两列 + 新表 `prj_task_change_log`）。
+
+## 0.56.0 反馈系统简单 CI 闭环（提交人确认 / 复议）
+
+- 状态机调整：`open/in_progress` 不能直接 → `closed`；开发者 `triage` 设置 `closed` 与
+  `reply.nextStatus=closed` 均返回 `66002`。`resolved` 中文名改为「已处理（待验证）」。
+- `POST /feedback/feedbacks/{fid}/confirm`（提交人本人）：`resolved → closed`，请求 `{content?}`；
+  写一条 kind=`verify` 的回复（`isDeveloper=false`），`statusFrom=resolved`、`statusTo=closed`；通知开发者/指派人。
+- `POST /feedback/feedbacks/{fid}/reopen`（提交人本人）：`resolved` 或 `closed → open`，请求 `{content}` 必填；
+  写一条 kind=`reopen` 的回复，清空 `resolvedAt/closedAt/resolution`；通知开发者重新处理。
+- `GET /feedback/feedbacks/{fid}` 出参新增 `canConfirm`（提交人且 resolved）与 `canReopen`（提交人且 resolved/closed）。
+- 回复类型新增 `verify` / `reopen`（仅由上述接口产生，普通 `/replies` 不接受）。
+- `backend/scripts/feedback_api.py` 新增 `resolve` 命令（fix 回复 → resolved）；不再直接关闭。

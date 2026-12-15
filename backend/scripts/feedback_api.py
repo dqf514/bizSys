@@ -10,10 +10,10 @@ Key 只从环境变量或 `backend/.env` 的 `FEEDBACK_API_KEY` 读取（**不�
     uv run python scripts/feedback_api.py list --status all --json
     uv run python scripts/feedback_api.py show 5
     uv run python scripts/feedback_api.py reply 5 --content "已在 0.55.0 修复..."
-    uv run python scripts/feedback_api.py close 5 --content "已在 0.55.0 修复...（说明）"
-    uv run python scripts/feedback_api.py triage 5 --status closed
+    uv run python scripts/feedback_api.py resolve 5 --content "已在 0.55.0 修复...（说明）"
 
-`close` = 以开发者身份追加 `fix` 回复并推 resolved，再 triage 到 closed（完结）。
+`resolve` = 以开发者身份追加 `fix` 回复并推到 **resolved（已处理/待验证）**；
+状态 `closed` 只能由提交人确认解决后进入（0.56.0 CI 闭环），开发者不直接关闭。
 """
 
 from __future__ import annotations
@@ -140,20 +140,20 @@ def cmd_triage(args: argparse.Namespace) -> None:
     print(f"已更新 {fb.get('caseNo')} → {fb.get('statusText')}({fb.get('status')}) changes={data.get('changes')}")
 
 
-def cmd_close(args: argparse.Namespace) -> None:
-    """回复 fix 并推 resolved，再 closed 完结。"""
-    _ok(
+def cmd_resolve(args: argparse.Namespace) -> None:
+    """回复 fix 并推到 resolved（已处理/待验证）；等待提交人确认或复议。"""
+    data = _ok(
         _request(
             "POST",
             f"/feedback/feedbacks/{args.id}/replies",
             body={"kind": "fix", "content": args.content, "nextStatus": "resolved"},
         )
     )
-    data = _ok(_request("POST", f"/feedback/feedbacks/{args.id}/triage", body={"status": "closed"}))
+    reply = data.get("reply") or {}
     fb = data.get("feedback") or {}
     print(
-        f"已回复并完结 {fb.get('caseNo')} → {fb.get('statusText')}({fb.get('status')}) · "
-        f"resolution={fb.get('resolution')}"
+        f"已回复 {fb.get('caseNo')}（{reply.get('authorName')} / developer={reply.get('isDeveloper')}）"
+        f"→ {fb.get('statusText')}({fb.get('status')})，等待提交人确认或复议"
     )
 
 
@@ -193,10 +193,10 @@ def main() -> None:
     p_triage.add_argument("--comment", default="")
     p_triage.set_defaults(func=cmd_triage)
 
-    p_close = sub.add_parser("close", help="回复 fix 并完结（resolved → closed）")
-    p_close.add_argument("id", type=int)
-    p_close.add_argument("--content", required=True)
-    p_close.set_defaults(func=cmd_close)
+    p_resolve = sub.add_parser("resolve", help="回复 fix 并标记已处理（resolved，等待提交人确认/复议）")
+    p_resolve.add_argument("id", type=int)
+    p_resolve.add_argument("--content", required=True)
+    p_resolve.set_defaults(func=cmd_resolve)
 
     args = ap.parse_args()
     args.func(args)

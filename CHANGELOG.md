@@ -8,6 +8,33 @@
 
 ---
 
+## [0.56.0] - 2026-12-15
+
+> **反馈系统简单 CI 闭环（持续改进）**：开发者修复后只标记「已处理」待验证，由提交人确认关闭或复议重开；
+> 开发者不能再绕过提交人直接关闭。无迁移。
+
+### Added
+
+- **提交人验收闭环**：
+  - 新端点 `POST /feedback/feedbacks/{fid}/confirm`（提交人确认已解决：`resolved` → `closed`，记录 `verify` 回复）；
+  - 新端点 `POST /feedback/feedbacks/{fid}/reopen`（提交人复议重开：`resolved` / `closed` → `open`，必须填复议说明，记录 `reopen` 回复）；
+  - 详情出参新增 `canConfirm` / `canReopen`；确认后通知开发者，复议重开后通知开发者/指派人重新处理；
+  - 前端详情页在「已处理」状态显示验证卡片（确认已解决 / 未解决复议重开），已关闭也保留「复议重开」入口；
+  - `resolved` 中文标签改为「已处理」（待验证），新增回复类型标签「用户确认 / 用户复议」。
+- 新增 `backend/scripts/feedback_api.py resolve`：以开发者身份回复 fix 并标记「已处理」，等待提交人确认/复议。
+
+### Changed
+
+- 开发者 `triage` 与 `reply.nextStatus` **禁止直接设置 `closed`**（返回 66002），状态机 `open/in_progress` 不再直接流转 `closed`；
+  `closed` 只能由提交人确认解决进入；提交人可从 `resolved`/`closed` 复议重开为 `open`。
+- 后端 `resolved` 状态文案改为「已处理」；开发者定级面板 / 回复编辑器的下一状态选项隐藏 `closed`。
+
+### Fixed
+
+- 反馈修复后由开发者直接关闭、提交人无法复议的问题。
+
+---
+
 ## [0.55.1] - 2026-12-15
 
 > **WBS 甘特图显示修复 + 反馈 API 工具**。

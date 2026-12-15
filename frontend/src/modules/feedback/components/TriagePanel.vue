@@ -5,7 +5,7 @@
  * 只提交**真正改动**的字段 —— 后端用 `UNSET` 区分「没传」与「显式清空」，
  * 前端把「取消定级 / 取消指派 / 清标签」表达成显式空值。
  */
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
@@ -24,6 +24,9 @@ const emit = defineEmits<{ (e: 'saved', item: FeedbackItem): void }>()
 
 const { t } = useI18n()
 const { severityOptions, statusOptions } = useFeedbackLabels()
+const triageStatusOptions = computed(() =>
+  statusOptions.value.filter((o) => o.value !== 'closed' || props.feedback.status === 'closed'),
+)
 
 const form = reactive({
   severity: '',
@@ -102,7 +105,13 @@ async function save() {
 
       <el-form-item :label="t('feedback.triage.status')">
         <el-select v-model="form.status" class="fb-triage-field">
-          <el-option v-for="opt in statusOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+          <el-option
+            v-for="opt in triageStatusOptions"
+            :key="opt.value"
+            :label="opt.label"
+            :value="opt.value"
+            :disabled="opt.value === 'closed'"
+          />
         </el-select>
       </el-form-item>
 

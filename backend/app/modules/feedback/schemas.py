@@ -56,6 +56,23 @@ class TriageIn(CamelModel):
     comment: str = Field(default="", max_length=5000)
 
 
+class FeedbackConfirmIn(CamelModel):
+    """提交人确认已解决（resolved → closed），可附验证说明。"""
+
+    content: str = Field(default="", max_length=2000)
+
+
+class FeedbackReopenIn(CamelModel):
+    """提交人复议重开（resolved / closed → open），必须填写复议说明。"""
+
+    content: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("content")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return (v or "").strip()
+
+
 class ReplyIn(CamelModel):
     """回复 / 修复说明 / 排期 / 内部备注。"""
 

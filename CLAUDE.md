@@ -1260,6 +1260,23 @@ current: User = Depends(get_current_user)              # 仅登录
 - **权限码** `admin:api_key:{list,create,edit,delete}`，菜单 `menu.apiKeys`（系统管理 → 组织与权限 → API Key 管理）；
   前端页 `admin/pages/ApiKeyList.vue`（详情抽屉 + 底部 DangerZone 删除）。新增 ref/删除动作遵守 0.53.0 口径。
 
+### 反馈系统简单 CI 闭环（0.56.0）
+
+> 流程：`open 待处理 → in_progress 处理中 → resolved 已处理（待验证） → closed 已关闭（用户确认）`；
+> 用户对 `resolved` / `closed` 均可**复议重开**（`→ open`）。
+
+- **开发者只能推进到 `resolved`（已处理）**：`triage` 设置 `closed` 与 `reply.nextStatus=closed` 均返回 66002
+  「请先标记为已处理，等待提交人确认后关闭」；`TRANSITIONS` 中 `open/in_progress` 不再直达 `closed`。
+- **提交人确认**：`POST /feedback/feedbacks/{fid}/confirm`（仅 reporter，`resolved → closed`，回复 kind=`verify`，
+  `resolution` 保持 fixed）→ 通知开发者/指派人。
+- **提交人复议**：`POST /feedback/feedbacks/{fid}/reopen`（仅 reporter，`resolved/closed → open`，`content` 必填，
+  回复 kind=`reopen`，清空 `resolved_at/closed_at/resolution`）→ 通知开发者重新处理。
+- **回复类型**新增 `verify` / `reopen`（由确认/复议接口产生，通用 `add_reply` 拒绝手工指定）；
+  详情出参新增 `canConfirm` / `canReopen`。前端 `FeedbackDetail.vue` 的验证卡片 + `ReplyEditor` / `TriagePanel`
+  均隐藏 `closed` 选项。
+- `feedback_api.py` 用 **`resolve`**（fix 回复 → resolved）不再 direct close；等待提交人确认/复议。
+- 站内通知：开发者回复 → 通知提交人；提交人确认/复议 → 通知开发者（+ 指派人）。
+
 ### 线上反馈闭环流程（0.55.1 起）
 
 - **获取**：开发环境用 `backend/scripts/feedback_api.py list --status open`（读 `backend/.env` 的

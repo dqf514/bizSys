@@ -23,6 +23,8 @@ export const REPLY_KINDS: FeedbackReplyKind[] = [
   'wontfix',
   'duplicate',
   'internal',
+  'verify',
+  'reopen',
 ]
 export const DEVELOPER_KINDS: FeedbackReplyKind[] = REPLY_KINDS.filter((k) => k !== 'comment')
 
@@ -60,6 +62,8 @@ const REPLY_KIND_KEY: Record<FeedbackReplyKind, string> = {
   wontfix: 'kindWontfix',
   duplicate: 'kindDuplicate',
   internal: 'kindInternal',
+  verify: 'kindVerify',
+  reopen: 'kindReopen',
 }
 
 const REPLY_KIND_TAG: Record<FeedbackReplyKind, TagType> = {
@@ -71,6 +75,8 @@ const REPLY_KIND_TAG: Record<FeedbackReplyKind, TagType> = {
   wontfix: 'info',
   duplicate: 'info',
   internal: 'warning',
+  verify: 'success',
+  reopen: 'warning',
 }
 
 export function useFeedbackLabels() {

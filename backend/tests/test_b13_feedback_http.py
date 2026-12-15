@@ -147,8 +147,9 @@ def test_duplicate_requires_case_no(client, admin_headers):
 
 def test_invalid_transition_rejected(client, admin_headers):
     fb = _mk(client, admin_headers)
-    _ok(client.post(f"{BASE}/feedbacks/{fb['id']}/triage", headers=admin_headers, json={"status": "closed"}))
-    r = client.post(f"{BASE}/feedbacks/{fb['id']}/triage", headers=admin_headers, json={"status": "resolved"})
+    _ok(client.post(f"{BASE}/feedbacks/{fb['id']}/triage", headers=admin_headers, json={"status": "resolved"}))
+    # resolved 不允许直接驳回（只能由提交人确认关闭 / 复议重开）
+    r = client.post(f"{BASE}/feedbacks/{fb['id']}/triage", headers=admin_headers, json={"status": "rejected"})
     assert _code(r) == 66002, r.text
 
 
@@ -253,6 +254,87 @@ def test_third_party_cannot_reply(client, admin_headers, manager_headers, leader
         f"{BASE}/feedbacks/{fb['id']}/replies", headers=leader_headers, json={"kind": "comment", "content": "路过"}
     )
     assert _code(r) == 66003, r.text
+
+
+def test_dev_cannot_close_directly_reporter_confirms(client, admin_headers, manager_headers):
+    """CI 闭环（0.56.0）：开发者标记已处理后由提交人确认关闭。"""
+    fb = _mk(client, manager_headers)
+    _ok(
+        client.post(
+            f"{BASE}/feedbacks/{fb['id']}/replies",
+            headers=admin_headers,
+            json={"kind": "fix", "content": "已修复"},
+        )
+    )
+    mine = _ok(client.get(f"{BASE}/feedbacks/{fb['id']}", headers=manager_headers))
+    assert mine["status"] == "resolved" and mine["canConfirm"] is True and mine["canReopen"] is True
+
+    # 开发者不能直接关闭（triage 或 reply 指定 closed 都被拒）
+    r = client.post(f"{BASE}/feedbacks/{fb['id']}/triage", headers=admin_headers, json={"status": "closed"})
+    assert _code(r) == 66002, r.text
+    r = client.post(
+        f"{BASE}/feedbacks/{fb['id']}/replies",
+        headers=admin_headers,
+        json={"kind": "fix", "content": "再修一次", "nextStatus": "closed"},
+    )
+    assert _code(r) == 66002, r.text
+
+    # 非提交人不能确认
+    r = client.post(f"{BASE}/feedbacks/{fb['id']}/confirm", headers=admin_headers, json={})
+    assert _code(r) == 66003, r.text
+
+    # 提交人确认 → closed
+    data = _ok(
+        client.post(
+            f"{BASE}/feedbacks/{fb['id']}/confirm",
+            headers=manager_headers,
+            json={"content": "验证通过"},
+        )
+    )
+    assert data["feedback"]["status"] == "closed"
+    assert data["reply"]["kind"] == "verify"
+    assert data["reply"]["statusFrom"] == "resolved"
+    assert data["reply"]["statusTo"] == "closed"
+    detail = _ok(client.get(f"{BASE}/feedbacks/{fb['id']}", headers=manager_headers))
+    assert detail["canConfirm"] is False and detail["canReopen"] is True
+
+
+def test_reporter_appeal_reopens_and_notifies(client, admin_headers, manager_headers):
+    fb = _mk(client, manager_headers)
+    _ok(
+        client.post(
+            f"{BASE}/feedbacks/{fb['id']}/replies",
+            headers=admin_headers,
+            json={"kind": "fix", "content": "已修复"},
+        )
+    )
+    r = client.post(f"{BASE}/feedbacks/{fb['id']}/reopen", headers=admin_headers, json={"content": "我复议"})
+    assert _code(r) == 66003, r.text
+    data = _ok(
+        client.post(
+            f"{BASE}/feedbacks/{fb['id']}/reopen",
+            headers=manager_headers,
+            json={"content": "问题仍然存在"},
+        )
+    )
+    assert data["feedback"]["status"] == "open"
+    assert data["reply"]["kind"] == "reopen"
+    assert data["reply"]["isDeveloper"] is False
+    assert data["reply"]["statusFrom"] == "resolved"
+    assert data["reply"]["statusTo"] == "open"
+    _ok(client.post(f"{BASE}/feedbacks/{fb['id']}/triage", headers=admin_headers, json={"status": "resolved"}))
+    r = client.post(f"{BASE}/feedbacks/{fb['id']}/reopen", headers=manager_headers, json={"content": "   "})
+    assert _code(r) != 0
+    _ok(client.post(f"{BASE}/feedbacks/{fb['id']}/confirm", headers=manager_headers, json={}))
+    data = _ok(
+        client.post(
+            f"{BASE}/feedbacks/{fb['id']}/reopen",
+            headers=manager_headers,
+            json={"content": "关闭后仍有问题"},
+        )
+    )
+    assert data["feedback"]["status"] == "open"
+    assert data["reply"]["statusFrom"] == "closed"
 
 
 # ---------------- 截图 ----------------

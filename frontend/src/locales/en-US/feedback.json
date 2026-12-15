@@ -42,7 +42,7 @@
   "status": {
     "open": "Open",
     "in_progress": "In progress",
-    "resolved": "Resolved",
+    "resolved": "Handled",
     "closed": "Closed",
     "rejected": "Won't fix",
     "duplicate": "Duplicate"
@@ -128,7 +128,9 @@
     "kindDuplicate": "Duplicate",
     "kindInternal": "Internal note",
     "internalTip": "Internal notes are visible to developers only and do not notify the reporter",
-    "deleteConfirm": "Delete this reply?"
+    "deleteConfirm": "Delete this reply?",
+    "kindVerify": "Verified",
+    "kindReopen": "Reopened"
   },
   "triage": {
     "title": "Triage",
@@ -150,5 +152,21 @@
     "add": "Add attachment",
     "dropHere": "Drop to add attachments",
     "maxMb": "Up to {n} MB each"
+  },
+  "verify": {
+    "waitingTitle": "Handled by developer — please verify",
+    "waitingHint": "Please confirm whether the issue is resolved; if not, reopen it and it will return to the developer queue.",
+    "confirm": "Confirm resolved",
+    "appeal": "Still an issue — reopen",
+    "confirmTitle": "Confirm resolved",
+    "appealTitle": "Reopen feedback",
+    "confirmLabel": "Verification note (optional)",
+    "confirmPlaceholder": "Add verification details",
+    "appealLabel": "Reason for reopening",
+    "appealPlaceholder": "Describe the remaining issue or reproduction steps",
+    "confirmSuccess": "Confirmed and closed",
+    "appealSuccess": "Reopened and sent back to developers",
+    "closedHint": "Closed after confirmation; you can still reopen if the issue persists",
+    "appealRequired": "Please describe the reason for reopening"
   }
 }

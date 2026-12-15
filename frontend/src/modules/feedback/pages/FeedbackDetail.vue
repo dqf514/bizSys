@@ -5,19 +5,21 @@
  * 能力完全按后端下发渲染：`canTriage` / `canReplyAsDev` / `canViewInternal`。
  * 打开详情时后端已为开发者写已读回执（非开发者不写、不算「已受理」）。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/common/PageHeader.vue'
 import BackButton from '@/components/common/BackButton.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { useAuthStore } from '@/stores/auth'
 import { useDangerDelete } from '@/composables/useDangerDelete'
 import {
+  confirmFeedback,
   deleteFeedback,
   deleteFeedbackReply,
   getFeedback,
+  reopenFeedback,
   toggleFeedbackVote,
   type FeedbackDetail as FeedbackDetailDto,
   type FeedbackItem,
@@ -66,6 +68,58 @@ const canEdit = computed(
   () => isOwner.value && (detail.value?.status === 'open' || detail.value?.status === 'in_progress'),
 )
 const canReply = computed(() => isOwner.value || !!detail.value?.canReplyAsDev)
+const canConfirm = computed(
+  () => isOwner.value && !!detail.value && (detail.value.canConfirm ?? detail.value.status === 'resolved'),
+)
+const canReopen = computed(
+  () =>
+    isOwner.value &&
+    !!detail.value &&
+    (detail.value.canReopen ?? ['resolved', 'closed'].includes(detail.value.status)),
+)
+
+/* ---------------- 提交人验证 / 复议（0.56.0 CI 闭环） ---------------- */
+
+const verifyDialog = reactive({
+  visible: false,
+  mode: 'confirm' as 'confirm' | 'reopen',
+  content: '',
+  saving: false,
+})
+
+function openVerify(mode: 'confirm' | 'reopen') {
+  verifyDialog.mode = mode
+  verifyDialog.content = ''
+  verifyDialog.visible = true
+}
+
+async function submitVerify() {
+  const d = detail.value
+  if (!d) return
+  const text = verifyDialog.content.trim()
+  if (verifyDialog.mode === 'reopen' && !text) {
+    ElMessage.warning(t('feedback.verify.appealRequired'))
+    return
+  }
+  verifyDialog.saving = true
+  try {
+    const res =
+      verifyDialog.mode === 'confirm'
+        ? await confirmFeedback(d.id, text)
+        : await reopenFeedback(d.id, text)
+    patch(res.feedback)
+    const cur = detail.value
+    if (cur) cur.replies = [...cur.replies, res.reply]
+    ElMessage.success(
+      t(verifyDialog.mode === 'confirm' ? 'feedback.verify.confirmSuccess' : 'feedback.verify.appealSuccess'),
+    )
+    verifyDialog.visible = false
+  } catch {
+    /* http 层已提示 */
+  } finally {
+    verifyDialog.saving = false
+  }
+}
 const canDeleteReply = computed(() => !!detail.value?.canTriage)
 
 async function load() {
@@ -174,6 +228,14 @@ const tagList = computed(() =>
             {{ t('feedback.detail.voteCount', { n: detail.voteCount }) }}
           </span>
         </el-button>
+        <el-button
+          v-if="detail && detail.status === 'closed' && canReopen"
+          type="warning"
+          plain
+          @click="openVerify('reopen')"
+        >
+          {{ t('feedback.verify.appeal') }}
+        </el-button>
         <el-button v-if="canEdit" @click="editVisible = true">{{ t('common.action.edit') }}</el-button>
         <el-button v-if="canDelete" type="danger" plain @click="onDelete">
           {{ t('feedback.detail.delete') }}
@@ -216,6 +278,15 @@ const tagList = computed(() =>
           <div v-if="detail.attachments.length" class="fb-section">
             <div class="fb-section-title">{{ t('feedback.detail.screenshots') }}</div>
             <ScreenshotGallery :items="detail.attachments" />
+          </div>
+        </el-card>
+
+        <el-card v-if="detail.status === 'resolved' && isOwner && canConfirm" shadow="never" class="fb-verify-card">
+          <div class="fb-verify-title">{{ t('feedback.verify.waitingTitle') }}</div>
+          <p class="fb-verify-hint">{{ t('feedback.verify.waitingHint') }}</p>
+          <div class="fb-verify-actions">
+            <el-button type="success" @click="openVerify('confirm')">{{ t('feedback.verify.confirm') }}</el-button>
+            <el-button type="warning" plain @click="openVerify('reopen')">{{ t('feedback.verify.appeal') }}</el-button>
           </div>
         </el-card>
 
@@ -317,6 +388,38 @@ const tagList = computed(() =>
         />
       </div>
     </div>
+
+    <el-dialog
+      v-model="verifyDialog.visible"
+      :title="verifyDialog.mode === 'confirm' ? t('feedback.verify.confirmTitle') : t('feedback.verify.appealTitle')"
+      width="var(--bs-layout-dialog-sm)"
+      append-to-body
+    >
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item
+          :label="verifyDialog.mode === 'confirm' ? t('feedback.verify.confirmLabel') : t('feedback.verify.appealLabel')"
+          :required="verifyDialog.mode === 'reopen'"
+        >
+          <el-input
+            v-model="verifyDialog.content"
+            type="textarea"
+            :rows="3"
+            maxlength="2000"
+            :placeholder="
+              verifyDialog.mode === 'confirm'
+                ? t('feedback.verify.confirmPlaceholder')
+                : t('feedback.verify.appealPlaceholder')
+            "
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="verifyDialog.visible = false">{{ t('common.action.cancel') }}</el-button>
+        <el-button type="primary" :loading="verifyDialog.saving" @click="submitVerify">
+          {{ t('common.action.confirm') }}
+        </el-button>
+      </template>
+    </el-dialog>
 
     <FeedbackFormDialog
       v-model:visible="editVisible"
@@ -462,5 +565,25 @@ const tagList = computed(() =>
   margin-left: var(--bs-space-1);
   font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-muted);
+}
+.fb-verify-card {
+  border-left: 3px solid var(--bs-color-semantic-warning);
+}
+
+.fb-verify-title {
+  font-weight: 600;
+  margin-bottom: var(--bs-space-1);
+}
+
+.fb-verify-hint {
+  margin: 0 0 var(--bs-space-3);
+  font-size: var(--bs-typography-font-size-sm);
+  color: var(--bs-color-fg-secondary);
+}
+
+.fb-verify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bs-space-2);
 }
 </style>

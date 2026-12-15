@@ -42,7 +42,7 @@
   "status": {
     "open": "待处理",
     "in_progress": "处理中",
-    "resolved": "已解决",
+    "resolved": "已处理",
     "closed": "已关闭",
     "rejected": "不予处理",
     "duplicate": "重复"
@@ -128,7 +128,9 @@
     "kindDuplicate": "重复",
     "kindInternal": "内部备注",
     "internalTip": "内部备注仅开发者可见，不通知提交人",
-    "deleteConfirm": "确认删除这条答复？"
+    "deleteConfirm": "确认删除这条答复？",
+    "kindVerify": "用户确认",
+    "kindReopen": "用户复议"
   },
   "triage": {
     "title": "受理与定级",
@@ -150,5 +152,21 @@
     "add": "添加附件",
     "dropHere": "松开鼠标即可添加附件",
     "maxMb": "单张不超过 {n} MB"
+  },
+  "verify": {
+    "waitingTitle": "开发者已处理，请验证",
+    "waitingHint": "请确认问题是否已解决；如未解决可复议重开，反馈会回到开发者待处理队列。",
+    "confirm": "确认已解决",
+    "appeal": "未解决，复议重开",
+    "confirmTitle": "确认已解决",
+    "appealTitle": "复议重开",
+    "confirmLabel": "验证说明（可选）",
+    "confirmPlaceholder": "补充验证情况",
+    "appealLabel": "复议说明",
+    "appealPlaceholder": "说明仍存在的问题或复现方式",
+    "confirmSuccess": "已确认并关闭",
+    "appealSuccess": "已复议重开，等待开发者处理",
+    "closedHint": "已确认关闭，仍有问题可复议重开",
+    "appealRequired": "请填写复议说明"
   }
 }

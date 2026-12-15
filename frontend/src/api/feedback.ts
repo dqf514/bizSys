@@ -24,6 +24,8 @@ export type FeedbackReplyKind =
   | 'wontfix'
   | 'duplicate'
   | 'internal'
+  | 'verify'
+  | 'reopen'
 
 export interface FeedbackAttachment {
   id: number
@@ -97,6 +99,10 @@ export interface FeedbackDetail extends FeedbackItem {
   canTriage: boolean
   canReplyAsDev: boolean
   canViewInternal: boolean
+  /** 提交人确认已解决（resolved -> closed） */
+  canConfirm?: boolean
+  /** 提交人复议重开（resolved/closed -> open） */
+  canReopen?: boolean
 }
 
 /** `GET /feedback/feedbacks/counts`：`all` + 6 个状态 + 4 个视图计数 */
@@ -254,6 +260,24 @@ export function replyFeedback(id: number, data: FeedbackReplyPayload) {
     url: `/feedback/feedbacks/${id}/replies`,
     method: 'post',
     data,
+  })
+}
+
+/** 提交人确认已解决（resolved → closed） */
+export function confirmFeedback(id: number, content = '') {
+  return request<{ reply: FeedbackReply; feedback: FeedbackItem }>({
+    url: `/feedback/feedbacks/${id}/confirm`,
+    method: 'post',
+    data: { content },
+  })
+}
+
+/** 提交人复议重开（resolved/closed → open） */
+export function reopenFeedback(id: number, content: string) {
+  return request<{ reply: FeedbackReply; feedback: FeedbackItem }>({
+    url: `/feedback/feedbacks/${id}/reopen`,
+    method: 'post',
+    data: { content },
   })
 }
 

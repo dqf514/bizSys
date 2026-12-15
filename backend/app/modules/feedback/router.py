@@ -295,6 +295,8 @@ def get_feedback(
     data["canTriage"] = svc.is_developer(db, user)
     data["canReplyAsDev"] = svc.can_reply_as_dev(db, user)
     data["canViewInternal"] = svc.can_view_internal(db, user)
+    data["canConfirm"] = fb.reporter_id == user.id and fb.status == "resolved"
+    data["canReopen"] = fb.reporter_id == user.id and fb.status in ("resolved", "closed")
     return data
 
 
@@ -453,6 +455,58 @@ def reply_feedback(
     db.commit()
     return {
         "reply": _out_reply(reply, [att.attachment_out(a) for a in reply_atts]),
+        "feedback": _out_feedback(fb, voted=svc.has_voted(db, fb, user), read=svc.has_read(db, fb, user)),
+    }
+
+
+@router.post("/feedbacks/{fid}/confirm")
+def confirm_feedback_resolved(
+    fid: int,
+    payload: S.FeedbackConfirmIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """提交人确认已解决：resolved（已处理）→ closed（已关闭）。"""
+    fb = _load(db, fid, user)
+    reply = svc.confirm_resolved(db, fb, user, content=payload.content)
+    audit(
+        db,
+        user_id=user.id,
+        module="feedback",
+        action="feedback_confirm",
+        biz_type="feedback",
+        biz_id=fb.id,
+        detail={"caseNo": fb.case_no, "statusTo": "closed"},
+    )
+    db.commit()
+    return {
+        "reply": _out_reply(reply, []),
+        "feedback": _out_feedback(fb, voted=svc.has_voted(db, fb, user), read=svc.has_read(db, fb, user)),
+    }
+
+
+@router.post("/feedbacks/{fid}/reopen")
+def reopen_feedback(
+    fid: int,
+    payload: S.FeedbackReopenIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """提交人复议 / 未解决：resolved 或 closed → open，退回待处理队列。"""
+    fb = _load(db, fid, user)
+    reply = svc.reopen_by_reporter(db, fb, user, content=payload.content)
+    audit(
+        db,
+        user_id=user.id,
+        module="feedback",
+        action="feedback_reopen",
+        biz_type="feedback",
+        biz_id=fb.id,
+        detail={"caseNo": fb.case_no, "statusTo": "open", "reason": payload.content[:200]},
+    )
+    db.commit()
+    return {
+        "reply": _out_reply(reply, []),
         "feedback": _out_feedback(fb, voted=svc.has_voted(db, fb, user), read=svc.has_read(db, fb, user)),
     }
 

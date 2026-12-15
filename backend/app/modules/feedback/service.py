@@ -41,14 +41,25 @@ PERM_DELETE = "feedback:item:delete"  # 删除任意反馈
 CATEGORIES = ("bug", "suggestion", "feature", "other")
 SEVERITIES = ("p0", "p1", "p2", "p3")
 STATUSES = ("open", "in_progress", "resolved", "closed", "rejected", "duplicate")
-REPLY_KINDS = ("comment", "fix", "plan", "release", "needmore", "wontfix", "duplicate", "internal")
+REPLY_KINDS = (
+    "comment",
+    "fix",
+    "plan",
+    "release",
+    "needmore",
+    "wontfix",
+    "duplicate",
+    "internal",
+    "verify",
+    "reopen",
+)
 
 #: 处理状态机：key = 当前状态，value = 允许流转到的状态。
 #: `resolved` 之后只能关闭或重新打开（提交人「没解决」），终态可由开发者重开。
 TRANSITIONS: dict[str, frozenset[str]] = {
-    "open": frozenset({"in_progress", "resolved", "closed", "rejected", "duplicate"}),
-    "in_progress": frozenset({"open", "resolved", "closed", "rejected", "duplicate"}),
-    "resolved": frozenset({"in_progress", "closed"}),
+    "open": frozenset({"in_progress", "resolved", "rejected", "duplicate"}),
+    "in_progress": frozenset({"open", "resolved", "rejected", "duplicate"}),
+    "resolved": frozenset({"open", "in_progress", "closed"}),
     "closed": frozenset({"open", "in_progress"}),
     "rejected": frozenset({"open", "in_progress"}),
     "duplicate": frozenset({"open", "in_progress"}),
@@ -264,7 +275,7 @@ _CATEGORY_CN = {"bug": "缺陷", "suggestion": "建议", "feature": "新功能",
 _STATUS_CN = {
     "open": "待处理",
     "in_progress": "处理中",
-    "resolved": "已解决",
+    "resolved": "已处理",
     "closed": "已关闭",
     "rejected": "不予处理",
     "duplicate": "重复",
@@ -491,6 +502,8 @@ def triage(
             changes["duplicateOf"] = value
 
     if status is not UNSET and status and status != fb.status:
+        if status == "closed":
+            raise BizException(R.FEEDBACK_INVALID_STATE, "请先标记为已处理，由提交人确认后关闭（或提交人复议重开）")
         if status == "duplicate" and not fb.duplicate_of:
             raise BizException(R.FEEDBACK_INVALID_STATE, "标记为重复时必须填写重复的反馈单号")
         if _apply_status(db, fb, user, status):
@@ -591,6 +604,8 @@ def add_reply(
     """追加一条处理轨迹；开发者回复可顺带推进状态并通知提交人。"""
     if kind not in REPLY_KINDS:
         raise BizException(R.GENERIC_PARAM, f"未知的回复类型：{kind}")
+    if kind in ("verify", "reopen"):
+        raise BizException(R.GENERIC_PARAM, "确认/复议请使用对应操作")
     dev = can_reply_as_dev(db, user)
     if kind in DEVELOPER_KINDS and not dev:
         raise BizException(R.FEEDBACK_PERMISSION_DENIED, "仅开发者可发布该类型的答复", http_status=403)
@@ -610,6 +625,8 @@ def add_reply(
         else:
             target = KIND_NEXT_STATUS.get(kind, "")
         if target and target != fb.status:
+            if target == "closed":
+                raise BizException(R.FEEDBACK_INVALID_STATE, "请先标记为已处理，等待提交人确认后关闭")
             if target == "duplicate" and not fb.duplicate_of:
                 raise BizException(R.FEEDBACK_INVALID_STATE, "标记为重复时必须先填写重复的反馈单号")
             if _apply_status(db, fb, user, target):
@@ -693,6 +710,82 @@ def _notify_reporter(db: Session, fb: Feedback, actor: User, title: str, content
         link=f"/feedback/{fb.id}",
         exclude_user_id=actor.id,
     )
+
+
+# ---------------- 提交人确认 / 复议重开（0.56.0，简单 CI 闭环） ----------------
+
+
+def confirm_resolved(db: Session, fb: Feedback, user: User, *, content: str = "") -> FeedbackReply:
+    """提交人确认已解决：resolved（已处理）→ closed（已关闭）。"""
+    if fb.reporter_id != user.id:
+        raise BizException(R.FEEDBACK_PERMISSION_DENIED, "仅反馈提交人可确认解决", http_status=403)
+    if fb.status != "resolved":
+        raise BizException(R.FEEDBACK_INVALID_STATE, "仅「已处理」状态可确认解决")
+    status_from = fb.status
+    if not _apply_status(db, fb, user, "closed"):
+        raise BizException(R.FEEDBACK_INVALID_STATE, "当前状态不允许确认关闭")
+    fb.resolution = fb.resolution or "fixed"
+    now = datetime.now()
+    reply = _append_reply(
+        db,
+        fb,
+        user,
+        kind="verify",
+        content=(content or "").strip() or "提交人确认问题已解决",
+        is_developer=False,
+        is_internal=False,
+        status_from=status_from,
+        status_to="closed",
+    )
+    fb.reply_count = int(fb.reply_count or 0) + 1
+    fb.last_activity_at = now
+    fb.update_by = user.id
+    db.flush()
+    _notify_developers(
+        db,
+        fb,
+        user,
+        f"反馈已确认关闭：{fb.title}",
+        f"{fb.case_no} · {getattr(user, 'name', '') or user.username} 已确认解决",
+    )
+    return reply
+
+
+def reopen_by_reporter(db: Session, fb: Feedback, user: User, *, content: str) -> FeedbackReply:
+    """提交人复议 / 未解决：resolved 或 closed → open，退回开发者待处理队列。"""
+    if fb.reporter_id != user.id:
+        raise BizException(R.FEEDBACK_PERMISSION_DENIED, "仅反馈提交人可复议重开", http_status=403)
+    text = (content or "").strip()
+    if not text:
+        raise BizException(R.GENERIC_PARAM, "请填写复议说明")
+    if fb.status not in ("resolved", "closed"):
+        raise BizException(R.FEEDBACK_INVALID_STATE, "仅「已处理」或「已关闭」的反馈可复议重开")
+    status_from = fb.status
+    _apply_status(db, fb, user, "open")
+    now = datetime.now()
+    reply = _append_reply(
+        db,
+        fb,
+        user,
+        kind="reopen",
+        content=text,
+        is_developer=False,
+        is_internal=False,
+        status_from=status_from,
+        status_to="open",
+    )
+    fb.reply_count = int(fb.reply_count or 0) + 1
+    fb.last_activity_at = now
+    fb.update_by = user.id
+    db.flush()
+    _notify_developers(
+        db,
+        fb,
+        user,
+        f"反馈被提交人复议重开：{fb.title}",
+        f"{fb.case_no} · {getattr(user, 'name', '') or user.username}：{text[:60]}",
+    )
+    return reply
 
 
 # ---------------- 计数 ----------------

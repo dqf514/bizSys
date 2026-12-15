@@ -41,12 +41,13 @@ const uploading = ref(false)
 const busy = ref(false)
 
 const kindOptions = computed(() => {
+  const usable = replyKindOptions.value.filter(
+    (o) => o.value !== 'verify' && o.value !== 'reopen',
+  )
   if (props.canReplyAsDev) {
-    return props.canViewInternal
-      ? replyKindOptions.value
-      : replyKindOptions.value.filter((o) => o.value !== 'internal')
+    return props.canViewInternal ? usable : usable.filter((o) => o.value !== 'internal')
   }
-  return replyKindOptions.value.filter((o) => o.value === 'comment')
+  return usable.filter((o) => o.value === 'comment')
 })
 
 /** 内部备注不流转状态；非开发者没有流转能力 */
@@ -89,7 +90,10 @@ async function submit() {
 const nextStatusOptions = computed(() => [
   { value: '', label: t('feedback.reply.nextStatusAuto') },
   { value: 'none', label: t('feedback.reply.nextStatusNone') },
-  ...statusOptions.value.map((o) => ({ value: o.value as FeedbackStatus, label: o.label })),
+  // 关闭需由提交人确认解决（0.56.0），开发者不能直接选择 closed
+  ...statusOptions.value
+    .filter((o) => o.value !== 'closed')
+    .map((o) => ({ value: o.value as FeedbackStatus, label: o.label })),
 ])
 </script>
 
