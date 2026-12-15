@@ -659,6 +659,43 @@ def download_document(
 # ---------------- 授权 ----------------
 
 
+@router.get("/permission-options")
+def permission_options(
+    type: str = Query("user", pattern="^(user|role|dept)$"),
+    q: str = Query("", max_length=64),
+    limit: int = Query(50, ge=1, le=200),
+    current: User = Depends(require_perm("knowledge:document:share")),
+    db: Session = Depends(get_db),
+):
+    """授权对象候选（人员 / 角色 / 部门）。
+
+    **挂在知识库自己的权限上**（`knowledge:document:share`），不要求管理员权限 ——
+    否则「给文档授权」的人为了选个人还得去要系统管理权限（与七维分配候选端点同一口径）。
+    出参只有 id / 名称 / 副标题，不下发手机号、邮箱等无关字段。
+    """
+    from app.modules.admin.models import Dept, Role
+
+    kw = q.strip()
+    like = f"%{kw}%"
+    if type == "role":
+        stmt = select(Role).where(Role.deleted == 0, Role.status == "enabled")
+        if kw:
+            stmt = stmt.where(or_(Role.name.like(like), Role.code.like(like)))
+        rows = db.scalars(stmt.order_by(Role.id).limit(limit)).all()
+        return [{"id": r.id, "label": r.name or r.code, "sub": r.code} for r in rows]
+    if type == "dept":
+        stmt = select(Dept).where(Dept.deleted == 0)
+        if kw:
+            stmt = stmt.where(or_(Dept.name.like(like), Dept.code.like(like)))
+        rows = db.scalars(stmt.order_by(Dept.id).limit(limit)).all()
+        return [{"id": r.id, "label": r.name or r.code, "sub": r.code} for r in rows]
+    stmt = select(User).where(User.deleted == 0, User.status == "enabled")
+    if kw:
+        stmt = stmt.where(or_(User.name.like(like), User.username.like(like)))
+    rows = db.scalars(stmt.order_by(User.id).limit(limit)).all()
+    return [{"id": u.id, "label": u.name or u.username, "sub": u.username} for u in rows]
+
+
 @router.get("/documents/{did}/permissions")
 def list_permissions(
     did: int,

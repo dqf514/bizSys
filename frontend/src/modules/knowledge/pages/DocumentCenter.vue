@@ -575,15 +575,16 @@ function onCreateCommand(cmd: string) {
 const previewVisible = ref(false)
 const previewData = ref<KnowledgePreview | null>(null)
 const previewTitle = ref('')
-const previewImageUrl = ref('')
+const previewFileUrl = ref('')
 
 async function loadPreview(docId: number) {
   try {
     const data = await previewKnowledgeDocument(docId)
     previewData.value = data
-    if (data.kind === 'image') {
+    // 图片与 PDF 都走 blob（直连 `/raw` 不带 Authorization 头）
+    if (data.kind === 'image' || data.kind === 'pdf') {
       const resp = await http.get(`/knowledge/documents/${docId}/raw`, { responseType: 'blob' })
-      previewImageUrl.value = URL.createObjectURL(new Blob([resp.data]))
+      previewFileUrl.value = URL.createObjectURL(new Blob([resp.data], { type: resp.data?.type || data.ext }))
     }
   } catch {
     previewData.value = { kind: 'none', text: '', message: t('knowledge.doc.previewUnsupported') }
@@ -593,7 +594,7 @@ async function loadPreview(docId: number) {
 async function openPreview(row: KnowledgeDocument) {
   previewTitle.value = row.title
   previewData.value = null
-  previewImageUrl.value = ''
+  previewFileUrl.value = ''
   previewVisible.value = true
   pushRecent({ id: row.id, title: row.title, updateTime: row.updateTime })
   await loadPreview(row.id)
@@ -602,14 +603,14 @@ async function openPreview(row: KnowledgeDocument) {
 async function openRecent(doc: RecentDoc) {
   previewTitle.value = doc.title
   previewData.value = null
-  previewImageUrl.value = ''
+  previewFileUrl.value = ''
   previewVisible.value = true
   await loadPreview(doc.id)
 }
 
 function closePreview() {
-  if (previewImageUrl.value) URL.revokeObjectURL(previewImageUrl.value)
-  previewImageUrl.value = ''
+  if (previewFileUrl.value) URL.revokeObjectURL(previewFileUrl.value)
+  previewFileUrl.value = ''
 }
 
 /* ---------------- 版本 / 权限（抽屉自带加载逻辑） ---------------- */
@@ -1064,7 +1065,7 @@ const {
     v-model:visible="previewVisible"
     :title="previewTitle"
     :data="previewData"
-    :image-url="previewImageUrl"
+    :file-url="previewFileUrl"
     @closed="closePreview"
   />
 

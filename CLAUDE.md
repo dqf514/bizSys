@@ -1200,6 +1200,24 @@ current: User = Depends(get_current_user)              # 仅登录
   `dependsOn` 既认 WBS 编码也认行 id（模板写编码、手工行可能写 id）。
 - 全景对照的数据在 `project/data/mcAtlas.json`（**菜单改版要同步改它**，否则对照表会过期）。
 
+### 工作台自定义看板 / 文档查看器 / 授权对象选择器（0.52.0）
+
+> 纯前端 + 2 个只读端点，无迁移。
+
+- **看板模型** `workbench/boards.ts`（纯逻辑，有单测）：`dash.index`（当前看板 + 顺序）+
+  `dash.<看板 id>`（名称 + `[[数据集, 宽度], …]`）。**每个看板一个偏好键** ——
+  `sys_user_pref.pref_value` 只有 1024 字符，一个键装不下多看板；上限 6 看板 × 12 卡片。
+  老格式 `prefs.dashboard`（`{widgets:[{key,visible}]}`）自动迁成默认看板。
+- **数据集目录** `workbench/datasets.ts`：`kind: 'widget'`（既有卡片）+ `kind: 'list'`
+  （**新增的各业务域数据集**，统一由 `DatasetCard.vue` 渲染，**每行带深链**）。
+  新增数据集只加一条配置；**`load` 里不要写死中文**（非组件里用 `i18n.global.t`）。
+- **文档查看器** `knowledge/preview.py`：`kind` = `image` / `pdf`（浏览器原生）/ `html`（docx · xlsx · pptx · csv 的
+  带版式片段）/ `text` / `none`。**片段必须 `html.escape` 全量转义、只含语义标签**（前端 `v-html`）；
+  pptx 直接解 zip 读 `ppt/slides/slideN.xml`（**不引 python-pptx**）。图片与 PDF 前端走 blob（直连 `/raw` 不带鉴权头）。
+- **授权对象候选** `GET /knowledge/permission-options?type=user|role|dept`（挂 `knowledge:document:share`，
+  不要求管理员权限）—— 别再让用户手填对象 id。
+- 侧栏「我的常用」与 `ShortcutBar` 共用 `useShortcuts().reorder`，两边都支持拖动排序。
+
 ## 合规基线（B9）
 
 > 详细逐条对照见 [`docs/compliance-baseline.md`](docs/compliance-baseline.md)（原则 → 现状 → 机制 → 验收方法）。

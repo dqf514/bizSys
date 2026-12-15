@@ -1,145 +1,68 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+/**
+ * 工作台（0.52.0：自定义看板）。
+ *
+ * - 用户可以建 **1–6 个看板**，每个看板放若干**卡片**（数据集），卡片可调宽度与顺序；
+ * - 数据集来自 `datasets.ts`：既有工作台卡片 + 各业务域的列表数据集（每行带深链）；
+ * - **无权限的数据集不出现在目录里**，看板也不会渲染没权限的卡片；
+ * - 全部落用户偏好（`dash.index` + `dash.<看板 id>`），不建表。
+ */
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Setting } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { updatePrefs } from '@/api/auth'
-import type { DashboardPrefs, DashboardWidgetPref } from '@/api/types'
-import StatCards from '../components/StatCards.vue'
-import MyWorkCard from '../components/MyWorkCard.vue'
-import ApprovalTodoCard from '../components/ApprovalTodoCard.vue'
-import MyInitiatedCard from '../components/MyInitiatedCard.vue'
-import CcInboxCard from '../components/CcInboxCard.vue'
-import NotifyCard from '../components/NotifyCard.vue'
-import MyTasksCard from '../components/MyTasksCard.vue'
-import MonthCalendar from '../components/MonthCalendar.vue'
-import QuickLinks from '../components/QuickLinks.vue'
-import NavAtlas from '../components/NavAtlas.vue'
-import OaQuickApply from '../components/OaQuickApply.vue'
-import AiQueryCard from '../components/AiQueryCard.vue'
-import DigestCard from '../components/DigestCard.vue'
-import FinanceOverview from '../components/FinanceOverview.vue'
-import CustomizeDialog from '../components/CustomizeDialog.vue'
+import DatasetCard from '../components/DatasetCard.vue'
+import BoardsEditor from '../components/BoardsEditor.vue'
+import { DATASET_MAP, defaultCards, permittedDatasets } from '../datasets'
+import { boardTitle, parseBoards, serializeBoards, setActiveBoard, type BoardsState } from '../boards'
 
 defineOptions({ name: 'Dashboard' })
 
 const { t } = useI18n()
 const auth = useAuthStore()
 
-interface WidgetMeta {
-  key: string
-  labelKey: string
-  component: Component
-  /** grid columns out of 12 on wide screens */
-  span: 4 | 6 | 8 | 12
-  /** 无该权限时整个 widget 隐藏（其接口必然 403） */
-  perm?: string
-  /** 任一权限满足即可（财务概览聚合多个列表接口） */
-  anyPerm?: string[]
+const hasPerm = (perm: string) => auth.hasPerm(perm)
+
+const datasets = computed(() => permittedDatasets(hasPerm))
+const allowedKeys = computed(() => new Set(datasets.value.map((d) => d.key)))
+
+const boards = ref<BoardsState>({ active: '', boards: [] })
+
+function reload() {
+  boards.value = parseBoards(auth.user?.prefs as Record<string, unknown> | undefined, defaultCards(hasPerm))
 }
 
-const WIDGET_META: WidgetMeta[] = [
-  { key: 'myWork', labelKey: 'workbench.widget.myWork', component: MyWorkCard, span: 4 },
-  { key: 'navAtlas', labelKey: 'workbench.widget.navAtlas', component: NavAtlas, span: 8 },
-  { key: 'stats', labelKey: 'workbench.widget.stats', component: StatCards, span: 12 },
-  { key: 'approvalTodo', labelKey: 'workbench.widget.approvalTodo', component: ApprovalTodoCard, span: 6 },
-  { key: 'myInitiated', labelKey: 'workbench.widget.myInitiated', component: MyInitiatedCard, span: 6 },
-  { key: 'ccInbox', labelKey: 'workbench.widget.ccInbox', component: CcInboxCard, span: 6 },
-  { key: 'notify', labelKey: 'workbench.widget.notify', component: NotifyCard, span: 6 },
-  { key: 'oaQuickApply', labelKey: 'workbench.widget.oaQuickApply', component: OaQuickApply, span: 6, perm: 'oa:apply' },
-  {
-    key: 'financeOverview',
-    labelKey: 'workbench.widget.financeOverview',
-    component: FinanceOverview,
-    span: 6,
-    anyPerm: ['finance:settlement:list', 'finance:invoice:list', 'finance:payment:list'],
-  },
-  { key: 'myTasks', labelKey: 'workbench.widget.myTasks', component: MyTasksCard, span: 6, perm: 'task:list' },
-  { key: 'calendar', labelKey: 'workbench.widget.calendar', component: MonthCalendar, span: 6, perm: 'task:list' },
-  { key: 'aiQuery', labelKey: 'workbench.widget.aiQuery', component: AiQueryCard, span: 6 },
-  { key: 'aiDigest', labelKey: 'workbench.widget.aiDigest', component: DigestCard, span: 6 },
-  { key: 'quickLinks', labelKey: 'workbench.widget.quickLinks', component: QuickLinks, span: 12 },
-]
+reload()
 
-const WIDGET_LABEL_KEYS: Record<string, string> = Object.fromEntries(
-  WIDGET_META.map((w) => [w.key, w.labelKey]),
+// 重新登录 / 偏好刷新后重读
+watch(
+  () => auth.user?.prefs?.['dash.index'],
+  () => reload(),
 )
 
-const DEFAULT_WIDGETS: DashboardWidgetPref[] = WIDGET_META.map((w) => ({ key: w.key, visible: true }))
-
-function readPrefWidgets(): DashboardWidgetPref[] {
-  const raw = auth.user?.prefs?.dashboard
-  if (typeof raw !== 'string' || !raw) return DEFAULT_WIDGETS.map((w) => ({ ...w }))
-  try {
-    const parsed = JSON.parse(raw) as DashboardPrefs
-    const saved = Array.isArray(parsed?.widgets) ? parsed.widgets : []
-    const known = new Set(WIDGET_META.map((w) => w.key))
-    const ordered = saved
-      .filter((w) => w && typeof w.key === 'string' && known.has(w.key))
-      .map((w) => ({ key: w.key, visible: w.visible !== false }))
-    // widgets added after the pref was saved go to their **default position**
-    // (not appended) —— 0.43.0 的「我今天要做的」要在第一屏，追加到末尾等于没人看得到。
-    // 用户自己排过的顺序不动：只有「没见过的新 widget」才被插进去。
-    for (const [index, d] of DEFAULT_WIDGETS.entries()) {
-      if (!ordered.some((w) => w.key === d.key)) {
-        ordered.splice(Math.min(index, ordered.length), 0, { ...d })
-      }
-    }
-    return ordered.length ? ordered : DEFAULT_WIDGETS.map((w) => ({ ...w }))
-  } catch {
-    return DEFAULT_WIDGETS.map((w) => ({ ...w }))
-  }
-}
-
-const widgets = ref<DashboardWidgetPref[]>(readPrefWidgets())
-const customizeVisible = ref(false)
-
-function permitted(m: WidgetMeta): boolean {
-  if (m.perm && !auth.hasPerm(m.perm)) return false
-  if (m.anyPerm?.length && !m.anyPerm.some((p) => auth.hasPerm(p))) return false
-  return true
-}
-
-const visibleWidgets = computed(() =>
-  widgets.value
-    .filter((w) => w.visible)
-    .map((w) => WIDGET_META.find((m) => m.key === w.key))
-    .filter((m): m is WidgetMeta => Boolean(m))
-    .filter(permitted),
+const activeBoard = computed(
+  () => boards.value.boards.find((b) => b.id === boards.value.active) ?? boards.value.boards[0],
 )
 
-/** 自定义弹窗只列出当前用户有权使用的 widget */
-const customizableWidgets = computed(() =>
-  widgets.value.filter((w) => {
-    const meta = WIDGET_META.find((m) => m.key === w.key)
-    return meta && permitted(meta)
-  }),
+const visibleCards = computed(() =>
+  (activeBoard.value?.cards ?? []).filter((c) => allowedKeys.value.has(c.dataset) && DATASET_MAP[c.dataset]),
 )
 
-function persist() {
-  const payload = JSON.stringify({ widgets: widgets.value } satisfies DashboardPrefs)
-  if (auth.user?.prefs) auth.user.prefs.dashboard = payload
-  void updatePrefs({ dashboard: payload }).catch(() => {
-    /* prefs sync optional */
+const editorVisible = ref(false)
+
+function persist(next: BoardsState) {
+  boards.value = next
+  const payload = serializeBoards(next)
+  if (auth.user) auth.user.prefs = { ...(auth.user.prefs ?? {}), ...payload }
+  void updatePrefs(payload).catch(() => {
+    /* 偏好同步失败不影响本地使用 */
   })
 }
 
-function onCustomizeSave(next: DashboardWidgetPref[]) {
-  // 弹窗只包含有权 widget，保存时保留无权限 widget 的原有偏好
-  const shown = new Set(next.map((w) => w.key))
-  widgets.value = [...next, ...widgets.value.filter((w) => !shown.has(w.key))]
-  persist()
+function onSave(next: BoardsState) {
+  persist(next)
 }
-
-// re-read prefs when the profile (re)loads, e.g. after login on this page
-watch(
-  () => auth.user?.prefs?.dashboard,
-  (val) => {
-    if (typeof val === 'string' && val !== JSON.stringify({ widgets: widgets.value })) {
-      widgets.value = readPrefWidgets()
-    }
-  },
-)
 </script>
 
 <template>
@@ -151,28 +74,38 @@ watch(
         </h2>
         <p class="welcome-sub">{{ t('workbench.title') }}</p>
       </div>
-      <el-button :icon="Setting" @click="customizeVisible = true">
-        {{ t('workbench.customize') }}
-      </el-button>
+      <el-button :icon="Setting" @click="editorVisible = true">{{ t('workbench.customize') }}</el-button>
+    </div>
+
+    <!-- 看板切换 -->
+    <div v-if="boards.boards.length > 1" class="board-tabs">
+      <button
+        v-for="board in boards.boards"
+        :key="board.id"
+        type="button"
+        class="board-tab"
+        :class="{ active: board.id === activeBoard?.id }"
+        @click="boards = setActiveBoard(boards, board.id)"
+      >
+        {{ boardTitle(board, t('workbench.board.defaultName')) }}
+      </button>
     </div>
 
     <div class="widget-grid bs-stagger">
       <div
-        v-for="w in visibleWidgets"
-        :key="w.key"
+        v-for="(card, index) in visibleCards"
+        :key="`${card.dataset}-${index}`"
         class="widget-cell"
-        :class="`span-${w.span}`"
+        :class="`span-${card.span}`"
       >
-        <component :is="w.component" />
+        <component :is="DATASET_MAP[card.dataset]!.component" v-if="DATASET_MAP[card.dataset]!.kind === 'widget'" />
+        <DatasetCard v-else :def="DATASET_MAP[card.dataset]!" />
       </div>
     </div>
 
-    <CustomizeDialog
-      v-model="customizeVisible"
-      :widgets="customizableWidgets"
-      :label-keys="WIDGET_LABEL_KEYS"
-      @save="onCustomizeSave"
-    />
+    <el-empty v-if="!visibleCards.length" :description="t('workbench.board.empty')" />
+
+    <BoardsEditor v-model="editorVisible" :state="boards" :datasets="datasets" @save="onSave" />
   </div>
 </template>
 
@@ -195,11 +128,35 @@ watch(
   color: var(--bs-color-fg-muted);
 }
 
+.board-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bs-space-2);
+  margin: var(--bs-space-3) 0;
+}
+
+.board-tab {
+  padding: var(--bs-space-1) var(--bs-space-3);
+  border: 1px solid var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-full);
+  background: var(--bs-color-bg-surface);
+  color: var(--bs-color-fg-secondary);
+  font-size: var(--bs-typography-font-size-sm);
+  cursor: pointer;
+}
+
+.board-tab.active {
+  border-color: var(--bs-color-primary);
+  background: var(--bs-color-brand-primary-soft);
+  color: var(--bs-color-primary);
+}
+
 .widget-grid {
   display: grid;
   grid-template-columns: repeat(12, 1fr);
   gap: var(--bs-space-4);
   align-items: stretch;
+  margin-top: var(--bs-space-3);
 }
 
 .widget-cell {

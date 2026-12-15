@@ -12,10 +12,8 @@
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import hmac
-import io
 import secrets
 import uuid
 from datetime import datetime, timedelta
@@ -825,45 +823,37 @@ def rollback_version(db: Session, doc: Document, ver: Version, user: Any) -> Ver
 
 
 def document_preview(db: Session, doc: Document) -> dict:
-    """服务端抽取文本，用于在线浏览。"""
+    """在线浏览（0.52.0 起按格式给**对应查看器**，不再是清一色纯文本）。
+
+    `kind`：
+    - `image` 图片（前端 blob 直出）；
+    - `pdf` PDF（**浏览器原生查看器**，不再抽文本）；
+    - `html` Word / Excel / PPT / CSV 的**带版式片段**（`knowledge/preview.py` 生成，已转义）；
+    - `text` 纯文本类（txt / md / log / json）；
+    - `none` 不支持（提示下载）。
+    """
+    from app.modules.knowledge import preview as pv
+
     limit = preview_max_chars(db)
     file_row = load_file(db, doc.file_id)
     if file_row is None:
         return {"kind": "none", "text": "", "message": "该文档没有可预览的正文"}
     ext = (file_row.ext or "").lower()
+    raw_url = f"/api/v1/knowledge/documents/{doc.id}/raw"
     if ext in PREVIEW_IMAGE_EXT:
-        return {"kind": "image", "ext": ext, "text": "", "url": f"/api/v1/knowledge/documents/{doc.id}/raw"}
+        return {"kind": "image", "ext": ext, "text": "", "url": raw_url}
     path = file_abs_path(file_row)
     if not path.exists():
         return {"kind": "none", "text": "", "message": "文件已不存在"}
     try:
         if ext == "pdf":
-            from pypdf import PdfReader
-
-            reader = PdfReader(str(path))
-            parts = [(p.extract_text() or "") for p in reader.pages]
-            text = "\n".join(parts)
-            return {"kind": "text", "ext": ext, "text": text[:limit], "pages": len(reader.pages)}
+            return {"kind": "pdf", "ext": ext, "text": "", "url": raw_url}
         if ext == "docx":
-            import docx  # python-docx
-
-            d = docx.Document(str(path))
-            lines = [p.text for p in d.paragraphs]
-            for table in d.tables:
-                for row in table.rows:
-                    lines.append(" | ".join(cell.text for cell in row.cells))
-            return {"kind": "text", "ext": ext, "text": "\n".join(lines)[:limit]}
+            return {"kind": "html", "ext": ext, "text": "", "html": pv.docx_html(path, limit)}
         if ext == "xlsx":
-            from openpyxl import load_workbook
-
-            wb = load_workbook(str(path), data_only=True, read_only=True)
-            blocks: list[str] = []
-            for ws in wb.worksheets:
-                blocks.append(f"# {ws.title}")
-                for row in ws.iter_rows(values_only=True):
-                    blocks.append(",".join("" if v is None else str(v) for v in row))
-            wb.close()
-            return {"kind": "text", "ext": ext, "text": "\n".join(blocks)[:limit]}
+            return {"kind": "html", "ext": ext, "text": "", "html": pv.xlsx_html(path, limit)}
+        if ext == "pptx":
+            return {"kind": "html", "ext": ext, "text": "", "html": pv.pptx_html(path, limit)}
         if ext in PREVIEW_TEXT_EXT:
             raw = path.read_bytes()
             for enc in ("utf-8", "gbk", "latin-1"):
@@ -875,14 +865,9 @@ def document_preview(db: Session, doc: Document) -> dict:
             else:  # pragma: no cover - latin-1 永不抛错
                 text = raw.decode("utf-8", errors="replace")
             if ext == "csv":
-                try:
-                    text = "\n".join(
-                        ",".join(row) for row in list(csv.reader(io.StringIO(text)))[:2000]
-                    )
-                except csv.Error:
-                    pass
+                return {"kind": "html", "ext": ext, "text": "", "html": pv.csv_html(text, limit)}
             return {"kind": "text", "ext": ext, "text": text[:limit]}
-    except Exception as exc:  # noqa: BLE001 — 预览失败不应报错，返回提示即可
+    except Exception as exc:  # noqa: BLE001 —— 预览失败不应报错，返回提示即可
         return {"kind": "none", "ext": ext, "text": "", "message": f"该格式暂不支持在线预览（{type(exc).__name__}）"}
     return {
         "kind": "none",

@@ -68,6 +68,11 @@ WW_verify_*.txt
 # CI 有 `git ls-files 资域智管系统` 非空即失败的闸门。
 资域智管系统/
 
+# 模型中心对齐需求（用户发来的规格书 / 字段字典 / 接口清单 / 权限矩阵 / 界面截图）
+# **文档控制页写明「内部（含真实客户与合同数据，禁止外传）」** —— 整目录永不入库；
+# 入库的只有从规格书提炼出来的对照与方案文档（docs/model-center-*.md）。
+模型中心对齐需求/
+
 # Playwright（后端一路新建了 e2e 骨架；报告与失败产物不入库）
 frontend/playwright-report/
 frontend/test-results/

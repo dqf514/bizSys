@@ -8,7 +8,12 @@
 import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import { listKnowledgePermissions, setKnowledgePermissions } from '@/api/knowledge'
+import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
+import {
+  getKnowledgePermissionOptions,
+  listKnowledgePermissions,
+  setKnowledgePermissions,
+} from '@/api/knowledge'
 import type { KnowledgeDocument, KnowledgePermission } from '@/api/types'
 
 defineOptions({ name: 'DocumentPermissionDrawer' })
@@ -32,6 +37,23 @@ const permForm = reactive({
   perm: 'read',
   isExternal: 0,
 })
+
+/** 授权对象候选：按当前类型（人员 / 角色 / 部门）远程查 */
+function fetchSubjects(q: string): Promise<RemoteOption[]> {
+  return getKnowledgePermissionOptions(permForm.subjectType as 'user' | 'role' | 'dept', q)
+}
+
+/** 选中后同时回填 id 与名称（名称用于列表展示，后端也存一份快照） */
+function onSubjectChange(value: number | string | null, option?: RemoteOption) {
+  permForm.subjectId = value === null ? null : Number(value)
+  permForm.subjectName = option?.label ?? ''
+}
+
+/** 切换类型时清空已选对象（人员 id 与角色 id 不是一回事） */
+function onSubjectTypeChange() {
+  permForm.subjectId = null
+  permForm.subjectName = ''
+}
 
 function resetPermForm() {
   permForm.subjectType = 'user'
@@ -120,18 +142,19 @@ async function removePermission(p: KnowledgePermission) {
     <el-alert :title="t('knowledge.perm.hint')" type="info" :closable="false" show-icon />
     <el-form label-position="top" style="margin-top: 12px">
       <el-form-item :label="t('knowledge.perm.subjectType')">
-        <el-radio-group v-model="permForm.subjectType">
+        <el-radio-group v-model="permForm.subjectType" @change="onSubjectTypeChange">
           <el-radio value="user">{{ t('knowledge.perm.subjectUser') }}</el-radio>
           <el-radio value="role">{{ t('knowledge.perm.subjectRole') }}</el-radio>
           <el-radio value="dept">{{ t('knowledge.perm.subjectDept') }}</el-radio>
         </el-radio-group>
       </el-form-item>
       <el-form-item :label="t('knowledge.perm.subject')">
-        <el-input-number v-model="permForm.subjectId" :min="1" style="width: 160px" />
-        <el-input
-          v-model="permForm.subjectName"
-          :placeholder="t('knowledge.perm.subject')"
-          style="width: 220px; margin-left: 8px"
+        <RemoteSelect
+          :key="permForm.subjectType"
+          :model-value="permForm.subjectId"
+          :fetch="fetchSubjects"
+          :placeholder="t('knowledge.perm.subjectPlaceholder')"
+          @change="onSubjectChange"
         />
       </el-form-item>
       <el-form-item :label="t('knowledge.perm.perm')">

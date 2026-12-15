@@ -4332,3 +4332,27 @@ WBS 行写入（`POST /projects/{pid}/tasks` · `PUT /project-tasks/{tid}`）新
 ### 3. 错误码
 
 `99125 PROJECT_WBS_FLOW_INVALID` —— 工序当前状态不允许该操作（状态 / 前置未完成 / 缺工时 / 回退无上一道）。
+
+## 0.52.0 工作台看板 / 文档查看器 / 授权对象候选
+
+### 1. 工作台看板（用户偏好，无端点）
+
+`GET/PUT /admin/prefs` 的键：`dash.index`（`{"a":"b1","b":["b1","b2"]}`）与 `dash.<看板 id>`
+（`{"n":"名称","c":[["数据集 key", 宽度], …]}`）。上限 6 看板 × 12 卡片；宽度 4 / 6 / 8 / 12（12 栅格）。
+
+### 2. 文档查看器
+
+`GET /knowledge/documents/{did}/preview` 的 `kind`：
+
+| kind | 格式 | 说明 |
+| --- | --- | --- |
+| `image` | jpg/png/gif/bmp/webp | 前端 blob 直出 |
+| `pdf` | pdf | **浏览器原生查看器**（`url` 指向 `/raw`） |
+| `html` | docx / xlsx / pptx / csv | 带版式片段（`html`，服务端已转义，只含语义标签） |
+| `text` | txt / md / log / json | 纯文本 |
+| `none` | 其它 | 提示下载 |
+
+### 3. 授权对象候选
+
+`GET /knowledge/permission-options?type=user|role|dept&q=&limit=`（权限 `knowledge:document:share`）
+→ `[{id, label, sub}]`（人员 / 角色 / 部门；**不要求管理员权限**）。

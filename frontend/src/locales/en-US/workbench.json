@@ -68,5 +68,39 @@
       "workOrder": "Work Orders Assigned to Me",
       "inspection": "Inspections Assigned to Me"
     }
+  },
+  "board": {
+    "editorTitle": "Customize boards",
+    "boards": "My boards",
+    "new": "New board",
+    "newName": "New board",
+    "defaultName": "My workbench",
+    "delete": "Delete board",
+    "dataset": "Dataset",
+    "span": "Width",
+    "spanThird": "1/3 width",
+    "spanHalf": "1/2 width",
+    "spanTwoThirds": "2/3 width",
+    "spanFull": "Full row",
+    "moveUp": "Up",
+    "moveDown": "Down",
+    "pickDataset": "Pick a dataset to add",
+    "addCard": "Add",
+    "limitBoards": "At most {max} boards",
+    "limitCards": "At most {max} cards per board",
+    "empty": "This board has no cards yet — use Customize to add some"
+  },
+  "dataset": {
+    "empty": "No data",
+    "opsOverdue": "Overdue processes",
+    "opsPending": "Processes to accept",
+    "metrologyAlerts": "Metrology alerts",
+    "openReviews": "Open reviews",
+    "shipmentsPending": "Shipments to sign",
+    "visitors": "Recent visitors",
+    "stockAlert": "Stock alerts",
+    "equipmentAlerts": "Equipment alerts",
+    "dueInDays": "due in {days} day(s)",
+    "overdueDays": "{days} day(s) overdue"
   }
 }

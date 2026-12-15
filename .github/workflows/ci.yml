@@ -52,6 +52,21 @@ jobs:
           fi
           echo "OK：资域智管系统/ 未被纳入版本库"
 
+      - name: 红线：模型中心对齐需求目录不得入库
+        # 该目录是用户发来的规格书 / 字段字典 / 接口清单 / 权限矩阵 / 截图，
+        # 文档控制页写明「内部（含真实客户与合同数据，禁止外传）」。
+        run: |
+          set -euo pipefail
+          TRACKED=$(git ls-files -- '模型中心对齐需求' || true)
+          if [ -n "$TRACKED" ]; then
+            echo "::error::检测到 模型中心对齐需求/ 目录被纳入版本库："
+            printf '%s
+' "$TRACKED"
+            echo "::error::该目录含真实客户与合同数据，永不入库。请 git rm -r --cached 模型中心对齐需求 并确认 .gitignore 已含该条目。"
+            exit 1
+          fi
+          echo "OK：模型中心对齐需求/ 未被纳入版本库"
+
       - name: 功能性改动必须同步 CHANGELOG.md
         run: |
           set -euo pipefail

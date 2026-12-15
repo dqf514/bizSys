@@ -116,7 +116,21 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
  * 收藏夹只此一份数据（`useShortcuts`），侧栏这里只是把同一批条目再渲染一遍 ——
  * 用户从未自定义过时由 `/auth/me` 的角色预设播种（见 `useShortcuts::seedFromPreset`）。
  */
-const { shortcuts } = useShortcuts()
+const { shortcuts, reorder } = useShortcuts()
+
+/** 收藏夹拖动排序（与标签栏 ShortcutBar 同一份数据、同一套拖拽口径） */
+const favDragIndex = ref(-1)
+
+function onFavDragStart(index: number) {
+  favDragIndex.value = index
+}
+
+function onFavDrop(index: number) {
+  if (favDragIndex.value >= 0 && favDragIndex.value !== index) {
+    reorder(favDragIndex.value, index)
+  }
+  favDragIndex.value = -1
+}
 
 /**
  * 收藏夹折叠开关（手动、与分区手风琴**互不排斥**）。
@@ -325,12 +339,17 @@ watch(sysVisible, (v) => {
           </button>
           <div v-show="!favCollapsed" class="nav-favorites-body">
             <button
-              v-for="fav in shortcuts"
+              v-for="(fav, favIndex) in shortcuts"
               :key="fav.path"
               type="button"
               class="zone-item nav-fav-item"
-              :class="{ active: isFavoriteActive(fav.path) }"
+              :class="{ active: isFavoriteActive(fav.path), dragging: favDragIndex === favIndex }"
+              draggable="true"
               @click="gotoFavorite(fav.path)"
+              @dragstart="onFavDragStart(favIndex)"
+              @dragover.prevent
+              @drop="onFavDrop(favIndex)"
+              @dragend="favDragIndex = -1"
             >
               <span class="nav-fav-title">{{ fav.title }}</span>
             </button>
@@ -720,6 +739,10 @@ watch(sysVisible, (v) => {
 /* 两条类名压过 `.zone-item` 的默认内边距（单类名同权重、靠后定义会赢） */
 .nav-favorites .nav-fav-item {
   padding: var(--bs-space-1) var(--bs-space-2);
+}
+
+.nav-fav-item.dragging {
+  opacity: 0.5;
 }
 
 .nav-fav-title {

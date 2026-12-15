@@ -125,7 +125,8 @@
     "saved": "Permissions saved",
     "empty": "No grants yet — only the author and editors can access this document",
     "deleteConfirm": "Remove this grant?",
-    "hint": "External people may be granted read or edit; “manage” is for internal members only."
+    "hint": "External people may be granted read or edit; “manage” is for internal members only.",
+    "subjectPlaceholder": "Pick a user / role / department"
   },
   "link": {
     "title": "External Share Links",

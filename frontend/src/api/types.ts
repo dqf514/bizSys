@@ -5227,9 +5227,12 @@ export interface KnowledgeShareLinkCreated {
 
 /** 在线预览结果 */
 export interface KnowledgePreview {
+  /** image / pdf / html / text / none */
   kind: string
   ext?: string
   text?: string
+  /** Word / Excel / PPT / CSV 的带版式片段（服务端已转义） */
+  html?: string
   url?: string
   pages?: number
   message?: string

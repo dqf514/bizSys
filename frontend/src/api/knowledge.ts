@@ -205,6 +205,14 @@ export function knowledgeDownloadUrl(docId: number) {
 
 /* ---------------- 授权 ---------------- */
 
+/** 授权对象候选（人员 / 角色 / 部门）—— 挂知识库自己的权限，不要求管理员权限 */
+export function getKnowledgePermissionOptions(
+  type: 'user' | 'role' | 'dept',
+  q = '',
+): Promise<Array<{ id: number; label: string; sub?: string }>> {
+  return request({ url: '/knowledge/permission-options', method: 'get', params: { type, q } })
+}
+
 export function listKnowledgePermissions(docId: number) {
   return request<{ items: KnowledgePermission[] }>({
     url: `/knowledge/documents/${docId}/permissions`,
