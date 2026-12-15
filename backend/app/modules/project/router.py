@@ -22,6 +22,7 @@ from app.core.route import EnvelopeRoute
 from app.modules.approval import registry
 from app.modules.auth.models import User
 from app.modules.contract.models import Contract
+from app.modules.project import change_log as task_change_log
 from app.modules.project import schemas as S
 from app.modules.project import service as svc
 from app.modules.project.flows import PROJECT_STATUS_LABELS, TASK_STATUS_LABELS
@@ -71,6 +72,16 @@ def _d(v) -> str:
 def _text(mapping: dict[str, str], value: str | None) -> str:
     key = value or ""
     return mapping.get(key, key)
+
+
+def _task_field_text(value) -> str:
+    if isinstance(value, (date, datetime)):
+        return value.strftime("%Y-%m-%d") if isinstance(value, date) else value.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    if value is None:
+        return ""
+    return str(value)
 
 
 def _load(db: Session, pid: int) -> Project:
@@ -458,6 +469,7 @@ def create_project_task(
         task = db.get(Task, body.task_id)
         if not task or task.deleted:
             raise BizException(R.TASK_INVALID_STATE, "关联任务不存在")
+    owner_id, owner_name = svc.resolve_task_owner(db, body.owner_id, body.owner_name)
     row = ProjectTask(
         project_id=pid,
         task_id=body.task_id,
@@ -465,8 +477,8 @@ def create_project_task(
         task_name=body.task_name,
         seq=body.seq,
         group_code=body.group_code,
-        owner_id=body.owner_id,
-        owner_name=body.owner_name,
+        owner_id=owner_id,
+        owner_name=owner_name,
         start_date=body.start_date,
         end_date=body.end_date,
         progress=body.progress,
@@ -482,6 +494,13 @@ def create_project_task(
     )
     db.add(row)
     db.flush()
+    task_change_log.write_change(
+        db,
+        row,
+        "create",
+        current,
+        summary=f"新增工序 {body.wbs_code or ''} {body.task_name or ''}".strip(),
+    )
     svc.recompute_progress(db, p)
     audit(
         db, user_id=current.id, module="project", action="project_task_create",
@@ -502,12 +521,33 @@ def update_project_task(
 ):
     row = _load_task(db, tid)
     p = _load(db, row.project_id)
+    before = {
+        "task_name": row.task_name,
+        "owner_id": row.owner_id,
+        "owner_name": row.owner_name,
+        "start_date": row.start_date,
+        "end_date": row.end_date,
+        "progress": row.progress,
+        "milestone": row.milestone,
+        "weight": row.weight,
+        "status": row.status,
+        "depends_on": row.depends_on,
+        "remark": row.remark,
+        "wbs_code": row.wbs_code,
+        "phase": row.phase,
+        "is_critical": row.is_critical,
+    }
     row.task_no = body.task_no or row.task_no
     row.task_name = body.task_name or row.task_name
     row.seq = body.seq or row.seq
     row.group_code = body.group_code or row.group_code
-    row.owner_id = body.owner_id if body.owner_id is not None else row.owner_id
-    row.owner_name = body.owner_name or row.owner_name
+    requested_name = (body.owner_name or "").strip()
+    if body.owner_id is not None:
+        oid, oname = svc.resolve_task_owner(db, body.owner_id, "")
+        row.owner_id, row.owner_name = oid, oname
+    elif requested_name and requested_name != (row.owner_name or ""):
+        oid, oname = svc.resolve_task_owner(db, None, requested_name)
+        row.owner_id, row.owner_name = oid, oname
     row.start_date = body.start_date if body.start_date is not None else row.start_date
     row.end_date = body.end_date if body.end_date is not None else row.end_date
     row.progress = body.progress
@@ -521,6 +561,46 @@ def update_project_task(
     if body.is_critical is not None:
         row.is_critical = int(bool(body.is_critical))
     db.flush()
+    if (before["owner_id"], before["owner_name"]) != (row.owner_id, row.owner_name):
+        old_owner = before["owner_name"] or (f"#{before['owner_id']}" if before["owner_id"] else "")
+        task_change_log.write_change(
+            db,
+            row,
+            "update",
+            current,
+            summary=f"负责人：{old_owner or '-'} → {row.owner_name or '-'}",
+            field_name="owner_name",
+            old_value=old_owner,
+            new_value=row.owner_name or "",
+        )
+    field_labels = [
+        ("task_name", "工序名称"),
+        ("start_date", "计划开始"),
+        ("end_date", "计划完成"),
+        ("progress", "进度"),
+        ("status", "状态"),
+        ("depends_on", "前置工序"),
+        ("wbs_code", "WBS 编码"),
+        ("phase", "阶段"),
+        ("milestone", "里程碑"),
+        ("is_critical", "关键路径"),
+        ("weight", "权重"),
+        ("remark", "备注"),
+    ]
+    for field, label in field_labels:
+        old_v = _task_field_text(before.get(field))
+        new_v = _task_field_text(getattr(row, field))
+        if old_v != new_v:
+            task_change_log.write_change(
+                db,
+                row,
+                "update",
+                current,
+                summary=f"{label}：{old_v or '-'} → {new_v or '-'}",
+                field_name=field,
+                old_value=old_v,
+                new_value=new_v,
+            )
     svc.recompute_progress(db, p)
     audit(
         db, user_id=current.id, module="project", action="project_task_update",
@@ -540,6 +620,9 @@ def delete_project_task(
 ):
     row = _load_task(db, tid)
     p = _load(db, row.project_id)
+    task_change_log.write_change(
+        db, row, "delete", current, summary=f"删除工序 {row.wbs_code or ''} {row.task_name or ''}".strip()
+    )
     recycle.soft_delete(db, ProjectTask, row, user=current, module="project", resource="ProjectTask")
     db.flush()
     svc.recompute_progress(db, p)

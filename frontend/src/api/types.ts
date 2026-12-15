@@ -470,6 +470,8 @@ export const ERR = {
   PROJECT_SHIPMENT_DUPLICATE: 99124,
   // WBS 工序流转不合法（状态 / 前置未完成 / 缺工时 / 回退无上一道）
   PROJECT_WBS_FLOW_INVALID: 99125,
+  // 工序负责人必须关联系统账号
+  PROJECT_TASK_OWNER_INVALID: 99126,
 
   /* ---------- 67xxx 模型中心统一状态机 ---------- */
   // 当前状态不允许该流转
@@ -4137,6 +4139,50 @@ export interface ProjectWbsBrief {
   status: string
   isCritical: boolean
   milestone: boolean
+  /** 里程碑（0.55.0）：实际完成日期与完成状态（ahead 超前 / on_time 按期 / delayed 延期） */
+  actualDate?: string
+  completionStatus?: 'ahead' | 'on_time' | 'delayed'
+  daysToDue?: number | null
+}
+
+/** 工时日报行（0.55.0）：按 WBS 工序自动汇总流转与工时 */
+export interface ProjectWorklogRow {
+  id: number
+  wbsCode: string
+  name: string
+  ownerId: number | null
+  ownerName: string
+  status: string
+  source: string
+  inserted: boolean
+  plannedStart: string
+  plannedEnd: string
+  actualStart: string
+  actualEnd: string
+  manHours: number
+  cncHours: number
+  totalHours: number
+  submitterName: string
+  suggestedManHours: number
+  suggestedCncHours: number
+  rollbackCount: number
+  changeCount: number
+}
+
+/** WBS 工序更新履历（0.55.0） */
+export interface ProjectTaskChangeLog {
+  id: number
+  projectTaskId: number
+  projectId: number
+  wbsCode: string
+  action: string
+  fieldName: string
+  oldValue: string
+  newValue: string
+  summary: string
+  operatorId: number | null
+  operatorName: string
+  createTime: string
 }
 
 export interface ProjectWorkspace {
@@ -4164,6 +4210,7 @@ export interface ProjectWorkspace {
   }
   currentWbs: ProjectWbsBrief | null
   milestones: ProjectWbsBrief[]
+  worklogs: ProjectWorklogRow[]
 }
 
 export interface OpsBoardProjectRow {
@@ -4274,8 +4321,12 @@ export interface ProjectTask {
   /** —— 工序流转（0.51.0）—— */
   actualManHours: number
   actualCncHours: number
+  suggestedManHours: number
+  suggestedCncHours: number
   lastProgressAt: string
   lastProgressBy: string
+  lastUpdateAt: string
+  lastUpdateBy: string
 }
 
 /** 项目甘特数据（GET /project/projects/{id}/gantt） */

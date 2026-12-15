@@ -33,6 +33,7 @@ from app.core import response as R
 from app.core.deps import SUPER_ROLE, user_perms, user_roles
 from app.core.exceptions import BizException
 from app.modules.project import autodocs
+from app.modules.project import change_log as task_change_log
 from app.modules.project import service as svc
 from app.modules.project.models import Project, ProjectTask
 
@@ -145,6 +146,16 @@ def accept(db: Session, row: ProjectTask, user: Any) -> dict:
     row.status = "doing"
     row.update_by = getattr(user, "id", None)
     db.flush()
+    task_change_log.write_change(
+        db,
+        row,
+        "accept",
+        user,
+        summary="接收工序，进入进行中",
+        field_name="status",
+        old_value="pending",
+        new_value="doing",
+    )
     if project is not None:
         _notify(
             db,
@@ -208,6 +219,17 @@ def submit(
     )
     row.status = "done"
     db.flush()
+    task_change_log.write_change(
+        db,
+        row,
+        "submit",
+        user,
+        summary=f"提交完工：人员 {float(man_hours or 0):g}h / 设备 {float(cnc_hours or 0):g}h"
+        + (f"：{note.strip()}" if note and note.strip() else ""),
+        field_name="status",
+        old_value="doing",
+        new_value="done",
+    )
     # 全流程自动触发：工序完工 → 按该行声明自动建下游单据（工单 / 检验 / 发运，幂等）
     auto_docs: list[dict] = []
     if project is not None:
@@ -266,6 +288,26 @@ def rollback(db: Session, row: ProjectTask, user: Any, *, reason: str) -> dict:
     row.status = "pending"
     prev.status = "doing"
     db.flush()
+    task_change_log.write_change(
+        db,
+        row,
+        "rollback",
+        user,
+        summary=f"回退工序：{text}",
+        field_name="status",
+        old_value="done",
+        new_value="pending",
+    )
+    task_change_log.write_change(
+        db,
+        prev,
+        "rollback_prev",
+        user,
+        summary=f"下游 {row.wbs_code or ''} 回退，前置恢复进行中",
+        field_name="status",
+        old_value=prev.status or "",
+        new_value="doing",
+    )
     if project is not None:
         _notify(
             db,

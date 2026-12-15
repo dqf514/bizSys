@@ -383,7 +383,8 @@
       "rollback": "回退",
       "insert": "插入",
       "edit": "编辑",
-      "delete": "删除"
+      "delete": "删除",
+      "history": "更新履历"
     },
     "tab": {
       "overview": "概览",
@@ -428,7 +429,6 @@
     "deleteTaskConfirm": "确认删除该工序？",
     "updateProgress": "更新今日进度",
     "taskSummary": "共 {total} 项任务，关键路径 {critical} 项",
-    "worklogPending": "工时日报台账待补（`prj_worklog`），当前页签暂不提供数据。",
     "milestoneHint": "里程碑暂由 WBS 行上的「里程碑」标志呈现，独立台账待补。",
     "critical": "关键",
     "today": "今天",
@@ -449,7 +449,18 @@
       "lastUpdate": "最近更新",
       "manHours": "人员工时(h)",
       "cncHours": "设备工时(h)",
-      "workDate": "完工日期"
+      "workDate": "完工日期",
+      "actualEnd": "实际完成",
+      "completionStatus": "完成状态",
+      "worklogStart": "开始时间",
+      "worklogEnd": "结束时间",
+      "worklogTotal": "消耗工时(人/机/合计, h)",
+      "worklogSubmitter": "提交人",
+      "worklogSuggested": "建议工时(人/机, h)",
+      "worklogRollback": "退回次数",
+      "worklogSource": "来源",
+      "planned": "计划(开始~完成)",
+      "changeContent": "更新内容"
     },
     "kpi": {
       "total": "在管项目",
@@ -479,6 +490,22 @@
     "accepted": "已接收",
     "submitted": "已提交完工",
     "rolledBack": "已回退",
-    "rollbackReason": "回退原因"
+    "rollbackReason": "回退原因",
+    "completion": {
+      "ahead": "超前",
+      "on_time": "按期",
+      "delayed": "延期"
+    },
+    "worklogHint": "按 WBS 工序自动汇总流转记录（含退回 / 手工插入；建议工时可由管理员修改）。",
+    "editSuggested": "修改建议工时",
+    "suggestedTip": "建议工时为 0 表示未设置；仅管理员 / 项目经理可修改",
+    "historyTitle": "更新履历",
+    "historyEmpty": "暂无更新记录",
+    "historyTime": "时间",
+    "historyOperator": "操作人",
+    "historyContent": "更新内容",
+    "ownerPlaceholder": "请选择系统账号",
+    "originTemplate": "模板",
+    "originManual": "手工/插入"
   }
 }

@@ -101,6 +101,13 @@ class ProjectTask(BaseModel):
     actual_cnc_hours: Mapped[float] = mapped_column(Numeric(10, 2), default=0, comment="实际设备工时（h，提交时累加）")
     last_progress_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="最近一次进度更新时间")
     last_progress_by: Mapped[str] = mapped_column(String(64), default="", comment="最近一次进度更新人")
+    # --- 工时日报建议工时（0.55.0）：管理员 / 项目经理可改 ---
+    suggested_man_hours: Mapped[float] = mapped_column(
+        Numeric(10, 2), default=0, comment="建议人员工时（h，工时日报展示）"
+    )
+    suggested_cnc_hours: Mapped[float] = mapped_column(
+        Numeric(10, 2), default=0, comment="建议设备工时（h，工时日报展示）"
+    )
 
 
 class ProjectQuote(BaseModel):
@@ -408,3 +415,26 @@ class ProjectShipment(BaseModel):
     signer: Mapped[str] = mapped_column(String(64), default="", comment="签收人（签收时必填）")
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True, comment="见 SHIPMENT_FLOW")
     remark: Mapped[str] = mapped_column(String(500), default="")
+
+
+class ProjectTaskChangeLog(BaseModel):
+    """WBS 工序更新履历（0.55.0）。
+
+    记录工序新增 / 编辑（含负责人、日期、进度等字段级差异）/ 接收 / 进度 / 提交 / 回退 /
+    删除 / 建议工时修改等全部变更，供「最近更新 + 更新履历明细」展示。
+    """
+
+    __tablename__ = "prj_task_change_log"
+
+    project_task_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="prj_project_task.id")
+    project_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="项目 id 冗余")
+    wbs_code: Mapped[str] = mapped_column(String(32), default="", index=True, comment="WBS 编码冗余")
+    action: Mapped[str] = mapped_column(
+        String(24), default="", index=True, comment="变更动作（见 change_log.write_change）"
+    )
+    field_name: Mapped[str] = mapped_column(String(32), default="", comment="字段（字段级更新时）")
+    old_value: Mapped[str] = mapped_column(String(255), default="", comment="变更前")
+    new_value: Mapped[str] = mapped_column(String(255), default="", comment="变更后")
+    summary: Mapped[str] = mapped_column(String(500), default="", comment="可读摘要")
+    operator_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="操作人 sys_user.id")
+    operator_name: Mapped[str] = mapped_column(String(64), default="", comment="操作人姓名")

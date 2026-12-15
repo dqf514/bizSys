@@ -4433,3 +4433,22 @@ WBS 行写入（`POST /projects/{pid}/tasks` · `PUT /project-tasks/{tid}`）新
 - 频率 `rateLimitPerMinute` / `rateLimitPerDay` 为 0 表示不限；到期时间支持 `YYYY-MM-DD HH:mm:ss` 或纯日期（当日 23:59:59）。
 - 新错误码：`20021 API_KEY_INVALID`、`20022 API_KEY_RATE_LIMITED`、`30016 ADMIN_API_KEY_INVALID`、`30017 ADMIN_API_KEY_NOT_FOUND`。
 
+## 0.55.0 WBS 反馈整改（负责人联动 / 工时日报 / 里程碑 / 更新履历）
+
+- `POST /project/projects/{pid}/tasks` / `PUT /project/project-tasks/{tid}`：
+  `ownerId` 关联系统账号并派生 `ownerName`；只传 `ownerName` 时必须与启用账号精确匹配（唯一），
+  否则返回 `99126 PROJECT_TASK_OWNER_INVALID`；不再接受手工自由姓名。
+- `PUT /project/project-tasks/{tid}/suggested-hours`（`project:edit`）：
+  请求 `{suggestedManHours, suggestedCncHours}` → 更新 `prj_project_task.suggested_man_hours/suggested_cnc_hours`，
+  写更新履历与审计。
+- `GET /project/project-tasks/{tid}/change-logs`（`project:list`）：
+  返回 `{items:[{id, projectTaskId, projectId, wbsCode, action, fieldName, oldValue, newValue, summary, operatorId, operatorName, createTime}], total}`，
+  按时间倒序（最多 200 条）。`action` ∈ create/update/accept/progress/submit/rollback/rollback_prev/delete/suggested_hours。
+- `GET /project/center/workspace/{pid}` 出参新增：
+  - `milestones[]` 追加 `actualDate`、`completionStatus`（`ahead|on_time|delayed`）、`daysToDue`；
+  - `worklogs[]`（工时日报）：`{id,wbsCode,name,ownerId,ownerName,status,source,inserted,plannedStart,plannedEnd,
+    actualStart,actualEnd,manHours,cncHours,totalHours,submitterName,suggestedManHours,suggestedCncHours,
+    rollbackCount,changeCount}`；
+  - `GET /project/projects/{pid}/tasks` / `GET /project/projects/{pid}/gantt` 行新增
+    `suggestedManHours`、`suggestedCncHours`、`lastUpdateAt`、`lastUpdateBy`。
+- 迁移：`a12b3c4d5e6_wbs_feedback`（`prj_project_task` 加两列 + 新表 `prj_task_change_log`）。

@@ -14,6 +14,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ProjectGantt from '../components/ProjectGantt.vue'
+import RemoteSelect from '@/components/form/RemoteSelect.vue'
+import { userOptions } from '@/api/admin'
+import { useAuthStore } from '@/stores/auth'
 import {
   acceptTask,
   applyTemplate,
@@ -29,9 +32,20 @@ import {
   recordProgress,
   rollbackTask,
   submitTask,
+  taskChangeLogs,
   updateProjectTask,
+  updateSuggestedHours,
 } from '@/api/project'
-import type { ProcessTemplate, Project, ProjectQuote, ProjectReview, ProjectTask, ProjectWorkspace } from '@/api/types'
+import type {
+  ProcessTemplate,
+  Project,
+  ProjectQuote,
+  ProjectReview,
+  ProjectTask,
+  ProjectTaskChangeLog,
+  ProjectWorklogRow,
+  ProjectWorkspace,
+} from '@/api/types'
 
 defineOptions({ name: 'McProjectWorkspace' })
 
@@ -41,6 +55,16 @@ const LAST_KEY = 'bs.mcProjectId'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
+
+const canEdit = computed(() => auth.hasPerm('project:edit'))
+const canFlow = computed(() => auth.hasPerm('project:progress:edit'))
+const canApplyTemplate = computed(() => auth.hasPerm('project:template:apply'))
+
+const fetchOwners = async (q: string) => {
+  const rows = await userOptions(q || undefined)
+  return rows.map((u) => ({ id: u.id, label: u.label, sub: u.sub ?? '' }))
+}
 
 const loading = ref(false)
 const project = ref<Project | null>(null)
@@ -112,6 +136,7 @@ const taskDialog = reactive({
   id: 0,
   wbsCode: '',
   taskName: '',
+  ownerId: null as number | null,
   ownerName: '',
   startDate: '',
   endDate: '',
@@ -127,6 +152,7 @@ function openTaskDialog(row?: ProjectTask) {
     id: row?.id ?? 0,
     wbsCode: row?.wbsCode ?? '',
     taskName: row?.taskName ?? '',
+    ownerId: row?.ownerId ?? null,
     ownerName: row?.ownerName ?? '',
     startDate: row?.startDate ?? '',
     endDate: row?.endDate ?? '',
@@ -150,6 +176,7 @@ async function saveTask() {
     const payload = {
       wbsCode: taskDialog.wbsCode,
       taskName: taskDialog.taskName,
+      ownerId: taskDialog.ownerId,
       ownerName: taskDialog.ownerName,
       startDate: taskDialog.startDate || undefined,
       endDate: taskDialog.endDate || undefined,
@@ -318,11 +345,16 @@ function openInsert(row: ProjectTask) {
 /** 行操作按状态给（与塑车云脑一致: 未开始→开工；待接收→接收；进行中→进度/提交/回退） */
 function rowActions(row: ProjectTask): string[] {
   const acts: string[] = []
-  if (row.status === 'pending') acts.push('accept')
-  if (row.status === 'to_accept') acts.push('accept', 'progress')
-  if (row.status === 'doing') acts.push('progress', 'submit', 'rollback')
-  if (row.status === 'done' || row.status === 'delayed') acts.push('rollback')
-  acts.push('insert', 'edit', 'delete')
+  // 流转 / 进度 / 提交 / 回退仅限管理员、模型中心主任、项目经理（project:progress:edit）
+  if (canFlow.value) {
+    if (row.status === 'pending') acts.push('accept')
+    if (row.status === 'to_accept') acts.push('accept', 'progress')
+    if (row.status === 'doing') acts.push('progress', 'submit', 'rollback')
+    if (row.status === 'done' || row.status === 'delayed') acts.push('rollback')
+  }
+  acts.push('history')
+  // 插入 / 编辑 / 删除仅限有 project:edit 的角色（管理员 / 中心主任 / 项目经理）
+  if (canEdit.value) acts.push('insert', 'edit', 'delete')
   return acts
 }
 
@@ -331,10 +363,76 @@ async function onRowAction(key: string, row: ProjectTask) {
   if (key === 'progress') return openProgressDialog(row)
   if (key === 'submit') return openSubmit(row)
   if (key === 'rollback') return openRollback(row)
+  if (key === 'history') return openHistory(row)
   if (key === 'insert') return openInsert(row)
   if (key === 'edit') return openTaskDialog(row)
   if (key === 'delete') return removeTask(row)
   return undefined
+}
+
+function completionTagType(status?: string): 'success' | 'warning' | 'danger' {
+  if (status === 'ahead') return 'success'
+  if (status === 'delayed') return 'danger'
+  return 'warning'
+}
+
+/* ---------------- 工时日报：建议工时 ---------------- */
+
+const suggestedDialog = reactive({
+  visible: false,
+  saving: false,
+  id: 0,
+  name: '',
+  manHours: 0,
+  cncHours: 0,
+})
+
+function openSuggested(row: ProjectWorklogRow) {
+  Object.assign(suggestedDialog, {
+    id: row.id,
+    name: row.wbsCode ? `${row.wbsCode} · ${row.name}` : row.name,
+    manHours: Number(row.suggestedManHours ?? 0),
+    cncHours: Number(row.suggestedCncHours ?? 0),
+    visible: true,
+  })
+}
+
+async function saveSuggested() {
+  suggestedDialog.saving = true
+  try {
+    await updateSuggestedHours(suggestedDialog.id, {
+      suggestedManHours: Number(suggestedDialog.manHours) || 0,
+      suggestedCncHours: Number(suggestedDialog.cncHours) || 0,
+    })
+    ElMessage.success(t('common.message.saveSuccess'))
+    suggestedDialog.visible = false
+    await load()
+  } finally {
+    suggestedDialog.saving = false
+  }
+}
+
+/* ---------------- 更新履历 ---------------- */
+
+const historyDialog = reactive({
+  visible: false,
+  loading: false,
+  name: '',
+  items: [] as ProjectTaskChangeLog[],
+})
+
+async function openHistory(row: ProjectTask) {
+  historyDialog.name = row.wbsCode ? `${row.wbsCode} · ${row.taskName}` : row.taskName
+  historyDialog.items = []
+  historyDialog.visible = true
+  historyDialog.loading = true
+  try {
+    historyDialog.items = (await taskChangeLogs(row.id)).items ?? []
+  } catch {
+    historyDialog.items = []
+  } finally {
+    historyDialog.loading = false
+  }
 }
 </script>
 
@@ -429,8 +527,8 @@ async function onRowAction(key: string, row: ProjectTask) {
         <!-- WBS -->
         <el-tab-pane :label="t(`${NS}.tab.wbs`)" name="wbs">
           <div class="ws-toolbar">
-            <el-button type="primary" @click="openTaskDialog()">{{ t(`${NS}.addTask`) }}</el-button>
-            <el-button @click="openTemplateDialog()">{{ t(`${NS}.rebuildGantt`) }}</el-button>
+            <el-button v-if="canEdit" type="primary" @click="openTaskDialog()">{{ t(`${NS}.addTask`) }}</el-button>
+            <el-button v-if="canApplyTemplate" @click="openTemplateDialog()">{{ t(`${NS}.rebuildGantt`) }}</el-button>
             <span class="ws-muted">
               {{ t(`${NS}.taskSummary`, { total: wbs.length, critical: criticalCount }) }}
             </span>
@@ -469,7 +567,9 @@ async function onRowAction(key: string, row: ProjectTask) {
             </el-table-column>
             <el-table-column :label="t(`${NS}.col.lastUpdate`)" width="170">
               <template #default="{ row }">
-                <span v-if="row.lastProgressAt">{{ row.lastProgressAt }} · {{ row.lastProgressBy }}</span>
+                <span v-if="row.lastUpdateAt || row.lastProgressAt">
+                  {{ row.lastUpdateAt || row.lastProgressAt }} · {{ row.lastUpdateBy || row.lastProgressBy }}
+                </span>
                 <span v-else>-</span>
               </template>
             </el-table-column>
@@ -491,7 +591,47 @@ async function onRowAction(key: string, row: ProjectTask) {
 
         <!-- 工时日报 -->
         <el-tab-pane :label="t(`${NS}.tab.worklog`)" name="worklog">
-          <el-alert :title="t(`${NS}.worklogPending`)" type="info" :closable="false" />
+          <p class="ws-muted ws-worklog-hint">{{ t(`${NS}.worklogHint`) }}</p>
+          <el-table :data="workspace?.worklogs ?? []" size="small" border>
+            <el-table-column prop="wbsCode" :label="t(`${NS}.col.code`)" width="85" />
+            <el-table-column prop="name" :label="t(`${NS}.col.name`)" min-width="150" show-overflow-tooltip />
+            <el-table-column prop="ownerName" :label="t(`${NS}.col.owner`)" width="100" />
+            <el-table-column :label="t(`${NS}.col.planned`)" width="190">
+              <template #default="{ row }">{{ row.plannedStart || '-' }} ~ {{ row.plannedEnd || '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="actualStart" :label="t(`${NS}.col.worklogStart`)" width="155">
+              <template #default="{ row }">{{ row.actualStart || '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="actualEnd" :label="t(`${NS}.col.worklogEnd`)" width="155">
+              <template #default="{ row }">{{ row.actualEnd || '-' }}</template>
+            </el-table-column>
+            <el-table-column :label="t(`${NS}.col.worklogTotal`)" width="170">
+              <template #default="{ row }">{{ row.manHours }} / {{ row.cncHours }} / {{ row.totalHours }}</template>
+            </el-table-column>
+            <el-table-column prop="submitterName" :label="t(`${NS}.col.worklogSubmitter`)" width="100">
+              <template #default="{ row }">{{ row.submitterName || '-' }}</template>
+            </el-table-column>
+            <el-table-column :label="t(`${NS}.col.worklogSuggested`)" width="150">
+              <template #default="{ row }">
+                {{ row.suggestedManHours }} / {{ row.suggestedCncHours }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="rollbackCount" :label="t(`${NS}.col.worklogRollback`)" width="90" />
+            <el-table-column :label="t(`${NS}.col.worklogSource`)" width="100">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.inserted ? 'info' : 'primary'">
+                  {{ row.inserted ? t(`${NS}.originManual`) : t(`${NS}.originTemplate`) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="t('common.action.operate')" width="150" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="canEdit" link type="primary" @click="openSuggested(row as ProjectWorklogRow)">
+                  {{ t(`${NS}.editSuggested`) }}
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
         </el-tab-pane>
 
         <!-- 里程碑 -->
@@ -499,9 +639,21 @@ async function onRowAction(key: string, row: ProjectTask) {
           <el-alert :title="t(`${NS}.milestoneHint`)" type="info" :closable="false" class="ws-alert" />
           <el-table :data="workspace?.milestones ?? []" size="small" border>
             <el-table-column prop="wbsCode" :label="t(`${NS}.col.code`)" width="90" />
-            <el-table-column prop="name" :label="t(`${NS}.col.name`)" min-width="180" />
+            <el-table-column prop="name" :label="t(`${NS}.col.name`)" min-width="180" show-overflow-tooltip />
+            <el-table-column prop="ownerName" :label="t(`${NS}.col.owner`)" width="110">
+              <template #default="{ row }">{{ row.ownerName || '-' }}</template>
+            </el-table-column>
             <el-table-column prop="endDate" :label="t(`${NS}.col.end`)" width="115" />
-            <el-table-column prop="status" :label="t('common.form.status')" width="100" />
+            <el-table-column prop="actualDate" :label="t(`${NS}.col.actualEnd`)" width="115">
+              <template #default="{ row }">{{ row.actualDate || '-' }}</template>
+            </el-table-column>
+            <el-table-column :label="t(`${NS}.col.completionStatus`)" width="110">
+              <template #default="{ row }">
+                <el-tag size="small" :type="completionTagType(row.completionStatus)">
+                  {{ t(`${NS}.completion.${row.completionStatus || 'on_time'}`) }}
+                </el-tag>
+              </template>
+            </el-table-column>
           </el-table>
         </el-tab-pane>
 
@@ -538,7 +690,14 @@ async function onRowAction(key: string, row: ProjectTask) {
         </el-row>
         <el-row :gutter="12">
           <el-col :span="8">
-            <el-form-item :label="t(`${NS}.col.owner`)"><el-input v-model="taskDialog.ownerName" maxlength="64" /></el-form-item>
+            <el-form-item :label="t(`${NS}.col.owner`)">
+              <RemoteSelect
+                v-model="taskDialog.ownerId"
+                :fetch="fetchOwners"
+                :placeholder="t(`${NS}.ownerPlaceholder`)"
+                @change="(_v, opt) => { taskDialog.ownerName = (opt?.label as string) ?? '' }"
+              />
+            </el-form-item>
           </el-col>
           <el-col :span="8">
             <el-form-item :label="t(`${NS}.col.start`)">
@@ -628,6 +787,42 @@ async function onRowAction(key: string, row: ProjectTask) {
       <template #footer>
         <el-button @click="rollbackDialog.visible = false">{{ t('common.action.cancel') }}</el-button>
         <el-button type="primary" :loading="rollbackDialog.saving" @click="saveRollback">{{ t('common.action.confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 修改建议工时 -->
+    <el-dialog v-model="suggestedDialog.visible" :title="t(`${NS}.editSuggested`)" width="var(--bs-layout-dialog-sm)" append-to-body>
+      <el-form label-position="top">
+        <el-form-item :label="t(`${NS}.col.name`)"><span>{{ suggestedDialog.name }}</span></el-form-item>
+        <el-form-item :label="t(`${NS}.col.manHours`)">
+          <el-input-number v-model="suggestedDialog.manHours" :min="0" :precision="1" style="width: 100%" />
+        </el-form-item>
+        <el-form-item :label="t(`${NS}.col.cncHours`)">
+          <el-input-number v-model="suggestedDialog.cncHours" :min="0" :precision="1" style="width: 100%" />
+        </el-form-item>
+        <div class="ws-muted">{{ t(`${NS}.suggestedTip`) }}</div>
+      </el-form>
+      <template #footer>
+        <el-button @click="suggestedDialog.visible = false">{{ t('common.action.cancel') }}</el-button>
+        <el-button type="primary" :loading="suggestedDialog.saving" @click="saveSuggested">
+          {{ t('common.action.save') }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 更新履历 -->
+    <el-dialog v-model="historyDialog.visible" :title="`${t(`${NS}.historyTitle`)} · ${historyDialog.name}`" width="var(--bs-layout-dialog-md)" append-to-body>
+      <div v-loading="historyDialog.loading">
+        <el-table :data="historyDialog.items" size="small" border :empty-text="t(`${NS}.historyEmpty`)" max-height="420">
+          <el-table-column prop="createTime" :label="t(`${NS}.historyTime`)" width="170" />
+          <el-table-column prop="operatorName" :label="t(`${NS}.historyOperator`)" width="110">
+            <template #default="{ row }">{{ row.operatorName || '-' }}</template>
+          </el-table-column>
+          <el-table-column prop="summary" :label="t(`${NS}.historyContent`)" min-width="260" show-overflow-tooltip />
+        </el-table>
+      </div>
+      <template #footer>
+        <el-button type="primary" @click="historyDialog.visible = false">{{ t('common.action.confirm') }}</el-button>
       </template>
     </el-dialog>
 
@@ -726,6 +921,10 @@ async function onRowAction(key: string, row: ProjectTask) {
 
 .ws-alert {
   margin-bottom: var(--bs-space-3);
+}
+
+.ws-worklog-hint {
+  margin: 0 0 var(--bs-space-2);
 }
 
 .ws-check {

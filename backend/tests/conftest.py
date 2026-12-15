@@ -650,6 +650,8 @@ _ensure_columns(
         "actual_cnc_hours": "actual_cnc_hours DECIMAL(10,2) NOT NULL DEFAULT 0",
         "last_progress_at": "last_progress_at DATETIME NULL",
         "last_progress_by": "last_progress_by VARCHAR(64) NOT NULL DEFAULT ''",
+        "suggested_man_hours": "suggested_man_hours DECIMAL(10,2) NOT NULL DEFAULT 0",
+        "suggested_cnc_hours": "suggested_cnc_hours DECIMAL(10,2) NOT NULL DEFAULT 0",
     },
 )
 

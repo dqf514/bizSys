@@ -20,6 +20,7 @@ import type {
   ProjectTask,
   ProjectTaskPayload,
   ProjectWorkspace,
+  ProjectTaskChangeLog,
   OpsBoard,
   RateCardItem,
   TransitionItem,
@@ -304,6 +305,26 @@ export function progressLogs(taskId: number) {
   return request<{ items: ProjectProgressLog[]; total: number }>({
     url: `/project/project-tasks/${taskId}/progress-logs`,
     method: 'get',
+  })
+}
+
+/** WBS 工序更新履历（0.55.0） */
+export function taskChangeLogs(taskId: number) {
+  return request<{ items: ProjectTaskChangeLog[]; total: number }>({
+    url: `/project/project-tasks/${taskId}/change-logs`,
+    method: 'get',
+  })
+}
+
+/** 更新工序建议工时（工时日报展示；管理员 / 项目经理可改） */
+export function updateSuggestedHours(
+  taskId: number,
+  data: { suggestedManHours: number; suggestedCncHours: number },
+) {
+  return request<{ id: number; suggestedManHours: number; suggestedCncHours: number }>({
+    url: `/project/project-tasks/${taskId}/suggested-hours`,
+    method: 'put',
+    data,
   })
 }
 

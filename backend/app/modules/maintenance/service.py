@@ -204,6 +204,7 @@ from app.modules.project.models import (
     ProjectReviewItem,
     ProjectShipment,
     ProjectTask,
+    ProjectTaskChangeLog,
     ProjectTaskProgressLog,
     RateCard,
 )
@@ -296,6 +297,7 @@ _PURGE_TABLES = [
     # 全部必须排在 ProjectTask / Project 之前
     ProjectReviewItem,
     ProjectReview,
+    ProjectTaskChangeLog,
     ProjectTaskProgressLog,
     ProjectCostLedger,
     ProjectClosure,

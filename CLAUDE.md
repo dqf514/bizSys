@@ -1007,7 +1007,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`modelcenter/refs.py` 的 `resource` 引用同时匹配 `code` 与 `legacy_code`**（0.47.0）：
   新主码与旧业务码都能解析；新增对象域同步时先登记 `legacy_type` / `legacy_code`，否则别名反查不到。
 - **`alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `z2b3c4d5e6_api_keys.py`（其前 `y2b3c4d5e6_review_conclusion.py`（0.53.0；其前 `x2b3c4d5e6_unify_collation.py` → `w2b3c4d5e6_wbs_lifecycle.py` → `v2b3c4d5e6_cert_review.py` → `u2b3c4d5e6_resource_check.py` → `t2b3c4d5e6_compliance_trace.py` → `s2b3c4d5e6_resource_master.py` → `r2b3c4d5e6_metrology_compliance.py` → `q2b3c4d5e6_asset_resource_metrology.py`（0.45.0 计量与校准；其前是 `p2b3c4d5e6_visitor_public_apply` → `o2b3c4d5e6_nav_pref_widen` → `nz2b3c4d5e6_mc_scan_log` → `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `a12b3c4d5e6_wbs_feedback.py`（其前 `z2b3c4d5e6_api_keys.py`（其前 `y2b3c4d5e6_review_conclusion.py`（0.53.0；其前 `x2b3c4d5e6_unify_collation.py` → `w2b3c4d5e6_wbs_lifecycle.py` → `v2b3c4d5e6_cert_review.py` → `u2b3c4d5e6_resource_check.py` → `t2b3c4d5e6_compliance_trace.py` → `s2b3c4d5e6_resource_master.py` → `r2b3c4d5e6_metrology_compliance.py` → `q2b3c4d5e6_asset_resource_metrology.py`（0.45.0 计量与校准；其前是 `p2b3c4d5e6_visitor_public_apply` → `o2b3c4d5e6_nav_pref_widen` → `nz2b3c4d5e6_mc_scan_log` → `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -1259,6 +1259,30 @@ current: User = Depends(get_current_user)              # 仅登录
 - **明文 Key 只返回一次**：创建 / 重置响应 `{item, key}`；数据库只存 sha256 与 `key_prefix`；审计 detail 不含明文。
 - **权限码** `admin:api_key:{list,create,edit,delete}`，菜单 `menu.apiKeys`（系统管理 → 组织与权限 → API Key 管理）；
   前端页 `admin/pages/ApiKeyList.vue`（详情抽屉 + 底部 DangerZone 删除）。新增 ref/删除动作遵守 0.53.0 口径。
+
+### WBS 反馈整改：负责人联动 / 工时日报 / 里程碑状态 / 更新履历（0.55.0）
+
+> 对应线上反馈 FB202612150002/003/004/005（蒋侃）。迁移 `a12b3c4d5e6_wbs_feedback.py`。
+
+- **负责人必须关联系统账号**：`project/service.py::resolve_task_owner()` —— 有 `ownerId` 按账号派生
+  `owner_name`；只给 `ownerName` 时精确匹配启用账号（唯一），找不到/重名/停用 → `99126`。
+  新增 / 编辑工序、套用模板（显式 owner）都走它；前端一律用 `RemoteSelect(/admin/users/options)`，
+  **不再允许手工输入负责人姓名**。
+- **WBS 操作权限**：前端行操作按 `project:progress:edit`（接收/进度/提交/回退）与 `project:edit`
+  （插入/编辑/删除）显示；后端端点本就 `require_perm` + `wbs_flow.can_flow`（超管/项目编辑/负责人）。
+  管理员、`mc_director`、`mc_pm` 通过 `project:` 前缀拥有全部项目权限。
+- **更新履历**：`prj_task_change_log`（字段 `project_task_id/project_id/wbs_code/action/field_name/old_value/new_value/summary/operator_*`）
+  + `project/change_log.py::write_change()`；写在 create / update（字段级 diff）/ delete / record_progress /
+  accept / submit / rollback / 建议工时修改里，**不 commit**。`GET /project/project-tasks/{tid}/change-logs`。
+  `gantt_data` 额外返回 `lastUpdateAt/lastUpdateBy`（取 change_log 最新一条，回退 last_progress_*）。
+  **新增任何 WBS 写操作都要记得 `write_change()`**，否则「最近更新 / 更新履历」会漏。
+- **工时日报**：`center_service._worklogs()` 从 `prj_task_change_log` 汇总每道工序的开始时间（最早 accept/progress）、
+  结束时间（最新 submit，仅在 done 时）、实际人员/设备工时、提交人、退回次数、来源（manual=插入）；
+  `prj_project_task` 新增 `suggested_man_hours` / `suggested_cnc_hours`，通过
+  `PUT /project/project-tasks/{tid}/suggested-hours`（`project:edit`）修改并写履历；
+  `GET /project/center/workspace/{pid}` 出参新增 `worklogs`。
+- **里程碑**：`center_service._milestone_brief()` 返回 `actualDate` / `completionStatus`
+  （ahead 超前 / on_time 按期 / delayed 延期：已完按实际完成 vs 计划完成比较，未完过计划日即延期）。
 
 ## 合规基线（B9）
 

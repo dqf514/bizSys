@@ -30,9 +30,16 @@ from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
 from app.modules.project import autodocs, wbs_flow
+from app.modules.project import change_log as task_change_log
 from app.modules.project import schemas as S
 from app.modules.project import service as svc
-from app.modules.project.models import ProcessTemplate, Project, ProjectTask, ProjectTaskProgressLog
+from app.modules.project.models import (
+    ProcessTemplate,
+    Project,
+    ProjectTask,
+    ProjectTaskChangeLog,
+    ProjectTaskProgressLog,
+)
 
 router = APIRouter(prefix="/project", tags=["project"], route_class=EnvelopeRoute)
 
@@ -93,6 +100,7 @@ def apply_template(
     )
     if not template:
         raise BizException(R.PROJECT_TEMPLATE_NOT_FOUND, f"工艺模板 {body.template_code} 不存在")
+    owner_id, owner_name = svc.resolve_task_owner(db, body.owner_id, body.owner_name)
     stats = svc.apply_template(
         db,
         project,
@@ -100,8 +108,8 @@ def apply_template(
         current,
         replace=body.replace,
         create_tasks=body.create_tasks,
-        owner_id=body.owner_id,
-        owner_name=body.owner_name,
+        owner_id=owner_id,
+        owner_name=owner_name,
     )
     audit(
         db, user_id=current.id, module="project", action="project_apply_template",
@@ -295,3 +303,75 @@ def list_progress_logs(
         ).all()
     )
     return {"items": [_log_out(x) for x in rows], "total": len(rows)}
+
+
+@router.put("/project-tasks/{tid}/suggested-hours")
+def set_suggested_hours(
+    tid: int,
+    body: S.SuggestedHoursIn,
+    request: Request,
+    current: User = Depends(require_perm("project:edit")),
+    db: Session = Depends(get_db),
+):
+    """更新工序建议工时（工时日报展示用；管理员 / 模型中心主任 / 项目经理可改）。"""
+    row = _load_project_task(db, tid)
+    old_man = float(row.suggested_man_hours or 0)
+    old_cnc = float(row.suggested_cnc_hours or 0)
+    row.suggested_man_hours = round(float(body.suggested_man_hours or 0), 2)
+    row.suggested_cnc_hours = round(float(body.suggested_cnc_hours or 0), 2)
+    row.update_by = current.id
+    db.flush()
+    old_text = f"{old_man:g}/{old_cnc:g}"
+    new_text = f"{float(row.suggested_man_hours or 0):g}/{float(row.suggested_cnc_hours or 0):g}"
+    if old_text != new_text:
+        task_change_log.write_change(
+            db,
+            row,
+            "suggested_hours",
+            current,
+            summary=f"建议工时：{old_text} → {new_text}",
+            field_name="suggested_hours",
+            old_value=old_text,
+            new_value=new_text,
+        )
+    project = _load_project(db, row.project_id)
+    audit(
+        db,
+        user_id=current.id,
+        module="project",
+        action="project_task_suggested_hours",
+        biz_type="prj_project_task",
+        biz_id=row.id,
+        detail={
+            "projectNo": project.project_no,
+            "wbsCode": row.wbs_code,
+            "manHours": row.suggested_man_hours,
+            "cncHours": row.suggested_cnc_hours,
+        },
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return {
+        "id": row.id,
+        "suggestedManHours": float(row.suggested_man_hours or 0),
+        "suggestedCncHours": float(row.suggested_cnc_hours or 0),
+    }
+
+
+@router.get("/project-tasks/{tid}/change-logs")
+def list_change_logs(
+    tid: int,
+    current: User = Depends(require_perm("project:list")),
+    db: Session = Depends(get_db),
+):
+    """工序更新履历（倒序）：新增 / 字段变更 / 接收 / 进度 / 提交 / 回退 / 建议工时修改。"""
+    row = _load_project_task(db, tid)
+    rows = list(
+        db.scalars(
+            select(ProjectTaskChangeLog)
+            .where(ProjectTaskChangeLog.project_task_id == row.id, ProjectTaskChangeLog.deleted == 0)
+            .order_by(ProjectTaskChangeLog.id.desc())
+            .limit(200)
+        ).all()
+    )
+    return {"items": [task_change_log.change_out(x) for x in rows], "total": len(rows)}

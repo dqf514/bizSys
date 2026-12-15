@@ -383,7 +383,8 @@
       "rollback": "Rollback",
       "insert": "Insert",
       "edit": "Edit",
-      "delete": "Delete"
+      "delete": "Delete",
+      "history": "History"
     },
     "tab": {
       "overview": "Overview",
@@ -428,7 +429,6 @@
     "deleteTaskConfirm": "Delete this process?",
     "updateProgress": "Update today's progress",
     "taskSummary": "{total} task(s), {critical} on the critical path",
-    "worklogPending": "The work-log ledger (`prj_worklog`) is not available yet; this tab has no data.",
     "milestoneHint": "Milestones are currently derived from WBS rows flagged as milestones; a dedicated ledger is pending.",
     "critical": "Critical",
     "today": "Today",
@@ -449,7 +449,18 @@
       "lastUpdate": "Last update",
       "manHours": "Labor hours (h)",
       "cncHours": "Machine hours (h)",
-      "workDate": "Completion date"
+      "workDate": "Completion date",
+      "actualEnd": "Actual finish",
+      "completionStatus": "Completion",
+      "worklogStart": "Start time",
+      "worklogEnd": "End time",
+      "worklogTotal": "Hours (labor/machine/total)",
+      "worklogSubmitter": "Submitter",
+      "worklogSuggested": "Suggested hours (labor/machine)",
+      "worklogRollback": "Rollbacks",
+      "worklogSource": "Source",
+      "planned": "Planned (start~finish)",
+      "changeContent": "Change"
     },
     "kpi": {
       "total": "Active projects",
@@ -479,6 +490,22 @@
     "accepted": "Accepted",
     "submitted": "Submitted as done",
     "rolledBack": "Rolled back",
-    "rollbackReason": "Rollback reason"
+    "rollbackReason": "Rollback reason",
+    "completion": {
+      "ahead": "Ahead",
+      "on_time": "On time",
+      "delayed": "Delayed"
+    },
+    "worklogHint": "Auto-aggregated by WBS process flow (including rollbacks and manual inserts; suggested hours are editable by admins).",
+    "editSuggested": "Edit suggested hours",
+    "suggestedTip": "0 means not set; only admins / project managers can edit",
+    "historyTitle": "Change history",
+    "historyEmpty": "No change records",
+    "historyTime": "Time",
+    "historyOperator": "Operator",
+    "historyContent": "Change",
+    "ownerPlaceholder": "Select system user",
+    "originTemplate": "Template",
+    "originManual": "Manual/Inserted"
   }
 }

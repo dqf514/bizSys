@@ -49,6 +49,15 @@ def _admin_id() -> int:
         db.close()
 
 
+def _user_id_name(username: str) -> tuple[int, str]:
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.username == username).one()
+        return int(user.id), user.name or user.username
+    finally:
+        db.close()
+
+
 def test_workspace_overview(client, admin_headers):
     pid = _mk_project(client, admin_headers)["id"]
     _mk_task(client, admin_headers, pid, taskName="已完成工序", seq=1, status="done", progress=100)
@@ -83,6 +92,7 @@ def test_workspace_overview(client, admin_headers):
 
 def test_board_is_process_centric(client, admin_headers):
     admin_id = _admin_id()
+    mgr_id, mgr_name = _user_id_name("manager1")
     pid = _mk_project(client, admin_headers)["id"]
     _mk_task(
         client,
@@ -91,7 +101,6 @@ def test_board_is_process_centric(client, admin_headers):
         taskName="待接收工序",
         seq=1,
         ownerId=admin_id,
-        ownerName="管理员",
         status="pending",
         endDate=D(3),
     )
@@ -101,7 +110,7 @@ def test_board_is_process_centric(client, admin_headers):
         pid,
         taskName="逾期工序",
         seq=2,
-        ownerName="张三",
+        ownerId=mgr_id,
         status="doing",
         endDate=D(-4),
     )
@@ -122,8 +131,8 @@ def test_board_is_process_centric(client, admin_headers):
     assert overdue and overdue[0]["overdueDays"] >= 4
 
     owners = {o["ownerName"]: o for o in data["owners"]}
-    assert "张三" in owners
-    assert owners["张三"]["overdueWbs"] >= 1
+    assert mgr_name in owners
+    assert owners[mgr_name]["overdueWbs"] >= 1
 
 
 def test_wbs_semantics_on_manual_rows(client, admin_headers):

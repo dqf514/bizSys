@@ -61,6 +61,13 @@ class WbsRollbackIn(CamelModel):
     reason: str = Field("", max_length=500)
 
 
+class SuggestedHoursIn(CamelModel):
+    """工时日报建议工时（0.55.0）：管理员 / 项目经理可修改。"""
+
+    suggested_man_hours: float = Field(0, ge=0)
+    suggested_cnc_hours: float = Field(0, ge=0)
+
+
 class GenerateTasksIn(CamelModel):
     """从任务与排期自动生成项目任务（甘特图）。"""
 

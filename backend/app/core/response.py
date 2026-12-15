@@ -276,6 +276,7 @@ PROJECT_SHIPMENT_NOT_FOUND = 99122  # 发运单不存在或已删除
 PROJECT_SHIPMENT_INVALID_STATE = 99123  # 当前发运单状态不允许该操作
 PROJECT_SHIPMENT_DUPLICATE = 99124  # 发运单号已存在
 PROJECT_WBS_FLOW_INVALID = 99125  # WBS 工序流转不合法（状态 / 前置未完成 / 缺工时 / 回退无上一道）
+PROJECT_TASK_OWNER_INVALID = 99126  # 工序负责人必须关联系统账号
 
 # 67xxx 模型中心统一状态机（`app/common/transitions.py`）
 MC_TRANSITION_NOT_ALLOWED = 67001  # 当前状态没有这条边
@@ -545,6 +546,7 @@ DEFAULT_MESSAGES: dict[int, str] = {
     PROJECT_SHIPMENT_INVALID_STATE: "当前发运单状态不允许该操作",
     PROJECT_SHIPMENT_DUPLICATE: "发运单号已存在",
     PROJECT_WBS_FLOW_INVALID: "工序当前状态不允许该操作（状态 / 前置工序 / 工时 / 回退条件）",
+    PROJECT_TASK_OWNER_INVALID: "工序负责人必须从系统账号中选择（不支持手工填写）",
     MC_TRANSITION_NOT_ALLOWED: "当前状态不允许该流转",
     MC_TRANSITION_NEED_FIELDS: "缺少流转必填字段",
     MC_TRANSITION_GUARD_BLOCKED: "前置条件未满足，无法流转",

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.common.transitions import Edge
 from app.core import response as R
 from app.core.exceptions import BizException
+from app.modules.project import change_log as task_change_log
 from app.modules.project import gantt as gantt_sched
 from app.modules.project import gates as closure_gates
 from app.modules.project.models import (
@@ -34,6 +35,7 @@ from app.modules.project.models import (
     ProjectCostLedger,
     ProjectQuote,
     ProjectTask,
+    ProjectTaskChangeLog,
     ProjectTaskProgressLog,
 )
 from app.modules.task.models import Task
@@ -50,6 +52,39 @@ def group_of(task_type: str, fallback: str = "") -> str:
     if fallback:
         return fallback
     return key
+
+
+def resolve_task_owner(db: Session, owner_id: Any, owner_name: str = "") -> tuple[int | None, str]:
+    """WBS 工序负责人必须关联系统账号（0.55.0）。
+
+    优先按 ownerId；只给 ownerName 时按「姓名或登录名精确匹配启用账号」唯一解析；
+    找不到 / 重名 / 无匹配账号一律 99126（不再允许手工自由填写姓名）。
+    """
+    from sqlalchemy import or_
+
+    from app.modules.auth.models import User
+
+    if owner_id is not None:
+        u = db.get(User, int(owner_id))
+        if u is None or u.deleted or u.status != "enabled":
+            raise BizException(R.PROJECT_TASK_OWNER_INVALID, "负责人账号不存在或未启用")
+        return int(u.id), (u.name or u.username or "")[:64]
+    name = (owner_name or "").strip()
+    if not name:
+        return None, ""
+    rows = list(
+        db.scalars(
+            select(User).where(
+                User.deleted == 0,
+                User.status == "enabled",
+                or_(User.name == name, User.username == name),
+            )
+        ).all()
+    )
+    if len(rows) != 1:
+        raise BizException(R.PROJECT_TASK_OWNER_INVALID, "负责人必须关联系统账号，请从人员列表选择")
+    u = rows[0]
+    return int(u.id), (u.name or u.username or "")[:64]
 
 
 def recompute_progress(db: Session, project: Project) -> int:
@@ -172,8 +207,18 @@ def gantt_data(db: Session, project: Project) -> dict:
             .order_by(ProjectTask.seq, ProjectTask.id)
         ).all()
     )
+    # 最近更新（0.55.0）：任何字段变更 / 流转 / 进度都记在 change_log，按 task 取最新一条
+    latest_logs = db.scalars(
+        select(ProjectTaskChangeLog)
+        .where(ProjectTaskChangeLog.project_id == project.id, ProjectTaskChangeLog.deleted == 0)
+        .order_by(ProjectTaskChangeLog.id.desc())
+    ).all()
+    latest_by: dict[int, ProjectTaskChangeLog] = {}
+    for lg in latest_logs:
+        latest_by.setdefault(int(lg.project_task_id), lg)
     items = []
     for r in rows:
+        latest = latest_by.get(int(r.id))
         items.append(
             {
                 "id": r.id,
@@ -205,8 +250,18 @@ def gantt_data(db: Session, project: Project) -> dict:
                 # —— 工序流转（0.51.0）：实际工时与最近更新 ——
                 "actualManHours": float(r.actual_man_hours or 0),
                 "actualCncHours": float(r.actual_cnc_hours or 0),
+                "suggestedManHours": float(r.suggested_man_hours or 0),
+                "suggestedCncHours": float(r.suggested_cnc_hours or 0),
                 "lastProgressAt": r.last_progress_at.strftime("%Y-%m-%d %H:%M:%S") if r.last_progress_at else "",
                 "lastProgressBy": r.last_progress_by or "",
+                "lastUpdateAt": (
+                    latest.create_time.strftime("%Y-%m-%d %H:%M:%S")
+                    if latest and latest.create_time
+                    else (r.last_progress_at.strftime("%Y-%m-%d %H:%M:%S") if r.last_progress_at else "")
+                ),
+                "lastUpdateBy": (
+                    latest.operator_name if latest and latest.operator_name else (r.last_progress_by or "")
+                ),
             }
         )
     milestones = [i for i in items if i["milestone"]]
@@ -507,6 +562,17 @@ def record_progress(
     )
     db.add(log)
     db.flush()
+    note_text = (note or "").strip()
+    task_change_log.write_change(
+        db,
+        project_task,
+        "progress",
+        user,
+        summary=f"进度 {before}% → {value}%" + (f"：{note_text}" if note_text else ""),
+        field_name="progress",
+        old_value=before,
+        new_value=value,
+    )
 
     project = db.get(Project, project_task.project_id)
     if project and not project.deleted:

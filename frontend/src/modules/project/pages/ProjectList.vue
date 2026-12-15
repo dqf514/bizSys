@@ -384,6 +384,7 @@ const rowForm = reactive({
   taskName: '',
   seq: 0,
   groupCode: '',
+  ownerId: null as number | null,
   ownerName: '',
   startDate: '',
   endDate: '',
@@ -398,6 +399,7 @@ function openRow(item?: ProjectTask) {
   rowForm.taskName = item?.taskName ?? ''
   rowForm.seq = item?.seq ?? ganttItems.value.length
   rowForm.groupCode = item?.groupCode ?? ''
+  rowForm.ownerId = item?.ownerId ?? null
   rowForm.ownerName = item?.ownerName ?? ''
   rowForm.startDate = item?.startDate ?? ''
   rowForm.endDate = item?.endDate ?? ''
@@ -424,6 +426,7 @@ async function saveRow() {
           taskName: rowForm.taskName,
           seq: rowForm.seq,
           groupCode: rowForm.groupCode,
+          ownerId: rowForm.ownerId,
           ownerName: rowForm.ownerName,
           startDate: rowForm.startDate || undefined,
           endDate: rowForm.endDate || undefined,
@@ -437,6 +440,7 @@ async function saveRow() {
           taskName: rowForm.taskName,
           seq: rowForm.seq,
           groupCode: rowForm.groupCode,
+          ownerId: rowForm.ownerId,
           ownerName: rowForm.ownerName,
           startDate: rowForm.startDate || undefined,
           endDate: rowForm.endDate || undefined,
@@ -1000,7 +1004,12 @@ function onRowAction(key: string, row: ProjectTask) {
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('project.ownerName')">
-            <el-input v-model="rowForm.ownerName" />
+            <RemoteSelect
+              v-model="rowForm.ownerId"
+              :fetch="fetchManagerOptions"
+              :placeholder="t('project.center.ownerPlaceholder')"
+              @change="(_v, opt) => { rowForm.ownerName = (opt?.label as string) ?? '' }"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="12">

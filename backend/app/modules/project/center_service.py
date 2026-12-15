@@ -29,6 +29,7 @@ from app.modules.project.models import (
     ProjectReview,
     ProjectReviewItem,
     ProjectTask,
+    ProjectTaskChangeLog,
     ProjectTaskProgressLog,
 )
 
@@ -69,6 +70,106 @@ def _row_brief(row: ProjectTask) -> dict:
         "isCritical": bool(row.is_critical),
         "milestone": bool(row.milestone),
     }
+
+
+def _completion_status(row: ProjectTask, today: date) -> str:
+    """里程碑完成状态（0.55.0）：ahead 超前 / on_time 按期 / delayed 延期。"""
+    done = (row.status or "") in DONE_STATUSES
+    end = row.end_date
+    if done:
+        actual = row.actual_date
+        if actual is None and row.last_progress_at:
+            actual = row.last_progress_at.date()
+        if end and actual:
+            if actual < end:
+                return "ahead"
+            if actual > end:
+                return "delayed"
+        return "on_time"
+    if end and today > end:
+        return "delayed"
+    return "on_time"
+
+
+def _milestone_brief(row: ProjectTask, today: date) -> dict:
+    out = _row_brief(row)
+    out.update(
+        {
+            "actualDate": _d(row.actual_date),
+            "completionStatus": _completion_status(row, today),
+            "daysToDue": (row.end_date - today).days if row.end_date else None,
+        }
+    )
+    return out
+
+
+def _worklogs(db: Session, project: Project, rows: list[ProjectTask]) -> list[dict]:
+    """工时日报（0.55.0）：按 WBS 工序汇总流转起止时间、实际工时、提交人与建议工时。"""
+    logs = list(
+        db.scalars(
+            select(ProjectTaskChangeLog)
+            .where(ProjectTaskChangeLog.project_id == project.id, ProjectTaskChangeLog.deleted == 0)
+            .order_by(ProjectTaskChangeLog.id.asc())
+        ).all()
+    )
+    by_task: dict[int, list[ProjectTaskChangeLog]] = {}
+    for lg in logs:
+        by_task.setdefault(int(lg.project_task_id), []).append(lg)
+
+    out: list[dict] = []
+    for row in rows:
+        task_logs = by_task.get(int(row.id), [])
+        start_at: datetime | None = None
+        for lg in task_logs:
+            if lg.action in ("accept", "progress", "submit") and lg.create_time:
+                start_at = lg.create_time
+                break
+        end_at: datetime | None = None
+        submitter = ""
+        if (row.status or "") in DONE_STATUSES:
+            for lg in reversed(task_logs):
+                if lg.action == "submit" and lg.create_time:
+                    end_at = lg.create_time
+                    submitter = lg.operator_name or submitter
+                    break
+            if end_at is None and row.last_progress_at:
+                end_at = row.last_progress_at
+        if not submitter:
+            for lg in reversed(task_logs):
+                if lg.action in ("submit", "progress", "accept") and lg.operator_name:
+                    submitter = lg.operator_name
+                    break
+        if not submitter:
+            submitter = row.last_progress_by or ""
+        if start_at is None and row.last_progress_at:
+            start_at = row.last_progress_at
+        man = float(row.actual_man_hours or 0)
+        cnc = float(row.actual_cnc_hours or 0)
+        out.append(
+            {
+                "id": row.id,
+                "wbsCode": row.wbs_code or "",
+                "name": row.task_name or "",
+                "ownerId": row.owner_id,
+                "ownerName": row.owner_name or "",
+                "status": row.status or "",
+                "source": row.source or "manual",
+                "inserted": (row.source or "") == "manual",
+                "plannedStart": _d(row.start_date),
+                "plannedEnd": _d(row.end_date),
+                "actualStart": _t(start_at),
+                "actualEnd": _t(end_at),
+                "manHours": man,
+                "cncHours": cnc,
+                "totalHours": round(man + cnc, 2),
+                "submitterName": submitter,
+                "suggestedManHours": float(row.suggested_man_hours or 0),
+                "suggestedCncHours": float(row.suggested_cnc_hours or 0),
+                "rollbackCount": sum(1 for lg in task_logs if lg.action == "rollback"),
+                "changeCount": len(task_logs),
+            }
+        )
+    return out
 
 
 def _current_wbs(rows: list[ProjectTask]) -> dict | None:
@@ -174,8 +275,8 @@ def workspace(db: Session, project: Project, user: Any) -> dict:
         )
         or 0
     )
-    milestones = [r for r in rows if r.milestone]
-    delayed = [r for r in milestones if _overdue_days(r, today) > 0]
+    milestone_out = [_milestone_brief(r, today) for r in rows if r.milestone]
+    delayed = [m for m in milestone_out if m["completionStatus"] == "delayed"]
 
     return {
         "projectId": project.id,
@@ -186,7 +287,7 @@ def workspace(db: Session, project: Project, user: Any) -> dict:
             "status": project.status or "",
             "quoteCount": quote_count,
             "wbsCount": len(rows),
-            "milestoneCount": len(milestones),
+            "milestoneCount": len(milestone_out),
             "milestoneDelayed": len(delayed),
             "reviewRounds": review_rounds,
             "openReviewItems": open_items,
@@ -194,7 +295,8 @@ def workspace(db: Session, project: Project, user: Any) -> dict:
         },
         "progress": _progress_today(db, project.id, rows, today),
         "currentWbs": _current_wbs(rows),
-        "milestones": [_row_brief(r) for r in milestones],
+        "milestones": milestone_out,
+        "worklogs": _worklogs(db, project, rows),
     }
 
 
