@@ -125,3 +125,13 @@ class EmailLoginIn(CamelModel):
     notify_admins: bool | None = None
     #: 允许的企业邮箱后缀；传空数组 = 清空白名单（此时若仍启用总开关会被拒绝）
     domains: list[str] | None = None
+
+
+class SsoIn(CamelModel):
+    """SSO 联合认证（bizSys → MeetingRoom）保存体。"""
+
+    enabled: bool = False
+    #: 目标系统对外地址；服务端据此拼装跳转链接，不接受前端传入 redirect
+    base_url: str = Field(default="", max_length=255)
+    #: 票据有效期（秒），10–300
+    ticket_ttl: int = Field(default=60, ge=10, le=300)

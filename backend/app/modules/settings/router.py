@@ -13,9 +13,9 @@ from app.core.route import EnvelopeRoute
 from app.core.upload import read_upload_limited
 from app.modules.auth.models import User
 from app.modules.auth.service import mask_email, mask_mobile
-from app.modules.settings import automation, email_login, notify
+from app.modules.settings import automation, email_login, notify, sso
 from app.modules.settings import service as svc
-from app.modules.settings.schemas import AutomationIn, EmailLoginIn, MessagingTestIn, SettingsIn
+from app.modules.settings.schemas import AutomationIn, EmailLoginIn, MessagingTestIn, SettingsIn, SsoIn
 
 router = APIRouter(prefix="/admin", tags=["admin-settings"], route_class=EnvelopeRoute)
 public_router = APIRouter(prefix="/public", tags=["public"], route_class=EnvelopeRoute)
@@ -98,6 +98,34 @@ def put_email_login(
         module="admin",
         action="email_login_update",
         detail={"enabled": out["enabled"], "autoRegister": out["autoRegister"], "domains": out["domains"]},
+    )
+    db.commit()
+    return out
+
+
+@router.get("/sso")
+def get_sso(
+    _: User = Depends(require_perm("admin:setting:list")),
+    db: Session = Depends(get_db),
+):
+    """SSO 联合认证配置（bizSys → MeetingRoom，单向票据 SSO）。"""
+    return sso.out(db)
+
+
+@router.put("/sso")
+def put_sso(
+    body: SsoIn,
+    current: User = Depends(require_perm("admin:setting:edit")),
+    db: Session = Depends(get_db),
+):
+    """保存 SSO 联合认证配置：写入 sys_config 即时生效。凭证不在这里 —— 走 API Key 管理页。"""
+    out = sso.update(db, body, current.id)
+    audit(
+        db,
+        user_id=current.id,
+        module="admin",
+        action="sso_settings_update",
+        detail={"enabled": out["enabled"], "baseUrl": out["baseUrl"], "ticketTtl": out["ticketTtl"]},
     )
     db.commit()
     return out

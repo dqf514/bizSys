@@ -42,6 +42,12 @@ AUTH_EMAIL_NOT_REGISTERED = 20020
 API_KEY_INVALID = 20021
 API_KEY_RATE_LIMITED = 20022
 
+# SSO 联合认证（bizSys → MeetingRoom，单向票据 SSO；见 docs/sso-meetingroom-design.md）
+SSO_MEETINGROOM_DISABLED = 20023
+SSO_TICKET_INVALID = 20024
+SSO_VERIFY_UNAUTHORIZED = 20025
+SSO_ACCOUNT_DISABLED = 20026
+
 ADMIN_USERNAME_EXISTS = 30001
 ADMIN_NUMBER_CONFLICT = 30002
 # 审计证据链（B9）
@@ -364,6 +370,10 @@ DEFAULT_MESSAGES: dict[int, str] = {
     AUTH_EMAIL_NOT_REGISTERED: "该邮箱尚未开通账号，请联系管理员",
     API_KEY_INVALID: "API Key 无效、已停用或已过期",
     API_KEY_RATE_LIMITED: "API Key 调用频率超限，请稍后再试",
+    SSO_MEETINGROOM_DISABLED: "会议系统联合登录未启用，请联系管理员",
+    SSO_TICKET_INVALID: "登录凭证无效或已过期，请从业务系统重新打开",
+    SSO_VERIFY_UNAUTHORIZED: "服务间鉴权失败",
+    SSO_ACCOUNT_DISABLED: "账号已停用，无法登录会议系统",
     ADMIN_USERNAME_EXISTS: "用户名已存在",
     ADMIN_NUMBER_CONFLICT: "编号规则冲突",
     ADMIN_AUDIT_CHAIN_BROKEN: "审计链校验不通过：日志可能被篡改或删除",

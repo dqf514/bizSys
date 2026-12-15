@@ -89,6 +89,11 @@ export const ERR = {
   API_KEY_INVALID: 20021,
   // API Key 调用频率超限
   API_KEY_RATE_LIMITED: 20022,
+  // SSO 联合认证（bizSys → MeetingRoom）
+  SSO_MEETINGROOM_DISABLED: 20023,
+  SSO_TICKET_INVALID: 20024,
+  SSO_VERIFY_UNAUTHORIZED: 20025,
+  SSO_ACCOUNT_DISABLED: 20026,
 
   /* ---------- 3xxx 系统管理（审计 / 回收站） ---------- */
   // 用户名已存在

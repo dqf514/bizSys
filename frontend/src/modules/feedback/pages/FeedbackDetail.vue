@@ -335,12 +335,20 @@ const tagList = computed(() =>
             </div>
           </div>
         </el-card>
+
+        <ReplyEditor
+          v-if="canReply"
+          :feedback="detail"
+          :can-reply-as-dev="detail.canReplyAsDev"
+          :can-view-internal="detail.canViewInternal"
+          @posted="onReplyPosted"
+        />
       </div>
 
-      <!-- 右：环境信息 + 受理 + 答复 -->
+      <!-- 右：环境信息 + 受理 -->
       <div class="fb-detail-side">
         <el-card shadow="never">
-          <el-descriptions :column="1" size="small" border>
+          <el-descriptions :column="1" size="small" border label-width="96px">
             <el-descriptions-item :label="t('feedback.detail.assignee')">
               {{ detail.assigneeName || t('feedback.detail.unassigned') }}
             </el-descriptions-item>
@@ -378,14 +386,6 @@ const tagList = computed(() =>
         </el-card>
 
         <TriagePanel v-if="detail.canTriage" :feedback="detail" @saved="patch" />
-
-        <ReplyEditor
-          v-if="canReply"
-          :feedback="detail"
-          :can-reply-as-dev="detail.canReplyAsDev"
-          :can-view-internal="detail.canViewInternal"
-          @posted="onReplyPosted"
-        />
       </div>
     </div>
 
@@ -454,9 +454,27 @@ const tagList = computed(() =>
 .fb-detail-side {
   flex: 0 0 360px;
   max-width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--bs-space-3);
+}
+
+.fb-detail-side :deep(.el-descriptions__table) {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.fb-detail-side :deep(.el-descriptions__label) {
+  width: 96px;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.fb-detail-side :deep(.el-descriptions__content) {
+  min-width: 0;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .fb-detail--stack .fb-detail-side {
