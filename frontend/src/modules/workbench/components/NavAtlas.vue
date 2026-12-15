@@ -62,9 +62,9 @@ function go(node: MenuNode) {
           <span class="atlas-zone-count">{{ countZoneItems(block.zone) }}</span>
         </header>
 
-        <div v-for="group in block.groups" :key="group.key" class="atlas-group">
-          <div v-if="group.title" class="atlas-group-title">{{ group.title }}</div>
-          <div class="atlas-links">
+        <div class="atlas-zone-body">
+          <template v-for="group in block.groups" :key="group.key">
+            <span v-if="group.title" class="atlas-group-title">{{ group.title }}</span>
             <button
               v-for="item in group.items"
               :key="item.id"
@@ -74,7 +74,7 @@ function go(node: MenuNode) {
             >
               {{ menuTitle(item) }}
             </button>
-          </div>
+          </template>
         </div>
       </section>
     </div>
@@ -83,26 +83,34 @@ function go(node: MenuNode) {
 
 <style scoped>
 .atlas {
-  /* 横向排列：分区从左往右排、放不下自动换行（不再按列自上而下堆叠） */
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: var(--bs-space-3);
-  align-items: start;
+  /* 每个大分类独占一行，行内「<小分类> 导航1 导航2…」横向自然换行 */
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .atlas-zone {
-  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--bs-space-2);
+  padding: 3px 4px;
+  border-bottom: 1px dashed var(--bs-color-border-subtle);
+}
+
+.atlas-zone:last-child {
+  border-bottom: none;
 }
 
 .atlas-zone-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--bs-space-2);
-  padding: var(--bs-space-1) var(--bs-space-2);
-  margin-bottom: var(--bs-space-1);
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 96px;
+  padding: 1px 6px;
   border-radius: var(--bs-radius-sm);
   background: var(--bs-color-fill-light);
+  white-space: nowrap;
 }
 
 .atlas-zone-name {
@@ -111,38 +119,64 @@ function go(node: MenuNode) {
   color: var(--bs-color-fg-default);
 }
 
-.atlas-zone-count {
-  font-size: var(--bs-typography-font-size-xs);
+.atlas-zone-name::before {
+  content: "[";
   color: var(--bs-color-fg-muted);
 }
 
-.atlas-group + .atlas-group {
-  margin-top: var(--bs-space-1);
+.atlas-zone-name::after {
+  content: "]";
+  color: var(--bs-color-fg-muted);
+}
+
+.atlas-zone-count {
+  font-size: 10px;
+  color: var(--bs-color-fg-muted);
+}
+
+.atlas-zone-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1px;
+  line-height: 1.75;
 }
 
 .atlas-group-title {
-  padding: 2px var(--bs-space-2);
+  flex: 0 0 auto;
+  margin: 0 2px 0 6px;
+  padding: 0 2px;
   font-size: var(--bs-typography-font-size-xs);
   font-weight: 600;
   color: var(--bs-color-fg-secondary);
+  white-space: nowrap;
 }
 
-.atlas-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px var(--bs-space-1);
-  padding: 0 var(--bs-space-1);
+.atlas-group-title::before {
+  content: "<";
+}
+
+.atlas-group-title::after {
+  content: ">";
+}
+
+.atlas-zone-body > .atlas-group-title:first-child {
+  margin-left: 0;
 }
 
 .atlas-link {
-  padding: 2px var(--bs-space-2);
+  flex: 0 0 auto;
+  padding: 1px 4px;
   border: none;
   border-radius: var(--bs-radius-sm);
   background: transparent;
   color: var(--bs-color-fg-default);
-  font-size: var(--bs-typography-font-size-sm);
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.6;
+  white-space: nowrap;
   cursor: pointer;
-  text-align: left;
 }
 
 .atlas-link:hover {
