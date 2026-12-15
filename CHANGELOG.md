@@ -8,6 +8,16 @@
 
 ---
 
+## [0.53.1] - 2026-12-15
+
+> 修复 0.53.0 种子幂等性回归：已修复/已配置成角色节点的流程复跑 seed 会撞唯一键。
+
+### Fixed
+
+- **`init_data.py::_repair_user_nodes` 非幂等**：查询节点时带了 `approver_type == "USER"` 过滤，节点被兜底改为 `ROLE super`（或管理员改成角色/组织节点）后再次执行 seed 会误判「节点缺失」→ `INSERT approval_node` 撞 `uq(definition_id, seq)`（1062），seed 中断。改为按 `(definition_id, seq, deleted=0)` 查找，非 USER 节点直接跳过（不动管理员配置）。
+
+---
+
 ## [0.53.0] - 2026-12-15
 
 > **删除安全 + 全流程整改 + 引用选择器 + 反馈附件** —— 删除变成「先评估、再确认、可恢复」；

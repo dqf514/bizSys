@@ -4384,11 +4384,13 @@ def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
         if not usernames:
             continue
         seq = entry["seq"] if isinstance(entry, dict) else entry[0]
+        # 按 (definition_id, seq) 查，**不能带 approver_type == "USER" 过滤**：
+        # 否则被兜底改成 ROLE super（或管理员改成角色/组织节点）后，再次 seed
+        # 会误判「节点缺失」→ INSERT 撞 uq(definition_id, seq)，seed 失去幂等性。
         node = db.scalar(
             select(ApprovalNode).where(
                 ApprovalNode.definition_id == d.id,
                 ApprovalNode.seq == seq,
-                ApprovalNode.approver_type == "USER",
                 ApprovalNode.deleted == 0,
             )
         )
@@ -4409,6 +4411,8 @@ def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
                 )
             )
             continue
+        if node.approver_type != "USER":
+            continue  # 角色/组织节点（管理员配置或已兜底为 ROLE super）—— 不动
         ids = [v.strip() for v in (node.approver_value or "").split(",") if v.strip()]
         if len(ids) == len(usernames) and all(i.isdigit() for i in ids):
             alive = db.scalars(
