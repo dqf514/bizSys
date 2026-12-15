@@ -889,6 +889,8 @@ async function openHistory(row: ProjectTask) {
 }
 
 .ws-gantt {
+  /* ECharts 容器必须显式高度：父级为 auto 时 height:100% 会塌成 0（FB202612150001） */
+  height: 360px;
   margin-bottom: var(--bs-space-3);
 }
 

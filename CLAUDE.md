@@ -1260,6 +1260,16 @@ current: User = Depends(get_current_user)              # 仅登录
 - **权限码** `admin:api_key:{list,create,edit,delete}`，菜单 `menu.apiKeys`（系统管理 → 组织与权限 → API Key 管理）；
   前端页 `admin/pages/ApiKeyList.vue`（详情抽屉 + 底部 DangerZone 删除）。新增 ref/删除动作遵守 0.53.0 口径。
 
+### 线上反馈闭环流程（0.55.1 起）
+
+- **获取**：开发环境用 `backend/scripts/feedback_api.py list --status open`（读 `backend/.env` 的
+  `FEEDBACK_API_KEY`，key 归属账号 `david` / 杜庆丰，具备 feedback 回复/定级权限；**密钥不入库**）。
+- **修复**：核对反馈后改代码并跑测试；在 `CHANGELOG.md` 对应条目注明
+  `【提交源：线上反馈 <单号> · 提交者：<姓名>（<部门>） · 时间：<createTime>】`。
+- **回复/完结**：修复后使用 `feedback_api.py close <id> --content "..."`（或 `reply` + `triage`）
+  通过 **API Key** 以开发者身份回复并推送 resolved → closed；回复人显示 key 归属账号（杜庆丰）。
+- 规则：不要用管理员密码登录代替 API Key；不要在回复/脚本/日志中泄露 Key。
+
 ### WBS 反馈整改：负责人联动 / 工时日报 / 里程碑状态 / 更新履历（0.55.0）
 
 > 对应线上反馈 FB202612150002/003/004/005（蒋侃）。迁移 `a12b3c4d5e6_wbs_feedback.py`。
