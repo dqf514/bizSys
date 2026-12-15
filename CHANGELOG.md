@@ -8,6 +8,16 @@
 
 ---
 
+## [0.57.1] - 2026-12-15
+
+> 修复 0.57.0 前端构建门禁失败（`pnpm scan:colors`）。
+
+### Fixed
+
+- **`meeting/pages/MeetingRoomEnter.vue` 硬编码色被 `scan:colors` 拦下**：`color: var(--bs-color-danger, #d03050)` 引用了**不存在的 token** `--bs-color-danger`（项目实际 token 为 `--bs-color-semantic-danger`）并带硬编码 hex fallback → `pnpm build` 在 `scan:colors` 步骤 exit 1，**前端镜像构建失败**。改为 `color: var(--bs-color-semantic-danger)`（亮/暗主题自动跟随）。
+
+---
+
 ## [0.57.0] - 2026-12-15
 
 > **SSO 联合认证（bizSys → MeetingRoom，单向票据 SSO）**：侧栏「流程与办公」分区新增「会议系统」入口，

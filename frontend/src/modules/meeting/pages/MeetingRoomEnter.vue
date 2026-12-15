@@ -74,6 +74,6 @@ onMounted(open)
 }
 
 .mr-fail {
-  color: var(--bs-color-danger, #d03050);
+  color: var(--bs-color-semantic-danger);
 }
 </style>
