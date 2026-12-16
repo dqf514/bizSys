@@ -492,6 +492,9 @@ watch(view, (v) => {
             @focus="remoteTasks('', row)"
           >
             <el-option v-for="x in row.taskOptions" :key="x.id" :label="taskLabelOf(x)" :value="x.id" />
+            <template #empty>
+              <div class="task-empty-hint">{{ t('hr.fill.noTasksForContract') }}</div>
+            </template>
           </el-select>
           <el-input-number v-model="row.hours" :min="0.5" :max="24" :step="0.5" :size="ctrlSize" class="cell-hours" />
           <el-input
@@ -721,11 +724,34 @@ watch(view, (v) => {
   align-items: center;
 }
 
+/* 窄桌面降级（FB202612160006）：6 列 grid 固定最小宽合计 ~950px + 操作组 ~400px，
+   1440px 以下视口必然横向溢出、按钮被推出屏幕外 → 改两列布局，操作组独占一行可换行。 */
+@media (min-width: 768px) and (max-width: 1439px) {
+  .row-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cell-actions {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
 .cell-actions {
   display: flex;
   gap: var(--bs-space-1);
   align-items: center;
   white-space: nowrap;
+}
+
+/* 任务下拉空态提示：解释「为什么是空的」（口径：仅进行中且已关联合同的任务可报工） */
+.task-empty-hint {
+  padding: var(--bs-space-2) var(--bs-space-3);
+  font-size: var(--bs-typography-font-size-sm);
+  line-height: 1.5;
+  color: var(--bs-color-fg-muted);
+  white-space: normal;
 }
 
 .ro {

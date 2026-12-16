@@ -5,7 +5,9 @@
     "monthInspections": "Inspections This Month",
     "openHazards": "Open Hazards",
     "overdueHazards": "Overdue Hazards",
-    "completion": "30-Day Completion"
+    "completion": "30-Day Completion",
+    "completionTip": "Expected rounds are derived from each plan cycle, capped per plan, so the rate never exceeds 100%",
+    "times": "rounds"
   },
   "plan": {
     "tab": "Inspection Plans",

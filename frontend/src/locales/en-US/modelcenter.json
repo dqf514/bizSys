@@ -78,6 +78,7 @@
     "amount": "Amount",
     "baseline": "Quote baseline",
     "actual": "Actual",
+    "varianceLabel": "Variance (actual − baseline)",
     "total": "Total",
     "recalc": "Recalculate cost ledger",
     "recalcConfirm": "Recalculation fills in missing cost rows (work-order placeholders / accepted outsourcing / approved quote baselines) and never overwrites manually priced amounts. Continue?",

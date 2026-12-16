@@ -187,6 +187,7 @@
     "dispatch": "Create Task",
     "dispatchTitle": "Create Task Draft",
     "dispatchSuccess": "Task draft created",
+    "viewTask": "View task",
     "cancel": "Cancel",
     "cancelConfirm": "Cancel this entrust? The customer will no longer see it.",
     "reviewTitle": "Accept Entrust",

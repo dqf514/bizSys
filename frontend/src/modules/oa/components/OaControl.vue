@@ -109,6 +109,14 @@ function update(value: unknown) {
   emit('update:modelValue', value)
 }
 
+/** props.min/max → el-input-number 边界。非数值/缺失返回 undefined（不限制）。
+ *  服务端 `_validate_value` 同样按 props 强制校验，前端只是把边界即时呈现给用户。 */
+function numBound(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === '') return undefined
+  const n = Number(value)
+  return Number.isFinite(n) ? n : undefined
+}
+
 function setAtomic(patch: Record<string, unknown>) {
   update({ ...atomicValue.value, ...patch })
 }
@@ -188,6 +196,8 @@ function onResourcePick(item: OaResourceItem | null) {
     :disabled="disabled || (field.type === 'number' && autoDaysTarget)"
     :precision="field.type === 'plain_amount' ? Number(field.props?.precision ?? 2) : (field.props?.precision as number | undefined)"
     :step="Number(field.props?.step ?? 1)"
+    :min="numBound(field.props?.min)"
+    :max="numBound(field.props?.max)"
     controls-position="right"
     class="control-number"
     @update:model-value="update($event ?? null)"

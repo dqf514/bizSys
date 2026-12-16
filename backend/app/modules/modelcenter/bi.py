@@ -30,7 +30,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.core import response as R
@@ -115,15 +115,35 @@ def _cost_totals(db: Session, project_id: int | None = None) -> dict[str, Any]:
 
 
 def _cost_by_period(db: Session, project_id: int | None = None) -> list[dict[str, Any]]:
+    """按期间：报价基线与实际成本**分列，绝不相加**（FB202612150009）。
+
+    旧版直接 `sum(amount)` 把基线（预算）与实际成本加进同一个数
+    （实测 376,000 + 301,300 = 677,300），管理层会误判成本翻倍。
+    口径与 `project/service.py::cost_buckets` 一致：基线 = `source_type='quote'`，实际 = 其余来源。
+    """
     stmt = (
-        select(ProjectCostLedger.period, func.coalesce(func.sum(ProjectCostLedger.amount), 0))
+        select(
+            ProjectCostLedger.period,
+            ProjectCostLedger.source_type,
+            func.coalesce(func.sum(ProjectCostLedger.amount), 0),
+        )
         .where(ProjectCostLedger.deleted == 0)
-        .group_by(ProjectCostLedger.period)
+        .group_by(ProjectCostLedger.period, ProjectCostLedger.source_type)
         .order_by(ProjectCostLedger.period)
     )
     if project_id is not None:
         stmt = stmt.where(ProjectCostLedger.project_id == project_id)
-    return [{"period": p or "", "amount": round(float(a or 0), 2)} for p, a in db.execute(stmt).all()]
+    buckets: dict[str, dict[str, float]] = {}
+    for period, source_type, amount in db.execute(stmt).all():
+        b = buckets.setdefault(period or "", {"baseline": 0.0, "actual": 0.0})
+        if source_type == "quote":
+            b["baseline"] += float(amount or 0)
+        else:
+            b["actual"] += float(amount or 0)
+    return [
+        {"period": p, "baseline": round(v["baseline"], 2), "actual": round(v["actual"], 2)}
+        for p, v in sorted(buckets.items())
+    ]
 
 
 def _require_project(db: Session, project_id: int) -> Project:
@@ -619,27 +639,35 @@ def resource_cost(db: Session, *, today: date | None = None) -> dict[str, Any]:
         .group_by(EnergyRecord.energy_scope, EnergyRecord.unit)
     ).all()
 
+    # Top 项目：基线与实际**分列**（FB202612150009：旧版把预算与实际混加，单项目「成本」翻倍）；
+    # 排序按实际发生（管理层关心真金白银），variance = actual − baseline。
+    baseline_expr = func.coalesce(
+        func.sum(case((ProjectCostLedger.source_type == "quote", ProjectCostLedger.amount), else_=0)), 0
+    )
+    actual_expr = func.coalesce(
+        func.sum(case((ProjectCostLedger.source_type != "quote", ProjectCostLedger.amount), else_=0)), 0
+    )
     top_rows = db.execute(
-        select(
-            ProjectCostLedger.project_id,
-            func.coalesce(func.sum(ProjectCostLedger.amount), 0).label("amount"),
-        )
+        select(ProjectCostLedger.project_id, baseline_expr.label("baseline"), actual_expr.label("actual"))
         .where(ProjectCostLedger.deleted == 0)
         .group_by(ProjectCostLedger.project_id)
-        .order_by(func.coalesce(func.sum(ProjectCostLedger.amount), 0).desc())
+        .order_by(actual_expr.desc())
         .limit(10)
     ).all()
     top_projects: list[dict[str, Any]] = []
-    for pid, amount in top_rows:
+    for pid, baseline, actual in top_rows:
         project = db.get(Project, int(pid))
         if project is None or project.deleted != 0:
             continue
+        b, a = round(float(baseline or 0), 2), round(float(actual or 0), 2)
         top_projects.append(
             {
                 "projectId": project.id,
                 "projectNo": project.project_no,
                 "projectName": project.name,
-                "amount": round(float(amount or 0), 2),
+                "baseline": b,
+                "actual": a,
+                "variance": round(a - b, 2),
             }
         )
 

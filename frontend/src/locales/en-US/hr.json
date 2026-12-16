@@ -37,6 +37,7 @@
     "deletedOk": "Deleted",
     "withdrawOk": "Moved back to draft",
     "needTask": "Select a contract and a task",
+    "noTasksForContract": "No fillable task under this contract: only in-progress tasks linked to a contract can be reported. If the task is still a draft, submit it for approval in Task Management first.",
     "needContent": "Work content is required",
     "w1": "Mon",
     "w2": "Tue",

@@ -188,6 +188,8 @@ export const ERR = {
   APPROVAL_INVALID_STATE: 70005,
   // 该审批流程已停用
   APPROVAL_FLOW_DISABLED: 70006,
+  // 审批节点无可用审批人，流程已阻断（fail-closed）
+  APPROVAL_NO_APPROVER: 70007,
 
   /* ---------- 62xxx OA ---------- */
   // 表单未发布或已停用
@@ -5633,9 +5635,11 @@ export interface McCostProjectRow extends McCostTotals {
   statusText: string
 }
 
+/** 按期间成本（0.58.1 起基线与实际**分列**，服务端不再混加，FB202612150009） */
 export interface McPeriodAmount {
   period: string
-  amount: number
+  baseline: number
+  actual: number
 }
 
 /** 项目成本归集看板（`GET /modelcenter/bi/cost`） */
@@ -5776,7 +5780,14 @@ export interface McResourceCostView {
   caliberEn: string
   cost: McCostTotals
   byPeriod: McPeriodAmount[]
-  topProjects: { projectId: number; projectNo: string; projectName: string; amount: number }[]
+  topProjects: {
+    projectId: number
+    projectNo: string
+    projectName: string
+    baseline: number
+    actual: number
+    variance: number
+  }[]
   maint: { orders: number; cost: number; overdue: number }
   turntable: { jobs: number; hours: number }
   energy: McEnergyRow[]

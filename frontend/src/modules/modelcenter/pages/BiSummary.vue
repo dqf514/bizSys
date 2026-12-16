@@ -59,9 +59,11 @@ const costColumns: ListColumn[] = [
   { prop: 'total', labelKey: 'modelcenter.cost.total', width: 140, align: 'right', slot: 'total' },
 ]
 
+// 按期间：基线与实际分列（FB202612150009——服务端已不再把预算与实际混加）
 const periodColumns: ListColumn[] = [
-  { prop: 'period', labelKey: 'modelcenter.cost.period', minWidth: 160 },
-  { prop: 'amount', labelKey: 'modelcenter.cost.amount', width: 150, align: 'right', slot: 'amount' },
+  { prop: 'period', labelKey: 'modelcenter.cost.period', minWidth: 120 },
+  { prop: 'baseline', labelKey: 'modelcenter.cost.baseline', width: 150, align: 'right', slot: 'baseline' },
+  { prop: 'actual', labelKey: 'modelcenter.cost.actual', width: 150, align: 'right', slot: 'actual' },
 ]
 
 const recalcColumns: ListColumn[] = [
@@ -332,7 +334,8 @@ onMounted(() => {
         :show-pagination="false"
         height="260"
       >
-        <template #amount="{ row }">{{ fmt(row.amount) }}</template>
+        <template #baseline="{ row }">{{ fmt(row.baseline) }}</template>
+        <template #actual="{ row }">{{ fmt(row.actual) }}</template>
       </ListTable>
 
       <template v-if="recalcResult" #footer>

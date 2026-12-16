@@ -402,6 +402,12 @@ def submit_contract(
         # 提交即发放正式编号（按合同类型匹配分类规则，未配置走兜底）；驳回/撤回后重提沿用
         c.contract_no = next_no(db, "contract", category=c.contract_type or None)
         db.flush()
+    # 先置审批中再开实例（与 registry.submit_flow 的 P0-2 修复同口径）：实例在 start() 内
+    # 同步走完时，ApprovalCompleted 的回写守卫依赖状态已为 approving，否则合同永久卡死。
+    c.status = "approving"
+    c.version += 1
+    c.update_time = datetime.now()
+    db.flush()
     inst = approval_svc.start(
         db,
         biz_type="contract",
@@ -416,10 +422,8 @@ def submit_contract(
             "customer_name": c.customer_name,
         },
     )
-    c.status = "approving"
-    c.flow_instance_id = inst.id
-    c.version += 1
-    c.update_time = datetime.now()
+    c.flow_instance_id = inst.id  # 同步完成时回写处理器已写过（同值），此处兜底
+    db.flush()
     audit(
         db,
         user_id=current.id,

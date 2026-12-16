@@ -187,6 +187,7 @@
     "dispatch": "生成任务",
     "dispatchTitle": "生成任务草稿",
     "dispatchSuccess": "任务草稿已生成",
+    "viewTask": "查看任务",
     "cancel": "取消",
     "cancelConfirm": "确认取消该委托单？取消后客户不可见。",
     "reviewTitle": "受理委托",

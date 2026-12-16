@@ -199,6 +199,14 @@ class CostIn(CamelModel):
     version: int | None = None
 
 
+class CostPriceIn(CamelModel):
+    """工单成本行核价（FB202612160007）：金额 ≥ 0；仅 `source_type='work_order'` 行可核价。"""
+
+    amount: float = Field(..., ge=0)
+    note: str = Field("", max_length=500)
+    version: int | None = None
+
+
 class ClosureIn(CamelModel):
     """项目结项单入参（`prj_closure`；`status` 不接受入参，建出来就是 `docs_ready`）。"""
 

@@ -324,6 +324,11 @@ def submit_request(
         # 提交即发放正式编号；驳回/撤回后重提沿用
         r.request_no = next_no(db, "purchase_request")
         db.flush()
+    # 先置审批中再开实例（P0-2 同口径）：同步完成的实例不会丢回写、申请单不会卡 approving。
+    r.status = "approving"
+    r.version += 1
+    r.update_time = datetime.now()
+    db.flush()
     inst = approval_svc.start(
         db,
         biz_type="purchase_request",
@@ -338,10 +343,8 @@ def submit_request(
             "task_no": r.task_no,
         },
     )
-    r.status = "approving"
-    r.flow_instance_id = inst.id
-    r.version += 1
-    r.update_time = datetime.now()
+    r.flow_instance_id = inst.id  # 同步完成时回写处理器已写过（同值），此处兜底
+    db.flush()
     audit(
         db,
         user_id=current.id,
@@ -678,6 +681,11 @@ def submit_contract(
     if not c.contract_no:
         c.contract_no = next_no(db, "purchase_contract")
         db.flush()
+    # 先置审批中再开实例（P0-2 同口径）：同步完成的实例不会丢回写、合同不会卡 approving。
+    c.status = "approving"
+    c.version += 1
+    c.update_time = datetime.now()
+    db.flush()
     inst = approval_svc.start(
         db,
         biz_type="purchase_contract",
@@ -692,10 +700,8 @@ def submit_contract(
             "request_no": c.request_no,
         },
     )
-    c.status = "approving"
-    c.flow_instance_id = inst.id
-    c.version += 1
-    c.update_time = datetime.now()
+    c.flow_instance_id = inst.id  # 同步完成时回写处理器已写过（同值），此处兜底
+    db.flush()
     audit(
         db,
         user_id=current.id,

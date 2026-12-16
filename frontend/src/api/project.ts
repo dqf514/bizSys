@@ -449,6 +449,11 @@ export function updateCost(id: number, data: Partial<ProjectCostLedger>) {
   return request<ProjectCostLedger>({ url: `/project/costs/${id}`, method: 'put', data })
 }
 
+/** 工单成本行核价（FB202612160007）：仅 `sourceType='work_order'` 行可核价，金额 ≥ 0 */
+export function priceCost(id: number, data: { amount: number; note?: string; version?: number }) {
+  return request<ProjectCostLedger>({ url: `/project/costs/${id}/price`, method: 'post', data })
+}
+
 export function deleteCost(id: number) {
   return request<void>({ url: `/project/costs/${id}`, method: 'delete' })
 }

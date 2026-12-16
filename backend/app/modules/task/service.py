@@ -148,6 +148,12 @@ def _submit(db: Session, task: Task, user: User) -> Task:
         registry.require_manual(db, "task")
         _enter_in_progress(db, task, user)
         return task
+    # 先置 approving 再开实例（与 registry.submit_flow 的 P0-2 / sales 域同口径）：
+    # 实例在 start() 内同步完成时，ApprovalCompleted 早于状态落置会丢回写，任务永久卡 approving。
+    task.status = "approving"
+    task.version += 1
+    task.update_time = datetime.now()
+    db.flush()
     inst = approval_svc.start(
         db,
         biz_type="task",
@@ -162,10 +168,8 @@ def _submit(db: Session, task: Task, user: User) -> Task:
             "customer_name": task.customer_name,
         },
     )
-    task.status = "approving"
-    task.flow_instance_id = inst.id
-    task.version += 1
-    task.update_time = datetime.now()
+    task.flow_instance_id = inst.id  # 同步完成时回写处理器已写过（同值），此处兜底
+    db.flush()
     return task
 
 

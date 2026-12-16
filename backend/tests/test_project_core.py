@@ -471,3 +471,81 @@ def test_cost_list_filters_and_export(client, admin_headers):
     assert "spreadsheetml" in resp.headers["content-type"]
     assert "project-costs" in resp.headers["content-disposition"]
     assert resp.content[:2] == b"PK"  # xlsx 是 zip 容器
+
+
+# ---------------- 工单成本行核价（FB202612160007） ----------------
+
+
+def test_work_order_cost_price(client, admin_headers, db):
+    """工单完工自动生成的 0 元成本行可核价；报价基线 / 人工行仍走各自通道。"""
+    from app.modules.project.models import ProjectCostLedger
+
+    project = _mk_project(client, admin_headers)
+    wo = ProjectCostLedger(
+        project_id=project["id"], project_no=project["projectNo"], wbs_code="0300",
+        cost_type="labor", amount=0, period="2026-12", source_type="work_order",
+        source_no="WO-26-0003", note="由工单完工自动生成（金额待核价）",
+    )
+    baseline = ProjectCostLedger(
+        project_id=project["id"], project_no=project["projectNo"], wbs_code="0100",
+        cost_type="material", amount=5000, period="2026-12", source_type="quote",
+        source_no="BJ-26-0001", note="报价基线",
+    )
+    db.add_all([wo, baseline])
+    db.commit()
+
+    # 核价：覆盖金额 + 覆盖说明
+    r = client.post(
+        f"/api/v1/project/costs/{wo.id}/price", headers=admin_headers,
+        json={"amount": 8600.5, "note": "工单实际工时核价"},
+    ).json()
+    assert r["code"] == 0, r
+    assert r["data"]["amount"] == 8600.5
+    assert r["data"]["note"] == "工单实际工时核价"
+    assert r["data"]["sourceType"] == "work_order"
+
+    # 不带说明：清掉「待核价」标记
+    wo2 = ProjectCostLedger(
+        project_id=project["id"], project_no=project["projectNo"], cost_type="machine",
+        amount=0, period="2026-12", source_type="work_order", source_no="WO-26-0004",
+        note="由工单完工自动生成（金额待核价）",
+    )
+    db.add(wo2)
+    db.commit()
+    r = client.post(f"/api/v1/project/costs/{wo2.id}/price", headers=admin_headers, json={"amount": 100}).json()
+    assert r["code"] == 0, r
+    assert "待核价" not in r["data"]["note"]
+
+    # 重复核价（纠错）允许，以最后一次为准
+    r = client.post(f"/api/v1/project/costs/{wo2.id}/price", headers=admin_headers, json={"amount": 120}).json()
+    assert r["code"] == 0, r
+    assert r["data"]["amount"] == 120.0
+
+    # 乐观锁：版本不符拒绝
+    r = client.post(
+        f"/api/v1/project/costs/{wo2.id}/price", headers=admin_headers, json={"amount": 130, "version": 999}
+    ).json()
+    assert r["code"] == R.GENERIC_OPTIMISTIC_LOCK, r
+
+    # 报价基线行严禁核价（预算基线不可动）
+    r = client.post(f"/api/v1/project/costs/{baseline.id}/price", headers=admin_headers, json={"amount": 1}).json()
+    assert r["code"] == R.PROJECT_COST_INVALID, r
+
+    # 人工行走常规 PUT，不接收核价端点
+    m = client.post(
+        "/api/v1/project/costs", headers=admin_headers,
+        json={"projectId": project["id"], "costType": "other", "amount": 10},
+    ).json()
+    assert m["code"] == 0, m
+    r = client.post(f"/api/v1/project/costs/{m['data']['id']}/price", headers=admin_headers, json={"amount": 99}).json()
+    assert r["code"] == R.PROJECT_COST_INVALID, r
+
+    # 负数金额被 schema 拦截
+    resp = client.post(f"/api/v1/project/costs/{wo.id}/price", headers=admin_headers, json={"amount": -1})
+    assert resp.status_code == 422
+
+    # 汇总：核价后的工单行与人工行计入 actual，报价基线只进 baseline
+    r = client.get(f"/api/v1/project/costs/summary?projectId={project['id']}", headers=admin_headers).json()
+    assert r["code"] == 0, r
+    assert r["data"]["baseline"] == 5000.0
+    assert r["data"]["actual"] == 8600.5 + 120.0 + 10.0

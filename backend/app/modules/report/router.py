@@ -185,7 +185,13 @@ def item_options(
     user: User = Depends(require_perm("report:create")),
     db: Session = Depends(get_db),
 ):
-    """可上传报告的条目：need_report=1 且有 report_no，尚无未删除报告；task_id 可限定到单个任务。"""
+    """可上传报告的条目：need_report=1 且尚无未删除报告；task_id 可限定到单个任务。
+
+    **不再要求 `report_no != ""`**（线上反馈 FB202612160007）：报告编号原本只在任务提交时
+    统一发放，委托派生的条目、以及提交后才勾上「需要报告」的条目都没有编号，于是上传弹窗
+    永远空数组、报告无法签章、任务无法完结、结算下拉连带全空。编号改为**上传时懒发放**
+    （见 `create_report`），此处只按 `need_report` 过滤；编号缺失时标签回退条目名。
+    """
     stmt = (
         select(TaskItem, Task)
         .join(Task, Task.id == TaskItem.task_id)
@@ -193,7 +199,6 @@ def item_options(
             TaskItem.deleted == 0,
             Task.deleted == 0,
             TaskItem.need_report == 1,
-            TaskItem.report_no != "",
             ~select(Report.id).where(Report.task_item_id == TaskItem.id, Report.deleted == 0).exists(),
         )
     )
@@ -204,7 +209,7 @@ def item_options(
         stmt = stmt.where(or_(TaskItem.report_no.like(like), TaskItem.name.like(like), Task.task_no.like(like)))
     rows = db.execute(stmt.order_by(TaskItem.update_time.desc()).limit(limit)).all()
     return [
-        {"value": i.id, "label": i.report_no, "sub": f"{t.task_no}/{i.name}".strip("/")} for i, t in rows
+        {"value": i.id, "label": i.report_no or i.name, "sub": f"{t.task_no}/{i.name}".strip("/")} for i, t in rows
     ]
 
 
@@ -216,8 +221,15 @@ def create_report(
     db: Session = Depends(get_db),
 ):
     item = db.get(TaskItem, item_id, with_for_update=True)  # 锁条目行：并发上传只放行一个
-    if not item or item.deleted or not item.need_report or not item.report_no:
+    if not item or item.deleted or not item.need_report:
         raise BizException(R.GENERIC_PARAM, "条目不存在或未启用报告")
+    if not item.report_no:
+        # 懒发放（FB202612160007）：委托派生条目、任务提交后才勾「需要报告」的条目
+        # 原本没有编号会被直接拒绝 → 报告/签章/完结/结算整条链卡死。
+        from app.services.numbering import next_no  # noqa: PLC0415
+
+        item.report_no = next_no(db, "report")
+        item.report_status = item.report_status or "pending"
     if db.scalar(select(Report.id).where(Report.task_item_id == item.id, Report.deleted == 0)):
         raise BizException(R.REPORT_EXISTS, "该条目已存在报告")
     task = db.get(Task, item.task_id)
@@ -281,6 +293,11 @@ def submit_report(
     r = _load_report(db, rid, lock=True)
     if r.status not in ("uploaded", "rejected"):
         raise BizException(R.REPORT_INVALID_STATE, f"状态「{r.status}」不允许提交审批")
+    # 先置审批中再开实例（P0-2 同口径）：同步完成的实例不会丢回写、报告不会卡 approving。
+    r.status = "approving"
+    r.version += 1
+    r.update_time = datetime.now()
+    db.flush()
     inst = approval_svc.start(
         db,
         biz_type="report",
@@ -291,10 +308,8 @@ def submit_report(
         form_snapshot=svc.form_snapshot(r),
         variables={"report_no": r.report_no},
     )
-    r.status = "approving"
-    r.approval_instance_id = inst.id
-    r.version += 1
-    r.update_time = datetime.now()
+    r.approval_instance_id = inst.id  # 同步完成时回写处理器已写过（同值），此处兜底
+    db.flush()
     svc.sync_item_status(db, r.task_item_id, "approving")
     audit(db, user_id=current.id, module="report", action="report_submit", biz_type="report", biz_id=rid,
           detail={"instanceId": inst.id, "comment": body.comment if body else ""})

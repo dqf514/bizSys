@@ -239,6 +239,52 @@ def update_cost(
     return _cost_out(row)
 
 
+@router.post("/costs/{cid}/price")
+def price_cost(
+    cid: int,
+    body: S.CostPriceIn,
+    request: Request,
+    current: User = Depends(require_perm("project:cost:edit")),
+    db: Session = Depends(get_db),
+):
+    """工单成本行核价（FB202612160007）。
+
+    工单完工自动生成的成本行金额恒 0（备注「待核价」），此前**没有任何人工修正入口**
+    （PUT/DELETE 只放行 manual 行，99117）。这里开一条专用核价通道：
+    - 仅 `source_type='work_order'` 行可核价；报价基线（quote）仍严禁改动（预算基线）；
+    - 核价 = 覆盖金额（≥0），可选覆盖说明；审计记录 old → new；
+    - 重复核价允许（纠错），以最后一次为准。
+    """
+    row = _load_cost(db, cid)
+    if row.source_type != "work_order":
+        raise BizException(
+            R.PROJECT_COST_INVALID,
+            f"仅工单来源的成本行可核价，该行来源为「{SOURCE_TYPE_CN.get(row.source_type, row.source_type)}」",
+        )
+    if body.version is not None and body.version != row.version:
+        raise BizException(R.GENERIC_OPTIMISTIC_LOCK)
+    old_amount = float(row.amount or 0)
+    row.amount = body.amount
+    note = (body.note or "").strip()
+    if note:
+        row.note = note
+    elif "待核价" in (row.note or ""):
+        # 清掉「待核价」标记（全角/半角括号都可能出现），避免核价后说明仍写「待核价」
+        row.note = row.note.replace("（金额待核价）", "").replace("(金额待核价)", "").strip()
+    row.update_by = current.id
+    row.update_time = datetime.now()
+    db.flush()
+    audit(
+        db, user_id=current.id, module="project", action="project_cost_price",
+        biz_type="prj_cost_ledger", biz_id=row.id,
+        detail={"projectNo": row.project_no, "sourceNo": row.source_no,
+                "oldAmount": old_amount, "amount": float(row.amount)},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return _cost_out(row)
+
+
 @router.delete("/costs/{cid}")
 def delete_cost(
     cid: int,

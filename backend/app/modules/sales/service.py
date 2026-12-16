@@ -415,6 +415,14 @@ def submit_quotation(db: Session, current: User, qid: int) -> SalesQuotation:
         # 提交即发放正式编号；驳回/撤回后重提沿用
         q.quote_no = next_no(db, "quotation")
         db.flush()
+    # 先置 approving 再开实例（与 registry.submit_flow 的 P0-2 修复同口径）：
+    # 实例若在 start() 内同步走完（组织节点全部解析失败 auto_pass），
+    # ApprovalCompleted 会在状态还是 draft 时派发，_handle_completed 的
+    # `status != "approving"` 守卫直接丢弃回写 → 单据永久卡在 approving
+    # （工作台「我发起的」读 approval_instance 显示已通过，列表读业务表卡审批中）。
+    q.status = "approving"
+    q.update_by = current.id
+    db.flush()
     inst = approval_svc.start(
         db,
         biz_type="sales_quotation",
@@ -425,9 +433,7 @@ def submit_quotation(db: Session, current: User, qid: int) -> SalesQuotation:
         form_snapshot=json.loads(json.dumps(snapshot(q), ensure_ascii=False, default=str)),
         variables={"amount": float(q.total_amount), "customer_name": q.customer_name},
     )
-    q.status = "approving"
-    q.flow_instance_id = inst.id
-    q.update_by = current.id
+    q.flow_instance_id = inst.id  # 同步完成时回写处理器已写过（同值），此处兜底
     db.flush()
     return q
 

@@ -450,6 +450,12 @@ def award_tender(
     bid = db.get(TenderBid, body.bid_id)
     if not bid or bid.deleted or bid.tender_id != tid:
         raise BizException(R.GENERIC_NOT_FOUND, "投标不存在")
+    # 先置定标审批中再开实例（P0-2 同口径）：同步完成的实例不会丢回写。
+    t.status = "awarding"
+    t.award_bid_id = bid.id
+    t.version += 1
+    t.update_time = datetime.now()
+    db.flush()
     inst = approval_svc.start(
         db,
         biz_type="tender_award",
@@ -459,11 +465,8 @@ def award_tender(
         initiator=current,
         form_snapshot=svc.tender_snapshot(t, bid),
     )
-    t.status = "awarding"
-    t.award_bid_id = bid.id
-    t.flow_instance_id = inst.id
-    t.version += 1
-    t.update_time = datetime.now()
+    t.flow_instance_id = inst.id  # 同步完成时回写处理器已写过（同值），此处兜底
+    db.flush()
     audit(db, user_id=current.id, module="procurement", action="tender_award_submit",
           biz_type="tender", biz_id=tid, detail={"bidId": bid.id, "instanceId": inst.id})
     db.commit()

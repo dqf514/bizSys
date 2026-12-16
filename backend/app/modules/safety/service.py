@@ -60,6 +60,22 @@ def _json_load(raw: str | None) -> Any:
         return []
 
 
+#: 逐项结果的键名别名 —— 标准键由前端表单产出（item/result/note）；
+#: 脚本或接口直造的数据可能用 name/desc 等变体，归一时一并接受，
+#: 否则异常项会因取不到键而**静默不生成隐患**（FB202612160006 排查发现）。
+_ITEM_KEYS = ("item", "name", "title", "check_item")
+_RESULT_KEYS = ("result", "status", "conclusion")
+_NOTE_KEYS = ("note", "desc", "description", "remark", "comment")
+
+
+def _first(row: dict, keys: tuple[str, ...]) -> str:
+    for k in keys:
+        v = row.get(k)
+        if v not in (None, ""):
+            return str(v)
+    return ""
+
+
 def parse_items(raw: str | None) -> list[dict]:
     """解析逐项结果；非法结构一律降级为空数组（不抛错，坏数据不应阻断列表）。"""
     data = _json_load(raw)
@@ -71,9 +87,9 @@ def parse_items(raw: str | None) -> list[dict]:
             continue
         items.append(
             {
-                "item": str(row.get("item") or ""),
-                "result": str(row.get("result") or "normal"),
-                "note": str(row.get("note") or ""),
+                "item": _first(row, _ITEM_KEYS),
+                "result": _first(row, _RESULT_KEYS) or "normal",
+                "note": _first(row, _NOTE_KEYS),
             }
         )
     return items
@@ -324,18 +340,40 @@ def board(db: Session) -> dict:
         for h in overdue_top
     ]
 
-    # 巡检完成率：近 30 天已提交 / 已闭环记录数 ÷ 执行中的计划数
+    # 巡检完成率（FB202612150011 / FB202612160006）：旧口径「近 30 天记录数 ÷ 执行中计划数」
+    # 分子分母量纲不一致（一个计划可产生多条记录、未挂计划的记录也计入分子），结构上必然
+    # 可能 >100%（实测 4 条 ÷ 3 计划 = 133.3%）。改为按计划周期频次计算应巡次数并逐计划
+    # 封顶后汇总：expected_i = min(窗口, 计划账龄) ÷ cycle_days 取整；
+    # done_i = 窗口内挂在该计划下已提交/已闭环的记录数（min 封顶）；rate = Σdone ÷ Σexpected，恒 ≤ 100%。
     since = today - timedelta(days=COMPLETION_WINDOW_DAYS)
-    done = db.scalar(
-        select(func.count())
-        .select_from(SafetyInspection)
+    active_plans = db.scalars(
+        select(SafetyInspectionPlan).where(
+            SafetyInspectionPlan.deleted == 0, SafetyInspectionPlan.status == "active"
+        )
+    ).all()
+    linked_done: dict[int, int] = {}
+    for row in db.execute(
+        select(SafetyInspection.plan_id, func.count())
         .where(
             SafetyInspection.deleted == 0,
             SafetyInspection.status.in_(("submitted", "closed")),
             SafetyInspection.inspect_date >= since,
+            SafetyInspection.inspect_date <= today,
+            SafetyInspection.plan_id.is_not(None),
         )
-    ) or 0
-    rate = round(done / plan_active * 100, 1) if plan_active else 0.0
+        .group_by(SafetyInspection.plan_id)
+    ).all():
+        if row[0] is not None:
+            linked_done[int(row[0])] = int(row[1])
+    total_expected = 0
+    total_done = 0
+    for p in active_plans:
+        cycle = max(int(p.cycle_days or 1), 1)
+        age_days = (today - p.create_time.date()).days + 1 if p.create_time else COMPLETION_WINDOW_DAYS
+        expected = min(COMPLETION_WINDOW_DAYS, max(age_days, 0)) // cycle
+        total_expected += expected
+        total_done += min(linked_done.get(p.id, 0), expected)
+    rate = round(total_done / total_expected * 100, 1) if total_expected else 0.0
 
     # 月度隐患趋势（近 6 个月，含当月）
     month_label = func.date_format(SafetyHazard.found_at, "%Y-%m").label("m")
@@ -363,6 +401,11 @@ def board(db: Session) -> dict:
         "byStatus": [{"status": k, "count": v} for k, v in by_status.items()],
         "byArea": [{"area": k, "count": v} for k, v in sorted(by_area.items(), key=lambda kv: -kv[1])],
         "overdueTop": overdue_rows,
-        "completion": {"planCount": plan_active, "doneCount": done, "rate": rate},
+        "completion": {
+            "planCount": plan_active,
+            "expectedCount": total_expected,
+            "doneCount": total_done,
+            "rate": rate,
+        },
         "monthlyTrend": trend,
     }

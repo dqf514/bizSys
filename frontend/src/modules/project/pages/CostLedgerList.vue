@@ -26,6 +26,7 @@ import {
   deleteCost,
   exportCosts,
   listCosts,
+  priceCost,
   updateCost,
 } from '@/api/project'
 import type { CostType, ProjectCostLedger, ProjectCostSummary } from '@/api/types'
@@ -211,7 +212,14 @@ async function save() {
 }
 
 function costActions(row: ProjectCostLedger): ActionItem[] {
-  if (!row.editable) return []
+  if (!row.editable) {
+    // 工单完工自动生成的成本行金额恒 0（待核价）——给一条专用核价通道（FB202612160007）；
+    // 报价基线 / 工时 / 外协行仍保持只读（99117 口径不变）。
+    if (row.sourceType === 'work_order') {
+      return [{ key: 'price', tip: 'project.cost.price', perm: 'project:cost:edit' }]
+    }
+    return []
+  }
   return [
     { key: 'edit', tip: 'common.action.edit', perm: 'project:cost:edit' },
     {
@@ -231,9 +239,57 @@ function costActions(row: ProjectCostLedger): ActionItem[] {
   ]
 }
 
+/* ---------------- 工单成本行核价 ---------------- */
+
+const priceDialog = reactive({
+  visible: false,
+  loading: false,
+  id: 0,
+  version: 0,
+  sourceNo: '',
+  amount: 0,
+  note: '',
+})
+
+function openPrice(row: ProjectCostLedger) {
+  priceDialog.id = row.id
+  priceDialog.version = row.version
+  priceDialog.sourceNo = row.sourceNo || row.costTypeText || String(row.id)
+  priceDialog.amount = Number(row.amount) || 0
+  priceDialog.note = ''
+  priceDialog.visible = true
+}
+
+async function submitPrice() {
+  if (!(Number(priceDialog.amount) >= 0)) {
+    ElMessage.warning(t('project.cost.priceAmountHint'))
+    return
+  }
+  priceDialog.loading = true
+  try {
+    await priceCost(priceDialog.id, {
+      amount: Number(priceDialog.amount),
+      note: priceDialog.note.trim() || undefined,
+      version: priceDialog.version,
+    })
+    ElMessage.success(t('project.cost.priceSuccess'))
+    priceDialog.visible = false
+    list.refresh()
+    void loadSummary()
+  } catch {
+    /* http notifies */
+  } finally {
+    priceDialog.loading = false
+  }
+}
+
 async function onAction(key: string, row: ProjectCostLedger) {
   if (key === 'edit') {
     openEdit(row)
+    return
+  }
+  if (key === 'price') {
+    openPrice(row)
     return
   }
   if (key === 'delete') {
@@ -407,6 +463,39 @@ onMounted(() => void loadSummary())
       <el-button @click="dialog.visible = false">{{ t('common.action.cancel') }}</el-button>
       <el-button type="primary" :loading="dialog.loading" @click="save">
         {{ t('common.action.save') }}
+      </el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 工单成本行核价（FB202612160007）：完工自动生成的 0 元行此前无修正入口 -->
+  <el-dialog
+    v-model="priceDialog.visible"
+    :title="t('project.cost.priceTitle')"
+    width="var(--bs-layout-dialog-sm)"
+    append-to-body
+  >
+    <el-alert :title="t('project.cost.priceHint')" type="info" :closable="false" class="cost-hint" />
+    <el-form label-width="110px">
+      <el-form-item :label="t('project.cost.sourceNo')">
+        <span>{{ priceDialog.sourceNo }}</span>
+      </el-form-item>
+      <el-form-item :label="t('project.cost.amount')">
+        <el-input-number v-model="priceDialog.amount" :min="0" :precision="2" style="width: 100%" />
+      </el-form-item>
+      <el-form-item :label="t('project.cost.note')">
+        <el-input
+          v-model="priceDialog.note"
+          type="textarea"
+          :rows="2"
+          maxlength="500"
+          :placeholder="t('project.cost.priceNotePlaceholder')"
+        />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="priceDialog.visible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button type="primary" :loading="priceDialog.loading" @click="submitPrice">
+        {{ t('project.cost.price') }}
       </el-button>
     </template>
   </el-dialog>

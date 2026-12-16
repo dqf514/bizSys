@@ -230,6 +230,28 @@ def _resolve_assignees(
     return [], []
 
 
+def _block_if_empty(db: Session, instance: ApprovalInstance, node: ApprovalNode, reason: str = "") -> None:
+    """无人可审的 fail-closed 闸门（FB202612160001，P0 安全漏洞）。
+
+    流程定义配置 ``approverEmptyAction=block`` / ``handlerEmptyAction=block`` 时，
+    节点解析不到任何审批人立即抛 70007 阻断整个提交/流转动作——杜绝
+    「角色无成员 / 部门无负责人 → 高风险作业 0 秒自动通过」。
+    未配置时保持既有 auto_approve 放行行为（向后兼容，E1 移植口径不变）。
+    抄送节点（cc）不受 block 约束：抄送不是审批，解析不到人只跳过。
+    """
+    if node.node_type == "cc":
+        return
+    options = _options_of(db, instance)
+    prefix = "handler" if node.node_type == "executor" else "approver"
+    if str(options.get(f"{prefix}EmptyAction") or "") != "block":
+        return
+    detail = f"（{reason}）" if reason else ""
+    raise BizException(
+        R.APPROVAL_NO_APPROVER,
+        f"节点「{node.node_name or node.seq}」无可用审批人{detail}，流程已阻断；请联系管理员配置审批人或角色成员",
+    )
+
+
 def _resolve_with_fallback(
     db: Session, instance: ApprovalInstance, node: ApprovalNode, operator: User
 ) -> list[User] | None:
@@ -240,8 +262,9 @@ def _resolve_with_fallback(
     variables = parse_json(instance.variables, {})
     assignees, notes = _resolve_assignees(db, node, instance.initiator_id, variables)
     if node.approver_type in FORM_APPROVER_TYPES + ("DEPT_LEADER_SPECIFIC", "INITIATOR"):
-        # 表单变量/指定部门/发起人没解析出审批人：写时间线并跳过本节点
+        # 表单变量/指定部门/发起人没解析出审批人：block 策略阻断，否则写时间线并跳过本节点
         if not assignees:
+            _block_if_empty(db, instance, node, "；".join(notes))
             _record(
                 db,
                 instance,
@@ -266,6 +289,8 @@ def _resolve_with_fallback(
             notes.append(f"组织审批人解析失败，转兜底角色：{node.approver_value}")
             assignees = fallback
         else:
+            # block 策略：兜底角色也无人 → 阻断（FB202612160001），不再 auto_pass 放行
+            _block_if_empty(db, instance, node, "；".join(notes))
             _record(
                 db,
                 instance,
@@ -417,6 +442,12 @@ def _empty_node_assignees(
     options = _options_of(db, instance)
     prefix = "handler" if node.node_type == "executor" else "approver"
     action = str(options.get(f"{prefix}EmptyAction") or "auto_approve")
+    if action == "block":
+        # fail-closed（FB202612160001）：USER/ROLE 解析为 0 人且策略为 block → 阻断
+        raise BizException(
+            R.APPROVAL_NO_APPROVER,
+            f"节点「{node.node_name or node.seq}」无可用审批人，流程已阻断；请联系管理员配置审批人或角色成员",
+        )
     if action == "transfer":
         user = db.get(User, int(options.get(f"{prefix}EmptyTransferUserId") or 0))
         if user and not user.deleted and user.status == "enabled":
@@ -471,11 +502,24 @@ def _walk(db: Session, instance: ApprovalInstance, nodes: list[ApprovalNode], se
             continue
         # approval / executor 节点
         assignees = _resolve_with_fallback(db, instance, node, operator)
+        recorded = assignees is None  # 触发点①/②已写 auto_pass 时间线，避免重复记录
         if not assignees:
-            assignees = _empty_node_assignees(db, instance, node)
+            assignees = _empty_node_assignees(db, instance, node)  # block 策略在内部抛 70007
         if assignees:
             assignees = _dedupe_assignees(db, instance, node, assignees)
         if not assignees:
+            if not recorded:
+                # 触发点③（USER/ROLE 解析为 0 人）：此前静默跳过、时间线无痕迹
+                # （FB202612150016/001 排查痛点）——「放行」必须可审计，补记 auto_pass。
+                _record(
+                    db,
+                    instance,
+                    "auto_pass",
+                    operator,
+                    comment="未解析到审批人，节点自动通过（流程定义可配置 approverEmptyAction=block 阻断）",
+                    node_name=node.node_name,
+                    seq=node.seq,
+                )
             seq = route_from(nodes, seq, variables)
             continue
         is_executor = node.node_type == "executor"

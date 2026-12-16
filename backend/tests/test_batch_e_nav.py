@@ -240,7 +240,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "Automation",
         "EmailLogin",
         "KnowledgeSettings",
-        "UploadSettings",
+        "UploadSettings",  # 0.58.0 全站上传设置中心（3b1b3d2 新增；导航断言同步）
     ]
     assert _children(_find(tree, "SysAudit")) == [
         "AuditLogs",

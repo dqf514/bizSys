@@ -146,6 +146,22 @@ const list = useListPage<HrAuthorization>({
 
 /* ---------------- 列表列 ---------------- */
 
+/** 后端日期出参为 ISO（2025-01-01T00:00:00，编辑表单 value-format 依赖其回传）；
+ *  列表 / 详情展示统一规整为「YYYY-MM-DD HH:mm」或直接日期，不再裸显 ISO 串（FB202612160006）。 */
+function fmtAuthDate(v: unknown): string {
+  const s = String(v ?? '')
+  if (!s) return ''
+  const norm = s.replace('T', ' ')
+  return norm.endsWith('00:00') ? norm.slice(0, 10) : norm.slice(0, 16)
+}
+
+/** 失效时间不得选今天之前（FB202612160006：已过期资质从源头拦截，服务端同步强制） */
+function blockPastDate(d: Date): boolean {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return d.getTime() < today.getTime()
+}
+
 const columns: ListColumn[] = [
   { prop: 'authNo', labelKey: 'hr.authorization.authNo', width: 150, fixed: 'left', sortable: 'auth_no' },
   { prop: 'userName', labelKey: 'hr.authorization.userName', width: 110, sortable: 'user_name' },
@@ -154,8 +170,8 @@ const columns: ListColumn[] = [
   { prop: 'roleCodeText', labelKey: 'hr.authorization.roleCode', width: 90 },
   { prop: 'scopeMethod', labelKey: 'hr.authorization.scopeMethod', width: 130 },
   { prop: 'scopeDeviceName', labelKey: 'hr.authorization.scopeDevice', width: 130 },
-  { prop: 'validFrom', labelKey: 'hr.authorization.validFrom', width: 150, sortable: 'valid_from' },
-  { prop: 'validTo', labelKey: 'hr.authorization.validTo', width: 150, sortable: 'valid_to' },
+  { prop: 'validFrom', labelKey: 'hr.authorization.validFrom', width: 150, sortable: 'valid_from', formatter: (row) => fmtAuthDate(row.validFrom) },
+  { prop: 'validTo', labelKey: 'hr.authorization.validTo', width: 150, sortable: 'valid_to', formatter: (row) => fmtAuthDate(row.validTo) },
   { prop: 'statusText', labelKey: 'hr.authorization.statusLabel', width: 100, sortable: 'status' },
 ]
 
@@ -579,6 +595,7 @@ function eventTagType(e: HrAuthorizationEvent): 'success' | 'warning' | 'danger'
               v-model="form.validTo"
               type="datetime"
               value-format="YYYY-MM-DDTHH:mm:ss"
+              :disabled-date="blockPastDate"
               style="width: 100%"
             />
           </el-form-item>
@@ -642,10 +659,10 @@ function eventTagType(e: HrAuthorizationEvent): 'success' | 'warning' | 'danger'
             {{ detail.scopeParams || '-' }}
           </el-descriptions-item>
           <el-descriptions-item :label="t('hr.authorization.validFrom')">
-            {{ detail.validFrom || '-' }}
+            {{ fmtAuthDate(detail.validFrom) || '-' }}
           </el-descriptions-item>
           <el-descriptions-item :label="t('hr.authorization.validTo')">
-            {{ detail.validTo || '-' }}
+            {{ fmtAuthDate(detail.validTo) || '-' }}
           </el-descriptions-item>
           <el-descriptions-item :label="t('hr.authorization.applicantName')">
             {{ detail.applicantName || '-' }}

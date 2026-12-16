@@ -60,15 +60,17 @@ const planFields = computed<SearchField[]>(() => [
   },
 ])
 
+// 列宽合计控制在 ~1010px：常见桌面内容区（1265px 视口 ≈ 1033px）内不出现横向滚动，
+// 右固定操作列才不会盖住「周期（天）」等中间列（FB202612150011）。
 const planColumns: ListColumn[] = [
-  { prop: 'planNo', labelKey: 'safety.plan.no', width: 165, fixed: 'left' },
-  { prop: 'name', labelKey: 'safety.plan.name', minWidth: 170 },
-  { prop: 'planTypeText', labelKey: 'safety.plan.type', width: 100 },
-  { prop: 'targetArea', labelKey: 'safety.plan.area', minWidth: 140 },
-  { prop: 'cycleDays', labelKey: 'safety.plan.cycle', width: 110 },
-  { prop: 'nextDate', labelKey: 'safety.plan.nextDate', width: 120 },
-  { prop: 'ownerName', labelKey: 'safety.plan.owner', width: 110 },
-  { prop: 'status', labelKey: 'safety.plan.status', width: 100 },
+  { prop: 'planNo', labelKey: 'safety.plan.no', width: 150, fixed: 'left' },
+  { prop: 'name', labelKey: 'safety.plan.name', minWidth: 150 },
+  { prop: 'planTypeText', labelKey: 'safety.plan.type', width: 90 },
+  { prop: 'targetArea', labelKey: 'safety.plan.area', minWidth: 120 },
+  { prop: 'cycleDays', labelKey: 'safety.plan.cycle', width: 100 },
+  { prop: 'nextDate', labelKey: 'safety.plan.nextDate', width: 110 },
+  { prop: 'ownerName', labelKey: 'safety.plan.owner', width: 90 },
+  { prop: 'status', labelKey: 'safety.plan.status', width: 90 },
 ]
 
 function planActions(row: SafetyPlan): ActionItem[] {
@@ -128,7 +130,7 @@ function planActions(row: SafetyPlan): ActionItem[] {
         <template #extraColumns>
           <el-table-column
             :label="t('common.action.operate')"
-            width="120"
+            width="110"
             fixed="right"
             align="center"
             header-align="center"

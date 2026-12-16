@@ -503,6 +503,15 @@ def _validate_value(f: FormFieldIn, v, errors: list[str], data: dict) -> None:
     elif f.type in ("number", "plain_amount"):
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             errors.append(f"{label} 必须是数字")
+        else:
+            # props.min/max 数值边界（FB202612160001：吊装物重量 -2 吨曾静默入库）。
+            # 设计器/种子在 props 里声明边界，这里强制校验；未声明则行为不变。
+            props = f.props or {}
+            lo, hi = props.get("min"), props.get("max")
+            if isinstance(lo, (int, float)) and not isinstance(lo, bool) and v < lo:
+                errors.append(f"{label} 不能小于 {lo}")
+            elif isinstance(hi, (int, float)) and not isinstance(hi, bool) and v > hi:
+                errors.append(f"{label} 不能大于 {hi}")
     elif f.type == "date":
         if _parse_date(v) is None:
             errors.append(f"{label} 日期格式应为 YYYY-MM-DD")

@@ -239,6 +239,10 @@ function openInspectionSubmit(row: SafetyInspection) {
 function onInspectionSaved() {
   void loadInspections()
   void loadBoard()
+  // 巡检记录提交时异常项会自动生成隐患单（FB202612160006）：隐患列表与计数必须同步刷新，
+  // 否则切回「隐患整改」页签看到的是旧数据（KPI 已计 3 条未闭环、列表仍显示旧 2 条）。
+  void loadHazards()
+  void loadHazardCounts()
 }
 
 async function doDeleteInspection(row: SafetyInspection) {
@@ -345,9 +349,13 @@ function onRowAction(key: string, row: Record<string, unknown>) {
           {{ board?.overdueHazards ?? 0 }}
         </div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card" :title="t('safety.stats.completionTip')">
         <div class="stat-label">{{ t('safety.stats.completion') }}</div>
         <div class="stat-value">{{ board?.completion?.rate ?? 0 }}%</div>
+        <div class="stat-sub">
+          {{ board?.completion?.doneCount ?? 0 }} / {{ board?.completion?.expectedCount ?? 0 }}
+          {{ t('safety.stats.times') }}
+        </div>
       </div>
     </div>
 
@@ -488,6 +496,12 @@ function onRowAction(key: string, row: Record<string, unknown>) {
 
 .stat-value.is-danger {
   color: var(--bs-color-semantic-danger);
+}
+
+.stat-sub {
+  margin-top: var(--bs-space-1);
+  font-size: var(--bs-typography-font-size-xs);
+  color: var(--bs-color-fg-muted);
 }
 
 .safety-tabs {

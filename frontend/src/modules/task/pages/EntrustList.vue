@@ -2,6 +2,7 @@
 /** 在线任务委托受理台（B2）：客户自助下单与业务代提交的委托单受理、派发任务与跟踪。 */
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ListPage from '@/components/list/ListPage.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
@@ -132,6 +133,12 @@ const columns: ListColumn[] = [
   { prop: 'createTime', labelKey: 'task.entrust.createTime', width: 160, sortable: 'create_time' },
 ]
 
+const router = useRouter()
+
+function goTask(taskId: number) {
+  void router.push(`/task/tasks/${taskId}`)
+}
+
 function rowActions(row: TaskEntrust): ActionItem[] {
   const s = String(row.status)
   const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
@@ -143,6 +150,8 @@ function rowActions(row: TaskEntrust): ActionItem[] {
   if (['draft', 'submitted', 'accepted'].includes(s)) {
     acts.push({ key: 'cancel', tip: 'task.entrust.cancel', icon: 'Close', danger: true, perm: 'task:entrust:review' })
   }
+  // 派发即在后端生成任务草稿（FB202612160007：此前生成后列表没有任何入口，只能自己去任务列表里翻）
+  if (row.taskId) acts.push({ key: 'viewTask', tip: 'task.entrust.viewTask' })
   return acts
 }
 
@@ -345,6 +354,7 @@ function onRowAction(key: string, row: TaskEntrust) {
   else if (key === 'reject') openReview(row, 'reject')
   else if (key === 'dispatch') openDispatch(row)
   else if (key === 'cancel') void doCancel(row)
+  else if (key === 'viewTask' && row.taskId) goTask(row.taskId)
 }
 </script>
 
@@ -448,7 +458,12 @@ function onRowAction(key: string, row: TaskEntrust) {
       <el-descriptions-item :label="t('task.entrust.planEndDate')">{{ detail.planEndDate || '-' }}</el-descriptions-item>
       <el-descriptions-item :label="t('task.entrust.sampleDesc')" :span="2">{{ detail.sampleDesc || '-' }}</el-descriptions-item>
       <el-descriptions-item :label="t('task.entrust.requirement')" :span="2">{{ detail.requirement || '-' }}</el-descriptions-item>
-      <el-descriptions-item :label="t('task.entrust.taskNo')">{{ detail.taskNo || '-' }}</el-descriptions-item>
+      <el-descriptions-item :label="t('task.entrust.taskNo')">
+        <el-button v-if="detail.taskId" link type="primary" @click="goTask(detail.taskId)">
+          {{ detail.taskNo || detail.taskId }}
+        </el-button>
+        <span v-else>{{ detail.taskNo || '-' }}</span>
+      </el-descriptions-item>
       <el-descriptions-item :label="t('task.entrust.reviewComment')">{{ detail.reviewComment || '-' }}</el-descriptions-item>
     </el-descriptions>
 

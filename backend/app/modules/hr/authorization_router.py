@@ -12,7 +12,7 @@
 - hr:authorization:export     导出
 """
 
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import func, select
@@ -302,6 +302,21 @@ def authorization_state_at(
 # ---------------- 维护 ----------------
 
 
+def _assert_validity_window(valid_from: datetime | None, valid_to: datetime | None) -> None:
+    """有效期闸门（FB202612160006）：已过期的上岗资质不得建档 / 编辑 / 提审。
+
+    旧实现只在运行期 `check_authorization` 兜底 expired，建档侧完全不拦 ——
+    失效时间填一年前也能成功提审。写入口一律拦截：
+    - `valid_to` 不得早于当天（当天仍视为有效，与运行期 `< when` 口径一致）；
+    - `valid_from` 不得晚于 `valid_to`。
+    运行期撤销/过期逻辑不变（这是建档闸门，不是撤销闸门）。
+    """
+    if valid_from and valid_to and valid_from.date() > valid_to.date():
+        raise BizException(R.GENERIC_PARAM, "有效期开始日期不能晚于失效日期")
+    if valid_to and valid_to.date() < date.today():
+        raise BizException(R.GENERIC_PARAM, "失效日期已过期，请重新选择有效期（已过期的授权不能建档或提审）")
+
+
 @router.post("/authorizations", status_code=201)
 def create_authorization(
     body: S.AuthorizationIn,
@@ -309,6 +324,7 @@ def create_authorization(
     db: Session = Depends(get_db),
 ):
     """新建授权（草稿）。授权须经审批确认后方可生效。"""
+    _assert_validity_window(body.valid_from, body.valid_to)
     dept_id, dept_name = _user_dept(db, body.user_id)
     device_id, device_name = _resolve_device(db, body.scope_device_id, body.scope_device_name)
     a = HrAuthorization(
@@ -373,6 +389,7 @@ def update_authorization(
     a = _load_auth(db, aid)
     if a.status not in (auth_svc.STATUS_DRAFT, auth_svc.STATUS_REJECTED):
         raise BizException(R.HR_AUTH_INVALID_STATE, f"状态「{a.status}」不允许编辑授权")
+    _assert_validity_window(body.valid_from, body.valid_to)
     device_id, device_name = _resolve_device(db, body.scope_device_id, body.scope_device_name)
     a.user_id = body.user_id
     a.user_name = _user_name(db, body.user_id)
@@ -418,6 +435,8 @@ def submit_authorization(
     a = _load_auth(db, aid)
     if a.status not in (auth_svc.STATUS_DRAFT, auth_svc.STATUS_REJECTED):
         raise BizException(R.HR_AUTH_INVALID_STATE, f"状态「{a.status}」不允许提交审批")
+    # 提审时复核有效期：建档后拖到过期才提审的同样拦截（FB202612160006）
+    _assert_validity_window(a.valid_from, a.valid_to)
     instance, _row = registry.submit_flow(
         db,
         "hr_authorization",

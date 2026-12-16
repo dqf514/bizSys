@@ -19,7 +19,7 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
@@ -234,6 +234,60 @@ def test_resource_cost_view(client, admin_headers):
     assert isinstance(data["energy"], list)
     # 成本永不与财务结算单合并：出参里没有任何结算口径
     assert "settlement" not in data and "settlements" not in data
+
+
+def test_resource_cost_separates_baseline_and_actual(client, admin_headers):
+    """FB202612150009：按期间与 Top 项目**严禁**把预算（基线）与实际成本混加。
+
+    旧版 byPeriod/topProjects 直接 sum(amount)，实测 376,000（基线）+ 301,300（实际）
+    输出 677,300「合计」，管理层误判成本翻倍。现在两口径分列，且不再输出混合 amount。
+    """
+    pid = None
+    try:
+        with _session(commit=True) as db:
+            project = Project(project_no=f"PJBI{SUF}", name=f"成本口径测试项目 {SUF}", status="executing")
+            db.add(project)
+            db.flush()
+            pid = project.id
+            db.add_all(
+                [
+                    ProjectCostLedger(
+                        project_id=pid, project_no=project.project_no, cost_type="material",
+                        amount=50000, period="2026-12", source_type="quote", source_no="BJ-BI-1",
+                    ),
+                    ProjectCostLedger(
+                        project_id=pid, project_no=project.project_no, cost_type="labor",
+                        amount=30000, period="2026-12", source_type="manual", source_no="手工-BI-1",
+                    ),
+                ]
+            )
+        data = _get(client, admin_headers, "/views/resource-cost")
+        row = next((p for p in data["byPeriod"] if p["period"] == "2026-12"), None)
+        assert row is not None, "种子成本行应出现在按期间统计里"
+        assert row["baseline"] >= 50000.0 and row["actual"] >= 30000.0
+        assert "amount" not in row, "混合口径的 amount 字段必须下线"
+
+        top = next((p for p in data["topProjects"] if p["projectId"] == pid), None)
+        assert top is not None
+        assert top["baseline"] >= 50000.0 and top["actual"] >= 30000.0
+        assert top["variance"] == round(top["actual"] - top["baseline"], 2)
+        assert "amount" not in top
+
+        # /bi/cost 的 byPeriod 同一口径（同一函数 _cost_by_period）
+        cost = _get(client, admin_headers, "/bi/cost")
+        crow = next((p for p in cost["byPeriod"] if p["period"] == "2026-12"), None)
+        assert crow is not None and "amount" not in crow and crow["baseline"] >= 50000.0
+    finally:
+        if pid:
+            # 显式顺序删除：Project ↔ ProjectCostLedger 无 ORM relationship，
+            # 批量 delete 的 flush 顺序不定，会被 FK（prj_cost_ledger_ibfk_1）拒绝
+            with _session(commit=True) as db:
+                db.execute(delete(ProjectCostLedger).where(ProjectCostLedger.project_id == pid))
+                db.flush()
+                p = db.get(Project, pid)
+                if p is not None:
+                    db.delete(p)
+                db.flush()
 
 
 # ---------------- 数据质量 ----------------

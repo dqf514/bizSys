@@ -108,7 +108,8 @@ export interface SafetyBoard {
   byStatus: SafetyBoardCount[]
   byArea: SafetyBoardCount[]
   overdueTop: SafetyBoardOverdue[]
-  completion: { planCount: number; doneCount: number; rate: number }
+  /** 完成率（0.58.1 起按计划周期折算应巡次数、逐计划封顶，恒 ≤ 100） */
+  completion: { planCount: number; expectedCount: number; doneCount: number; rate: number }
   monthlyTrend: { month: string; count: number }[]
 }
 

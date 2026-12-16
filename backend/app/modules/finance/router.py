@@ -403,6 +403,11 @@ def _submit_settlement_flow(db: Session, s: Settlement, t: Task, current: User) 
         s.update_time = datetime.now()
         task_svc.mark_settled(db, t)  # finished → settled
         return
+    # 先置审批中再开实例（P0-2 同口径）：同步完成的实例不会丢回写、结算单不会卡 approving。
+    s.status = "approving"
+    s.version += 1
+    s.update_time = datetime.now()
+    db.flush()
     inst = approval_svc.start(
         db,
         biz_type="settlement",
@@ -413,10 +418,8 @@ def _submit_settlement_flow(db: Session, s: Settlement, t: Task, current: User) 
         form_snapshot=svc.form_snapshot(s),
         variables={"amount": float(s.amount), "customer_name": s.customer_name},
     )
-    s.status = "approving"
-    s.approval_instance_id = inst.id
-    s.version += 1
-    s.update_time = datetime.now()
+    s.approval_instance_id = inst.id  # 同步完成时回写处理器已写过（同值），此处兜底
+    db.flush()
 
 
 @router.post("/settlements/{sid}/submit")
@@ -688,6 +691,11 @@ def apply_invoice(
         )
         db.commit()
         return _settlement_out(s, _user_names(db, {s.create_by, s.confirm_by}))
+    # 先置开票中再开实例（P0-2 同口径）：同步完成的实例不会丢回写。
+    s.status = "invoicing"
+    s.version += 1
+    s.update_time = datetime.now()
+    db.flush()
     inst = approval_svc.start(
         db,
         biz_type="invoice",
@@ -698,10 +706,8 @@ def apply_invoice(
         form_snapshot=svc.form_snapshot(s),
         variables={"amount": float(s.amount), "customer_name": s.customer_name},
     )
-    s.status = "invoicing"
-    s.approval_instance_id = inst.id
-    s.version += 1
-    s.update_time = datetime.now()
+    s.approval_instance_id = inst.id  # 同步完成时回写处理器已写过（同值），此处兜底
+    db.flush()
     audit(
         db,
         user_id=current.id,

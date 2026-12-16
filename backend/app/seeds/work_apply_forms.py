@@ -5,12 +5,16 @@
 - **不新建模块**：作业申请复用 OA 域（``oa_form`` 模板 + ``oa_instance`` 单据）与审批引擎
   （``biz_type='oa'``）——本质是 OA 模板分类 ``work_apply`` 下的一组模板 + 一组流程定义，
   因此作业申请单天然出现在「新申请 / 我的申请 / 与我相关」里。
-- **幂等**：按 ``OaForm.key`` 判断；已存在则跳过（不覆盖运营期在 OA 设计器里改过的模板）。
+- **幂等**：按 ``OaForm.key`` 判断；已存在则不整表覆盖，但会跑**安全底线修复**
+  （``_repair_existing``，FB202612160001）：补齐种子有而生产 schema 缺失的字段、
+  合并数值下限 props、补建缺失的流程定义、给已存在定义补 ``approverEmptyAction=block``、
+  修复表单→流程定义绑定。**不删除运营期新增的字段、不改已有字段的 required**。
 - **脱敏**：只采集作业许可必需信息，**不收集身份证号等敏感信息**；模板内不含任何真实
   姓名 / 手机号 / 证件号（由填写人自行填写）。
-- **审批人可解析**：安全员审核走 ``ROLE=security_officer``（种子内置 ``security1`` 持有）；
-  部门负责人审批走 ``DEPT_LEADER``，解析不到时回退到 ``security_officer`` 兜底角色，
-  避免出现「节点无审批人」把流程卡死的情况。
+- **审批人可解析**：安全员审核走 ``ROLE=security_officer``；部门负责人审批走 ``DEPT_LEADER``，
+  解析不到时回退 ``security_officer`` 兜底角色。**兜底也无人时按 block 策略阻断提交（70007）**——
+  作业许可是安全单据，「无人可审」绝不等于「自动通过」（生产事故：高风险吊装 0 秒获批）。
+  上线前必须保证 ``security_officer`` 角色有启用成员、发起人主部门有负责人任职。
 """
 
 import json
@@ -27,8 +31,11 @@ from app.modules.oa.models import OaForm
 #: OA 模板分类（作业申请）
 WORK_APPLY_CATEGORY = "work_apply"
 
-#: 流程通用选项 —— 10 个键全部显式写出（缺失即 False，语义与 E1 企微模板一致）
-GENERAL_OPTIONS: dict[str, bool] = {
+#: 流程通用选项 —— 10 个布尔键全部显式写出（缺失即 False，语义与 E1 企微模板一致）
+#: + 空审批人策略 block（FB202612160001，P0）：作业申请是安全许可单据，
+#: 节点解析不到任何审批人时必须**阻断提交**（70007），绝不放行——
+#: 此前生产 security_officer 角色无成员 + 部门无负责人 → 高风险吊装 0 秒自动通过。
+GENERAL_OPTIONS: dict = {
     "allowModifyFlow": False,
     "allowModifyCc": False,
     "allowWithdrawAfterApproved": False,
@@ -39,6 +46,8 @@ GENERAL_OPTIONS: dict[str, bool] = {
     "executorCanModify": False,
     "allowProxySubmit": False,
     "detailTablePermission": False,
+    "approverEmptyAction": "block",
+    "handlerEmptyAction": "block",
 }
 
 #: 流程变量声明（暴露字段 + E1 的 ``org.*`` / ``form.*`` 命名空间）
@@ -184,6 +193,8 @@ WORK_APPLY_TEMPLATES: list[dict] = [
                 "type": "number",
                 "required": True,
                 "span": 12,
+                # 重量必须为正（FB202612160001：-2 吨曾入库）；后端 _validate_value 强制校验
+                "props": {"min": 0.01},
             },
             {
                 "key": "crane_operator",
@@ -208,6 +219,7 @@ WORK_APPLY_TEMPLATES: list[dict] = [
                 "type": "number",
                 "required": True,
                 "span": 12,
+                "props": {"min": 0.01},
             },
             {
                 "key": "platform",
@@ -363,10 +375,100 @@ def _latest_definition(db: Session, code: str) -> ApprovalDefinition | None:
     )
 
 
-def import_work_apply_forms(db: Session) -> dict:
-    """幂等导入 4 类作业申请模板 + 对应审批流程定义。
+def _ensure_block_options(definition: ApprovalDefinition) -> bool:
+    """给流程定义补 ``approverEmptyAction/handlerEmptyAction=block``（幂等，返回是否有改动）。
 
-    返回：``{"created": n, "skipped": n, "forms": [key...], "definitions": [code...]}``
+    只补这两个键、不动其余选项与节点 —— 作业许可是安全单据，「无人可审」必须阻断。
+    """
+    try:
+        opts = json.loads(definition.options or "{}")
+    except ValueError:
+        opts = {}
+    if not isinstance(opts, dict):
+        opts = {}
+    patched = False
+    for key in ("approverEmptyAction", "handlerEmptyAction"):
+        if opts.get(key) != "block":
+            opts[key] = "block"
+            patched = True
+    if patched:
+        definition.options = json.dumps(opts, ensure_ascii=False)
+    return patched
+
+
+def _repair_existing(db: Session, tpl: dict, form: OaForm, stats: dict) -> None:
+    """已存在模板的安全底线修复（FB202612160001，P0）。
+
+    种子对已存在模板**永不更新 schema** 是生产字段漂移的根因：模板由早期版本种子创建后，
+    种子新增的字段（吊装索具/重量/安全措施/应急联系人/电话…）永远补不进去 →
+    前端不渲染、提交不带键 → 详情「关键字段全空白」。此处做**只增不改**的最小修复：
+    1. schema 缺失字段按种子补齐（不删运营期新增字段、不改已有字段 required）；
+    2. 种子声明了 ``props.min/max`` 的字段合并数值边界；
+    3. 流程定义缺失 → 按种子补建；已存在 → 只补 block 空审批人策略（不动节点，尊重运营改造）；
+    4. ``flow_definition_id`` 缺失/悬空 → 绑回本模板定义。
+    """
+    changes: list[str] = []
+    seed_fields = _build_fields(tpl["extras"], tpl["after"])
+    try:
+        schema = json.loads(form.schema_json or "{}")
+    except ValueError:
+        schema = {}
+    if not isinstance(schema, dict):
+        schema = {}
+    fields = schema.get("fields") if isinstance(schema.get("fields"), list) else []
+    by_key = {f.get("key"): f for f in fields if isinstance(f, dict)}
+    for sf in seed_fields:
+        cur = by_key.get(sf["key"])
+        if cur is None:
+            fields.append(dict(sf))
+            changes.append(f"field+:{sf['key']}")
+            continue
+        seed_props = sf.get("props") or {}
+        if seed_props:
+            cur_props = dict(cur.get("props") or {})
+            touched = False
+            for k in ("min", "max"):
+                if k in seed_props and cur_props.get(k) is None:
+                    cur_props[k] = seed_props[k]
+                    touched = True
+            if touched:
+                cur["props"] = cur_props
+                changes.append(f"props:{sf['key']}")
+    if changes or not isinstance(schema.get("fields"), list):
+        schema["fields"] = fields
+        form.schema_json = json.dumps(schema, ensure_ascii=False)
+
+    definition = _latest_definition(db, f"{tpl['key']}_approve")
+    if definition is None:
+        definition = _ensure_definition(db, tpl)
+        changes.append("definition+")
+        stats["definitions"].append(definition.code)
+    elif _ensure_block_options(definition):
+        changes.append("options:block")
+
+    # 绑定修复：只补缺失/悬空；已有效绑定其它定义（运营改造）则尊重绑定，
+    # 但把 block 安全底线补到它所绑的定义上。
+    if definition is not None and not form.flow_definition_id:
+        form.flow_definition_id = definition.id
+        changes.append("bind")
+    elif form.flow_definition_id:
+        bound_def = db.get(ApprovalDefinition, form.flow_definition_id)
+        if bound_def is None or bound_def.deleted:
+            if definition is not None:
+                form.flow_definition_id = definition.id
+                changes.append("rebind")
+        elif bound_def is not definition and _ensure_block_options(bound_def):
+            changes.append("bound-options:block")
+    db.flush()
+    if changes:
+        stats.setdefault("repaired", {})[tpl["key"]] = changes
+
+
+def import_work_apply_forms(db: Session) -> dict:
+    """幂等导入 4 类作业申请模板 + 对应审批流程定义（已存在 → 安全底线修复）。
+
+    返回：``{"created": n, "skipped": n, "forms": [key...], "definitions": [code...],
+    "repaired": {key: [changes...]}}``
     """
     stats: dict = {"created": 0, "skipped": 0, "forms": [], "definitions": []}
     _ensure_category_dict(db)
@@ -375,6 +477,7 @@ def import_work_apply_forms(db: Session) -> dict:
         if exists is not None:
             stats["skipped"] += 1
             stats["forms"].append(tpl["key"])
+            _repair_existing(db, tpl, exists, stats)
             continue
         definition = _ensure_definition(db, tpl)
         form = OaForm(

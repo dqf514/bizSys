@@ -36,15 +36,20 @@ const caliberText = computed(() => {
   return locale.value.startsWith('zh') ? row.caliber || row.caliberEn : row.caliberEn || row.caliber
 })
 
+// 基线（预算）与实际成本**分列展示、绝不相加**（FB202612150009）——服务端已分列，前端照分列渲染
 const periodColumns: ListColumn[] = [
-  { prop: 'period', labelKey: 'modelcenter.resource.period', minWidth: 160 },
-  { prop: 'amount', labelKey: 'modelcenter.resource.amount', width: 150, align: 'right', slot: 'amount' },
+  { prop: 'period', labelKey: 'modelcenter.resource.period', minWidth: 120 },
+  { prop: 'baseline', labelKey: 'modelcenter.cost.baseline', width: 150, align: 'right', slot: 'baseline' },
+  { prop: 'actual', labelKey: 'modelcenter.cost.actual', width: 150, align: 'right', slot: 'actual' },
 ]
 
 const topColumns: ListColumn[] = [
-  { prop: 'projectNo', labelKey: 'modelcenter.resource.projectNo', width: 160, showOverflowTooltip: true },
-  { prop: 'projectName', labelKey: 'modelcenter.resource.projectName', minWidth: 200, showOverflowTooltip: true },
-  { prop: 'amount', labelKey: 'modelcenter.resource.amount', width: 150, align: 'right', slot: 'amount' },
+  { prop: 'projectNo', labelKey: 'modelcenter.resource.projectNo', width: 150, showOverflowTooltip: true },
+  { prop: 'projectName', labelKey: 'modelcenter.resource.projectName', minWidth: 160, showOverflowTooltip: true },
+  { prop: 'baseline', labelKey: 'modelcenter.cost.baseline', width: 140, align: 'right', slot: 'baseline' },
+  { prop: 'actual', labelKey: 'modelcenter.cost.actual', width: 140, align: 'right', slot: 'actual' },
+  // 偏差标签走 cost 命名空间（与 BiSummary / 成本归集页共用同一口径文案）
+  { prop: 'variance', labelKey: 'modelcenter.cost.varianceLabel', width: 140, align: 'right', slot: 'variance' },
 ]
 
 const energyColumns: ListColumn[] = [
@@ -100,7 +105,8 @@ onMounted(load)
         :show-pagination="false"
         height="300"
       >
-        <template #amount="{ row }">{{ fmt(row.amount) }}</template>
+        <template #baseline="{ row }">{{ fmt(row.baseline) }}</template>
+        <template #actual="{ row }">{{ fmt(row.actual) }}</template>
       </ListTable>
     </SectionCard>
 
@@ -112,7 +118,11 @@ onMounted(load)
         :show-pagination="false"
         height="320"
       >
-        <template #amount="{ row }">{{ fmt(row.amount) }}</template>
+        <template #baseline="{ row }">{{ fmt(row.baseline) }}</template>
+        <template #actual="{ row }">{{ fmt(row.actual) }}</template>
+        <template #variance="{ row }">
+          <span :class="{ 'rc-over': Number(row.variance) > 0 }">{{ fmt(row.variance) }}</span>
+        </template>
       </ListTable>
     </SectionCard>
 
@@ -168,5 +178,11 @@ onMounted(load)
   font-weight: 600;
   color: var(--bs-color-fg-secondary);
   font-size: var(--bs-typography-font-size-sm);
+}
+
+/* 偏差超支标红（实际 > 基线） */
+.rc-over {
+  color: var(--bs-color-semantic-danger);
+  font-weight: 600;
 }
 </style>

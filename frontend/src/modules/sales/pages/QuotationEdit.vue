@@ -85,6 +85,15 @@ async function loadTemplates() {
   }
 }
 
+/** 富文本字段（introHtml/termsHtml）的渲染视图开关：模板带出的 HTML 默认以渲染态展示，
+ *  不再把 <p> 等标签直接怼到用户脸上（FB202612160007）；点按钮切回源码编辑。 */
+const introPreview = ref(false)
+const termsPreview = ref(false)
+
+function hasHtml(s: string | undefined | null): boolean {
+  return /<[a-z][\s\S]*>/i.test(s || '')
+}
+
 function onTemplateChange(tid: number | undefined) {
   const tpl = templates.value.find((x) => x.id === tid)
   previewLayout.value = tpl?.layout ?? null
@@ -92,6 +101,8 @@ function onTemplateChange(tid: number | undefined) {
   // 模板带出默认内容（仅填充空字段，不覆盖用户已写内容）
   if (!form.introHtml) form.introHtml = tpl.layout?.introHtml ?? ''
   if (!form.termsHtml) form.termsHtml = tpl.layout?.termsHtml ?? ''
+  if (hasHtml(form.introHtml)) introPreview.value = true
+  if (hasHtml(form.termsHtml)) termsPreview.value = true
   if (!form.validUntil && tpl.layout?.validDays) {
     const d = new Date(Date.now() + Number(tpl.layout.validDays) * 86400000)
     // 必须取**本地**日期：`toISOString().slice(0,10)` 取的是 UTC 日期，
@@ -145,6 +156,8 @@ async function generateByAi() {
     if (r.title && !form.title) form.title = r.title
     if (r.introHtml) form.introHtml = r.introHtml
     if (r.termsHtml) form.termsHtml = r.termsHtml
+    if (hasHtml(form.introHtml)) introPreview.value = true
+    if (hasHtml(form.termsHtml)) termsPreview.value = true
     if (r.items.length) {
       form.items = r.items.map((it) => ({ ...it }))
     }
@@ -195,6 +208,23 @@ function validate(): boolean {
   if (!form.customerId) {
     ElMessage.warning(t('sales.quotation.customer'))
     return false
+  }
+  // 明细数值显式拦截（FB202612160007）：此前 el-input-number :min=0 把负单价**静默钳成 0**，
+  // 用户以为录入成功。现在放开输入边界、保存时按行报出明确错误。
+  const items = form.items.filter((it) => it.name.trim())
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]
+    if (!it) continue
+    const qty = Number(it.qty)
+    const price = Number(it.unitPrice)
+    if (!Number.isFinite(qty) || qty <= 0) {
+      ElMessage.warning(t('sales.quotation.badItemQty', { n: i + 1 }))
+      return false
+    }
+    if (!Number.isFinite(price) || price < 0) {
+      ElMessage.warning(t('sales.quotation.badItemPrice', { n: i + 1 }))
+      return false
+    }
   }
   return true
 }
@@ -360,7 +390,7 @@ onMounted(async () => {
             </el-table-column>
             <el-table-column :label="t('sales.quotation.itemQty')" width="120">
               <template #default="{ row }">
-                <el-input-number v-model="row.qty" :min="0.01" :precision="2" :controls="false" style="width: 100%" />
+                <el-input-number v-model="row.qty" :precision="2" :controls="false" style="width: 100%" />
               </template>
             </el-table-column>
             <el-table-column :label="t('sales.quotation.itemUnit')" width="90">
@@ -370,7 +400,7 @@ onMounted(async () => {
             </el-table-column>
             <el-table-column :label="t('sales.quotation.itemUnitPrice')" width="130">
               <template #default="{ row }">
-                <el-input-number v-model="row.unitPrice" :min="0" :precision="2" :controls="false" style="width: 100%" />
+                <el-input-number v-model="row.unitPrice" :precision="2" :controls="false" style="width: 100%" />
               </template>
             </el-table-column>
             <el-table-column :label="t('sales.quotation.itemAmount')" width="110" align="right">
@@ -398,10 +428,24 @@ onMounted(async () => {
       </el-form-item>
 
       <el-form-item :label="t('sales.quotation.introHtml')">
-        <el-input v-model="form.introHtml" type="textarea" :rows="3" maxlength="8000" />
+        <div class="qe-rich">
+          <el-input v-if="!introPreview" v-model="form.introHtml" type="textarea" :rows="3" maxlength="8000" />
+          <!-- eslint-disable-next-line vue/no-v-html -- 富文本已在服务端按白名单消毒（sanitize_html），与 QuotationPreview 同口径 -->
+          <div v-else class="qe-rich-box" v-html="form.introHtml" />
+          <el-button link type="primary" size="small" class="qe-rich-toggle" @click="introPreview = !introPreview">
+            {{ introPreview ? t('sales.quotation.richEditSource') : t('sales.quotation.richPreview') }}
+          </el-button>
+        </div>
       </el-form-item>
       <el-form-item :label="t('sales.quotation.termsHtml')">
-        <el-input v-model="form.termsHtml" type="textarea" :rows="4" maxlength="8000" />
+        <div class="qe-rich">
+          <el-input v-if="!termsPreview" v-model="form.termsHtml" type="textarea" :rows="4" maxlength="8000" />
+          <!-- eslint-disable-next-line vue/no-v-html -- 富文本已在服务端按白名单消毒（sanitize_html），与 QuotationPreview 同口径 -->
+          <div v-else class="qe-rich-box" v-html="form.termsHtml" />
+          <el-button link type="primary" size="small" class="qe-rich-toggle" @click="termsPreview = !termsPreview">
+            {{ termsPreview ? t('sales.quotation.richEditSource') : t('sales.quotation.richPreview') }}
+          </el-button>
+        </div>
       </el-form-item>
       <el-form-item>
         <el-checkbox v-model="form.autoSend">{{ t('sales.quotation.autoSend') }}</el-checkbox>
@@ -476,6 +520,35 @@ onMounted(async () => {
   margin-left: var(--bs-space-2);
   color: var(--bs-color-fg-muted);
   font-size: var(--bs-typography-font-size-sm);
+}
+
+/* 富文本字段（报价说明/条款）：默认渲染态展示，可切回 HTML 源码编辑 */
+.qe-rich {
+  width: 100%;
+}
+
+.qe-rich-box {
+  min-height: 76px;
+  padding: var(--bs-space-2) var(--bs-space-3);
+  border: 1px solid var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-color-bg-surface);
+  color: var(--bs-color-fg-default);
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.qe-rich-box :deep(p) {
+  margin: 0 0 var(--bs-space-1);
+}
+
+.qe-rich-box :deep(h2) {
+  margin: 0 0 var(--bs-space-2);
+  font-size: var(--bs-typography-font-size-lg);
+}
+
+.qe-rich-toggle {
+  margin-top: var(--bs-space-1);
 }
 
 .qe-actions {
