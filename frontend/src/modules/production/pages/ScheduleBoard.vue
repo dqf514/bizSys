@@ -20,6 +20,8 @@ import {
   autoSchedule,
   cancelPlan,
   confirmSchedule,
+  createPlan,
+  createScheduleRow,
   deletePlan,
   deleteSchedule,
   exportSchedules,
@@ -31,6 +33,8 @@ import {
   updateSchedule,
 } from '@/api/production'
 import { listProjects } from '@/api/project'
+import { listTasks } from '@/api/task'
+import RemoteSelect from '@/components/form/RemoteSelect.vue'
 import type { ProdPlan, ProdSchedule, Project, ResourceOccupancy } from '@/api/types'
 
 // echarts 体积较大，甘特组件按需异步加载
@@ -145,6 +149,11 @@ async function runAutoSchedule() {
       remark: autoForm.remark,
     })
     ElMessage.success(t('production.schedule.autoSuccess'))
+    // FB202612160005 #23：没配资源分配的任务被跳过时给出提示（后端 skippedTasks）
+    const skipped = Number((plan as { skippedTasks?: number } | null)?.skippedTasks ?? 0)
+    if (skipped > 0) {
+      ElMessage.warning(t('production.schedule.skippedTip', { count: skipped }))
+    }
     autoDialog.visible = false
     list.refresh()
     if (plan?.id) openDetail(plan.id)
@@ -152,6 +161,103 @@ async function runAutoSchedule() {
     /* http notifies */
   } finally {
     autoDialog.loading = false
+  }
+}
+
+/* ---------------- 手工新建方案 / 排程行（FB202612160005 #23：甘特此前只有自动排期一条路） ---------------- */
+
+const planDialog = reactive({ visible: false, loading: false })
+const planForm = reactive({ name: '', planDate: '', remark: '' })
+
+function openPlanCreate() {
+  planForm.name = ''
+  planForm.planDate = ''
+  planForm.remark = ''
+  planDialog.visible = true
+}
+
+async function runPlanCreate() {
+  planDialog.loading = true
+  try {
+    const plan = await createPlan({
+      name: planForm.name || undefined,
+      planDate: planForm.planDate || undefined,
+      remark: planForm.remark,
+    } as Partial<ProdPlan>)
+    ElMessage.success(t('common.message.createSuccess'))
+    planDialog.visible = false
+    list.refresh()
+    if (plan?.id) openDetail(plan.id)
+  } catch {
+    /* http notifies */
+  } finally {
+    planDialog.loading = false
+  }
+}
+
+const rowDialog = reactive({ visible: false, loading: false })
+const rowForm = reactive({
+  taskId: null as number | null,
+  resourceType: 'equipment' as ProdSchedule['resourceType'],
+  resourceCode: '',
+  resourceName: '',
+  quantity: 1,
+  unit: '',
+  planStart: '',
+  planEnd: '',
+  remark: '',
+})
+
+/** 任务候选（可选）：选中后冗余列以任务为准（后端同口径） */
+async function fetchTaskOptions(q: string) {
+  const data = await listTasks({ page: 1, size: 20, q: q || undefined })
+  return (data.items ?? []).map((tk) => ({
+    id: tk.id,
+    label: `${tk.taskNo} ${tk.taskName}`,
+  }))
+}
+
+function openRowCreate() {
+  rowForm.taskId = null
+  rowForm.resourceType = 'equipment'
+  rowForm.resourceCode = ''
+  rowForm.resourceName = ''
+  rowForm.quantity = 1
+  rowForm.unit = ''
+  rowForm.planStart = ''
+  rowForm.planEnd = ''
+  rowForm.remark = ''
+  rowDialog.visible = true
+}
+
+async function runRowCreate() {
+  if (!detail.plan) return
+  if (!rowForm.planStart || !rowForm.planEnd) {
+    ElMessage.warning(t('common.form.required'))
+    return
+  }
+  rowDialog.loading = true
+  try {
+    await createScheduleRow({
+      planId: detail.plan.id,
+      taskId: rowForm.taskId ?? undefined,
+      resourceType: rowForm.resourceType,
+      resourceCode: rowForm.resourceCode || undefined,
+      resourceName: rowForm.resourceName || undefined,
+      quantity: rowForm.quantity,
+      unit: rowForm.unit,
+      planStart: rowForm.planStart,
+      planEnd: rowForm.planEnd,
+      remark: rowForm.remark,
+    })
+    ElMessage.success(t('common.message.createSuccess'))
+    rowDialog.visible = false
+    await openDetail(detail.plan.id)
+    list.refresh()
+  } catch {
+    /* http notifies */
+  } finally {
+    rowDialog.loading = false
   }
 }
 
@@ -391,6 +497,9 @@ watch(
 <template>
   <ListPage :title="t('production.schedule.title')" :loading="list.loading.value">
     <template #actions>
+      <el-button v-permission="'production:schedule:create'" size="small" @click="openPlanCreate">
+        {{ t('production.schedule.newPlan') }}
+      </el-button>
       <el-button v-permission="'production:schedule:auto'" type="primary" size="small" @click="openAuto">
         {{ t('production.schedule.autoSchedule') }}
       </el-button>
@@ -447,6 +556,14 @@ watch(
       <div class="detail-head">
         <BackButton @click="detail.visible = false" />
         <div class="detail-head-actions">
+          <el-button
+            v-permission="'production:schedule:create'"
+            size="small"
+            :disabled="!detail.plan || !['draft', 'published'].includes(detail.plan.status)"
+            @click="openRowCreate"
+          >
+            {{ t('production.schedule.addRow') }}
+          </el-button>
           <el-button
             v-permission="'production:schedule:publish'"
             size="small"
@@ -657,6 +774,84 @@ watch(
       <el-button @click="adjustDialog.visible = false">{{ t('common.action.cancel') }}</el-button>
       <el-button type="primary" :loading="adjustDialog.loading" @click="saveAdjust">
         {{ t('common.action.save') }}
+      </el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 手工新建方案（FB202612160005 #23：甘特此前只有自动排期一条路） -->
+  <el-dialog v-model="planDialog.visible" :title="t('production.schedule.newPlanTitle')" width="var(--bs-layout-dialog-sm)" append-to-body>
+    <el-form :model="planForm" label-width="100px">
+      <el-form-item :label="t('production.schedule.planName')">
+        <el-input v-model="planForm.name" :maxlength="128" />
+      </el-form-item>
+      <el-form-item :label="t('production.schedule.planDate')">
+        <el-date-picker v-model="planForm.planDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+      </el-form-item>
+      <el-form-item :label="t('common.form.remark')">
+        <el-input v-model="planForm.remark" type="textarea" :rows="2" :maxlength="500" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="planDialog.visible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button type="primary" :loading="planDialog.loading" @click="runPlanCreate">
+        {{ t('common.action.create') }}
+      </el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 手工新增排程行：任务可选（选中后冗余列以任务为准）；与已发布行撞时段 → 标 conflict 不阻断 -->
+  <el-dialog v-model="rowDialog.visible" :title="t('production.schedule.addRowTitle')" width="var(--bs-layout-dialog-md)" append-to-body>
+    <el-form :model="rowForm" label-width="120px">
+      <el-form-item :label="t('production.schedule.task')">
+        <RemoteSelect v-model="rowForm.taskId" :fetch="fetchTaskOptions" :placeholder="t('common.form.placeholderSelect')" />
+      </el-form-item>
+      <el-row :gutter="12">
+        <el-col :span="12">
+          <el-form-item :label="t('production.schedule.resourceType')">
+            <el-select v-model="rowForm.resourceType" style="width: 100%">
+              <el-option v-for="opt in RESOURCE_TYPES" :key="opt.value" :label="t(opt.labelKey)" :value="opt.value" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('production.schedule.resourceName')">
+            <el-input v-model="rowForm.resourceName" :maxlength="128" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('production.schedule.resourceCode')">
+            <el-input v-model="rowForm.resourceCode" :maxlength="64" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('production.schedule.quantity')">
+            <el-input-number v-model="rowForm.quantity" :min="0" :precision="2" :controls="false" style="width: 100%" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('production.schedule.unit')">
+            <el-input v-model="rowForm.unit" :maxlength="16" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('production.schedule.planStart')">
+            <el-date-picker v-model="rowForm.planStart" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" style="width: 100%" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('production.schedule.planEnd')">
+            <el-date-picker v-model="rowForm.planEnd" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" style="width: 100%" />
+          </el-form-item>
+        </el-col>
+      </el-row>
+      <el-form-item :label="t('common.form.remark')">
+        <el-input v-model="rowForm.remark" type="textarea" :rows="2" :maxlength="500" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="rowDialog.visible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button type="primary" :loading="rowDialog.loading" @click="runRowCreate">
+        {{ t('common.action.create') }}
       </el-button>
     </template>
   </el-dialog>

@@ -39,3 +39,21 @@ class PlanIn(CamelModel):
     name: str = Field("", max_length=128)
     plan_date: OptionalDate = None
     remark: str = Field("", max_length=500)
+
+
+class ScheduleCreateIn(CamelModel):
+    """手工新增排程行（FB202612160005 #23：甘特此前只有自动排期一条路，没有新建入口）。"""
+
+    plan_id: int
+    task_id: int | None = None
+    task_no: str = Field("", max_length=32)
+    task_name: str = Field("", max_length=128)
+    resource_type: str = Field(..., pattern="^(equipment|person|vehicle|material)$")
+    resource_id: int | None = None
+    resource_code: str = Field("", max_length=64)
+    resource_name: str = Field("", max_length=128)
+    quantity: float = Field(0, ge=0)
+    unit: str = Field("", max_length=16)
+    plan_start: datetime
+    plan_end: datetime
+    remark: str = Field("", max_length=500)

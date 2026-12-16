@@ -29,6 +29,11 @@ export function createPlan(data: Partial<ProdPlan>) {
   return request<ProdPlan>({ url: '/production/plans', method: 'post', data })
 }
 
+/** 手工新增排程行（FB202612160005 #23：甘特此前只有自动排期，没有新建入口） */
+export function createScheduleRow(data: Record<string, unknown>) {
+  return request<ProdSchedule>({ url: '/production/schedules', method: 'post', data })
+}
+
 export function deletePlan(id: number) {
   return request<void>({ url: `/production/plans/${id}`, method: 'delete' })
 }

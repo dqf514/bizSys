@@ -4639,3 +4639,21 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - `AdminInstances.vue`：「详情」动作对**所有行**开放（此前非流转中单据操作列为「-」），
   抽屉复用 `GET /oa/instances/{id}`（`_can_view` 对 `oa:admin:handle` / super 放行）+
   实例快照（表单回显 / 流程图 / 时间线）；干预动作（改派/拉回/强制结束/AI 异常）仍仅限流转中。
+
+## 排程手工入口与产能口径（0.59.3 · FB202612160005 #23）
+
+- `POST /production/schedules`（`production:schedule:create`，**新端点**）：手工新增排程行。
+  入参 `planId`（仅 draft/published 方案）· `taskId` 可选（选中则 task_no/task_name/priority
+  以任务为准）· `resourceType`（equipment/person/vehicle/material）· 资源编码/名称至少一项 ·
+  `planStart/planEnd`（结束必须晚于开始）。与全部已发布/已确认行做冲突预检：
+  **冲突不阻断**，行标 `conflict` + 原因（与自动排期同口径；发布时仍有硬校验 99004）。
+  `source='manual'`，审计 `schedule_create`。
+- `POST /production/plans/auto`：任务全部没有七维资源分配时**快速失败 99005**
+  （消息含可操作指引），不再落空方案让用户发布时撞 99001「方案内没有排程行」；
+  部分任务被跳过时出参新增 `skippedTasks`（前端提示「N 个任务未配置资源分配」）。
+- **产能可用系数口径变更**：`maintenance / fault` 由 0.5 → **0.0**（与 scrapped 同档）——
+  维护/故障设备不再计入可用产能；可用工时 0 的设备利用率按 0 处理且不进平均利用率分母。
+  `GET /production/capacity/board` 出参结构不变（`availableHours` 数值变化）。
+- 前端 `ScheduleBoard.vue`：「新建方案」按钮（POST /plans 已有端点，此前 UI 未接）+
+  方案详情「新增排程行」弹窗（任务远程候选 RemoteSelect / 资源类型 / 编码名称 / 数量单位 /
+  起止时间 / 备注）。

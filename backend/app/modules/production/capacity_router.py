@@ -13,8 +13,9 @@
 
 2. **可用工时** = 期间天数 × 24 小时 × 设备可用系数
    - 系数 1.0：idle / running（正常可用）
-   - 系数 0.5：maintenance / fault（维护与故障期间只按一半算力折算）
-   - 系数 0.0：scrapped（已报废，不计可用工时，利用率按 0 处理）
+   - 系数 0.0：maintenance / fault（维护与故障**不计入产能**——FB202612160005，
+     此前按 0.5 折算会让坏设备看起来仍可排产）/ scrapped（已报废）；
+     可用工时为 0 的设备利用率按 0 处理（不除零），且不进「平均利用率」分母。
 
 3. **利用率** = 排程占用工时 ÷ 可用工时 × 100%，**允许 > 100%**（表示超负荷 / 存在冲突），
    > 100% 的设备计入「超负荷设备数」。
@@ -196,10 +197,9 @@ def _load_equipment_one(db: Session, equipment_id: int) -> Any | None:
 
 
 def _availability_factor(status: str) -> float:
-    """设备可用系数：维护 / 故障按 50%，报废不计。"""
-    if status in ("maintenance", "fault"):
-        return 0.5
-    if status == "scrapped":
+    """设备可用系数：维护 / 故障**不计入产能**（FB202612160005 #23，此前按 50% 折算，
+    让坏设备看起来仍可排产），报废不计。"""
+    if status in ("maintenance", "fault", "scrapped"):
         return 0.0
     return 1.0
 

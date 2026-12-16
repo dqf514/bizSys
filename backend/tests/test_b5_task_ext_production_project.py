@@ -366,6 +366,104 @@ def test_auto_schedule_publish_and_conflict(client, admin_headers):
     assert any(o["resourceName"] == eq1["name"] for o in occ["data"]["items"]), occ
 
 
+def test_manual_schedule_row_and_empty_plan_guard(client, admin_headers):
+    """FB202612160005 #23：手工新增排程行 + 自动排期空方案快速失败。
+
+    此前甘特只有自动排期一条路：任务没配七维分配 → 落一个空方案 → 点发布才撞
+    99001「方案内没有排程行」。现在：auto 直接 99005 + 可操作指引；行可以手工建。
+    """
+    eq = _mk_equipment(client, admin_headers, f"手工排程设备_{UUID}")
+
+    # 1. 空方案守卫：任务存在但没有任何资源分配 → 99005（带指引），不落空方案
+    bare = _create_task(client, admin_headers, task_type="windtunnel", task_name=f"裸任务_{UUID}")
+    r = client.post(
+        "/api/v1/production/plans/auto",
+        headers=admin_headers,
+        json={"task_ids": [bare["id"]], "name": f"空方案_{UUID}"},
+    ).json()
+    assert r["code"] == 99005, r
+    assert "分配" in r["message"], r
+    plans = client.get("/api/v1/production/plans", headers=admin_headers, params={"q": f"空方案_{UUID}"}).json()
+    assert plans["data"]["total"] == 0, "空方案不应落库"
+
+    # 2. 部分任务可排：正常出行 + skippedTasks 提示
+    task1 = _make_schedulable_task(client, admin_headers, eq, "2026-03-02", f"可排任务_{UUID}")
+    r = client.post(
+        "/api/v1/production/plans/auto",
+        headers=admin_headers,
+        json={"task_ids": [task1["id"], bare["id"]], "base_date": "2026-03-02"},
+    ).json()
+    assert r["code"] == 0, r
+    assert r["data"]["skippedTasks"] == 1, r
+    assert len(r["data"]["schedules"]) == 1
+
+    # 3. 手工方案 + 手工排程行（选任务 → 冗余列以任务为准）
+    r = client.post(
+        "/api/v1/production/plans", headers=admin_headers,
+        json={"name": f"手工方案_{UUID}", "planDate": "2026-03-01"},
+    ).json()
+    assert r["code"] == 0, r
+    plan = r["data"]
+    r = client.post(
+        "/api/v1/production/schedules",
+        headers=admin_headers,
+        json={
+            "planId": plan["id"],
+            "taskId": task1["id"],
+            "resourceType": "equipment",
+            "resourceId": eq["id"],
+            "resourceCode": eq["equipmentNo"],
+            "resourceName": eq["name"],
+            "quantity": 1,
+            "unit": "台",
+            "planStart": "2026-03-03 08:00:00",
+            "planEnd": "2026-03-03 16:00:00",
+        },
+    ).json()
+    assert r["code"] == 0, r
+    row = r["data"]
+    assert row["source"] == "manual" and row["status"] == "scheduled"
+    assert row["scheduleNo"].startswith("SC")
+    assert row["taskNo"] == task1["taskNo"], "选了任务时冗余列以任务为准"
+    assert row["durationHours"] == 8.0
+
+    # 4. 入参守卫：结束 ≤ 开始 / 资源全空 → 99001
+    r = client.post(
+        "/api/v1/production/schedules",
+        headers=admin_headers,
+        json={
+            "planId": plan["id"], "resourceType": "equipment", "resourceName": "X",
+            "planStart": "2026-03-04 16:00:00", "planEnd": "2026-03-04 08:00:00",
+        },
+    ).json()
+    assert r["code"] == 99001, r
+    r = client.post(
+        "/api/v1/production/schedules",
+        headers=admin_headers,
+        json={
+            "planId": plan["id"], "resourceType": "equipment",
+            "planStart": "2026-03-04 08:00:00", "planEnd": "2026-03-04 16:00:00",
+        },
+    ).json()
+    assert r["code"] == 99001, r
+
+    # 5. 冲突预检：发布后往同一方案加同时段同资源行 → 不阻断但标 conflict
+    r = client.post(f"/api/v1/production/plans/{plan['id']}/publish", headers=admin_headers).json()
+    assert r["code"] == 0, r
+    r = client.post(
+        "/api/v1/production/schedules",
+        headers=admin_headers,
+        json={
+            "planId": plan["id"], "resourceType": "equipment",
+            "resourceId": eq["id"], "resourceCode": eq["equipmentNo"], "resourceName": eq["name"],
+            "planStart": "2026-03-03 09:00:00", "planEnd": "2026-03-03 12:00:00",
+        },
+    ).json()
+    assert r["code"] == 0, r
+    assert r["data"]["status"] == "conflict", r
+    assert r["data"]["conflictReason"], r
+
+
 def test_material_shortage_marks_conflict(client, admin_headers):
     task = _create_task(
         client,

@@ -4,7 +4,8 @@
 - **占用工时** = `prd_schedule` 中 `resource_type='equipment'` 且
   `status ∈ {scheduled,published,confirmed,done}` 的 `duration_hours` 之和；
   `conflict` 行**单独计冲突数、不占工时**；`cancelled` 不计；按 `plan_start` 落区间统计。
-- **可用工时** = 天数 × 24 × 可用系数（idle/running=1.0，maintenance/fault=0.5，scrapped=0）。
+- **可用工时** = 天数 × 24 × 可用系数（idle/running=1.0，maintenance/fault/scrapped=0——
+  FB202612160005 起维护/故障不计入产能，此前 0.5）。
 - **利用率** = 占用 ÷ 可用 × 100%，**允许 > 100%**（超负荷）。
 - **匹配优先级：编号 > 名称 > id**；给了编号却查不到台账 → 按「未登记设备」处理，**不按 id 猜**。
 - **降级**：`ast_equipment` 查询失败时按「无台账数据」降级（SAVEPOINT 包裹），接口不 500。
@@ -22,8 +23,9 @@ from app.modules.production.models import ProdSchedule
 
 UUID = uuid.uuid4().hex[:8]
 BASE = "/api/v1/production"
-#: 选一个远期单日做统计区间，避免与其它用例的排程行互相干扰
-DAY = date(2031, 3, 15)
+#: 统计区间做成本次运行唯一（共享测试库跨次残留：固定日期会让历史条目堆满
+#: `MAX_EQUIPMENT_ROWS` 上限，把新条目挤出去）——从 UUID 派生 0~279 天偏移，落在 2031 年内
+DAY = date(2031, 3, 15) + timedelta(days=int(UUID[:6], 16) % 280)
 FROM = DAY.isoformat()
 TO = DAY.isoformat()
 
@@ -138,11 +140,14 @@ def test_occupy_hours_only_for_occupy_status(client, admin_headers, db):
 def test_availability_factor_by_status(client, admin_headers, db):
     idle = _mk_equipment(client, admin_headers, status="idle")
     maint = _mk_equipment(client, admin_headers, status="maintenance")
+    fault = _mk_equipment(client, admin_headers, status="fault")
     scrap = _mk_equipment(client, admin_headers, status="scrapped")
 
     board = _ok(client.get(f"{BASE}/capacity/board", headers=admin_headers, params={"from": FROM, "to": TO}))
     assert _entry(board, idle["equipmentNo"])["availableHours"] == 24.0
-    assert _entry(board, maint["equipmentNo"])["availableHours"] == 12.0
+    # FB202612160005 #23：维护/故障不计入产能（此前 0.5 折算 = 12h，坏设备看起来仍可排产）
+    assert _entry(board, maint["equipmentNo"])["availableHours"] == 0.0
+    assert _entry(board, fault["equipmentNo"])["availableHours"] == 0.0
     # 报废：可用工时 0，利用率按 0 处理（不除零）
     s = _entry(board, scrap["equipmentNo"])
     assert s["availableHours"] == 0.0

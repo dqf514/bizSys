@@ -171,7 +171,7 @@ current: User = Depends(get_current_user)              # 仅登录
 **B7 产能利用率看板**（`app/modules/production/capacity_router.py`，prefix `/production`，变量名 `capacity_router`，**不建表**，实时汇总 `prd_schedule` + `ast_equipment`）：
 
 - **占用工时** = `prd_schedule` 中 `resource_type='equipment'` 且 `status ∈ {scheduled,published,confirmed,done}` 的 `duration_hours` 之和；`conflict` 行**单独计冲突数、不占工时**；`cancelled` 不计。按 `plan_start` 落在区间内统计。
-- **可用工时** = 天数 × 24 × 可用系数（idle/running = 1.0，maintenance/fault = 0.5，scrapped = 0）。
+- **可用工时** = 天数 × 24 × 可用系数（idle/running = 1.0，maintenance/fault/scrapped = 0 —— 0.59.3 起维护/故障**不计入产能**（FB202612160005，此前 0.5 会让坏设备看起来仍可排产）；可用工时 0 的设备利用率按 0 处理且不进平均利用率分母）。
 - **利用率** = 占用 ÷ 可用 × 100%，**允许 > 100%**（超负荷）；台次利用率用**排程行数**表达。
 - **排程行 ↔ 台账匹配优先级：编号 > 名称 > id**（`resource_code`=equipment_no → `resource_name`=name → `resource_id`）；给了编号却查不到台账 → 按「未登记设备」处理，**不按 id 猜**。
 - **降级**：`ast_equipment` 表未建 / 查询失败时按「无台账数据」降级（SAVEPOINT 包裹查询，回滚到保存点，接口不 500）。

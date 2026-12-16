@@ -24,6 +24,7 @@ from app.modules.auth.models import User
 from app.modules.production import schemas as S
 from app.modules.production import service as svc
 from app.modules.production.models import ProdPlan, ProdSchedule
+from app.modules.task.models import Task
 from app.services.excel import export_xlsx_styled, now_filename
 from app.services.numbering import next_no
 
@@ -307,9 +308,19 @@ def auto_schedule(
         raise BizException(R.PRODUCTION_NO_TASK_TO_SCHEDULE, "没有符合条件的待排任务")
     name = body.name or f"{base:%Y-%m-%d} 自动排期"
     plan, rows = svc.generate_plan(db, tasks, name, base, current)
+    if not rows:
+        # FB202612160005 #23：任务都没配七维资源分配时 generate_plan 一行都生不出来 ——
+        # 旧行为是落一个空方案，用户点「发布」才撞 99001「方案内没有排程行」，一头雾水。
+        # 这里快速失败并给出可操作指引（抛异常回滚刚落的 plan 行，不留空方案）。
+        raise BizException(
+            R.PRODUCTION_NO_TASK_TO_SCHEDULE,
+            f"{len(tasks)} 个待排任务都没有配置 人/机/样车/物料 资源分配，无法生成排程行；"
+            "请先在任务管理为任务做七维分配（或改用手工排程新增排程行）",
+        )
     for row in rows:
         row.plan_no_text = plan.plan_no
     db.flush()
+    skipped = len({t.id for t in tasks} - {r.task_id for r in rows if r.task_id})
     audit(
         db, user_id=current.id, module="production", action="plan_auto_schedule",
         biz_type="prod_plan", biz_id=plan.id,
@@ -319,6 +330,9 @@ def auto_schedule(
     db.commit()
     data = _plan_out(plan, len(rows))
     data["schedules"] = [_schedule_out(r) for r in rows]
+    if skipped:
+        # 部分任务没有资源分配被跳过：前端可提示「N 个任务未排入（无资源分配）」
+        data["skippedTasks"] = skipped
     return data
 
 
@@ -598,6 +612,86 @@ def delete_schedule(
     )
     db.commit()
     return {"id": sid, "deleted": True}
+
+
+@router.post("/schedules", status_code=201)
+def create_schedule(
+    body: S.ScheduleCreateIn,
+    request: Request,
+    current: User = Depends(require_perm("production:schedule:create")),
+    db: Session = Depends(get_db),
+):
+    """手工新增排程行（FB202612160005 #23：甘特此前只有自动排期，没有新建入口）。
+
+    - 仅 draft / published 方案可加行（confirmed 已冻结）；
+    - 任务可选（选了任务则冗余列与优先级以任务为准，发布回写任务日期也认它）；
+    - 与已发布/已确认行做冲突预检：**冲突不阻断**，按自动排期同口径标 `conflict` +
+      原因，由排产员人工消解（与 detect_conflicts 在发布时的硬校验分工不同）。
+    """
+    if body.plan_end <= body.plan_start:
+        raise BizException(R.PRODUCTION_INVALID_STATE, "结束时间必须晚于开始时间")
+    if not (body.resource_name or "").strip() and not (body.resource_code or "").strip():
+        raise BizException(R.PRODUCTION_INVALID_STATE, "请填写资源名称或编码")
+    plan = _load_plan(db, body.plan_id)
+    if plan.status not in ("draft", "published"):
+        raise BizException(R.PRODUCTION_INVALID_STATE, "仅草稿或已发布方案可新增排程行")
+    task: Task | None = None
+    if body.task_id:
+        task = db.get(Task, body.task_id)
+        if not task or task.deleted:
+            raise BizException(R.GENERIC_NOT_FOUND, "任务不存在")
+    max_seq = db.scalar(
+        select(func.max(ProdSchedule.seq)).where(
+            ProdSchedule.plan_id == plan.id, ProdSchedule.deleted == 0
+        )
+    )
+    duration = round((body.plan_end - body.plan_start).total_seconds() / 3600, 2)
+    row = ProdSchedule(
+        schedule_no=next_no(db, "production_schedule"),
+        plan_id=plan.id,
+        plan_no_text=plan.plan_no,
+        task_id=task.id if task else None,
+        task_no=(task.task_no if task else body.task_no) or "",
+        task_name=(task.task_name if task else body.task_name) or "",
+        resource_type=body.resource_type,
+        resource_id=body.resource_id,
+        resource_code=body.resource_code or "",
+        resource_name=body.resource_name or "",
+        quantity=body.quantity,
+        unit=body.unit or "",
+        plan_start=body.plan_start,
+        plan_end=body.plan_end,
+        duration_hours=duration,
+        priority=task.priority if task else 5,
+        seq=(max_seq or 0) + 1,
+        status="scheduled",
+        source="manual",
+        remark=body.remark or "",
+    )
+    # 冲突预检对象 = 全部已发布/已确认行（**不过滤本方案**：往已发布方案里加行时，
+    # 也要和本方案已发布的行查重；草稿方案的行是 scheduled/conflict，天然不在其中）
+    others = list(
+        db.scalars(
+            select(ProdSchedule).where(
+                ProdSchedule.deleted == 0,
+                ProdSchedule.status.in_(("published", "confirmed")),
+            )
+        ).all()
+    )
+    problems = svc.detect_conflicts([row, *others])
+    if problems:
+        row.status = "conflict"
+        row.conflict_reason = "；".join(problems[:3])[:255]
+    db.add(row)
+    db.flush()
+    audit(
+        db, user_id=current.id, module="production", action="schedule_create",
+        biz_type="prod_schedule", biz_id=row.id,
+        detail={"scheduleNo": row.schedule_no, "planNo": plan.plan_no, "status": row.status},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return _schedule_out(row)
 
 
 @router.get("/resources/occupancy")
