@@ -111,6 +111,7 @@
     "signature": "手写签名",
     "signatureHint": "由访客在闸机端手写签名，留存存证哈希",
     "bindVisit": "关联访客单",
+    "bindVisitPlaceholder": "搜索并选择关联的访客单（可选）",
     "signatureRequired": "请先手写签名后再提交",
     "verify": "验签",
     "verifyOk": "签名校验通过：签署内容与签署人绑定有效",

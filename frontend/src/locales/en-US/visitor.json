@@ -111,6 +111,7 @@
     "signature": "Handwritten Signature",
     "signatureHint": "Signed by the visitor at the gate; an evidence hash is retained",
     "bindVisit": "Linked Visit",
+    "bindVisitPlaceholder": "Search and link a visit record (optional)",
     "signatureRequired": "Please sign before submitting",
     "verify": "Verify Signature",
     "verifyOk": "Signature verified: the signed content is validly bound to the signer",

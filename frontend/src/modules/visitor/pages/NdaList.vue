@@ -11,8 +11,8 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import SignaturePad from '@/components/common/SignaturePad.vue'
 import { useListPage } from '@/composables/useListPage'
-import { listVisitorNdas, revokeVisitorNda, signVisitorNda, visitorNdaCounts, verifyVisitorNda } from '@/api/visitor'
-import type { NdaVerifyResult, VisitorNda } from '@/api/types'
+import { listVisitorNdas, listVisitorVisits, revokeVisitorNda, signVisitorNda, visitorNdaCounts, verifyVisitorNda } from '@/api/visitor'
+import type { NdaVerifyResult, VisitorNda, VisitorVisit } from '@/api/types'
 
 defineOptions({ name: 'NdaList' })
 
@@ -130,6 +130,23 @@ function openSign() {
     remark: '',
   }
   signVisible.value = true
+  void loadVisits()
+}
+
+/* 关联来访单候选（FB202612160014：此前是手填数字 id 的输入框，应为可搜索下拉；无数据显示「无数据」） */
+const visits = ref<VisitorVisit[]>([])
+const visitsLoading = ref(false)
+
+async function loadVisits() {
+  visitsLoading.value = true
+  try {
+    const data = await listVisitorVisits({ page: 1, size: 100 })
+    visits.value = data.items ?? []
+  } catch {
+    visits.value = []
+  } finally {
+    visitsLoading.value = false
+  }
 }
 
 async function submitSign() {
@@ -272,7 +289,21 @@ function onRowAction(key: string, row: VisitorNda) {
         <SignaturePad v-model="form.signature_data" :height="180" />
       </el-form-item>
       <el-form-item :label="t('visitor.nda.bindVisit')">
-        <el-input-number v-model="form.visit_id" :min="1" style="width: 100%" />
+        <el-select
+          v-model="form.visit_id"
+          filterable
+          clearable
+          :loading="visitsLoading"
+          :placeholder="t('visitor.nda.bindVisitPlaceholder')"
+          style="width: 100%"
+        >
+          <el-option
+            v-for="v in visits"
+            :key="v.id"
+            :value="v.id"
+            :label="`${v.visitNo} · ${v.visitorName}${v.visitorCompany ? ` (${v.visitorCompany})` : ''}`"
+          />
+        </el-select>
       </el-form-item>
     </el-form>
     <template #footer>

@@ -1395,7 +1395,8 @@
       "mid": "中类",
       "sub": "小类",
       "meter": "计量",
-      "dept_name": "使用部门"
+      "dept_name": "使用部门",
+      "instrument_count": "器具数"
     },
     "type": {
       "equipment": "设备",
@@ -1421,6 +1422,12 @@
       "to_accept": "待验收",
       "renovating": "改造中",
       "to_scrap": "待报废"
+    },
+    "metrology": {
+      "pending": "待检",
+      "qualified": "合格",
+      "limited": "准用",
+      "stopped": "停用"
     },
     "codeDone": "统一码已生成：{code}",
     "syncDone": "同步完成：物料 {item} / 工具 {tool} / 工装 {fixture} / 软件 {software} / 危化品 {chemical} / 样件 {prototype}",

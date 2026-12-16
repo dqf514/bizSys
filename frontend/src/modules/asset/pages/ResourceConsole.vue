@@ -43,16 +43,16 @@ const { isMobile } = useIsMobile()
 const router = useRouter()
 
 const columns: ListColumn[] = [
-  { prop: 'code', minWidth: 190, slot: 'code' },
-  { prop: 'legacyCode', minWidth: 150, showOverflowTooltip: true },
-  { prop: 'name', minWidth: 180, showOverflowTooltip: true },
-  { prop: 'objectType', width: 110, slot: 'objectType' },
-  { prop: 'categoryName', minWidth: 150, showOverflowTooltip: true },
-  { prop: 'deptName', minWidth: 130, showOverflowTooltip: true },
-  { prop: 'status', width: 100, slot: 'status' },
-  { prop: 'metrologyStatus', width: 110, slot: 'metrology' },
-  { prop: 'nextCalibrationDate', width: 120 },
-  { prop: 'instruments', width: 90 },
+  { prop: 'code', labelKey: `${NS}.field.code`, minWidth: 190, slot: 'code' },
+  { prop: 'legacyCode', labelKey: `${NS}.field.legacy_code`, minWidth: 150, showOverflowTooltip: true },
+  { prop: 'name', labelKey: `${NS}.field.name`, minWidth: 180, showOverflowTooltip: true },
+  { prop: 'objectType', labelKey: `${NS}.field.object_type`, width: 110, slot: 'objectType' },
+  { prop: 'categoryName', labelKey: `${NS}.field.category`, minWidth: 150, showOverflowTooltip: true },
+  { prop: 'deptName', labelKey: `${NS}.field.dept_name`, minWidth: 130, showOverflowTooltip: true },
+  { prop: 'status', labelKey: `${NS}.field.status`, width: 100, slot: 'status' },
+  { prop: 'metrologyStatus', labelKey: `${NS}.field.metrology`, width: 110, slot: 'metrology' },
+  { prop: 'nextCalibrationDate', labelKey: `${NS}.field.next_date`, width: 120 },
+  { prop: 'instruments', labelKey: `${NS}.field.instrument_count`, width: 90 },
   { prop: 'updateTime', labelKey: 'common.form.updateTime', width: 160 },
 ]
 
@@ -355,7 +355,7 @@ onUnmounted(() => {
         </template>
         <template #metrology="{ row }">
           <el-tag v-if="row.metrologyStatus" size="small" :type="row.metrologyStatus === 'stopped' ? 'danger' : row.metrologyStatus === 'qualified' ? 'success' : 'warning'">
-            {{ row.metrologyStatus }}
+            {{ t(`${NS}.metrology.${row.metrologyStatus}`) }}
           </el-tag>
           <span v-else>-</span>
         </template>
@@ -385,7 +385,8 @@ onUnmounted(() => {
         <el-descriptions-item :label="t(`${NS}.field.custodian`)">{{ drawer.row.custodianName || '-' }}</el-descriptions-item>
         <el-descriptions-item :label="t(`${NS}.field.status`)">{{ t(`${NS}.status.${drawer.row.status}`) }}</el-descriptions-item>
         <el-descriptions-item :label="t(`${NS}.field.metrology`)">
-          {{ drawer.row.metrologyStatus || '-' }} / {{ drawer.row.nextCalibrationDate || '-' }}
+          {{ drawer.row.metrologyStatus ? t(`${NS}.metrology.${drawer.row.metrologyStatus}`) : '-' }} /
+          {{ drawer.row.nextCalibrationDate || '-' }}
         </el-descriptions-item>
       </el-descriptions>
 
@@ -393,7 +394,9 @@ onUnmounted(() => {
       <el-table :data="drawer.instruments" size="small" border>
         <el-table-column prop="instrumentNo" :label="t(`${NS}.field.instrument_no`)" min-width="150" />
         <el-table-column prop="instrumentName" :label="t(`${NS}.field.instrument_name`)" min-width="160" />
-        <el-table-column prop="status" :label="t(`${NS}.field.instrument_status`)" width="100" />
+        <el-table-column :label="t(`${NS}.field.instrument_status`)" width="100">
+          <template #default="{ row }">{{ row.status ? t(`${NS}.metrology.${row.status}`) : '-' }}</template>
+        </el-table-column>
         <el-table-column prop="nextDate" :label="t(`${NS}.field.next_date`)" width="120" />
       </el-table>
 

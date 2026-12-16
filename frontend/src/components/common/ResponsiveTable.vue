@@ -11,7 +11,10 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { useIsMobile } from '@/composables/useIsMobile'
+import { columnPrefKey, useColumnSettings } from '@/composables/useColumnSettings'
+import ColumnSettings from '@/components/common/ColumnSettings.vue'
 import type { ListColumn, SortChange } from '@/components/list/types'
 
 const props = withDefaults(
@@ -53,8 +56,24 @@ defineSlots<{
 const { t } = useI18n()
 const { isMobile } = useIsMobile()
 
-const titleCol = computed<ListColumn | undefined>(() => props.columns[0])
-const detailCols = computed<ListColumn[]>(() => props.columns.slice(1))
+/**
+ * 视图个性化（FB202612160013）：列显隐 + 列宽按用户持久化。
+ * 键取当前路由路径（数字段归一），ListTable / LedgerPage 都走本组件 → 全站数据表自动覆盖。
+ */
+const route = useRoute()
+const colSettings = useColumnSettings(computed(() => columnPrefKey(route.path)))
+const viewColumns = computed<ListColumn[]>(() => colSettings.apply(props.columns))
+/* 模板里解构（顶层 ref 自动解包；嵌套在普通对象里的 ref 不会） */
+const {
+  state: colState,
+  isCustomized: colCustomized,
+  toggle: toggleCol,
+  setWidth,
+  reset: resetCols,
+} = colSettings
+
+const titleCol = computed<ListColumn | undefined>(() => viewColumns.value[0])
+const detailCols = computed<ListColumn[]>(() => viewColumns.value.slice(1))
 /** 桌面翻页条布局（窄屏走紧凑翻页，不用 EP 的翻页条） */
 const paginationLayout = 'sizes, prev, pager, next, jumper'
 
@@ -105,7 +124,7 @@ function gotoPage(page: number) {
     >
       <el-table-column v-if="props.selectable" type="selection" width="40" fixed="left" />
       <el-table-column
-        v-for="col in props.columns"
+        v-for="col in viewColumns"
         :key="col.prop"
         :prop="col.prop"
         :label="labelOf(col)"
@@ -156,35 +175,46 @@ function gotoPage(page: number) {
 
     <div v-if="props.showPagination" class="table-pagination">
       <span class="total-text">{{ t('common.table.total', { total: props.total ?? 0 }) }}</span>
-      <!-- 窄屏：紧凑翻页（EP 的翻页条在窄屏会折成三行，把卡片列表区挤没） -->
-      <div v-if="isMobile" class="pager-compact">
-        <el-button
-          size="small"
-          :disabled="(props.page || 1) <= 1"
-          @click="gotoPage((props.page || 1) - 1)"
-        >
-          {{ t('common.table.prev') }}
-        </el-button>
-        <span class="pager-info">{{ t('common.table.pageOf', { page: props.page || 1, total: pageCount }) }}</span>
-        <el-button
-          size="small"
-          :disabled="(props.page || 1) >= pageCount"
-          @click="gotoPage((props.page || 1) + 1)"
-        >
-          {{ t('common.table.next') }}
-        </el-button>
+      <div class="pager-tools">
+        <!-- 视图个性化：列显隐 + 列宽（按用户持久化，全站数据表通用） -->
+        <ColumnSettings
+          :columns="props.columns"
+          :state="colState"
+          :is-customized="colCustomized"
+          @toggle="toggleCol"
+          @set-width="setWidth"
+          @reset="resetCols"
+        />
+        <!-- 窄屏：紧凑翻页（EP 的翻页条在窄屏会折成三行，把卡片列表区挤没） -->
+        <div v-if="isMobile" class="pager-compact">
+          <el-button
+            size="small"
+            :disabled="(props.page || 1) <= 1"
+            @click="gotoPage((props.page || 1) - 1)"
+          >
+            {{ t('common.table.prev') }}
+          </el-button>
+          <span class="pager-info">{{ t('common.table.pageOf', { page: props.page || 1, total: pageCount }) }}</span>
+          <el-button
+            size="small"
+            :disabled="(props.page || 1) >= pageCount"
+            @click="gotoPage((props.page || 1) + 1)"
+          >
+            {{ t('common.table.next') }}
+          </el-button>
+        </div>
+        <el-pagination
+          v-else
+          :current-page="props.page || 1"
+          :page-size="props.size || 20"
+          :total="props.total || 0"
+          :page-sizes="[10, 20, 50, 100]"
+          :layout="paginationLayout"
+          background
+          @current-change="emit('update:page', $event)"
+          @size-change="emit('update:size', $event)"
+        />
       </div>
-      <el-pagination
-        v-else
-        :current-page="props.page || 1"
-        :page-size="props.size || 20"
-        :total="props.total || 0"
-        :page-sizes="[10, 20, 50, 100]"
-        :layout="paginationLayout"
-        background
-        @current-change="emit('update:page', $event)"
-        @size-change="emit('update:size', $event)"
-      />
     </div>
   </div>
 </template>
@@ -282,6 +312,12 @@ function gotoPage(page: number) {
   font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-muted);
   white-space: nowrap;
+}
+
+.pager-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
 }
 
 /* 窄屏紧凑翻页：上一页 / 第 X 页共 N 页 / 下一页 */

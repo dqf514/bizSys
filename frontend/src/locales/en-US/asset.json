@@ -1395,7 +1395,8 @@
       "mid": "Mid Class",
       "sub": "Sub Class",
       "meter": "Metered",
-      "dept_name": "Department"
+      "dept_name": "Department",
+      "instrument_count": "Instruments"
     },
     "type": {
       "equipment": "Equipment",
@@ -1421,6 +1422,12 @@
       "to_accept": "To Accept",
       "renovating": "Renovating",
       "to_scrap": "To Scrap"
+    },
+    "metrology": {
+      "pending": "Pending",
+      "qualified": "Qualified",
+      "limited": "Limited Use",
+      "stopped": "Suspended"
     },
     "codeDone": "Unified code generated: {code}",
     "syncDone": "Synced: items {item} / tools {tool} / fixtures {fixture} / software {software} / chemicals {chemical} / samples {prototype}",
