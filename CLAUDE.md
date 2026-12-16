@@ -1277,14 +1277,18 @@ current: User = Depends(get_current_user)              # 仅登录
 - `feedback_api.py` 用 **`resolve`**（fix 回复 → resolved）不再 direct close；等待提交人确认/复议。
 - 站内通知：开发者回复 → 通知提交人；提交人确认/复议 → 通知开发者（+ 指派人）。
 
-### 线上反馈闭环流程（0.55.1 起）
+### 线上反馈闭环流程（0.55.1 起；0.58.1 起强化归因与完结口径）
 
 - **获取**：开发环境用 `backend/scripts/feedback_api.py list --status open`（读 `backend/.env` 的
   `FEEDBACK_API_KEY`，key 归属账号 `david` / 杜庆丰，具备 feedback 回复/定级权限；**密钥不入库**）。
-- **修复**：核对反馈后改代码并跑测试；在 `CHANGELOG.md` 对应条目注明
-  `【提交源：线上反馈 <单号> · 提交者：<姓名>（<部门>） · 时间：<createTime>】`。
-- **回复/完结**：修复后使用 `feedback_api.py close <id> --content "..."`（或 `reply` + `triage`）
-  通过 **API Key** 以开发者身份回复并推送 resolved → closed；回复人显示 key 归属账号（杜庆丰）。
+- **修复**：核对反馈后改代码并跑测试。
+- **CHANGELOG 归因（强制）**：每一项针对线上反馈的修复说明，必须注明**提出人和提出链接**，格式：
+  `【提交源：线上反馈 <单号> · 提交者：<姓名>（<部门>） · 时间：<createTime> · 链接：https://portal.hmvic.cn/feedback/<id>】`
+  （`<id>` 是反馈数字 id，详情页路由 `/feedback/:id`；一单多修或一修多单时每条都写全）。
+- **最终修复答复（强制）**：每修复完一项反馈，必须通过 API 给该反馈回复**最终修复说明**，
+  内容三要素缺一不可：**修复说明（改了什么、如何验证）/ 修复时间（日期）/ 修复版本号（语义化版本）**，
+  并用 `feedback_api.py resolve <id> --content "..."` 推到 resolved（已处理/待验证）——
+  `closed` 只能由提交人确认后进入（0.56.0），开发者不直接关闭。
 - 规则：不要用管理员密码登录代替 API Key；不要在回复/脚本/日志中泄露 Key。
 
 ### WBS 反馈整改：负责人联动 / 工时日报 / 里程碑状态 / 更新履历（0.55.0）
