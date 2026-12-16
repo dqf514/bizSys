@@ -118,3 +118,26 @@ def test_draft_rejects_invalid_kind(client, admin_headers):
     """草稿保存也走表单发布/可见范围闸门：不存在的表单 → 拒绝。"""
     r = _save_draft(client, admin_headers, 999_999_999, {"reason": "x"})
     assert r["code"] != 0, r
+
+
+def test_money_must_be_positive(client, admin_headers):
+    """FB202612150018 #18②：0 / 负金额提交被拒（此前前端 min=0 静默钳位后 0 照收）。"""
+    fid = _create_form(client, admin_headers, _uniq("ut_money_"), flow_id=None)
+
+    # 草稿不校验（半成品也能存），提交时才拦
+    r = _save_draft(client, admin_headers, fid, {"reason": "报销", "amount": 0, "kind": "A"})
+    assert r["code"] == 0, r
+    did = r["data"]["id"]
+    r = _submit_draft(client, admin_headers, did)
+    assert r["code"] != 0 and "大于 0" in (r.get("message") or ""), r
+
+    r = _save_draft(client, admin_headers, fid, {"reason": "报销", "amount": -500, "kind": "A"}, draft_id=did)
+    assert r["code"] == 0, r
+    r = _submit_draft(client, admin_headers, did)
+    assert r["code"] != 0 and "大于 0" in (r.get("message") or ""), r
+
+    # 正数放行
+    r = _save_draft(client, admin_headers, fid, dict(GOOD_DATA), draft_id=did)
+    assert r["code"] == 0, r
+    r = _submit_draft(client, admin_headers, did)
+    assert r["code"] == 0 and r["data"]["status"] == "approved", r

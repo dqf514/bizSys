@@ -32,8 +32,8 @@
     {
       "title": "四、样车改制与样件 MES",
       "items": [
-        { "name": "BOM 与工艺路线", "where": "生产资源 → 样品与物料 → BOM", "path": "/assets/boms", "state": "moved" },
-        { "name": "排产计划与校验", "where": "生产资源 → 排程（时段独占 + 冲突校验）", "path": "/production/schedule", "state": "moved" },
+        { "name": "BOM 与工艺路线", "where": "库存与资产 → 样品与物料 → BOM", "path": "/assets/boms", "state": "moved" },
+        { "name": "排产计划与校验", "where": "业务中心 → 排程甘特（时段独占 + 冲突校验）", "path": "/production/schedule", "state": "moved" },
         { "name": "工单执行与报工", "where": "模型中心 → 加工执行", "path": "/modelcenter/work-orders", "state": "ok" },
         { "name": "刀具与寿命管理", "where": "暂未提供（缺口）", "path": "", "state": "gap" },
         { "name": "检验与三坐标", "where": "模型中心 → 质量 → 检验单", "path": "/modelcenter/inspections", "state": "ok" },
@@ -73,21 +73,21 @@
       "title": "八、采购与供应商管理",
       "items": [
         { "name": "供应商准入与考核", "where": "业务中心 → 客户（伙伴类型=供应商；准入考核字段待补）", "path": "/crm/customers", "state": "partial" },
-        { "name": "采购申请", "where": "生产资源 → 采购", "path": "/procurement/requests", "state": "moved" },
-        { "name": "采购订单与到货", "where": "生产资源 → 采购 / 库存与资产 → 采购订单", "path": "/asset/purchase-orders", "state": "moved" },
+        { "name": "采购申请", "where": "业务中心 → 采购管理", "path": "/procurement/requests", "state": "moved" },
+        { "name": "采购订单与到货", "where": "业务中心 → 采购管理 / 库存与资产 → 采购订单", "path": "/asset/purchase-orders", "state": "moved" },
         { "name": "来料检验 IQC", "where": "模型中心 → 质量 → 检验单（IQC 分类）", "path": "/modelcenter/inspections", "state": "ok" }
       ]
     },
     {
       "title": "九、设备、计量与工装",
       "items": [
-        { "name": "设备台账", "where": "生产资源 → 设备台账（原生模块，非外链）", "path": "/assets/equipment", "state": "ok" },
-        { "name": "保养与故障停机", "where": "生产资源 → 资产运维 → 保养工单", "path": "/asset-maint/maint-orders", "state": "ok" },
-        { "name": "计量校准", "where": "生产资源 → 计量与校准（器具 / 计划 / 证书 / 预警 / 机构）", "path": "/asset/metrology/instruments", "state": "ok" },
-        { "name": "工装夹具", "where": "生产资源 → 资产运维", "path": "/asset-maint/fixtures", "state": "ok" },
+        { "name": "设备台账", "where": "库存与资产 → 设备台账（原生模块，非外链）", "path": "/assets/equipment", "state": "ok" },
+        { "name": "保养与故障停机", "where": "库存与资产 → 资产运维 → 保养工单", "path": "/asset-maint/maint-orders", "state": "ok" },
+        { "name": "计量校准", "where": "库存与资产 → 计量与校准（器具 / 计划 / 证书 / 预警 / 机构）", "path": "/asset/metrology/instruments", "state": "ok" },
+        { "name": "工装夹具", "where": "库存与资产 → 资产运维", "path": "/asset-maint/fixtures", "state": "ok" },
         { "name": "备件管理", "where": "暂未提供（缺口）", "path": "", "state": "gap" },
-        { "name": "软件资产与许可证", "where": "生产资源 → 资产运维", "path": "/asset-maint/software-licenses", "state": "ok" },
-        { "name": "铸铁平台 / 展示转台", "where": "生产资源 → 资产运维", "path": "/asset-maint/plate-logs", "state": "ok" }
+        { "name": "软件资产与许可证", "where": "库存与资产 → 资产运维", "path": "/asset-maint/software-licenses", "state": "ok" },
+        { "name": "铸铁平台 / 展示转台", "where": "库存与资产 → 资产运维", "path": "/asset-maint/plate-logs", "state": "ok" }
       ]
     },
     {

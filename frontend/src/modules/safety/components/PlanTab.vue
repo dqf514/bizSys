@@ -70,7 +70,8 @@ const planColumns: ListColumn[] = [
   { prop: 'cycleDays', labelKey: 'safety.plan.cycle', width: 100 },
   { prop: 'nextDate', labelKey: 'safety.plan.nextDate', width: 110 },
   { prop: 'ownerName', labelKey: 'safety.plan.owner', width: 90 },
-  { prop: 'status', labelKey: 'safety.plan.status', width: 90 },
+  // FB202612150011 #11②：末列改弹性（minWidth），配合右侧固定操作列不再挤压/遮挡表头
+  { prop: 'status', labelKey: 'safety.plan.status', minWidth: 90 },
 ]
 
 function planActions(row: SafetyPlan): ActionItem[] {

@@ -227,10 +227,14 @@ function renderCharts() {
       series: [
         {
           type: 'pie',
-          radius: ['40%', '66%'],
-          center: ['50%', '45%'],
+          radius: ['38%', '60%'],
+          center: ['50%', '42%'],
           itemStyle: { borderColor: surface, borderWidth: 2 },
-          label: { formatter: '{b}\n{d}%' },
+          // FB202612150011 #11③：小扇区标签互相重叠（「未分类」压住「100%」）——
+          // 标签外置 + 引导线 + hideOverlap（放不下自动隐藏，tooltip/图例兜底）
+          label: { formatter: '{b} {d}%', color: axisText, overflow: 'truncate', width: 110 },
+          labelLine: { length: 10, length2: 12 },
+          labelLayout: { hideOverlap: true },
           data: b.byBizBlock.map((x) => ({
             name: blockLabel(x.bizBlock, x.bizBlockText),
             value: x.contractAmount,
@@ -285,7 +289,12 @@ watch(blockOpts, () => requestAnimationFrame(renderCharts))
 watchChartTheme(() => renderCharts())
 
 onMounted(() => {
-  resizeObserver = new ResizeObserver(() => charts.forEach((c) => c.resize()))
+  // FB202612150011 #11⑤：同产能看板 —— resize() 回环会刷「ResizeObserver loop」报错，rAF 节流一帧
+  let rafId = 0
+  resizeObserver = new ResizeObserver(() => {
+    cancelAnimationFrame(rafId)
+    rafId = requestAnimationFrame(() => charts.forEach((c) => c.resize()))
+  })
   ;[trendEl.value, blockEl.value, rateEl.value].forEach((el) => el && resizeObserver?.observe(el))
 })
 
@@ -636,7 +645,8 @@ function blockOf(row: Record<string, unknown>): string {
   font-size: 22px;
   font-weight: 600;
   color: var(--bs-color-fg-default);
-  word-break: break-all;
+  /* FB202612150011 #11③：word-break: break-all 会把金额从中间截断、单位「元」被甩到
+     下一行（各卡片不齐）——金额是不带空格的连续串，正常排版即可同行 */
 }
 
 .stat-unit {

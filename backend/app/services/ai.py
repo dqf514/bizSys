@@ -24,7 +24,6 @@ import json
 import logging
 import socket
 import time
-from datetime import date
 from urllib.parse import urlparse
 
 import httpx
@@ -128,14 +127,20 @@ def _quota_int(db: Session, key: str) -> int:
 
 
 def _today_usage(db: Session, user_id: int | None) -> tuple[int, int]:
-    """今日（成功调用）次数与 token 合计；user_id=None 表示全局。SQL 聚合。"""
+    """今日（成功调用）次数与 token 合计；user_id=None 表示全局。SQL 聚合。
+
+    **「今日」一律用 DB 侧 `CURDATE()`**（FB202612150011 排查时发现的真 bug）：
+    `create_time` 由 MySQL `now()` 落库（服务器时区），此前拿 Python `date.today()`
+    （应用服务器时区）去比 —— 应用与 DB 时区不一致时（如应用 UTC+8 / MySQL UTC 的
+    本地 0–8 点窗口）当日用量永远数不到，**每日配额形同虚设**。两侧统一为 DB 时间。
+    """
     stmt = select(
         func.count(AiUsageLog.id),
         func.coalesce(func.sum(AiUsageLog.prompt_tokens + AiUsageLog.completion_tokens), 0),
     ).where(
         AiUsageLog.deleted == 0,
         AiUsageLog.status == USAGE_SUCCESS,
-        func.date(AiUsageLog.create_time) == date.today(),
+        func.date(AiUsageLog.create_time) == func.curdate(),
     )
     if user_id is not None:
         stmt = stmt.where(AiUsageLog.user_id == user_id)

@@ -601,6 +601,10 @@
       "cycle_days": "Cycle (days)",
       "result": "Result",
       "file_path": "File path",
+      "instrument_no": "Instrument No.",
+      "instrument_name": "Instrument Name",
+      "version_no": "Version",
+      "has_file": "Attachment",
       "status_hint": "Validity",
       "status": "Review Status"
     },

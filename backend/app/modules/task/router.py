@@ -251,9 +251,14 @@ def task_counts(
     user: User = Depends(require_perm("task:list")),
     db: Session = Depends(get_db),
 ):
-    rows = db.execute(
-        select(Task.status, func.count()).where(Task.deleted == 0).group_by(Task.status)
-    ).all()
+    # FB202612150007 #7①②：计数必须与列表**同口径**套角色分组可见性 ——
+    # 旧实现只过滤 deleted，被授予 task:group:* 的用户看到「全部 24 / 草稿 23」
+    # 但列表里只有本组 1 条，页签计数与列表严重不符。
+    groups = ext.visible_role_groups(db, user)
+    stmt = select(Task.status, func.count()).where(Task.deleted == 0)
+    if groups is not None:
+        stmt = stmt.where(Task.role_group.in_(groups))
+    rows = db.execute(stmt.group_by(Task.status)).all()
     data = {s: 0 for s in STATUSES}
     data.update({s: n for s, n in rows})
     data["all"] = sum(data.values())

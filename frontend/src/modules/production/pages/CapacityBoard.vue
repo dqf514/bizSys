@@ -241,11 +241,15 @@ function renderCharts() {
         {
           name: t('production.capacity.scheduleHours'),
           type: 'pie',
-          radius: ['42%', '68%'],
-          center: ['50%', '44%'],
+          radius: ['40%', '62%'],
+          center: ['50%', '42%'],
           avoidLabelOverlap: true,
           itemStyle: { borderRadius: 4, borderColor: resolveToken('--bs-color-bg-surface', '#ffffff') },
-          label: { color: axisText },
+          // FB202612150011 #11⑤：环内标签被挤成单字（结.../仿...）——标签外置 +
+          // 引导线 + hideOverlap；车间名放不下时自动隐藏，tooltip/图例兜底
+          label: { color: axisText, formatter: '{b} {d}%', overflow: 'truncate', width: 110 },
+          labelLine: { length: 8, length2: 10 },
+          labelLayout: { hideOverlap: true },
           data: (b.byWorkshop || []).map((r, i) => ({
             name: workshopText(r.workshop),
             value: r.scheduleHours,
@@ -261,7 +265,13 @@ function renderCharts() {
 watchChartTheme(() => renderCharts())
 
 onMounted(() => {
-  resizeObserver = new ResizeObserver(() => charts.forEach((c) => c.resize()))
+  // FB202612150011 #11⑤：resize() 会再次触发 observer → 「ResizeObserver loop」报错刷屏。
+  // rAF 节流一帧，打断同步循环（echarts 官方 issue 的标准解法）。
+  let rafId = 0
+  resizeObserver = new ResizeObserver(() => {
+    cancelAnimationFrame(rafId)
+    rafId = requestAnimationFrame(() => charts.forEach((c) => c.resize()))
+  })
   ;[categoryEl.value, trendEl.value, workshopEl.value].forEach((el) => el && resizeObserver?.observe(el))
 })
 

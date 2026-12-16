@@ -31,6 +31,8 @@
     "createTime": "创建时间",
     "submit": "提交审批",
     "submitConfirm": "确认提交审批？提交后将发放申请编号并锁定编辑。",
+    "withdraw": "撤回审批",
+    "withdrawTip": "确认撤回该申请？撤回后审批流程终止，申请可修改后重新提交。",
     "void": "作废",
     "voidConfirm": "确认作废该申请？",
     "generateContract": "生成采购合同",

@@ -1065,21 +1065,26 @@
   · 原「物料台账」菜单（`Materials` → `/assets/materials` → `asset/MaterialList`）已下线（登记在
   `init_data.py::REMOVED_MENUS`，菜单行逻辑删除、角色授权物理删除）
 
-## 导航结构（工作台 + 8 业务分区 + 底部系统管理）
-- 顶层（顺序即侧栏顺序）：工作台（Workbench）→ 业务中心（BizSystem）→ 生产资源（Resources）→
-  库存与资产（StockAsset）→ 销售中心（SalesSystem）→ 经营与协同（Collaboration）→ 行政人事（HrSystem）→
+## 导航结构（0.59.4 起：工作台 + 业务分区 + 底部系统管理；「生产资源」「销售中心」已拆空下线）
+- 顶层（顺序即侧栏顺序）：工作台（Workbench）→ 业务中心（BizSystem）→
+  库存与资产（StockAsset）→ 模型中心（ModelCenter）→ 经营与协同（Collaboration）→ 行政人事（HrSystem）→
   流程与办公（OaSystem）→ 访客与安全（VisitorSafety）→ 系统管理（System，固定在侧栏底部）。
   前端侧栏把顶级目录渲染为「区」（工作台钉顶部，各区带标题，无权限的区整区隐藏）；
   流程中心（ApprovalCenter）已解除隐藏，作为 OaSystem 子项（`/approval` 仍可深链）。
+- **0.59.4 导航调整（FB202612160015 / FB202612160016）**：「生产资源（Resources）」与
+  「销售中心（SalesSystem）」两个目录迁空后下线（登记 `REMOVED_MENUS` + `RETIRE_ONLY_IF_EMPTY`，
+  存量库跑 `scripts/migrate_nav_zones.py` 归一）。菜单 `name` / `path` / 权限码全部未动，
+  角色授权与深链不受影响。
 - 业务中心（BizSystem）：往来单位 Customers / 合同管理 Contracts / 任务管理 Tasks / 报告管理 Reports /
-  项目管理 Projects / 财务管理 Finance（开票申请 → 结算信息 → 到账信息）。
-- 生产资源（Resources）：设备资产 Equipment / 排程甘特 ProductionSchedules /
-  样品与物料 AssetsSamples（样品 Samples · 物料 Materials）/ 采购管理 Procurement / 产能看板 ProductionCapacity。
-- 库存与资产（StockAsset）：进出库管理 StockManagement（采购订单 PurchaseOrders → 验收单 Receipts →
+  项目管理 Projects / 财务管理 Finance（开票申请 → 结算信息 → 到账信息）/
+  **报价管理 Quotations · 报价模板 QuoteTemplates · 营收分析 SalesRevenue（原销售中心）** /
+  **排程甘特 ProductionSchedules · 采购管理 Procurement（原生产资源）**。
+- 库存与资产（StockAsset）：资源总控 ResourceConsole / 资源盘点 ResourceChecks /
+  进出库管理 StockManagement（采购订单 PurchaseOrders → 验收单 Receipts →
   仓库 Warehouses → 库存物料 InventoryItems → 库存流水 StockLedger → 库存盘点 StockCounts →
-  样件管理 Prototypes → 样件借出 PrototypeLoans）· 资产财务 AssetFinance（固定资产 FixedAssets →
-  处置报废 Disposals → 工具领用 ToolLoans）。
-- 销售中心（SalesSystem）：报价管理 Quotations / 报价模板 QuoteTemplates / 营收分析 SalesRevenue。
+  样件管理 Prototypes → 样件借出 PrototypeLoans）/ 资产财务 AssetFinance（固定资产 FixedAssets →
+  处置报废 Disposals → 工具领用 ToolLoans）/ **设备台账 Equipment · 样品与物料 AssetsSamples ·
+  资产运维 AssetMaint · 计量与校准 Metrology · 产能看板 ProductionCapacity（原生产资源）**。
 - 经营与协同（Collaboration）：知识库 KnowledgeBase / 在线任务委托 EntrustList / 客户自助账号 CustomerAccounts /
   客户方人员备案 PartnerStaff。
   **「客户自助 PortalHome / 在线委托 PortalOrders」是外部门户入口，已在内网导航隐藏**

@@ -421,6 +421,9 @@ onMounted(() => {
             :max="99"
             class="unread-badge"
           />
+          <el-tag v-if="activeTab === 'initiated' && row.bizDeleted" type="info" size="small" effect="plain">
+            {{ t('approval.approval.bizDeleted') }}
+          </el-tag>
           <el-tag v-if="activeTab === 'cc' && !row.readAt" type="danger" size="small" effect="plain">
             {{ t('approval.approval.ccUnread') }}
           </el-tag>

@@ -252,6 +252,12 @@ def test_role_group_visibility(client, admin_headers):
     assert "model" not in groups, groups
     assert "sim" in groups, groups
 
+    # FB202612150007 #7①②：状态页签计数必须与列表**同口径**（套分组可见性）——
+    # 旧实现 counts 不套分组，受限用户看到「全部 24」但列表只有本组 1 条
+    cnt = client.get("/api/v1/task/tasks/counts", headers=headers).json()
+    assert cnt["code"] == 0, cnt
+    assert cnt["data"]["all"] == lst["data"]["total"], (cnt["data"], lst["data"]["total"])
+
     # 跨组访问详情被拒
     r = client.get(f"/api/v1/task/tasks/{model_task['id']}", headers=headers).json()
     assert r["code"] == 60021, r

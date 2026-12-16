@@ -1,5 +1,6 @@
 """审批门面：待办页签、我发起的（未读角标）、抄送我的、意见时间线、流程定义管理、分支预览。"""
 
+import importlib
 import json
 from datetime import datetime
 
@@ -12,6 +13,7 @@ from app.core import response as R
 from app.core.deps import SUPER_ROLE
 from app.core.exceptions import BizException
 from app.modules.approval import engine
+from app.modules.approval import registry as flow_registry
 from app.modules.approval.engine import FORM_APPROVER_TYPES, ORG_APPROVER_TYPES
 from app.modules.approval.graph import build_process_graph, dumps_graph, parse_json, preview_route
 from app.modules.approval.models import (
@@ -232,10 +234,11 @@ def list_tasks(
         # 「我发起的」20 行 = 40 条）。`_view_states` 本来就是批量的，这里把另两条也批量化。
         pend_map = pending_names_map(db, [i.id for i in rows if i.status == "running"])
         unread_map = unread_counts(db, user, rows, seen_map)
+        del_map = _biz_deleted_map(db, rows)
         items = []
         for inst in rows:
             pending = pend_map.get(inst.id, "") if inst.status == "running" else ""
-            items.append(_initiated_item(inst, pending, unread_map.get(inst.id, 0)))
+            items.append(_initiated_item(inst, pending, unread_map.get(inst.id, 0), del_map.get(inst.id, False)))
         return page_result(items, total, params.page, params.size)
 
     raise BizException(R.GENERIC_PARAM, f"未知页签：{tab}")
@@ -348,7 +351,7 @@ def pending_names_map(db: Session, instance_ids: list[int]) -> dict[int, str]:
     return {iid: "/".join(names) for iid, names in out.items()}
 
 
-def _initiated_item(inst: ApprovalInstance, pending: str, unread: int = 0) -> dict:
+def _initiated_item(inst: ApprovalInstance, pending: str, unread: int = 0, biz_deleted: bool = False) -> dict:
     return {
         "id": inst.id,
         "instanceId": inst.id,
@@ -362,9 +365,43 @@ def _initiated_item(inst: ApprovalInstance, pending: str, unread: int = 0) -> di
         "initiatorName": inst.initiator_name,
         "assigneeName": pending,
         "unreadCount": unread,
+        # FB202612150017 #17⑤：业务单已删除 → 「我发起的」标注孤立审批记录（前端灰色标签）
+        "bizDeleted": biz_deleted,
         "createTime": inst.create_time.strftime("%Y-%m-%d %H:%M:%S") if inst.create_time else "",
         "actedAt": inst.finished_at.strftime("%Y-%m-%d %H:%M:%S") if inst.finished_at else "",
     }
+
+
+def _biz_deleted_map(db: Session, insts: list[ApprovalInstance]) -> dict[int, bool]:
+    """业务单是否已删除（FB202612150017 #17⑤）——按注册表 model_path 批量探测。
+
+    业务单撤回后删除进回收站，审批实例仍留在「我发起的」里成为孤立记录
+    （审批留痕本身是合规证据**不删**，只标注状态）。降级口径：无绑定 /
+    表不存在 / 查询失败 → 一律 False（不标注、不报错）。
+    """
+    by_biz: dict[str, list[ApprovalInstance]] = {}
+    for inst in insts:
+        if inst.biz_id:
+            by_biz.setdefault(inst.biz_type, []).append(inst)
+    out: dict[int, bool] = {}
+    for biz_type, group in by_biz.items():
+        binding = flow_registry.get(biz_type)
+        if not binding or not binding.model_path or ":" not in binding.model_path:
+            continue
+        mod_path, _, cls_name = binding.model_path.partition(":")
+        try:
+            model = importlib.import_module(mod_path)
+            cls = getattr(model, cls_name)
+        except Exception:  # noqa: BLE001 —— 模块/类缺失按「未删除」降级
+            continue
+        ids = [i.biz_id for i in group]
+        try:
+            alive = set(db.scalars(select(cls.id).where(cls.id.in_(ids), cls.deleted == 0)).all())
+        except Exception:  # noqa: BLE001 —— 表不存在（迁移未跑）降级
+            continue
+        for i in group:
+            out[i.id] = i.biz_id not in alive
+    return out
 
 
 def _instances_by_id(db: Session, ids: list[int]) -> dict[int, ApprovalInstance]:

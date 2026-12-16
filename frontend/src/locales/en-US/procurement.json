@@ -31,6 +31,8 @@
     "createTime": "Created At",
     "submit": "Submit",
     "submitConfirm": "Submit for approval? A request number will be issued and editing locked.",
+    "withdraw": "Withdraw",
+    "withdrawTip": "Withdraw this request? The approval flow will terminate and the request can be edited and resubmitted.",
     "void": "Void",
     "voidConfirm": "Void this request?",
     "generateContract": "Generate Contract",

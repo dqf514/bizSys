@@ -508,12 +508,18 @@ def test_settlement_links_and_finance_summary(client, admin_headers, manager_hea
 def test_revenue_customer_filter_applies_to_all_three_measures(db):
     from datetime import date
 
+    from sqlalchemy import text
+
     from app.modules.contract.models import Contract
     from app.modules.finance.metrics import build_board
     from app.modules.finance.models import Payment, Settlement
 
     suffix = uuid.uuid4().hex[:8]
-    today = date.today()
+    # 「今天」必须取 **DB 侧日期**（create_time 由 MySQL now() 落库）——
+    # 应用服务器与 MySQL 时区不一致时（本地 0–8 点窗口），date.today() 与
+    # date(create_time) 跨天错位，结算/回款会被归期过滤误杀。
+    today = db.scalar(text("SELECT CURDATE()"))
+    assert isinstance(today, date)
     contracts = []
     settlements = []
     payments = []

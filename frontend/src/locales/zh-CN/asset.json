@@ -601,6 +601,10 @@
       "cycle_days": "校准周期(天)",
       "result": "校准结论",
       "file_path": "证书文件",
+      "instrument_no": "器具编号",
+      "instrument_name": "器具名称",
+      "version_no": "版本号",
+      "has_file": "附件",
       "status_hint": "有效期",
       "status": "复核状态"
     },

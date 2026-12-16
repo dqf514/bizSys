@@ -1,8 +1,10 @@
-"""导航分区重构（7 业务分区 + 底部系统管理）。
+"""导航分区重构（业务分区 + 底部系统管理）。
 
 断言迁移脚本 migrate_nav_zones 幂等修复脏状态：
-- 顶层恰好为 工作台 + 七个业务分区 + 系统管理，无重复无残留；
-- 各分区子项 parent/sort 归一（业务中心 报告→项目；生产资源 设备→排程→样品与物料→采购→产能→资产运维；
+- 顶层恰好为 工作台 + 业务分区 + 系统管理，无重复无残留
+  （0.59.4 起「生产资源」「销售中心」拆空下线：子项并入 业务中心 / 库存与资产）；
+- 各分区子项 parent/sort 归一（业务中心 报告→项目→…→财务→销售→排程→采购；
+  库存与资产 资源总控→盘点→进出库→资产财务→设备→样品物料→资产运维→计量→产能；
   流程与办公 流程待办与消息中心）；
 - 同名重复目录去重、异名同 path 残留归位；
 - 连续执行两次结果一致。
@@ -22,9 +24,7 @@ SUF = uuid.uuid4().hex[:6]
 TOP_NAMES = [
     "Workbench",
     "BizSystem",
-    "Resources",
     "StockAsset",
-    "SalesSystem",
     "Collaboration",
     "HrSystem",
     "OaSystem",
@@ -93,7 +93,8 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     top_names = [n["name"] for n in tree]
     assert top_names == TOP_NAMES, top_names
 
-    # 业务中心：客户/合同/任务/报告/项目/财务；财务内 开票→结算→到账
+    # 业务中心：客户/合同/任务/报告/项目/财务；0.59.4 起并入原销售中心三页
+    # （报价/报价模板/营收分析）与原生产资源的排程甘特/采购管理
     # 模型中心（0.34.0）在「项目」之后追加 项目报价 / 费率卡 / 工艺模板 三个叶子
     # 模型中心（0.35.0）再追加 项目评审 / 成本归集 / 项目结项 三个叶子
     # （Projects 是 leaf 菜单、`SideNavItem` 只渲染 dir 的子项，故与它平级而非挂在它下面）
@@ -111,20 +112,33 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "CostLedger",
         "ProjectClosures",
         "Finance",
+        "Quotations",
+        "QuoteTemplates",
+        "SalesRevenue",
+        "ProductionSchedules",
+        "Procurement",
     ]
     finance = _find(tree, "Finance")
     assert _children(finance) == ["FinanceSettlements", "FinanceInvoices", "FinancePayments"]
 
-    # 生产资源：设备→排程→样品与物料→采购→产能→资产运维（0.37.0）；样品与物料 内 样品 + 物料
-    res = _find(tree, "Resources")
-    assert _children(res) == [
+    # 0.59.4（FB202612160015/0016）：「生产资源」「销售中心」分区拆空下线 ——
+    # 设备/样品与物料/资产运维/计量与校准/产能看板并入库存与资产；
+    # 排程甘特/采购管理与销售三页并入业务中心（上方断言）。
+    assert _find(tree, "Resources") is None, "生产资源分区应已下线"
+    assert _find(tree, "SalesSystem") is None, "销售中心分区应已下线"
+
+    # 库存与资产：进出库管理 + 资产财务 + 0.59.4 并入的生产资源五组
+    stock = _find(tree, "StockAsset")
+    assert _children(stock) == [
+        "ResourceConsole",
+        "ResourceChecks",
+        "StockManagement",
+        "AssetFinance",
         "Equipment",
-        "ProductionSchedules",
         "AssetsSamples",
-        "Procurement",
-        "ProductionCapacity",
         "AssetMaint",
         "Metrology",
+        "ProductionCapacity",
     ]
     assert _children(_find(tree, "AssetMaint")) == [
         "MaintOrders",
@@ -153,10 +167,6 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     # 已合并为库存物料页的「基础档案 / 预警分析」视图（见 init_data.py::REMOVED_MENUS）
     assert _children(samples_dir) == ["Samples", "Bom"]
     assert _find(tree, "Samples")["parentId"] == samples_dir["id"]
-
-    # 库存与资产：进出库管理（仓储/库存）+ 资产财务（折旧/处置/工具）
-    stock = _find(tree, "StockAsset")
-    assert _children(stock) == ["ResourceConsole", "ResourceChecks", "StockManagement", "AssetFinance"]
     assert _children(_find(tree, "StockManagement")) == [
         "PurchaseOrders",
         "Receipts",
@@ -169,8 +179,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     ]
     assert _children(_find(tree, "AssetFinance")) == ["FixedAssets", "Disposals", "ToolLoans"]
 
-    # 销售中心 / 经营与协同 / 行政人事
-    assert _children(_find(tree, "SalesSystem")) == ["Quotations", "QuoteTemplates", "SalesRevenue"]
+    # 经营与协同 / 行政人事
     # 0.38.0：门户「我的项目 / 项目进度 / 里程碑 / 发运」四个菜单行在 HIDDEN_MENUS
     # （visible=0，只承载权限点；门户权限走 partner_user.perm_scope）
     assert _children(_find(tree, "Collaboration")) == [

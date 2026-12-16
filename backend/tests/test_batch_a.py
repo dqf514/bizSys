@@ -97,7 +97,11 @@ def manager_headers(client):
 
 
 def test_menu_tree_biz_group(client, admin_headers):
-    """业务中心含客户/合同/任务/报告/项目/财务；样品与采购已迁到生产资源。
+    """业务中心含客户/合同/任务/报告/项目/财务/销售/排程/采购。
+
+    0.59.4 导航调整（FB202612160015/0016）：「生产资源」与「销售中心」分区拆空下线 ——
+    排程甘特/采购管理 + 报价/报价模板/营收分析并入业务中心；设备/样品物料/资产运维/
+    计量/产能并入库存与资产。
 
     测试库跨运行复用、种子不回写 parent_id/sort，先执行导航分区迁移脚本（幂等）再断言目标结构。
     """
@@ -120,6 +124,7 @@ def test_menu_tree_biz_group(client, admin_headers):
     child_names = [c["name"] for c in biz["children"]]
     # 模型中心（0.34.0）：项目报价 / 费率卡 / 工艺模板 与「项目」平级（Projects 是 leaf 菜单）
     # 模型中心（0.35.0）：项目评审 / 成本归集 / 项目结项同样与「项目」平级
+    # 0.59.4：原销售中心三页 + 原生产资源的排程甘特/采购管理并入
     expected = [
         "Customers",
         "Contracts",
@@ -133,6 +138,11 @@ def test_menu_tree_biz_group(client, admin_headers):
         "CostLedger",
         "ProjectClosures",
         "Finance",
+        "Quotations",
+        "QuoteTemplates",
+        "SalesRevenue",
+        "ProductionSchedules",
+        "Procurement",
     ]
     assert child_names == expected, child_names
     finance = find(tree, "Finance")
@@ -140,7 +150,7 @@ def test_menu_tree_biz_group(client, admin_headers):
     assert fin_names == ["FinanceSettlements", "FinanceInvoices", "FinancePayments"], fin_names
     sample = find(tree, "Samples")
     assert sample["path"] == "/task/samples" and sample["permission"] == "task:sample:list"
-    # 样品已迁入「生产资源 → 样品与物料」
+    # 0.59.4：样品与物料随「生产资源」拆空迁入「库存与资产」
     assert find(tree, "AssetsSamples"), "样品与物料目录缺失"
     assert sample["parentId"] == find(tree, "AssetsSamples")["id"]
     # 流程待办已解除隐藏，成为「流程与办公」下的正式入口

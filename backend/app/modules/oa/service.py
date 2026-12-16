@@ -500,6 +500,10 @@ def _validate_value(f: FormFieldIn, v, errors: list[str], data: dict) -> None:
             errors.append(f"{label} 必须是金额数字")
         elif isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate <= 0:
             errors.append(f"{label} 汇率必须大于 0")
+        elif amount <= 0:
+            # FB202612150018 #18②：负金额/0 此前照单全收（前端 min=0 静默钳位把 -500
+            # 洗成 0.00 又放行提交）——金额必须大于 0，报错直达用户输入。
+            errors.append(f"{label} 金额必须大于 0")
     elif f.type in ("number", "plain_amount"):
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             errors.append(f"{label} 必须是数字")

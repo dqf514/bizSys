@@ -31,7 +31,11 @@ const router = useRouter()
 const { t } = useI18n()
 const { isMobile } = useIsMobile()
 
-const open = ref(localStorage.getItem(OPEN_KEY) !== '0')
+/**
+ * FB202612150010 #10④：**默认折叠**（此前默认展开，右侧面板挤压主表格导致核心列截断）。
+ * 用户手动展开过（存过 '1'）才默认展开；把手常显，一键展开。
+ */
+const open = ref(localStorage.getItem(OPEN_KEY) === '1')
 const mobileOpen = ref(false)
 
 const groups = computed(() => resolveRelated(route.path, auth.menus))

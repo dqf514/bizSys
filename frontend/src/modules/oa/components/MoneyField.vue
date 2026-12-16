@@ -66,7 +66,7 @@ function patch(part: Partial<MoneyValue>) {
 </script>
 
 <template>
-  <div class="money-field">
+  <div class="money-field" :class="{ 'money-field--no-rate': value.currency === 'CNY' }">
     <el-select
       :model-value="value.currency"
       :disabled="disabled"
@@ -80,15 +80,18 @@ function patch(part: Partial<MoneyValue>) {
       :model-value="value.amount ?? undefined"
       :disabled="disabled"
       :precision="precision"
-      :min="0"
       controls-position="right"
       class="money-amount"
       :placeholder="t('oa.form.amount')"
       @update:model-value="patch({ amount: $event ?? null })"
     />
+    <!-- FB202612150018 #18②：CNY 不需要汇率 —— 隐藏汇率框（此前是个无标签的空框）；
+         外币才显示（placeholder=折合人民币汇率）。金额不再 min=0 静默钳位，
+         负数/0 由后端校验明确报错（金额必须大于 0）。 -->
     <el-input-number
+      v-if="value.currency !== 'CNY'"
       :model-value="value.exchange_rate ?? undefined"
-      :disabled="disabled || value.currency === 'CNY'"
+      :disabled="disabled"
       :precision="6"
       :min="0.000001"
       controls-position="right"
@@ -107,6 +110,11 @@ function patch(part: Partial<MoneyValue>) {
   gap: var(--bs-space-2);
   width: 100%;
   align-items: center;
+}
+
+/* CNY 无汇率框：金额占满剩余宽度 */
+.money-field--no-rate {
+  grid-template-columns: 92px minmax(140px, 1fr);
 }
 
 .money-rmb {

@@ -28,6 +28,7 @@ import {
   exportPurchaseRequests,
 } from '@/api/procurement'
 import { listTasks } from '@/api/task'
+import { withdrawInstance } from '@/api/approval'
 import { customerOptions } from '@/api/crm'
 import { getPriceReference } from '@/api/ai'
 import DangerZone from '@/components/common/DangerZone.vue'
@@ -109,6 +110,15 @@ function rowActions(row: PurchaseRequest): ActionItem[] {
       loading: busy.isBusy(row.id),
     })
   }
+  // FB202612150017 #17④：审批中的单据在业务页直接撤回（此前必须切到审批中心「我发起的」）
+  if (s === 'approving' && Number(row.flowInstanceId) > 0) {
+    acts.push({
+      key: 'withdraw',
+      tip: 'procurement.request.withdraw',
+      icon: 'RefreshLeft',
+      loading: busy.isBusy(row.id),
+    })
+  }
   if (s === 'approved') {
     acts.push({ key: 'generate', tip: 'procurement.request.generateContract', icon: 'DocumentAdd', perm: 'procurement:contract:create' })
   }
@@ -122,9 +132,28 @@ function onRowAction(key: string, row: PurchaseRequest) {
   if (key === 'detail') openDetail(row.id)
   else if (key === 'edit') openEdit(row)
   else if (key === 'submit') void doSubmit(row)
+  else if (key === 'withdraw') void doWithdraw(row)
   else if (key === 'generate') openGenerate(row)
   else if (key === 'void') void doVoid(row)
   else if (key === 'delete') void remove(row)
+}
+
+/* ---------- 撤回审批（FB202612150017 #17④） ---------- */
+async function doWithdraw(row: PurchaseRequest) {
+  try {
+    await ElMessageBox.confirm(t('procurement.request.withdrawTip'), t('common.action.confirm'), { type: 'warning' })
+  } catch {
+    return
+  }
+  await busy.run(row.id, async () => {
+    try {
+      await withdrawInstance(Number(row.flowInstanceId))
+      ElMessage.success(t('common.message.operationSuccess'))
+      list.refresh()
+    } catch {
+      /* http notifies（无人处理过才能撤——引擎口径） */
+    }
+  })
 }
 
 /* ---------- form ---------- */

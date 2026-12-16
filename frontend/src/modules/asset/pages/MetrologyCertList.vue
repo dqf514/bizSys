@@ -40,16 +40,18 @@ const { isMobile } = useIsMobile()
 const latestOnly = ref(true)
 
 const columns: ListColumn[] = [
-  { prop: 'certNo', minWidth: 170, showOverflowTooltip: true },
-  { prop: 'version', width: 80, slot: 'version' },
-  { prop: 'instrumentNo', minWidth: 150, showOverflowTooltip: true },
-  { prop: 'instrumentName', minWidth: 160, showOverflowTooltip: true },
-  { prop: 'certTypeText', width: 90 },
-  { prop: 'agencyName', minWidth: 150, showOverflowTooltip: true },
-  { prop: 'conclusion', width: 100, slot: 'conclusion' },
-  { prop: 'issueDate', width: 115 },
-  { prop: 'validTo', width: 115 },
-  { prop: 'hasFile', width: 90, slot: 'file' },
+  // FB202612150010 #10①：本页是自定义 ListTable（不走 LedgerPage 的 field.* 自动派生），
+  // 列头必须显式 labelKey，否则回退英文 prop 名（certNo / validTo / hasFile …）
+  { prop: 'certNo', labelKey: `${NS}.field.cert_no`, minWidth: 170, showOverflowTooltip: true },
+  { prop: 'version', labelKey: `${NS}.field.version_no`, width: 80, slot: 'version' },
+  { prop: 'instrumentNo', labelKey: `${NS}.field.instrument_no`, minWidth: 150, showOverflowTooltip: true },
+  { prop: 'instrumentName', labelKey: `${NS}.field.instrument_name`, minWidth: 160, showOverflowTooltip: true },
+  { prop: 'certTypeText', labelKey: `${NS}.field.calib_type`, width: 90 },
+  { prop: 'agencyName', labelKey: `${NS}.field.agency`, minWidth: 150, showOverflowTooltip: true },
+  { prop: 'conclusion', labelKey: `${NS}.field.conclusion`, width: 100, slot: 'conclusion' },
+  { prop: 'issueDate', labelKey: `${NS}.field.calib_date`, width: 115 },
+  { prop: 'validTo', labelKey: `${NS}.field.valid_until`, width: 115 },
+  { prop: 'hasFile', labelKey: `${NS}.field.has_file`, width: 90, slot: 'file' },
   { prop: 'status', labelKey: `${NS}.field.status`, width: 110, slot: 'status' },
   { prop: 'updateTime', labelKey: 'common.form.updateTime', width: 160 },
 ]

@@ -60,6 +60,9 @@ function labelOf(tab: StatusTabItem) {
   font-size: var(--bs-typography-font-size-sm);
   white-space: nowrap;
   cursor: pointer;
+  /* FB202612150007 #7④：页签多时禁止 flex 收缩（否则最后一个被截成「已停...」），
+     放不下走容器横向滚动 */
+  flex: none;
 }
 
 .status-tab:hover {
