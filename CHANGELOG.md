@@ -8,6 +8,16 @@
 
 ---
 
+## [0.58.1] - 2026-12-16
+
+> 同步 0.58.0 新增「上传设置」菜单的导航结构测试断言。
+
+### Fixed
+
+- **`test_batch_e_nav.py`**：0.58.0 在 `SysData` 下新增 `UploadSettings`（上传设置中心）菜单，测试里 `SysData` 子项期望列表未同步 → `test_zone_structure_and_dirty_repair` 失败。期望列表补 `UploadSettings`。
+
+---
+
 ## [0.58.0] - 2026-12-16
 
 > **全站统一上传设置中心**：所有文件上传的格式/大小集中管理 —— 总设置（`upload.global.*`）+

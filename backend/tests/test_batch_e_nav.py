@@ -240,6 +240,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "Automation",
         "EmailLogin",
         "KnowledgeSettings",
+        "UploadSettings",
     ]
     assert _children(_find(tree, "SysAudit")) == [
         "AuditLogs",
