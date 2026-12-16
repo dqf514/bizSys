@@ -52,6 +52,20 @@ def _mk_tool(client, headers, **kw) -> dict:
     return r["data"]
 
 
+def _mk_equipment(client, headers, **kw) -> dict:
+    body = {
+        "equipmentNo": f"af_EQ-{_sfx()}",
+        "name": "as_设备",
+        "category": "test",
+        "status": "idle",
+        "workshop": "as_车间",
+    }
+    body.update(kw)
+    r = client.post(f"{BASE}/equipments", headers=headers, json=body).json()
+    assert r["code"] == 0, r
+    return r["data"]
+
+
 # ---------------- 样车样件台账 ----------------
 
 
@@ -439,6 +453,92 @@ def test_disposal_delete_draft(client, admin_headers):
     # 删除后资产可删
     r = client.delete(f"{BASE}/assets/{a['id']}", headers=admin_headers).json()
     assert r["code"] == 0, r
+
+
+def test_disposal_equipment_source(client, admin_headers):
+    """FB202612160003 #21①：设备也能作为处置对象；完成处置回写设备台账 scrapped。
+
+    此前处置单只能处置固定资产（asset_id 硬指 ast_asset.id），设备报废走不了
+    处置流程 —— 两本账割裂。asset_kind 维度落地后：
+    - 创建/编辑按 kind 分派校验（设备不存在 / 已报废 / 未完结处置单）；
+    - 有未完结处置单的设备不可删除；
+    - complete 回写 ast_equipment.status（调拨回 idle）并同步资源注册表；
+    - 固定资产详情的处置列表按 kind 过滤（id 多态不串账）。
+    """
+    eq = _mk_equipment(client, admin_headers)
+
+    # 创建设备处置单（assetKind=equipment）
+    r = client.post(
+        f"{BASE}/disposals",
+        headers=admin_headers,
+        json={
+            "assetId": eq["id"],
+            "assetKind": "equipment",
+            "disposalType": "scrap",
+            "reason": "as_设备寿命终止",
+        },
+    ).json()
+    assert r["code"] == 0, r
+    d = r["data"]
+    assert d["assetKind"] == "equipment"
+    assert d["assetNo"] == eq["equipmentNo"]
+    assert d["assetName"] == eq["name"]
+    assert d["netValue"] is None  # 设备无折旧账，净值不拿原值冒充
+
+    # 同一设备不能重复挂未完结处置单（kind 维度参与判定）
+    r = client.post(
+        f"{BASE}/disposals",
+        headers=admin_headers,
+        json={"assetId": eq["id"], "assetKind": "equipment", "disposalType": "scrap"},
+    ).json()
+    assert r["code"] == 97001, r
+
+    # 有未完结处置单的设备不可删除
+    r = client.delete(f"{BASE}/equipments/{eq['id']}", headers=admin_headers).json()
+    assert r["code"] == 97001, r
+
+    # 列表按来源过滤
+    r = client.get(
+        f"{BASE}/disposals",
+        headers=admin_headers,
+        params={"filters[asset_kind]": "equipment", "q": d["disposalNo"]},
+    ).json()
+    assert r["code"] == 0 and r["data"]["total"] >= 1, r
+
+    # 审批链（与固定资产一致：人工直批被拦截，提交审批后两级通过）
+    assert client.post(f"{BASE}/disposals/{d['id']}/approve", headers=admin_headers).json()["code"] == 70005
+    assert client.post(f"{BASE}/disposals/{d['id']}/submit", headers=admin_headers).json()["code"] == 0
+    approve_instance("asset_disposal", d["id"], times=2)
+    assert client.post(f"{BASE}/disposals/{d['id']}/complete", headers=admin_headers).json()["code"] == 0
+
+    # 设备台账回写 → 报废
+    r = client.get(f"{BASE}/equipments/{eq['id']}", headers=admin_headers).json()
+    assert r["code"] == 0 and r["data"]["status"] == "scrapped", r
+
+    # 已报废设备不能再建处置单
+    r = client.post(
+        f"{BASE}/disposals",
+        headers=admin_headers,
+        json={"assetId": eq["id"], "assetKind": "equipment", "disposalType": "scrap"},
+    ).json()
+    assert r["code"] == 97001, r
+
+
+def test_disposal_equipment_not_found(client, admin_headers):
+    """设备源处置单：asset_id 指向不存在的设备 → ASSET_EQUIPMENT_NOT_FOUND（不误报固定资产不存在）。"""
+    r = client.post(
+        f"{BASE}/disposals",
+        headers=admin_headers,
+        json={"assetId": 999_999_999, "assetKind": "equipment", "disposalType": "scrap"},
+    ).json()
+    assert r["code"] != 0, r
+    # 同一 id 按固定资产源解析 → 也是不存在（各自的错误，不串）
+    r2 = client.post(
+        f"{BASE}/disposals",
+        headers=admin_headers,
+        json={"assetId": 999_999_999, "disposalType": "scrap"},
+    ).json()
+    assert r2["code"] != 0, r2
 
 
 # ---------------- 工具领用归还 ----------------

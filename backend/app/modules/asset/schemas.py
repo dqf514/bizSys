@@ -284,7 +284,8 @@ class DepreciationIn(CamelModel):
 
 
 class DisposalIn(CamelModel):
-    asset_id: int
+    asset_id: int = Field(..., gt=0)
+    asset_kind: str = Field("asset", pattern="^(asset|equipment)$")
     disposal_type: str = Field("scrap", pattern="^(scrap|sell|donate|transfer)$")
     apply_date: OptionalDate = None
     disposal_amount: float | None = Field(None, ge=0, le=999999999999.99)

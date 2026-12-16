@@ -118,6 +118,20 @@ _ensure_columns(
     },
 )
 
+# 0.59.1 处置单资产源维度（FB202612160003 #21①）：asset=固定资产 / equipment=设备台账
+_ensure_columns(
+    "ast_disposal",
+    {
+        "asset_kind": "asset_kind VARCHAR(16) NOT NULL DEFAULT 'asset' COMMENT '处置对象源：asset/equipment'",
+    },
+)
+_ensure_indexes(
+    "ast_disposal",
+    {
+        "ix_ast_disposal_asset_kind": "CREATE INDEX ix_ast_disposal_asset_kind ON ast_disposal (asset_kind)",
+    },
+)
+
 # 0.26.0 库存一本账：采购出入库接 ast_ledger + 物资采购订单挂采购合同
 _ensure_columns(
     "pur_stock_order",

@@ -4580,3 +4580,23 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
   BI/QC 的 `live` 计数同步为 10 类。
 - OA 数值字段支持 `props.min/max`（设计器/种子声明，服务端 `_validate_value` 强制 + 前端控件限界）。
 - 前端：`main.ts` 注册全局 `errorHandler`（渲染期未捕获异常不再整站白屏，console 留堆栈 + 页顶提示）。
+
+## 处置单资产源维度（0.59.1 · FB202612160003 #21①）
+
+迁移 `b12b3c4d5e6_disposal_asset_kind`：`ast_disposal` 新增 `asset_kind`
+（VARCHAR(16) NOT NULL DEFAULT 'asset'，索引 `ix_ast_disposal_asset_kind`）。
+存量行全部是固定资产处置，`default='asset'` 即正确口径，**不回填**。
+
+- `POST/PUT /asset/disposals`：入参新增 `assetKind`（`asset|equipment`，默认 `asset`）；
+  `assetId` 按 kind 多态指向 `ast_asset.id` 或 `ast_equipment.id`。设备源校验：
+  设备不存在 → `97010`；已报废 / 存在未完结处置单 → `97001`。
+  设备无折旧账：创建快照 `originalValue` 取设备原值、`netValue` 为 **null**（不拿原值冒充净值）。
+- `GET /asset/disposals`：`filters` 白名单新增 `asset_kind`；出参每行新增 `assetKind`。
+- `POST /asset/disposals/{id}/complete`：设备源完成回写 `ast_equipment.status`
+  （scrap 类 → `scrapped`，transfer → `idle`）并同步资源注册表；固定资产行为不变。
+- `DELETE /asset/equipments/{eid}`：新增守卫——存在未完结处置单
+  （`draft/approved` 且 `asset_kind='equipment'`）不可删除（`97001`）。
+- `GET /asset/assets/{aid}`：关联处置列表按 `asset_kind='asset'` 过滤（多态 id 不串账）。
+- 前端 `DisposalList.vue`：表单新增「资产来源」选择（**换源清空已选对象**——
+  `asset_id` 是多态列，固定资产 id 与设备 id 会互相指错）；列表新增来源列、
+  检索新增来源过滤；详情抽屉新增来源字段；`useEquipmentOptions` 候选排除已报废设备。

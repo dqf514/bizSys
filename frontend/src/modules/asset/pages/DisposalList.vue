@@ -27,7 +27,7 @@ import {
   updateDisposal,
 } from '@/api/asset'
 import type { AssetDisposal } from '@/api/types'
-import { useFixedAssetOptions } from '../composables/useAssetOptions'
+import { useFixedAssetOptions, useEquipmentOptions } from '../composables/useAssetOptions'
 import DangerZone from '@/components/common/DangerZone.vue'
 
 defineOptions({ name: 'DisposalList' })
@@ -39,9 +39,16 @@ const { load: loadFlowCaps, flowEnabled } = useFlowCapability()
 const route = useRoute()
 const router = useRouter()
 const assetOpts = useFixedAssetOptions()
+/** 设备源（FB202612160003 #21①）：处置对象可以是固定资产或设备台账 */
+const equipmentOpts = useEquipmentOptions()
 const typeDict = useDictOptions('disposal_type')
 
-const searchModel = ref<Record<string, any>>({ q: '', disposalType: '' })
+const KIND_OPTIONS = [
+  { value: 'asset', labelKey: 'asset.disposal.kindAsset' },
+  { value: 'equipment', labelKey: 'asset.disposal.kindEquipment' },
+]
+
+const searchModel = ref<Record<string, any>>({ q: '', disposalType: '', assetKind: '' })
 const searchFields = computed<SearchField[]>(() => [
   {
     key: 'q',
@@ -55,6 +62,16 @@ const searchFields = computed<SearchField[]>(() => [
     type: 'select',
     width: 160,
     options: typeDict.opts.value,
+  },
+  {
+    key: 'assetKind',
+    labelKey: 'asset.disposal.assetKind',
+    type: 'select',
+    width: 130,
+    options: [
+      { value: '', label: t('common.action.all') },
+      ...KIND_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) })),
+    ],
   },
 ])
 
@@ -86,7 +103,10 @@ onMounted(() => {
 })
 
 function buildFilters() {
-  return { disposal_type: searchModel.value.disposalType || undefined }
+  return {
+    disposal_type: searchModel.value.disposalType || undefined,
+    asset_kind: searchModel.value.assetKind || undefined,
+  }
 }
 
 const list = useListPage<AssetDisposal>({
@@ -112,6 +132,7 @@ const list = useListPage<AssetDisposal>({
 
 const columns: ListColumn[] = [
   { prop: 'disposalNo', labelKey: 'asset.disposal.disposalNo', width: 160, fixed: 'left', sortable: 'disposal_no' },
+  { prop: 'assetKind', labelKey: 'asset.disposal.assetKind', width: 100, slot: 'assetKind' },
   { prop: 'assetNo', labelKey: 'asset.asset.assetNo', width: 130 },
   { prop: 'assetName', labelKey: 'asset.asset.name', minWidth: 150 },
   { prop: 'disposalType', labelKey: 'asset.disposal.disposalType', width: 110 },
@@ -195,6 +216,7 @@ const saving = ref(false)
 const editingId = ref<number | null>(null)
 
 const form = reactive({
+  assetKind: 'asset',
   assetId: null as number | null,
   disposalType: 'scrap',
   applyDate: '',
@@ -205,10 +227,23 @@ const form = reactive({
   version: null as number | null,
 })
 
+/** 处置对象候选随「源」切换（固定资产 / 设备台账） */
+const targetOpts = computed(() =>
+  form.assetKind === 'equipment' ? equipmentOpts.opts.value : assetOpts.opts.value,
+)
+
+function onKindChange() {
+  // 换源必须清空已选对象：asset_id 是多态列，固定资产 id 与设备 id 会互相指错
+  form.assetId = null
+  if (form.assetKind === 'equipment') void equipmentOpts.load()
+  else void assetOpts.load()
+}
+
 function openCreate() {
   editingId.value = null
   dialogTitle.value = t('asset.disposal.create')
   Object.assign(form, {
+    assetKind: 'asset',
     assetId: null,
     disposalType: 'scrap',
     applyDate: '',
@@ -225,6 +260,7 @@ function openEdit(row: AssetDisposal) {
   editingId.value = row.id
   dialogTitle.value = t('asset.disposal.edit')
   Object.assign(form, {
+    assetKind: row.assetKind === 'equipment' ? 'equipment' : 'asset',
     assetId: row.assetId,
     disposalType: row.disposalType || 'scrap',
     applyDate: row.applyDate ?? '',
@@ -349,7 +385,7 @@ watch(
         v-model="searchModel"
         :fields="searchFields"
         @search="list.search()"
-        @reset="searchModel = { q: '', disposalType: '' }; list.reset()"
+        @reset="searchModel = { q: '', disposalType: '', assetKind: '' }; list.reset()"
       />
     </template>
 
@@ -377,6 +413,9 @@ watch(
         <template #disposalNo="{ row }">
           <el-button link type="primary" @click="openDetail(row.id)">{{ row.disposalNo }}</el-button>
         </template>
+        <template #assetKind="{ row }">
+          {{ row.assetKind === 'equipment' ? t('asset.disposal.kindEquipment') : t('asset.disposal.kindAsset') }}
+        </template>
         <template #disposalType="{ row }">{{ typeLabel(row.disposalType) }}</template>
         <template #status="{ row }">
           <StatusTag :status="String(row.status)" i18n-prefix="asset.status" />
@@ -397,13 +436,18 @@ watch(
 
   <el-dialog v-model="dialogVisible" :title="dialogTitle" width="var(--bs-layout-dialog-md)" append-to-body>
     <el-form ref="formRef" :model="form" label-width="110px">
+      <el-form-item :label="t('asset.disposal.assetKind')">
+        <el-select v-model="form.assetKind" style="width: 100%" @change="onKindChange">
+          <el-option v-for="o in KIND_OPTIONS" :key="o.value" :label="t(o.labelKey)" :value="o.value" />
+        </el-select>
+      </el-form-item>
       <el-form-item
         :label="t('asset.disposal.asset')"
         prop="assetId"
         :rules="[{ required: true, message: t('common.form.required') }]"
       >
         <el-select v-model="form.assetId" filterable style="width: 100%">
-          <el-option v-for="o in assetOpts.opts.value" :key="o.value" :label="o.label" :value="o.value" />
+          <el-option v-for="o in targetOpts" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
       </el-form-item>
       <el-row :gutter="12">
@@ -462,6 +506,9 @@ watch(
     <div v-loading="detailLoading" class="drawer-body">
       <template v-if="detail">
         <el-descriptions :column="2" border size="small">
+          <el-descriptions-item :label="t('asset.disposal.assetKind')">
+            {{ detail.assetKind === 'equipment' ? t('asset.disposal.kindEquipment') : t('asset.disposal.kindAsset') }}
+          </el-descriptions-item>
           <el-descriptions-item :label="t('asset.disposal.asset')">
             {{ detail.assetNo }} {{ detail.assetName }}
           </el-descriptions-item>

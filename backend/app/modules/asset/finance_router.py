@@ -23,6 +23,7 @@ from app.modules.approval import registry
 from app.modules.asset import resource_registry
 from app.modules.asset import schemas as S
 from app.modules.asset import service as svc
+from app.modules.asset.equipment_models import Equipment
 from app.modules.asset.models import Depreciation, Disposal, FixedAsset, Tool, ToolLoan
 from app.modules.auth.models import User
 from app.services.excel import export_xlsx_styled, now_filename
@@ -164,6 +165,21 @@ def _load_asset(db: Session, asset_id: int) -> FixedAsset:
     return asset
 
 
+def _disposal_target(db: Session, kind: str, asset_id: int):
+    """处置对象解析（0.59.1，FB202612160003 #21①）：按 asset_kind 分派到固定资产 / 设备台账。
+
+    返回 `(obj, no, name, original_value, net_value)`；设备没有折旧账，净值为 None
+    （出参按 null 显示，不拿原值冒充净值）。
+    """
+    if kind == "equipment":
+        eq = db.get(Equipment, asset_id)
+        if not eq or eq.deleted:
+            raise BizException(R.ASSET_EQUIPMENT_NOT_FOUND, "设备不存在")
+        return eq, eq.equipment_no, eq.name, eq.original_value, None
+    a = _load_asset(db, asset_id)
+    return a, a.asset_no, a.name, a.original_value, svc.asset_net_value(a)
+
+
 # ---------------- 固定资产 ----------------
 
 
@@ -242,7 +258,9 @@ def get_asset(
     data = _asset_out(a)
     data["depreciations"] = [_depreciation_out(d) for d in svc.depreciation_rows(db, aid)]
     disposals = db.scalars(
-        select(Disposal).where(Disposal.asset_id == aid, Disposal.deleted == 0).order_by(Disposal.id.desc())
+        select(Disposal).where(
+            Disposal.asset_id == aid, Disposal.asset_kind == "asset", Disposal.deleted == 0
+        ).order_by(Disposal.id.desc())
     ).all()
     data["disposals"] = [_disposal_out(d) for d in disposals]
     return data
@@ -345,7 +363,10 @@ def delete_asset(
     a = _load_asset(db, aid)
     open_disposal = db.scalar(
         select(Disposal.id).where(
-            Disposal.asset_id == aid, Disposal.status.in_(("draft", "approved")), Disposal.deleted == 0
+            Disposal.asset_id == aid,
+            Disposal.asset_kind == "asset",
+            Disposal.status.in_(("draft", "approved")),
+            Disposal.deleted == 0,
         )
     )
     if open_disposal:
@@ -640,6 +661,7 @@ def _disposal_out(d: Disposal) -> dict:
     return {
         "id": d.id,
         "disposalNo": d.disposal_no,
+        "assetKind": d.asset_kind or "asset",
         "assetId": d.asset_id,
         "assetNo": d.asset_no or "",
         "assetName": d.asset_name or "",
@@ -672,7 +694,7 @@ def _disposal_filtered(db: Session, request: Request, page: PageParams):
         db,
         page,
         search_cols=["disposal_no", "asset_no", "asset_name", "reason"],
-        filter_cols={"status", "asset_id", "disposal_type"},
+        filter_cols={"status", "asset_id", "asset_kind", "disposal_type"},
         range_cols={"apply_date", "create_time"},
         sort_cols={"update_time", "create_time", "id", "disposal_no", "apply_date", "status"},
     )
@@ -717,12 +739,14 @@ def create_disposal(
     current: User = Depends(require_perm("asset:disposal:create")),
     db: Session = Depends(get_db),
 ):
-    a = _load_asset(db, body.asset_id)
-    if a.status == "scrapped":
+    kind = body.asset_kind or "asset"
+    obj, no, name, original_value, net_value = _disposal_target(db, kind, body.asset_id)
+    if getattr(obj, "status", "") == "scrapped":
         raise BizException(R.ASSET_INVALID_STATE, "该资产已报废，不能重复申请处置")
     open_one = db.scalar(
         select(Disposal.id).where(
             Disposal.asset_id == body.asset_id,
+            Disposal.asset_kind == kind,
             Disposal.status.in_(("draft", "approved")),
             Disposal.deleted == 0,
         )
@@ -731,13 +755,14 @@ def create_disposal(
         raise BizException(R.ASSET_INVALID_STATE, "该资产存在未完结的处置单")
     d = Disposal(
         disposal_no=svc.next_asset_no(db, "asset_disposal"),
-        asset_id=a.id,
-        asset_no=a.asset_no,
-        asset_name=a.name,
+        asset_kind=kind,
+        asset_id=obj.id,
+        asset_no=no,
+        asset_name=name,
         disposal_type=body.disposal_type,
         apply_date=body.apply_date or date.today(),
-        original_value=a.original_value,
-        net_value=svc.asset_net_value(a),
+        original_value=original_value,
+        net_value=net_value,
         disposal_amount=body.disposal_amount,
         reason=body.reason,
         handler_id=body.handler_id or current.id,
@@ -750,7 +775,7 @@ def create_disposal(
     db.flush()
     audit(
         db, user_id=current.id, module="asset", action="disposal_create",
-        biz_type="disposal", biz_id=d.id, detail={"assetNo": a.asset_no},
+        biz_type="disposal", biz_id=d.id, detail={"assetNo": no, "assetKind": kind},
     )
     db.commit()
     return _disposal_out(d)
@@ -768,14 +793,16 @@ def update_disposal(
         raise BizException(R.GENERIC_NOT_FOUND)
     svc.check_editable(d.status, ("draft",), "已批准的处置单只读，不能编辑")
     svc.check_version(d, body.version)
-    a = _load_asset(db, body.asset_id)
-    d.asset_id = a.id
-    d.asset_no = a.asset_no
-    d.asset_name = a.name
+    kind = body.asset_kind or "asset"
+    obj, no, name, original_value, net_value = _disposal_target(db, kind, body.asset_id)
+    d.asset_kind = kind
+    d.asset_id = obj.id
+    d.asset_no = no
+    d.asset_name = name
     d.disposal_type = body.disposal_type
     d.apply_date = body.apply_date or d.apply_date
-    d.original_value = a.original_value
-    d.net_value = svc.asset_net_value(a)
+    d.original_value = original_value
+    d.net_value = net_value
     d.disposal_amount = body.disposal_amount
     d.reason = body.reason
     d.handler_id = body.handler_id or d.handler_id
@@ -885,7 +912,7 @@ def complete_disposal(
     current: User = Depends(require_perm("asset:disposal:complete")),
     db: Session = Depends(get_db),
 ):
-    """处置完成：资产状态置为已报废（调拨除外）。"""
+    """处置完成：处置对象状态置为已报废（调拨除外）。固定资产与设备台账同源回写。"""
     d = db.get(Disposal, did, with_for_update=True)
     if not d or d.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
@@ -894,13 +921,24 @@ def complete_disposal(
     d.version += 1
     d.update_by = current.id
     d.update_time = datetime.now()
-    a = db.get(FixedAsset, d.asset_id)
-    if a and not a.deleted:
-        a.status = "idle" if d.disposal_type == "transfer" else "scrapped"
-        a.version += 1
-        a.update_by = current.id
-        a.update_time = datetime.now()
-        resource_registry.sync_fixed_asset(db, a)
+    new_status = "idle" if d.disposal_type == "transfer" else "scrapped"
+    if (d.asset_kind or "asset") == "equipment":
+        # FB202612160003 #21①：设备处置完成 → 设备台账回写报废（此前设备报废走不了处置单，两本账割裂）
+        eq = db.get(Equipment, d.asset_id)
+        if eq and not eq.deleted:
+            eq.status = new_status
+            eq.version += 1
+            eq.update_by = current.id
+            eq.update_time = datetime.now()
+            resource_registry.sync_equipment(db, eq)
+    else:
+        a = db.get(FixedAsset, d.asset_id)
+        if a and not a.deleted:
+            a.status = new_status
+            a.version += 1
+            a.update_by = current.id
+            a.update_time = datetime.now()
+            resource_registry.sync_fixed_asset(db, a)
     audit(
         db, user_id=current.id, module="asset", action="disposal_complete",
         biz_type="disposal", biz_id=did, detail={"disposalNo": d.disposal_no},

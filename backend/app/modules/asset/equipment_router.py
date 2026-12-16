@@ -34,6 +34,7 @@ from app.modules.asset.equipment_schemas import (
     EquipmentIn,
     EquipmentMetricIn,
 )
+from app.modules.asset.models import Disposal
 from app.modules.auth.models import User
 from app.services import numbering
 
@@ -451,6 +452,17 @@ def delete_equipment(
     e = db.get(Equipment, eid)
     if not e or e.deleted:
         raise BizException(R.ASSET_EQUIPMENT_NOT_FOUND, "设备不存在")
+    # 0.59.1（FB202612160003 #21①）：存在未完结处置单的设备不能删（处置完成要回写本台账）
+    open_disposal = db.scalar(
+        select(Disposal.id).where(
+            Disposal.asset_id == eid,
+            Disposal.asset_kind == "equipment",
+            Disposal.status.in_(("draft", "approved")),
+            Disposal.deleted == 0,
+        )
+    )
+    if open_disposal:
+        raise BizException(R.ASSET_INVALID_STATE, "该设备存在未完结的处置单，不能删除")
     recycle.soft_delete(
         db,
         Equipment,

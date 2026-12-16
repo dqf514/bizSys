@@ -13,6 +13,7 @@ import {
   listAllPrototypes,
   listAllTools,
   listAssets,
+  listEquipments,
   listWarehouses,
 } from '@/api/asset'
 import type {
@@ -151,6 +152,28 @@ export function useFixedAssetOptions() {
         value: a.id,
         label: `${a.assetNo} ${a.name}`,
       }))
+    } catch {
+      opts.value = []
+    }
+  }
+
+  void load()
+  return { opts, load }
+}
+
+/**
+ * 设备下拉（ast_equipment），处置单「设备源」用（0.59.1，FB202612160003 #21①）。
+ * 已报废设备不进候选（后端也会拒绝重复处置）。
+ */
+export function useEquipmentOptions() {
+  const opts = ref<AssetOption[]>([])
+
+  async function load() {
+    try {
+      const data = await listEquipments({ page: 1, size: 200 })
+      opts.value = (data.items ?? [])
+        .filter((e) => e.status !== 'scrapped')
+        .map((e) => ({ value: e.id, label: `${e.equipmentNo} ${e.name}` }))
     } catch {
       opts.value = []
     }

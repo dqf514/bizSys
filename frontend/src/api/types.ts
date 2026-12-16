@@ -3199,6 +3199,8 @@ export interface AssetDepreciation extends AssetBase {
 
 export interface AssetDisposal extends AssetBase {
   disposalNo: string
+  /** 处置对象源：asset=固定资产 / equipment=设备台账（0.59.1，FB202612160003 #21①） */
+  assetKind?: string
   assetId: number | null
   assetNo: string
   assetName: string

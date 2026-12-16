@@ -384,7 +384,15 @@ class Disposal(BaseModel):
     __tablename__ = "ast_disposal"
 
     disposal_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="处置单号 CZ...")
-    asset_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="资产 ast_asset.id")
+    asset_kind: Mapped[str] = mapped_column(
+        String(16),
+        default="asset",
+        index=True,
+        comment="处置对象源：asset=固定资产 / equipment=设备台账",
+    )
+    asset_id: Mapped[int] = mapped_column(
+        BigInteger, index=True, comment="处置对象 id（按 asset_kind 指向 ast_asset.id 或 ast_equipment.id）"
+    )
     asset_no: Mapped[str] = mapped_column(String(32), default="")
     asset_name: Mapped[str] = mapped_column(String(128), default="")
     disposal_type: Mapped[str] = mapped_column(String(32), default="scrap", index=True, comment="字典 disposal_type")
