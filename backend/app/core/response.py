@@ -71,6 +71,7 @@ RECYCLE_SETTING_INVALID = 30015  # 回收站保留期只允许 30 / 90 / 180 天
 # API Key 管理（0.54.0）
 ADMIN_API_KEY_INVALID = 30016
 ADMIN_API_KEY_NOT_FOUND = 30017
+ADMIN_DEPT_CODE_EXISTS = 30018
 
 CRM_TAX_NO_DUPLICATE = 40001
 # 客户自助体系（B2）：外来人员备案 / 客户自助账号
@@ -391,6 +392,7 @@ DEFAULT_MESSAGES: dict[int, str] = {
     RECYCLE_SETTING_INVALID: "回收站保留期只允许 30 / 90 / 180 天",
     ADMIN_API_KEY_INVALID: "API Key 配置不合法：权限码不存在或无权授予、频率/过期时间无效",
     ADMIN_API_KEY_NOT_FOUND: "API Key 不存在",
+    ADMIN_DEPT_CODE_EXISTS: "部门编码已存在",
     CRM_TAX_NO_DUPLICATE: "纳税识别码已存在",
     CRM_STAFF_INVALID_STATE: "当前人员备案状态不允许该操作",
     CRM_STAFF_NOT_FOUND: "客户人员档案不存在",

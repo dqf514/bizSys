@@ -140,6 +140,7 @@ def _notify(
 def accept(db: Session, row: ProjectTask, user: Any) -> dict:
     """接收 / 开工：未开始或待接收 → 进行中。"""
     project = db.get(Project, row.project_id)
+    svc.assert_project_writable(project, "接收 WBS 工序")
     _require_flow(db, row, user, "接收")
     if (row.status or "") not in ACCEPTABLE:
         raise BizException(R.PROJECT_WBS_FLOW_INVALID, f"当前状态「{row.status}」不能接收（仅未开始 / 待接收可接收）")
@@ -182,6 +183,7 @@ def submit(
 ) -> dict:
     """提交完工：进行中 → 完成（前置必须全部完成，且必须填报工时）。"""
     project = db.get(Project, row.project_id)
+    svc.assert_project_writable(project, "提交 WBS 工序")
     _require_flow(db, row, user, "提交")
     if (row.status or "") != "doing":
         raise BizException(R.PROJECT_WBS_FLOW_INVALID, f"仅「进行中」的工序可提交，当前：{row.status or '未开始'}")
@@ -261,6 +263,7 @@ def submit(
 def rollback(db: Session, row: ProjectTask, user: Any, *, reason: str) -> dict:
     """回退：本行回「未开始」，上一道工序回「进行中」，两边进度都归零。"""
     project = db.get(Project, row.project_id)
+    svc.assert_project_writable(project, "回退 WBS 工序")
     _require_flow(db, row, user, "回退")
     text = (reason or "").strip()
     if not text:

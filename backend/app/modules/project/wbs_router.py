@@ -95,6 +95,7 @@ def apply_template(
     排期窗口取项目的计划开始 / 计划完成日期；窗口不合法或已套用过且未传 `replace` 时报 99121。
     """
     project = _load_project(db, pid)
+    svc.assert_project_writable(project, "套用工艺模板修改 WBS")
     template = db.scalar(
         select(ProcessTemplate).where(ProcessTemplate.code == body.template_code, ProcessTemplate.deleted == 0)
     )
@@ -138,6 +139,7 @@ def build_autodocs(
     而**不报错** —— 批次落地顺序不该让本端点 500。
     """
     project = _load_project(db, pid)
+    svc.assert_project_writable(project, "生成自动单据")
     stmt = select(ProjectTask).where(ProjectTask.project_id == project.id, ProjectTask.deleted == 0)
     if body.wbs_codes:
         stmt = stmt.where(ProjectTask.wbs_code.in_(body.wbs_codes))
@@ -180,6 +182,7 @@ def record_progress(
     """录一次 WBS 进度：写进度日志 + 更新甘特行 + 回算项目整体进度。"""
     row = _load_project_task(db, tid)
     project = _load_project(db, row.project_id)
+    svc.assert_project_writable(project, "录入 WBS 进度")
     log = svc.record_progress(
         db,
         row,
@@ -315,6 +318,8 @@ def set_suggested_hours(
 ):
     """更新工序建议工时（工时日报展示用；管理员 / 模型中心主任 / 项目经理可改）。"""
     row = _load_project_task(db, tid)
+    project = _load_project(db, row.project_id)
+    svc.assert_project_writable(project, "修改建议工时")
     old_man = float(row.suggested_man_hours or 0)
     old_cnc = float(row.suggested_cnc_hours or 0)
     row.suggested_man_hours = round(float(body.suggested_man_hours or 0), 2)
@@ -334,7 +339,6 @@ def set_suggested_hours(
             old_value=old_text,
             new_value=new_text,
         )
-    project = _load_project(db, row.project_id)
     audit(
         db,
         user_id=current.id,

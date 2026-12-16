@@ -232,7 +232,7 @@ def api_key_logs(
 ):
     row = db.get(ApiKey, int(kid))
     if row is None:
-        raise BizException(R.ADMIN_API_KEY_NOT_FOUND, "API Key 不存在", http_status=404)
+        raise BizException(R.ADMIN_API_KEY_NOT_FOUND, "API Key 不存在")
     pp = PageParams(page=page, size=size)
     logs, total = svc.list_logs(db, kid, request.query_params, pp)
     return {"items": [_log_out(r) for r in logs], "total": total, "page": page, "size": size}

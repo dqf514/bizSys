@@ -582,6 +582,19 @@ def delete_menu(
 
 
 # ---------------- 字典 ----------------
+def _dict_item_out(i: DictItem) -> dict:
+    return {
+        "id": i.id,
+        "dictTypeCode": i.dict_type_code,
+        "label": i.label,
+        "labelEn": i.label_en,
+        "value": i.value,
+        "sort": i.sort,
+        "status": i.status,
+        "extra": i.extra,
+    }
+
+
 def _dtype_out(t: DictType) -> dict:
     return {
         "id": t.id,
@@ -680,9 +693,11 @@ def create_dict_type(
 ):
     if db.scalar(select(DictType).where(DictType.code == body.code, DictType.deleted == 0)):
         raise BizException(R.GENERIC_PARAM, "字典类型已存在")
-    db.add(DictType(**body.model_dump(), create_by=current.id))
+    t = DictType(**body.model_dump(), create_by=current.id)
+    db.add(t)
+    db.flush()
     db.commit()
-    return None
+    return _dtype_out(t)
 
 
 @router.post("/dict/items", status_code=201)
@@ -699,9 +714,11 @@ def create_dict_item(
         )
     ):
         raise BizException(R.GENERIC_PARAM, "该字典类型下字典值已存在")
-    db.add(DictItem(**body.model_dump(), create_by=current.id))
+    item = DictItem(**body.model_dump(), create_by=current.id)
+    db.add(item)
+    db.flush()
     db.commit()
-    return None
+    return _dict_item_out(item)
 
 
 @router.put("/dict/items/{did}")
@@ -727,7 +744,7 @@ def update_dict_item(
     for k, v in body.model_dump().items():
         setattr(item, k, v)
     db.commit()
-    return None
+    return _dict_item_out(item)
 
 
 @router.delete("/dict/items/{did}")
@@ -1224,6 +1241,8 @@ def create_dept(
 ):
     data = body.model_dump()
     manager_id = data.pop("manager_id", None)
+    if db.scalar(select(Dept.id).where(Dept.code == data.get("code", ""))):
+        raise BizException(R.ADMIN_DEPT_CODE_EXISTS, "部门编码已存在")
     d = Dept(**data, create_by=current.id)
     db.add(d)
     db.flush()
@@ -1245,7 +1264,7 @@ def create_dept(
     )
     audit(db, user_id=current.id, module="admin", action="dept_create", biz_type="dept", biz_id=d.id)
     db.commit()
-    return None
+    return hr_org.dept_out(db, d)
 
 
 @router.put("/depts/{did}")
@@ -1266,6 +1285,10 @@ def update_dept(
     data = body.model_dump(exclude_unset=True)
     has_manager = "manager_id" in data
     manager_id = data.pop("manager_id", None)
+    if "code" in data and db.scalar(
+        select(Dept.id).where(Dept.code == data["code"], Dept.id != did)
+    ):
+        raise BizException(R.ADMIN_DEPT_CODE_EXISTS, "部门编码已存在")
     for k, v in data.items():
         setattr(d, k, v)
     # 只有显式传了 managerId 才动负责人；显式传 null 才表示「清空」
@@ -1288,7 +1311,7 @@ def update_dept(
     )
     audit(db, user_id=current.id, module="admin", action="dept_update", biz_type="dept", biz_id=d.id)
     db.commit()
-    return None
+    return hr_org.dept_out(db, d)
 
 
 @router.get("/depts/{did}/members")

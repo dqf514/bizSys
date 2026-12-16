@@ -297,8 +297,9 @@ function openSubmit(row: ProjectTask) {
   Object.assign(submitDialog, {
     id: row.id,
     name: `${row.wbsCode || ''} ${row.taskName}`.trim(),
-    manHours: 0,
-    cncHours: 0,
+    // 预填建议工时，减少「先填建议值、提交时又必须重填」的割裂（实际工时仅由 submit 写入）
+    manHours: Number(row.suggestedManHours ?? 0),
+    cncHours: Number(row.suggestedCncHours ?? 0),
     note: '',
     workDate: new Date().toISOString().slice(0, 10),
     visible: true,

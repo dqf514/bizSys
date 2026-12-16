@@ -331,6 +331,13 @@ def test_settlement_confirm_flow(client, admin_headers, manager_headers):
     _confirm_settlement(client, headers, sid)
     s = client.get(f"/api/v1/finance/settlements/{sid}", headers=headers).json()["data"]
     assert s["confirmStatus"] == "confirmed" and s["confirmTime"]
+    # 已确认后重复确认 → 明确提示「已确认」，而不是误报「请先发送客户确认」
+    r = client.post(
+        f"/api/v1/finance/settlements/{sid}/confirm",
+        headers=headers,
+        json={"action": "confirm", "note": "重复确认"},
+    ).json()
+    assert r["code"] == 80001 and "已确认" in r["message"], r
     actions = [r["action"] for r in s["confirmRecords"]]
     assert actions == ["send", "object", "send", "confirm"]
     assert s["confirmRecords"][0]["receiverName"] == "部门负责人"

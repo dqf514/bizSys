@@ -130,6 +130,8 @@ export const ERR = {
   ADMIN_API_KEY_INVALID: 30016,
   // API Key 不存在
   ADMIN_API_KEY_NOT_FOUND: 30017,
+  // 部门编码已存在
+  ADMIN_DEPT_CODE_EXISTS: 30018,
 
   /* ---------- 4xxx CRM ---------- */
   // 纳税识别码已存在

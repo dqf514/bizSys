@@ -5,6 +5,7 @@ import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse
 
 from app.common.impact import ImpactPreview
@@ -76,6 +77,16 @@ def register_exception_handlers(app: FastAPI) -> None:
                 _trace_id(request),
                 {"errors": structured, "total": len(structured)},
             ),
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(request: Request, exc: StarletteHTTPException):
+        """未知路由 / 方法不允许等 HTTP 级错误也返回统一信封（M4/审计低项 7）。"""
+        code = R.GENERIC_NOT_FOUND if exc.status_code == 404 else R.GENERIC_PARAM
+        message = exc.detail if isinstance(exc.detail, str) and exc.detail else None
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=R.err(code, message, _trace_id(request)),
         )
 
     @app.exception_handler(Exception)

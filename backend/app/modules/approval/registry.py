@@ -127,11 +127,10 @@ BINDINGS: list[FlowBinding] = [
         model_path="app.modules.finance.models:Settlement",
         definition_code="",  # 按 biz_type 解析
         managed=False,
-        # 结算单真实状态集是 pending / approving / invoicing / invoiced / paid，
-        # **从不出现 draft**。沿用默认 `("draft","rejected")` 时 `capabilities_out` 会把这套
-        # 错误口径下发给前端（前端据此判断能不能提交审批），等于永远判定「不可提交」。
-        # 重新提交走 `POST /finance/settlements/{sid}/submit`（要求 status == "rejected"）。
-        submit_from=("pending", "rejected"),
+        # 结算单创建即自动发起审批（状态 pending 表示未走引擎直通 / 已确认待开票），
+        # 重新提交仅允许 rejected → 走 `POST /finance/settlements/{sid}/submit`。
+        # capabilities_out 的 submitFrom 必须与实现在此保持一致（只列 rejected）。
+        submit_from=("rejected",),
         submit_perm="finance:settlement:submit",
         doc_no_field="settlement_no",
     ),

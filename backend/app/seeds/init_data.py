@@ -4987,6 +4987,24 @@ def _seed_intg_links(db: Session) -> int:
     return created
 
 
+def _seed_default_warehouse(db: Session) -> str:
+    """新库种一个默认仓库（LOW 最佳实践）：否则装完无法直接选仓库建出入库单。"""
+    from app.modules.asset.models import Warehouse  # noqa: PLC0415
+
+    if db.scalar(select(Warehouse.id).limit(1)) is not None:
+        return "exists"
+    db.add(
+        Warehouse(
+            code="WH01",
+            name="默认仓库",
+            status="enabled",
+            remark="系统默认仓库",
+        )
+    )
+    db.flush()
+    return "created"
+
+
 def main() -> None:
     from app.core.config import settings as _settings  # noqa: PLC0415
 
@@ -4997,6 +5015,7 @@ def main() -> None:
         _seed_admin(db, super_role)
         _seed_configs(db)
         _seed_dicts(db)
+        _seed_default_warehouse(db)
         _seed_number_rules(db)
         _seed_depts(db)
         _seed_org_memberships(db)

@@ -19,9 +19,11 @@ from app.core.db import get_db
 from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.modules.admin.models import Dept
 from app.modules.approval import registry
 from app.modules.auth.models import User
 from app.modules.contract.models import Contract
+from app.modules.crm.models import Customer
 from app.modules.project import change_log as task_change_log
 from app.modules.project import schemas as S
 from app.modules.project import service as svc
@@ -72,6 +74,58 @@ def _d(v) -> str:
 def _text(mapping: dict[str, str], value: str | None) -> str:
     key = value or ""
     return mapping.get(key, key)
+
+
+def _derive_project_refs(
+    db: Session,
+    *,
+    customer_id: int | None,
+    customer_name: str,
+    contract_id: int | None,
+    contract_no: str,
+    manager_id: int | None,
+    manager_name: str,
+    dept_id: int | None,
+    dept_name: str,
+) -> dict:
+    """项目派生列一致性（H3）：ID 存在时名称一律由主数据派生，不接受客户端伪造名称。"""
+    out = {
+        "customer_id": customer_id,
+        "customer_name": (customer_name or "").strip()[:128],
+        "contract_id": contract_id,
+        "contract_no": (contract_no or "").strip()[:32],
+        "manager_id": manager_id,
+        "manager_name": (manager_name or "").strip()[:64],
+        "dept_id": dept_id,
+        "dept_name": (dept_name or "").strip()[:64],
+    }
+    if contract_id is not None:
+        contract = db.get(Contract, int(contract_id))
+        if not contract or contract.deleted:
+            raise BizException(R.CONTRACT_INVALID_STATE, "合同不存在")
+        out["contract_no"] = contract.contract_no or ""
+        if customer_id is None and contract.customer_id:
+            customer_id = int(contract.customer_id)
+            out["customer_id"] = customer_id
+    if customer_id is not None:
+        customer = db.get(Customer, int(customer_id))
+        if not customer or customer.deleted:
+            raise BizException(R.GENERIC_NOT_FOUND, "客户不存在")
+        out["customer_id"] = int(customer.id)
+        out["customer_name"] = (customer.name or "")[:128]
+    if manager_id is not None:
+        manager = db.get(User, int(manager_id))
+        if not manager or manager.deleted:
+            raise BizException(R.GENERIC_NOT_FOUND, "项目经理不存在")
+        out["manager_id"] = int(manager.id)
+        out["manager_name"] = (manager.name or manager.username or "")[:64]
+    if dept_id is not None:
+        dept = db.get(Dept, int(dept_id))
+        if not dept or dept.deleted:
+            raise BizException(R.GENERIC_NOT_FOUND, "部门不存在")
+        out["dept_id"] = int(dept.id)
+        out["dept_name"] = (dept.name or "")[:64]
+    return out
 
 
 def _task_field_text(value) -> str:
@@ -241,9 +295,8 @@ def create_project(
     current: User = Depends(require_perm("project:create")),
     db: Session = Depends(get_db),
 ):
-    project = Project(
-        project_no=next_no(db, "project"),
-        name=body.name,
+    refs = _derive_project_refs(
+        db,
         customer_id=body.customer_id,
         customer_name=body.customer_name,
         contract_id=body.contract_id,
@@ -252,6 +305,18 @@ def create_project(
         manager_name=body.manager_name,
         dept_id=body.dept_id,
         dept_name=body.dept_name,
+    )
+    project = Project(
+        project_no=next_no(db, "project"),
+        name=body.name,
+        customer_id=refs["customer_id"],
+        customer_name=refs["customer_name"],
+        contract_id=refs["contract_id"],
+        contract_no=refs["contract_no"],
+        manager_id=refs["manager_id"],
+        manager_name=refs["manager_name"],
+        dept_id=refs["dept_id"],
+        dept_name=refs["dept_name"],
         start_date=body.start_date,
         end_date=body.end_date,
         status=body.status or "draft",
@@ -285,17 +350,29 @@ def create_from_contract(
         raise BizException(R.CONTRACT_INVALID_STATE, "合同不存在")
     if contract.status != "approved":
         raise BizException(R.CONTRACT_INVALID_STATE, "合同未审批通过，不能立项")
-    project = Project(
-        project_no=next_no(db, "project"),
-        name=body.name or contract.name,
+    mgr_id = body.manager_id or contract.handler_id
+    refs = _derive_project_refs(
+        db,
         customer_id=contract.customer_id,
         customer_name=contract.customer_name,
         contract_id=contract.id,
         contract_no=contract.contract_no or "",
-        manager_id=body.manager_id or contract.handler_id,
-        manager_name=body.manager_name or contract.handler_name,
+        manager_id=mgr_id,
+        manager_name="" if mgr_id else (body.manager_name or contract.handler_name),
         dept_id=body.dept_id,
         dept_name=body.dept_name,
+    )
+    project = Project(
+        project_no=next_no(db, "project"),
+        name=body.name or contract.name,
+        customer_id=refs["customer_id"],
+        customer_name=refs["customer_name"],
+        contract_id=refs["contract_id"],
+        contract_no=refs["contract_no"],
+        manager_id=refs["manager_id"],
+        manager_name=refs["manager_name"],
+        dept_id=refs["dept_id"],
+        dept_name=refs["dept_name"],
         start_date=body.start_date,
         end_date=body.end_date,
         status="draft",
@@ -385,14 +462,29 @@ def update_project(
             "项目状态不能手工修改：由立项审批、WBS 工序流转与结项审批驱动",
         )
     p.name = body.name or p.name
-    p.customer_id = body.customer_id if body.customer_id is not None else p.customer_id
-    p.customer_name = body.customer_name or p.customer_name
-    p.contract_id = body.contract_id if body.contract_id is not None else p.contract_id
-    p.contract_no = body.contract_no or p.contract_no
-    p.manager_id = body.manager_id if body.manager_id is not None else p.manager_id
-    p.manager_name = body.manager_name or p.manager_name
-    p.dept_id = body.dept_id if body.dept_id is not None else p.dept_id
-    p.dept_name = body.dept_name or p.dept_name
+    new_customer_id = body.customer_id if body.customer_id is not None else p.customer_id
+    new_contract_id = body.contract_id if body.contract_id is not None else p.contract_id
+    new_manager_id = body.manager_id if body.manager_id is not None else p.manager_id
+    new_dept_id = body.dept_id if body.dept_id is not None else p.dept_id
+    refs = _derive_project_refs(
+        db,
+        customer_id=new_customer_id,
+        customer_name=(body.customer_name or p.customer_name) if new_customer_id is None else "",
+        contract_id=new_contract_id,
+        contract_no=(body.contract_no or p.contract_no) if new_contract_id is None else "",
+        manager_id=new_manager_id,
+        manager_name=(body.manager_name or p.manager_name) if new_manager_id is None else "",
+        dept_id=new_dept_id,
+        dept_name=(body.dept_name or p.dept_name) if new_dept_id is None else "",
+    )
+    p.customer_id = refs["customer_id"]
+    p.customer_name = refs["customer_name"]
+    p.contract_id = refs["contract_id"]
+    p.contract_no = refs["contract_no"]
+    p.manager_id = refs["manager_id"]
+    p.manager_name = refs["manager_name"]
+    p.dept_id = refs["dept_id"]
+    p.dept_name = refs["dept_name"]
     p.start_date = body.start_date if body.start_date is not None else p.start_date
     p.end_date = body.end_date if body.end_date is not None else p.end_date
     if body.budget_amount is not None:
@@ -465,6 +557,7 @@ def create_project_task(
     db: Session = Depends(get_db),
 ):
     p = _load(db, pid)
+    svc.assert_project_writable(p, "新增 WBS 工序")
     if body.task_id:
         task = db.get(Task, body.task_id)
         if not task or task.deleted:
@@ -521,6 +614,7 @@ def update_project_task(
 ):
     row = _load_task(db, tid)
     p = _load(db, row.project_id)
+    svc.assert_project_writable(p, "修改 WBS 工序")
     before = {
         "task_name": row.task_name,
         "owner_id": row.owner_id,
@@ -620,6 +714,7 @@ def delete_project_task(
 ):
     row = _load_task(db, tid)
     p = _load(db, row.project_id)
+    svc.assert_project_writable(p, "删除 WBS 工序")
     task_change_log.write_change(
         db, row, "delete", current, summary=f"删除工序 {row.wbs_code or ''} {row.task_name or ''}".strip()
     )
@@ -645,6 +740,7 @@ def generate_project_tasks(
 ):
     """从任务输入与排期自动生成项目甘特（CSV 31）。"""
     p = _load(db, pid)
+    svc.assert_project_writable(p, "重新生成 WBS")
     stmt = select(Task).where(Task.deleted == 0)
     if body.task_ids:
         stmt = stmt.where(Task.id.in_(body.task_ids))

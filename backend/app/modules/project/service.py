@@ -54,6 +54,12 @@ def group_of(task_type: str, fallback: str = "") -> str:
     return key
 
 
+def assert_project_writable(project: Project | None, action: str = "修改") -> None:
+    """已结项项目只读（H2）：结项是审计证据点，之后不允许再增删改 WBS / 推进工序。"""
+    if project is not None and (project.status or "") == "closed":
+        raise BizException(R.PROJECT_INVALID_STATE, f"项目已结项，只读；不能{action}")
+
+
 def resolve_task_owner(db: Session, owner_id: Any, owner_name: str = "") -> tuple[int | None, str]:
     """WBS 工序负责人必须关联系统账号（0.55.0）。
 

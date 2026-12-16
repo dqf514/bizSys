@@ -107,4 +107,4 @@ class VerifyIn(CamelModel):
     """隐患验证结论。"""
 
     verify_result: str = Field("", max_length=500, description="验证结论")
-    pass_: bool = Field(False, alias="pass", description="是否验证通过")
+    pass_: bool = Field(..., alias="pass", description="是否验证通过（必填，避免漏传被静默当成不通过）")

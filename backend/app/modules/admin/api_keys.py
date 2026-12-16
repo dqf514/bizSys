@@ -325,7 +325,7 @@ def delete_key(db: Session, row: ApiKey, current: User) -> None:
 def find_for_update(db: Session, kid: int) -> ApiKey:
     row = db.get(ApiKey, int(kid))
     if row is None or row.deleted:
-        raise BizException(R.ADMIN_API_KEY_NOT_FOUND, "API Key 不存在", http_status=404)
+        raise BizException(R.ADMIN_API_KEY_NOT_FOUND, "API Key 不存在")
     return row
 
 

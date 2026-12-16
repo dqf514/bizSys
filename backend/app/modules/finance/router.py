@@ -624,6 +624,8 @@ def confirm_settlement(
     s = _load_settlement(db, sid, lock=True)
     if s.status != "pending":
         raise BizException(R.FINANCE_INVALID_STATE, f"状态「{s.status}」不允许标记客户确认（需待开票）")
+    if s.confirm_status == "confirmed":
+        raise BizException(R.FINANCE_INVALID_STATE, "客户已确认，无需重复操作")
     if s.confirm_status not in ("pending", "objected"):
         raise BizException(R.FINANCE_INVALID_STATE, "请先发送客户确认")
     s.confirm_status = "confirmed" if body.action == "confirm" else "objected"

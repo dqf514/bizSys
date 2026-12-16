@@ -1311,6 +1311,19 @@ current: User = Depends(get_current_user)              # 仅登录
 - **里程碑**：`center_service._milestone_brief()` 返回 `actualDate` / `completionStatus`
   （ahead 超前 / on_time 按期 / delayed 延期：已完按实际完成 vs 计划完成比较，未完过计划日即延期）。
 
+### 外部审计整改要点（0.57.4）
+
+- **部门编码唯一**：`create_dept/update_dept` 预检 `sys_dept.code`（含软删行，唯一键为物理唯一）→
+  业务码 `30018 ADMIN_DEPT_CODE_EXISTS`；创建/更新返回 `hr_org.dept_out` 对象（不再 `data:null`）。
+- **已结项项目只读**：`project/service.py::assert_project_writable()` 被 WBS 创建/编辑/删除/进度/接收/提交/回退/
+  建议工时/套用模板/自动单据/重新生成全部调用；违规 99101。
+- **项目名称派生**：`project/router.py::_derive_project_refs()` —— customer/contract/manager/dept 给了 ID 就按
+  主数据派生名称（创建与更新均生效），无 ID 才允许文本名。
+- **工时单一口径**：实际工时只能由 `POST /project-tasks/{tid}/submit` 写入（PUT 不接收 actualManHours）；
+  提交弹窗预填建议工时。
+- **其他**：`safety.schemas.VerifyIn.pass` 必填；结算绑定 `submit_from=("rejected",)`；API Key 不存在与未知路由
+  统一信封；种子首装默认仓库 `WH01`；结算重复确认提示「客户已确认，无需重复操作」。
+
 ## 合规基线（B9）
 
 > 详细逐条对照见 [`docs/compliance-baseline.md`](docs/compliance-baseline.md)（原则 → 现状 → 机制 → 验收方法）。

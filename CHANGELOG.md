@@ -8,6 +8,31 @@
 
 ---
 
+## [0.57.4] - 2026-12-16
+
+> **外部审计报告核实与缺陷修复**：部门重复编码 500、结项后 WBS 可改、项目名称与 ID 不一致、
+> 创建接口返回 null、安全验证缺省静默不通过、结算 capabilities 与实现不一致、重复确认文案等。
+
+### Fixed
+
+- **H1 部门编码重复 500**：创建/修改部门前预检编码（含历史行），重复返回新业务码 `30018 ADMIN_DEPT_CODE_EXISTS`。
+- **H2 已结项项目 WBS 只读**：`create/update/delete/progress/accept/submit/rollback/apply-template/autodocs/suggested-hours/generate-tasks`
+  全部校验 `project.status != "closed"`，违规 99101。
+- **H3 项目派生列一致性**：`customerId` / `managerId` / `deptId` / `contractId` 存在时名称一律从主数据派生
+  （更新接口也覆盖伪造名称），无 ID 时才保留文本名。
+- **H4 工时写入口径**：核实 `PUT /project-tasks/{id}` 不接受实际工时字段（仅 submit 写入）；提交弹窗预填建议工时改善体验。
+- **M1 创建接口回传**：`POST/PUT /admin/depts`、`/admin/dict/types`、`/admin/dict/items` 返回完整对象（含 id）。
+- **M2 安全隐患验证**：`pass` 改为必填（漏传返回 422，不再静默按不通过）。
+- **M3 结算 capabilities**：绑定 `submit_from` 收窄为 `("rejected",)`，与 `/submit` 实现一致。
+- **M4/M5/低项**：API Key 不存在改为统一 HTTP 200 信封；未知路由 404 也走统一信封；
+  结算已确认后重复确认提示「客户已确认，无需重复操作」；种子首次安装创建默认仓库 `WH01`。
+  【提交源：外部审计报告 audit_report.md · 提交者：外部审计 · 时间：2026-12-15】
+
+- **核实说明**：H4 审计描述「PUT 可编辑 actualManHours」在当前代码不可复现（字段不在 `ProjectTaskIn`，已加回归用例锁定只读）；
+  M6 或签作废路径已有 `test_add_sign_or_sign_interaction` 覆盖；其余高低优先级建议已按定位修复或保留产品口径。
+
+---
+
 ## [0.57.3] - 2026-12-15
 
 > **工作台「全站导航」紧凑横向布局**。
