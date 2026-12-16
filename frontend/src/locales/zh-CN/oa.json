@@ -1,5 +1,6 @@
 {
   "status": {
+    "draft": "草稿",
     "running": "审批中",
     "approved": "已通过",
     "rejected": "已驳回",
@@ -68,6 +69,7 @@
     "autoSaved": "已自动保存 {time}",
     "draftSaved": "草稿已保存，可稍后继续填写",
     "draftRestored": "已恢复上次未提交的草稿",
+    "draftUnavailable": "该草稿不存在或已不是草稿状态",
     "clearDraft": "清空重填",
     "clearConfirm": "确认清空已填写内容并重填？本地草稿也将被清除",
     "tableNoColumns": "该明细表尚未配置子列",
@@ -125,7 +127,12 @@
     "withdrawConfirm": "确认撤回该申请？",
     "withdrawDone": "已撤回",
     "searchQ": "关键词",
-    "placeholderQ": "搜索单号/表单名称"
+    "placeholderQ": "搜索单号/表单名称",
+    "continueEdit": "继续填写",
+    "submitDraft": "提交草稿",
+    "submitDraftTip": "确认提交该草稿？提交后将进入审批（或按配置直通）",
+    "deleteDraft": "删除草稿",
+    "deleteDraftTip": "确认删除该草稿？删除后保留期内可从回收站恢复"
   },
   "stats": {
     "total": "累计申请",

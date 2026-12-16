@@ -30,6 +30,7 @@ from app.services.excel import export_xlsx_styled, now_filename
 router = APIRouter(prefix="/oa", tags=["oa"], route_class=EnvelopeRoute)
 
 OA_STATUS_CN = {
+    "draft": "草稿",
     "running": "处理中",
     "approved": "已通过",
     "rejected": "已驳回",
@@ -260,6 +261,51 @@ def apply(body: S.ApplyIn, current: User = Depends(require_perm("oa:apply")), db
     )
     db.commit()
     return svc.instance_item(db, inst)
+
+
+@router.post("/instances/draft")
+def save_draft(body: S.DraftIn, current: User = Depends(require_perm("oa:apply")), db: Session = Depends(get_db)):
+    """保存服务端草稿（不校验必填、不发起流程）——「我的申请」可见，换设备不丢。"""
+    inst = svc.save_draft(db, body.form_id, current, body.data, body.id)
+    record(
+        db,
+        user_id=current.id,
+        module="oa",
+        action="oa_draft_save",
+        biz_type="oa",
+        biz_id=inst.id,
+        detail={"displayNo": inst.display_no, "formKey": inst.form_key, "updated": bool(body.id)},
+    )
+    db.commit()
+    return svc.instance_item(db, inst)
+
+
+@router.post("/instances/{inst_id}/submit-draft")
+def submit_draft(inst_id: int, current: User = Depends(require_perm("oa:apply")), db: Session = Depends(get_db)):
+    """提交草稿：完整校验后走流程（或直通），草稿行原地转正。"""
+    inst = svc.submit_draft(db, inst_id, current)
+    record(
+        db,
+        user_id=current.id,
+        module="oa",
+        action="oa_apply",
+        biz_type="oa",
+        biz_id=inst.id,
+        detail={"displayNo": inst.display_no, "formKey": inst.form_key, "fromDraft": True},
+    )
+    db.commit()
+    return svc.instance_item(db, inst)
+
+
+@router.delete("/instances/{inst_id}")
+def delete_draft(
+    inst_id: int, current: User = Depends(require_perm("oa:apply")), db: Session = Depends(get_db)
+):
+    """删除自己的草稿（回收站体系，保留期内可恢复）。"""
+    svc.delete_draft(db, inst_id, current)
+    record(db, user_id=current.id, module="oa", action="oa_draft_delete", biz_type="oa", biz_id=inst_id)
+    db.commit()
+    return None
 
 
 @router.get("/instances/my")

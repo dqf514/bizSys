@@ -4395,8 +4395,48 @@ def _declared_usernames(entry) -> list[str]:
     return []
 
 
+#: 演示账号缺失时的**组织岗位回落**（FB202612150016 #16①）。
+#: 核心流程的节点语义本来就是组织岗位（部门负责人 / 分管领导），种子却用演示账号
+#: （manager1 / leader1）落固定人节点 —— 生产不播演示账号，节点全部退化成
+#: 「未找到账号，暂由超管审批」的 ROLE super 兜底。这里把演示账号映射回组织审批人：
+#: 种子创建与存量修复解析不到用户名时按岗位落节点，并同步给流程打
+#: `approverEmptyAction=block`（组织也解析不到人时阻断提交 70007，
+#: 与 FB202612160001 #19 的 fail-closed 口径一致，绝不静默跳成无审批人）。
+#: **刻意不映射**的账号：tech1 / qa1 / hr1（人员授权与人事事务是刻意的固定岗位节点，
+#: 见各 `_seed_flow` 调用处注释）—— 生产由管理员在「流程设置」里映射到实际岗位。
+_DEMO_USER_ORG_FALLBACK = {
+    "manager1": ("DEPT_LEADER", ""),
+    "leader1": ("PARENT_DEPT_LEADER", ""),
+}
+
+#: 超管兜底节点的标记文案（repair 靠它识别「历史兜底节点」并对齐到组织岗位）
+_FALLBACK_LABEL = "暂由超管审批"
+
+
+def _org_fallback(usernames: list[str]) -> tuple[str, str] | None:
+    """单固定人声明且演示账号可映射到组织岗位时返回回落；多会签/无映射返回 None。"""
+    if len(usernames) != 1:
+        return None
+    return _DEMO_USER_ORG_FALLBACK.get(usernames[0])
+
+
+def _ensure_block_option(d: ApprovalDefinition) -> None:
+    """回落到组织岗位时强制 block：组织解析不到人 → 阻断提交（70007），不静默跳过。"""
+    opts: dict = {}
+    if d.options:
+        try:
+            parsed = json.loads(d.options)
+            if isinstance(parsed, dict):
+                opts = parsed
+        except ValueError:
+            opts = {}
+    if opts.get("approverEmptyAction") != "block":
+        opts["approverEmptyAction"] = "block"
+        d.options = json.dumps(opts, ensure_ascii=False)
+
+
 def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
-    """修复失效的固定人（USER）审批节点。
+    """修复失效的固定人（USER）审批节点与历史超管兜底节点。
 
     演示账号被删后重建 → 用户 id 变化 → 流程节点里存的旧 id 解析不到人，
     提交审批会报「节点『xx』未配置可用审批人」，整条审批链直接卡死
@@ -4404,13 +4444,18 @@ def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
 
     这里按种子声明的**用户名**把**已失效**的节点重新指到当前用户 id：
     - 只修失效节点 —— 管理员在「流程设置」里改过的有效节点不动；
-    - 只修种子声明过的 seq —— 管理员新增的节点不动。
+    - 只修种子声明过的 seq —— 管理员新增的节点不动；
+    - FB202612150016 #16①：用户名解析不到时**不再一律退超管** ——
+      演示账号在 `_DEMO_USER_ORG_FALLBACK` 里的按组织岗位落节点（并打 block），
+      历史上已退成超管兜底（带标记文案）的节点同样对齐到组织岗位。
     """
     for entry in nodes:
         usernames = _declared_usernames(entry)
         if not usernames:
             continue
         seq = entry["seq"] if isinstance(entry, dict) else entry[0]
+        node_name = entry["name"] if isinstance(entry, dict) else entry[1]
+        fb = _org_fallback(usernames)
         # 按 (definition_id, seq) 查，**不能带 approver_type == "USER" 过滤**：
         # 否则被兜底改成 ROLE super（或管理员改成角色/组织节点）后，再次 seed
         # 会误判「节点缺失」→ INSERT 撞 uq(definition_id, seq)，seed 失去幂等性。
@@ -4422,24 +4467,36 @@ def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
             )
         )
         if node is None:
-            # 节点缺失（历史 seed 因用户不存在被跳过）→ 按声明**补建**，角色兜底，
-            # 否则这条流程永远没有审批人（与 P0-1 同一个坑）。
-            node_name = entry["name"] if isinstance(entry, dict) else entry[1]
+            # 节点缺失（历史 seed 因用户不存在被跳过）→ 按声明**补建**：
+            # 有组织岗位回落按回落建，否则角色兜底 —— 总之不留「永远没有审批人」的流程。
+            if fb:
+                approver_type, approver_value = fb
+                approver_name = node_name
+                _ensure_block_option(d)
+            else:
+                approver_type, approver_value = "ROLE", "super"
+                approver_name = f"{node_name}（未找到账号，{_FALLBACK_LABEL}）"
             db.add(
                 ApprovalNode(
                     definition_id=d.id,
                     seq=seq,
                     node_name=node_name,
                     node_type="approval",
-                    approver_type="ROLE",
-                    approver_value="super",
-                    approver_name=f"{node_name}（未找到账号，暂由超管审批）",
+                    approver_type=approver_type,
+                    approver_value=approver_value,
+                    approver_name=approver_name,
                     sign_mode="or",
                 )
             )
             continue
         if node.approver_type != "USER":
-            continue  # 角色/组织节点（管理员配置或已兜底为 ROLE super）—— 不动
+            # 历史超管兜底节点（带标记文案）且声明有组织岗位回落 → 对齐到组织岗位；
+            # 其余角色/组织节点（管理员配置）一律不动。
+            if fb and _FALLBACK_LABEL in (node.approver_name or ""):
+                node.approver_type, node.approver_value = fb
+                node.approver_name = node_name
+                _ensure_block_option(d)
+            continue
         ids = [v.strip() for v in (node.approver_value or "").split(",") if v.strip()]
         if len(ids) == len(usernames) and all(i.isdigit() for i in ids):
             alive = db.scalars(
@@ -4451,7 +4508,7 @@ def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
             ).all()
             if len(alive) == len(ids):
                 continue  # 节点仍然有效 —— 不动（保留管理员改动）
-        # 失效 → 按用户名重新解析当前用户 id；解析不到就退回超管角色节点（不留死节点）
+        # 失效 → 按用户名重新解析当前用户 id；解析不到就按组织岗位回落（没有回落才退超管，不留死节点）
         new_ids, new_names = [], []
         for username in usernames:
             u = db.scalar(select(User).where(User.username == username, User.deleted == 0))
@@ -4463,9 +4520,14 @@ def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
             node.approver_value = ",".join(new_ids)
             node.approver_name = ",".join(new_names)
             continue
-        node.approver_type = "ROLE"
-        node.approver_value = "super"
-        node.approver_name = f"{node.node_name}（未找到账号，暂由超管审批）"
+        if fb:
+            node.approver_type, node.approver_value = fb
+            node.approver_name = node_name
+            _ensure_block_option(d)
+        else:
+            node.approver_type = "ROLE"
+            node.approver_value = "super"
+            node.approver_name = f"{node.node_name}（未找到账号，{_FALLBACK_LABEL}）"
 
 
 def _seed_flow(db: Session, *, code: str, name: str, biz_type: str, remark: str, nodes, variables_schema=None) -> None:
@@ -4538,10 +4600,18 @@ def _seed_flow(db: Session, *, code: str, name: str, biz_type: str, remark: str,
                     # **不能静默丢节点**：生产环境不播演示账号（manager1 / leader1），
                     # 旧实现直接 continue → 定义变成「空节点」，提交审批报「流程定义未配置节点」，
                     # 模型中心所有走审批的单据开箱即不可用。
-                    # 这里回退成**超管角色节点**保证流程可用，管理员在「流程设置」里改成实际审批人。
-                    approver_type, approver_value = "ROLE", "super"
-                    approver_name = f"{node_name}（未找到账号 {entry[2]}，暂由超管审批）"
-                    chain_levels = None
+                    # FB202612150016 #16①：有组织岗位回落的按岗位落节点（并打 block）；
+                    # 没有回落的才退成**超管角色节点**（带标记），管理员在「流程设置」里改实际审批人。
+                    fb = _org_fallback([entry[2]])
+                    if fb:
+                        approver_type, approver_value = fb
+                        approver_name = node_name
+                        chain_levels = None
+                        _ensure_block_option(d)
+                    else:
+                        approver_type, approver_value = "ROLE", "super"
+                        approver_name = f"{node_name}（未找到账号 {entry[2]}，{_FALLBACK_LABEL}）"
+                        chain_levels = None
                 else:
                     approver_type, approver_value, approver_name, chain_levels = (
                         "USER",

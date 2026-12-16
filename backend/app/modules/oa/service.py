@@ -729,6 +729,43 @@ def _form_payload(form: OaForm, with_schema: bool = True) -> dict:
     }
 
 
+def _dispatch_flow(db: Session, inst: OaInstance, form: OaForm, fields: list, data: dict, user: User) -> OaInstance:
+    """提交分派（apply / submit_draft 共用）：有绑定流程走引擎，未绑定人工直通。
+
+    直通分支带流程总开关守卫（70006）——「未绑定流程 → 直通」是遗留口径，
+    总开关启用时必须堵死，只有管理员在「流程与事件开关」里停用 OA 流程后才恢复。
+    """
+    definition = db.get(ApprovalDefinition, form.flow_definition_id) if form.flow_definition_id else None
+    if form.flow_definition_id and (not definition or definition.deleted or not definition.enabled):
+        raise BizException(R.OA_INVALID_STATE, "绑定的流程定义不存在或未启用")
+    if not definition:
+        registry.require_manual(db, "oa")
+        inst.status = "approved"
+        inst.finished_at = datetime.now()
+        db.flush()
+        return inst
+
+    flow = engine.start(
+        db,
+        biz_type="oa",
+        biz_id=inst.id,
+        definition_id=definition.id,
+        title=f"{inst.display_no} {form.name}",
+        initiator=user,
+        form_snapshot={
+            "displayNo": inst.display_no,
+            "formKey": form.key,
+            "formName": form.name,
+            "category": form.category,
+            "data": data or {},
+        },
+        variables=_flow_variables(fields, data, form, user),
+    )
+    inst.flow_instance_id = flow.id
+    db.flush()
+    return inst
+
+
 def apply(db: Session, form_id: int, user: User, data: dict) -> OaInstance:
     """发起 OA 申请：校验 → 发 OA 号 → 存单据 → 有绑定流程走引擎，未绑定直通（提交即通过）。"""
     form = db.get(OaForm, form_id)
@@ -764,39 +801,102 @@ def apply(db: Session, form_id: int, user: User, data: dict) -> OaInstance:
     attachment_svc.bind_attachments(db, fields, data, user, inst)
     record_set_svc.sync_personal_records(db, fields, data, user)
     inst.form_data = json.dumps(data, ensure_ascii=False)
+    return _dispatch_flow(db, inst, form, fields, data, user)
 
-    definition = db.get(ApprovalDefinition, form.flow_definition_id) if form.flow_definition_id else None
-    if form.flow_definition_id and (not definition or definition.deleted or not definition.enabled):
-        raise BizException(R.OA_INVALID_STATE, "绑定的流程定义不存在或未启用")
-    if not definition:
-        # 遗留 A：未绑定流程定义 → 人工直通。流程总开关启用时必须堵死这个后门，
-        # 只有管理员在「流程与事件开关」里停用 OA 流程后才恢复直通。
-        # （守卫放在直通分支上，而不是 engine.start 之前 —— 否则正常提交会被 70005 打死。）
-        registry.require_manual(db, "oa")
-        inst.status = "approved"
-        inst.finished_at = datetime.now()
-        db.flush()
-        return inst
 
-    flow = engine.start(
-        db,
-        biz_type="oa",
-        biz_id=inst.id,
-        definition_id=definition.id,
-        title=f"{inst.display_no} {form.name}",
-        initiator=user,
-        form_snapshot={
-            "displayNo": inst.display_no,
-            "formKey": form.key,
-            "formName": form.name,
-            "category": form.category,
-            "data": data or {},
-        },
-        variables=_flow_variables(fields, data, form, user),
-    )
-    inst.flow_instance_id = flow.id
+def save_draft(db: Session, form_id: int, user: User, data: dict, draft_id: int | None = None) -> OaInstance:
+    """保存服务端草稿（FB202612150008 #8③）：不校验必填、不发起流程、不绑附件。
+
+    - 草稿与正式单据同一张表（`status='draft'`），「我的申请」可见、可续填、可提交、可删除；
+    - 换设备 / 清缓存不丢（此前草稿只写 localStorage）；
+    - 传 `draft_id` = 更新自己的草稿；不传 = 新建（发 OA 号）；
+    - 序号 / 金额归一 / 公式重算照常做（保持数据接近可提交态），**必填校验留到提交时**。
+    """
+    form = db.get(OaForm, form_id)
+    if not form or form.deleted or form.status != "published":
+        raise BizException(R.OA_FORM_NOT_PUBLISHED)
+    if not _scope_allows(db, _scope_of(form), user):
+        raise BizException(R.AUTH_FORBIDDEN, http_status=403)
+    fields = fields_of(form)
+    data = dict(data or {})
+    serial_no_svc.apply_serial_numbers(db, fields, data, form, user)
+    _normalize_money_values(fields, data)
+    _compute_formulas(fields, data)
+
+    inst: OaInstance | None = None
+    if draft_id:
+        inst = db.get(OaInstance, draft_id)
+        if not inst or inst.deleted:
+            raise BizException(R.GENERIC_NOT_FOUND)
+        if inst.applicant_id != user.id:
+            raise BizException(R.AUTH_FORBIDDEN, http_status=403)
+        if inst.status != "draft":
+            raise BizException(R.OA_INVALID_STATE, "只有草稿可以更新")
+    if inst is None:
+        inst = OaInstance(
+            display_no=next_no(db, "oa"),
+            form_id=form.id,
+            form_key=form.key,
+            form_name=form.name,
+            form_version=form.form_version,
+            category=form.category,
+            applicant_id=user.id,
+            applicant_name=user.name or user.username,
+            status="draft",
+            create_by=user.id,
+        )
+        db.add(inst)
+    # 表单可能被改过版：草稿每次保存都刷新结构快照与表单冗余列
+    inst.form_id = form.id
+    inst.form_key = form.key
+    inst.form_name = form.name
+    inst.form_version = form.form_version
+    inst.category = form.category
+    inst.schema_json = form.schema_json
+    inst.form_data = json.dumps(data or {}, ensure_ascii=False)
+    inst.update_time = datetime.now()
     db.flush()
     return inst
+
+
+def submit_draft(db: Session, inst_id: int, user: User) -> OaInstance:
+    """提交服务端草稿：完整校验（与 apply 同口径）→ 绑附件 → 走流程/直通。"""
+    inst = db.get(OaInstance, inst_id)
+    if not inst or inst.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    if inst.applicant_id != user.id:
+        raise BizException(R.AUTH_FORBIDDEN, http_status=403)
+    if inst.status != "draft":
+        raise BizException(R.OA_INVALID_STATE, "只有草稿可以提交")
+    form = db.get(OaForm, inst.form_id)
+    if not form or form.deleted or form.status != "published":
+        raise BizException(R.OA_FORM_NOT_PUBLISHED)
+    if not _scope_allows(db, _scope_of(form), user):
+        raise BizException(R.AUTH_FORBIDDEN, http_status=403)
+    fields = fields_of(form)
+    data = parse_json(inst.form_data, {}) or {}
+    serial_no_svc.apply_serial_numbers(db, fields, data, form, user)
+    _normalize_money_values(fields, data)
+    _compute_formulas(fields, data)
+    validate_data(fields, data)
+
+    inst.schema_json = form.schema_json
+    inst.form_data = json.dumps(data, ensure_ascii=False)
+    attachment_svc.bind_attachments(db, fields, data, user, inst)
+    record_set_svc.sync_personal_records(db, fields, data, user)
+    return _dispatch_flow(db, inst, form, fields, data, user)
+
+
+def delete_draft(db: Session, inst_id: int, user: User) -> None:
+    """删除自己的草稿（回收站体系：逻辑删除，保留期可恢复）。"""
+    inst = db.get(OaInstance, inst_id)
+    if not inst or inst.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    if inst.applicant_id != user.id:
+        raise BizException(R.AUTH_FORBIDDEN, http_status=403)
+    if inst.status != "draft":
+        raise BizException(R.OA_INVALID_STATE, "只有草稿可以删除")
+    recycle.soft_delete(db, OaInstance, inst, user=user, module="oa", resource="OaInstance")
 
 
 # ---------------- 流程事件回写（同事务，biz_type='oa'） ----------------
@@ -1090,7 +1190,7 @@ def instance_status_counts(db: Session, user: User | None = None) -> dict:
     if user is not None:
         stmt = stmt.where(OaInstance.applicant_id == user.id)
     rows = db.execute(stmt).all()
-    data = {s: 0 for s in ("running", "approved", "rejected", "withdrawn", "terminated")}
+    data = {s: 0 for s in ("draft", "running", "approved", "rejected", "withdrawn", "terminated")}
     data.update({s: n for s, n in rows if s in data})
     data["all"] = sum(data.values())
     return data

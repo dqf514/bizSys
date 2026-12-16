@@ -4600,3 +4600,42 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - 前端 `DisposalList.vue`：表单新增「资产来源」选择（**换源清空已选对象**——
   `asset_id` 是多态列，固定资产 id 与设备 id 会互相指错）；列表新增来源列、
   检索新增来源过滤；详情抽屉新增来源字段；`useEquipmentOptions` 候选排除已报废设备。
+
+## 工作流治理与 OA 服务端草稿（0.59.2 · FB202612150016 #16 / FB202612150008 #8③）
+
+### 超管兜底治理（#16①，种子侧）
+
+- 新增 `_DEMO_USER_ORG_FALLBACK` 映射：`manager1 → DEPT_LEADER`、`leader1 → PARENT_DEPT_LEADER`。
+  种子创建与 `_repair_user_nodes` 修复解析不到演示账号时，**不再一律退 ROLE super 兜底**，
+  而是按组织岗位落节点，并给流程定义合并 `options.approverEmptyAction = "block"`
+  （组织也解析不到人 → 提交阻断 70007，与 FB202612160001 的 fail-closed 口径一致）。
+- **存量修复**：历史上已退成超管兜底的节点（approver_name 带「暂由超管审批」标记）在再跑种子时
+  自动对齐到组织岗位并去掉标记；管理员手工配置的有效节点一律不动（幂等）。
+- `tech1 / qa1 / hr1` **刻意不映射**（人员授权 / 人事事务是固定岗位节点，见 `_seed_flow` 注释），
+  生产由管理员在「流程设置」里映射到实际岗位。
+- 生产生效方式：重跑 `python -m app.seeds.init_data`（幂等）。
+
+### 流程图读时兜底（#16 / #17 同根因）
+
+- `GET /approval/instances/{id}`（instance_snapshot）：定义 `process_graph` 为 NULL 时
+  （历史定义 / 企微导入）**读时按节点重建**（`build_process_graph`，不回填库）——
+  「流程处理 / 我的申请」详情的流程图不再空白。
+
+### OA 服务端草稿（#8③，新端点）
+
+- `POST /oa/instances/draft`（`oa:apply`）：保存草稿，入参 `{formId, data, id?}`；
+  **不校验必填**、不发起流程、不绑附件；序号/金额归一/公式重算照常。传 `id` = 更新自己的草稿，
+  不传 = 新建（发 OA 号）。审计 `oa_draft_save`。
+- `POST /oa/instances/{inst_id}/submit-draft`（`oa:apply`）：草稿原地转正 —— 完整校验
+  （与 apply 同口径）→ 绑附件 → 走流程或直通。仅本人、仅 draft。审计并入 `oa_apply`（fromDraft=true）。
+- `DELETE /oa/instances/{inst_id}`（`oa:apply`）：仅本人草稿，走回收站（`recycle.soft_delete`）。审计 `oa_draft_delete`。
+- `oa_instance.status` 词表 + `draft`：`OA_STATUS_CN` / `instance_status_counts`（draft 计数）/
+  模型注释三处同步；前端「我的申请」新增草稿页签与 继续填写 / 提交草稿 / 删除草稿 行操作，
+  `ApplyForm` 支持 `?draftId=` 深链续填（保存草稿按钮改为服务端落库 + 本地缓存双写）。
+- 越权口径：他人草稿不可见（列表按 applicant 过滤）、提交/删除 403。
+
+### 流程处理后台干预（#16③）
+
+- `AdminInstances.vue`：「详情」动作对**所有行**开放（此前非流转中单据操作列为「-」），
+  抽屉复用 `GET /oa/instances/{id}`（`_can_view` 对 `oa:admin:handle` / super 放行）+
+  实例快照（表单回显 / 流程图 / 时间线）；干预动作（改派/拉回/强制结束/AI 异常）仍仅限流转中。

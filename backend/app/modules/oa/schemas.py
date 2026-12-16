@@ -268,6 +268,14 @@ class ApplyIn(CamelModel):
     data: dict = {}
 
 
+class DraftIn(CamelModel):
+    """服务端草稿保存（FB202612150008 #8③）：id 传 = 更新自己的草稿，不传 = 新建。"""
+
+    form_id: int
+    data: dict = {}
+    id: int | None = None
+
+
 class PrefillIn(CamelModel):
     """AI 表单预填入参：按本人历史申请生成草稿（不落库）。"""
 

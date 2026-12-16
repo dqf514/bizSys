@@ -55,7 +55,8 @@ class OaInstance(BaseModel):
     form_data: Mapped[str] = mapped_column(Text, nullable=True, comment="表单数据 JSON")
     flow_instance_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     status: Mapped[str] = mapped_column(
-        String(16), default="running", index=True, comment="running/approved/rejected/withdrawn/terminated"
+        String(16), default="running", index=True,
+        comment="draft/running/approved/rejected/withdrawn/terminated",
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

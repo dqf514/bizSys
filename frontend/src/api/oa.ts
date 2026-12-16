@@ -102,6 +102,25 @@ export function applyOa(formId: number, data: Record<string, unknown>) {
   return request<OaInstanceItem>({ url: '/oa/instances', method: 'post', data: { formId, data } })
 }
 
+/** 保存服务端草稿（FB202612150008 #8③）：id 传 = 更新自己的草稿，不传 = 新建 */
+export function saveOaDraft(payload: { formId: number; data: Record<string, unknown>; id?: number | null }) {
+  return request<OaInstanceItem>({
+    url: '/oa/instances/draft',
+    method: 'post',
+    data: { formId: payload.formId, data: payload.data, id: payload.id ?? null },
+  })
+}
+
+/** 提交草稿：完整校验后走流程（或直通），草稿行原地转正 */
+export function submitOaDraft(id: number) {
+  return request<OaInstanceItem>({ url: `/oa/instances/${id}/submit-draft`, method: 'post' })
+}
+
+/** 删除自己的草稿（回收站体系） */
+export function deleteOaDraft(id: number) {
+  return request<null>({ url: `/oa/instances/${id}`, method: 'delete' })
+}
+
 export function listMyOaInstances(params: ListQuery) {
   return request<PageResult<OaInstanceItem>>({
     url: '/oa/instances/my',

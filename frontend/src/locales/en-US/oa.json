@@ -1,5 +1,6 @@
 {
   "status": {
+    "draft": "Draft",
     "running": "Running",
     "approved": "Approved",
     "rejected": "Rejected",
@@ -68,6 +69,7 @@
     "autoSaved": "Auto-saved at {time}",
     "draftSaved": "Draft saved — you can continue later",
     "draftRestored": "Restored your last unsubmitted draft",
+    "draftUnavailable": "This draft does not exist or is no longer in draft status",
     "clearDraft": "Clear & refill",
     "clearConfirm": "Clear all entered content and start over? The local draft will also be removed",
     "tableNoColumns": "This detail table has no columns yet",
@@ -125,7 +127,12 @@
     "withdrawConfirm": "Withdraw this application?",
     "withdrawDone": "Withdrawn",
     "searchQ": "Keyword",
-    "placeholderQ": "Search no./form name"
+    "placeholderQ": "Search no./form name",
+    "continueEdit": "Continue",
+    "submitDraft": "Submit Draft",
+    "submitDraftTip": "Submit this draft? It will enter approval (or pass through as configured)",
+    "deleteDraft": "Delete Draft",
+    "deleteDraftTip": "Delete this draft? It can be restored from the recycle bin within the retention period"
   },
   "stats": {
     "total": "Total",

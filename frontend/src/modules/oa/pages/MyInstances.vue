@@ -8,26 +8,40 @@ import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar from '@/components/list/ActionBar.vue'
+import type { ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
 import FlowGraphViewer from '@/components/flow/FlowGraphViewer.vue'
 import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
 import { useListPage } from '@/composables/useListPage'
-import { exportMyOaInstances, getOaInstance, listMyOaInstances, myOaInstanceCounts, withdrawOaInstance } from '@/api/oa'
+import {
+  deleteOaDraft,
+  exportMyOaInstances,
+  getOaInstance,
+  listMyOaInstances,
+  myOaInstanceCounts,
+  submitOaDraft,
+  withdrawOaInstance,
+} from '@/api/oa'
 import { getInstance } from '@/api/approval'
 import { useDict } from '@/composables/useDict'
+import { useRowBusy } from '@/composables/useRowBusy'
+import { useRouter } from 'vue-router'
 import type { FlowGraphData, OaInstanceDetail, OaInstanceItem } from '@/api/types'
 
 defineOptions({ name: 'MyInstances' })
 
 const { t } = useI18n()
 const { options: dictOptions } = useDict()
+const router = useRouter()
+const busy = useRowBusy()
 
 const activeStatus = ref('all')
 const counts = ref<Record<string, number>>({})
 const statusTabs = computed<StatusTabItem[]>(() => [
   { value: 'all', labelKey: 'common.action.all', count: counts.value.all ?? 0 },
+  { value: 'draft', labelKey: 'oa.status.draft', count: counts.value.draft ?? 0 },
   { value: 'running', label: t('oa.status.running'), count: counts.value.running ?? 0 },
   { value: 'approved', label: t('oa.status.approved'), count: counts.value.approved ?? 0 },
   { value: 'rejected', label: t('oa.status.rejected'), count: counts.value.rejected ?? 0 },
@@ -123,6 +137,73 @@ async function openDetail(row: OaInstanceItem) {
 
 const canWithdraw = computed(() => detail.value?.status === 'running')
 
+/* ---------- 草稿操作（FB202612150008 #8③：服务端草稿在「我的申请」可见/续填/提交/删除） ---------- */
+function rowActions(row: OaInstanceItem): ActionItem[] {
+  const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
+  if (String(row.status) === 'draft') {
+    acts.push({
+      key: 'continue',
+      tip: 'oa.my.continueEdit',
+      icon: 'EditPen',
+      loading: busy.isBusy(row.id),
+    })
+    acts.push({
+      key: 'submitDraft',
+      tip: 'oa.my.submitDraft',
+      icon: 'Promotion',
+      perm: 'oa:apply',
+      loading: busy.isBusy(row.id),
+    })
+    acts.push({
+      key: 'deleteDraft',
+      tip: 'oa.my.deleteDraft',
+      icon: 'Delete',
+      danger: true,
+      perm: 'oa:apply',
+    })
+  }
+  return acts
+}
+
+function onRowAction(key: string, row: OaInstanceItem) {
+  if (key === 'detail') return openDetail(row)
+  if (key === 'continue') return router.push({ path: '/oa/apply', query: { draftId: String(row.id) } })
+  if (key === 'submitDraft') return void doSubmitDraft(row)
+  if (key === 'deleteDraft') return void doDeleteDraft(row)
+}
+
+async function doSubmitDraft(row: OaInstanceItem) {
+  try {
+    await ElMessageBox.confirm(t('oa.my.submitDraftTip'), t('common.action.confirm'), { type: 'warning' })
+  } catch {
+    return
+  }
+  await busy.run(row.id, async () => {
+    try {
+      await submitOaDraft(row.id)
+      ElMessage.success(t('oa.form.submitSuccess'))
+      list.refresh()
+    } catch {
+      /* http notifies（必填缺失等校验错误由后端文案提示） */
+    }
+  })
+}
+
+async function doDeleteDraft(row: OaInstanceItem) {
+  try {
+    await ElMessageBox.confirm(t('oa.my.deleteDraftTip'), t('common.action.confirm'), { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
+    await deleteOaDraft(row.id)
+    ElMessage.success(t('common.message.deleteSuccess'))
+    list.refresh()
+  } catch {
+    /* http notifies */
+  }
+}
+
 async function doWithdraw() {
   if (!detail.value) return
   try {
@@ -186,9 +267,12 @@ async function doWithdraw() {
         </template>
         <template #pendingNames="{ row }">{{ row.pendingNames || '-' }}</template>
         <template #extraColumns>
-          <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
+          <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="[{ key: 'detail', tip: 'common.action.detail' }]" @select="openDetail(row as OaInstanceItem)" />
+              <ActionBar
+                :actions="rowActions(row as OaInstanceItem)"
+                @select="(k) => onRowAction(k, row as OaInstanceItem)"
+              />
             </template>
           </el-table-column>
         </template>

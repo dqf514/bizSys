@@ -8,7 +8,7 @@ import { ElIcon } from 'element-plus'
 import ListPage from '@/components/list/ListPage.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
-import { aiPrefillOaForm, applyOa, listOaCatalog } from '@/api/oa'
+import { aiPrefillOaForm, applyOa, deleteOaDraft, getOaInstance, listOaCatalog, saveOaDraft, submitOaDraft } from '@/api/oa'
 import { useDict } from '@/composables/useDict'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import { useFlowCapability } from '@/composables/useFlowCapability'
@@ -46,11 +46,37 @@ onMounted(() => {
   void load().then(() => {
     // 工作台「OA 快捷发起」深链：?form=<key> 直接打开发起弹窗
     const key = String(route.query.form || '')
-    if (!key) return
-    const target = groups.value.flatMap((g) => g.forms ?? []).find((f) => f.key === key)
-    if (target) openApply(target)
+    if (key) {
+      const target = groups.value.flatMap((g) => g.forms ?? []).find((f) => f.key === key)
+      if (target) openApply(target)
+      return
+    }
+    // 「我的申请 → 继续填写」深链：?draftId=<id> 回显服务端草稿（FB202612150008 #8③）
+    const draftId = Number(route.query.draftId || 0)
+    if (draftId) void openDraft(draftId)
   })
 })
+
+/** 按草稿 id 回显：草稿行里有 formId，目录里找同模板打开并灌入已存数据 */
+async function openDraft(draftId: number) {
+  try {
+    const detail = await getOaInstance(draftId)
+    if (detail.status !== 'draft') {
+      ElMessage.warning(t('oa.form.draftUnavailable'))
+      return
+    }
+    const target = groups.value.flatMap((g) => g.forms ?? []).find((f) => f.id === detail.formId)
+    if (!target) {
+      ElMessage.warning(t('oa.form.draftUnavailable'))
+      return
+    }
+    openApply(target)
+    formData.value = (detail.formData as Record<string, unknown>) ?? {}
+    serverDraftId.value = draftId
+  } catch {
+    ElMessage.warning(t('oa.form.draftUnavailable'))
+  }
+}
 
 function categoryLabel(c: string) {
   return categoryLabels.value[c] || t('oa.catalog.uncategorized')
@@ -68,6 +94,8 @@ const currentForm = ref<OaForm | null>(null)
 const formData = ref<Record<string, unknown>>({})
 const rendererRef = ref<InstanceType<typeof FormRenderer> | null>(null)
 const submitting = ref(false)
+/** 服务端草稿行 id（FB202612150008 #8③）：null = 尚未落过服务端草稿 */
+const serverDraftId = ref<number | null>(null)
 
 /* ---------- 本地草稿自动保存 ---------- */
 const savedAt = ref('')
@@ -125,6 +153,7 @@ onBeforeUnmount(() => {
 function openApply(form: OaForm) {
   currentForm.value = form
   savedAt.value = ''
+  serverDraftId.value = null
   prefilledLabels.value = []
   const key = `oa.draft.${auth.user?.id ?? 'anon'}.${form.key}`
   let restored = false
@@ -146,7 +175,7 @@ function openApply(form: OaForm) {
   if (restored) ElMessage.info(t('oa.form.draftRestored'))
 }
 
-// 清空重填：二次确认后恢复默认值并删除本地草稿
+// 清空重填：二次确认后恢复默认值并删除本地草稿（有服务端草稿则一并删除）
 async function resetForm() {
   try {
     await ElMessageBox.confirm(t('oa.form.clearConfirm'), {
@@ -159,16 +188,38 @@ async function resetForm() {
   }
   if (!currentForm.value) return
   clearDraft()
+  if (serverDraftId.value) {
+    const id = serverDraftId.value
+    serverDraftId.value = null
+    deleteOaDraft(id).catch(() => {
+      /* 尽力而为：删不掉也不阻塞清空重填，可在「我的申请」里删 */
+    })
+  }
   prefilledLabels.value = []
   formData.value = defaultData(currentForm.value)
 }
 
-/** 保存草稿：立即落本地草稿并关闭弹窗（不发起审批） */
-function saveDraft() {
-  if (!currentForm.value) return
+/** 保存草稿：本地缓存立写 + **服务端草稿落库**（换设备 / 清缓存不丢），不发起审批 */
+const draftSaving = ref(false)
+
+async function saveDraft() {
+  if (!currentForm.value || draftSaving.value) return
+  draftSaving.value = true
   persistDraft()
-  ElMessage.success(t('oa.form.draftSaved'))
-  dialogVisible.value = false
+  try {
+    const saved = await saveOaDraft({
+      formId: currentForm.value.id,
+      data: formData.value,
+      id: serverDraftId.value,
+    })
+    serverDraftId.value = saved.id
+    ElMessage.success(t('oa.form.draftSaved'))
+    dialogVisible.value = false
+  } catch {
+    /* http notifies；本地缓存已写，草稿不丢 */
+  } finally {
+    draftSaving.value = false
+  }
 }
 
 async function submit() {
@@ -180,8 +231,19 @@ async function submit() {
   if (!currentForm.value) return
   submitting.value = true
   try {
-    await applyOa(currentForm.value.id, formData.value)
+    if (serverDraftId.value) {
+      // 已有服务端草稿：先把最新数据存回去，再原地转正提交（不另开新单）
+      await saveOaDraft({
+        formId: currentForm.value.id,
+        data: formData.value,
+        id: serverDraftId.value,
+      })
+      await submitOaDraft(serverDraftId.value)
+    } else {
+      await applyOa(currentForm.value.id, formData.value)
+    }
     clearDraft()
+    serverDraftId.value = null
     ElMessage.success(t('oa.form.submitSuccess'))
     dialogVisible.value = false
     router.push('/oa/my')
@@ -259,7 +321,7 @@ onMounted(() => void aiCaps.ensureLoaded())
       <PageHeader :title="currentForm?.name">
         <template #actions>
           <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
-          <el-button @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
+          <el-button :loading="draftSaving" @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
           <el-button v-if="flowEnabled('oa')" type="primary" :loading="submitting" @click="submit">
             {{ t('common.action.submitApproval') }}
           </el-button>

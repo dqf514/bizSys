@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** OA 流程处理（管理侧）：全量单据检索（关键字/状态/滞留天数）+ 强制结束 / 改派审批人 / 拉回节点。 */
+/** OA 流程处理（管理侧）：全量单据检索（关键字/状态/滞留天数）+ 详情回显 / 强制结束 / 改派审批人 / 拉回节点。 */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -9,9 +9,13 @@ import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue
 import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
+import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
+import FlowGraphViewer from '@/components/flow/FlowGraphViewer.vue'
+import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
 import { useListPage } from '@/composables/useListPage'
 import {
   aiOaAnomaly,
+  getOaInstance,
   listOaAdminInstances,
   oaAdminInstanceCounts,
   reassignOaInstance,
@@ -20,9 +24,10 @@ import {
   urgeOaInstance,
   type OaAnomalyResult,
 } from '@/api/oa'
+import { getInstance } from '@/api/approval'
 import { listUsers } from '@/api/admin'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
-import type { AdminUser, OaInstanceItem } from '@/api/types'
+import type { AdminUser, FlowGraphData, OaInstanceDetail, OaInstanceItem } from '@/api/types'
 
 defineOptions({ name: 'AdminInstances' })
 
@@ -81,25 +86,60 @@ const columns: ListColumn[] = [
   { prop: 'finishedAt', labelKey: 'oa.my.finishedAt', width: 165, sortable: 'finished_at' },
 ]
 
-/** 仅流转中且有流程实例的单据可干预 */
+/** 详情对**所有行**开放（FB202612150016 #16③：此前操作列对非流转中单据显示「-」，管理员看不到流转详情）；干预动作仍仅限流转中且有流程实例。 */
 function rowActions(row: OaInstanceItem): ActionItem[] {
-  if (!canIntervene(row)) return []
-  const actions: ActionItem[] = [
-    { key: 'reassign', tip: 'oa.handle.reassign', icon: 'Position', disabled: !row.pendingTasks?.length },
-    { key: 'restart', tip: 'oa.handle.restart', icon: 'RefreshLeft' },
-    { key: 'terminate', tip: 'oa.handle.terminate', icon: 'CircleClose', danger: true },
-  ]
-  if (anomalyOn.value) {
+  const actions: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail', icon: 'View' }]
+  if (canIntervene(row)) {
+    actions.push(
+      { key: 'reassign', tip: 'oa.handle.reassign', icon: 'Position', disabled: !row.pendingTasks?.length },
+      { key: 'restart', tip: 'oa.handle.restart', icon: 'RefreshLeft' },
+      { key: 'terminate', tip: 'oa.handle.terminate', icon: 'CircleClose', danger: true },
+    )
+  }
+  if (anomalyOn.value && canIntervene(row)) {
     actions.unshift({ key: 'aiAnomaly', tip: 'oa.handle.aiAnomaly', icon: 'MagicStick', disabled: !row.pendingTasks?.length })
   }
   return actions
 }
 
 function onRowAction(key: string, row: OaInstanceItem) {
-  if (key === 'terminate') void doTerminate(row)
+  if (key === 'detail') void openDetail(row)
+  else if (key === 'terminate') void doTerminate(row)
   else if (key === 'reassign') void openReassign(row)
   else if (key === 'restart') openRestart(row)
   else if (key === 'aiAnomaly') void openAnomaly(row)
+}
+
+/* ---------- 详情抽屉（与「我的申请」同模式：表单只读回显 + 流程图 + 时间线） ---------- */
+const drawerVisible = ref(false)
+const detail = ref<OaInstanceDetail | null>(null)
+const processGraph = ref<FlowGraphData | null>(null)
+const currentSeqs = ref<number[]>([])
+const detailLoading = ref(false)
+
+async function openDetail(row: OaInstanceItem) {
+  detail.value = null
+  processGraph.value = null
+  currentSeqs.value = []
+  drawerVisible.value = true
+  detailLoading.value = true
+  try {
+    // GET /oa/instances/{id} 仅要求登录；_can_view 对 oa:admin:handle / super 放行
+    detail.value = await getOaInstance(row.id)
+    if (detail.value.flowInstanceId) {
+      try {
+        const inst = await getInstance(detail.value.flowInstanceId)
+        processGraph.value = inst.processGraph ?? null
+        currentSeqs.value = inst.currentNodeIds ?? []
+      } catch {
+        processGraph.value = null
+      }
+    }
+  } catch {
+    /* http notifies */
+  } finally {
+    detailLoading.value = false
+  }
 }
 
 function switchStatus(v: string) {
@@ -288,25 +328,51 @@ onMounted(() => {
         @update:size="list.setSize"
         @sort-change="list.onSortChange"
       >
+        <template #displayNo="{ row }">
+          <el-button link type="primary" @click="openDetail(row as OaInstanceItem)">{{ row.displayNo }}</el-button>
+        </template>
         <template #status="{ row }">
           <StatusTag :status="String(row.status)" i18n-prefix="oa.status" />
         </template>
         <template #pendingNames="{ row }">{{ row.pendingNames || '-' }}</template>
         <template #extraColumns>
-          <el-table-column :label="t('common.action.operate')" width="130" fixed="right" align="center" header-align="center">
+          <el-table-column :label="t('common.action.operate')" width="150" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
               <ActionBar
-                v-if="rowActions(row as OaInstanceItem).length"
                 :actions="rowActions(row as OaInstanceItem)"
                 @select="(k) => onRowAction(k, row as OaInstanceItem)"
               />
-              <span v-else class="no-op">-</span>
             </template>
           </el-table-column>
         </template>
       </ListTable>
     </template>
   </ListPage>
+
+  <!-- 详情抽屉（FB202612150016 #16③）：管理员可查看任意单据的表单回显 / 流程图 / 时间线 -->
+  <el-drawer v-model="drawerVisible" :title="detail ? `${detail.displayNo} ${detail.formName}` : ''" size="var(--bs-layout-drawer-md)">
+    <div v-if="detail" class="drawer-body" v-loading="detailLoading">
+      <el-descriptions :column="2" border>
+        <el-descriptions-item :label="t('oa.my.displayNo')">{{ detail.displayNo }}</el-descriptions-item>
+        <el-descriptions-item :label="t('oa.my.status')">
+          <StatusTag :status="detail.status" i18n-prefix="oa.status" />
+        </el-descriptions-item>
+        <el-descriptions-item :label="t('oa.my.createTime')">{{ detail.createTime }}</el-descriptions-item>
+        <el-descriptions-item :label="t('oa.my.pendingNames')">{{ detail.pendingNames || '-' }}</el-descriptions-item>
+      </el-descriptions>
+
+      <div class="section-title">{{ t('oa.my.formData') }}</div>
+      <FormRenderer :fields="detail.schema?.fields ?? []" :sections="detail.schema?.sections ?? []" :model-value="detail.formData" disabled />
+
+      <template v-if="processGraph?.nodes?.length">
+        <div class="section-title">{{ t('approval.approval.flowGraph') }}</div>
+        <FlowGraphViewer :graph="processGraph" :current-seqs="currentSeqs" />
+      </template>
+
+      <div class="section-title">{{ t('approval.approval.timeline') }}</div>
+      <ApprovalTimeline :records="detail.timeline" :loading="detailLoading" />
+    </div>
+  </el-drawer>
 
   <el-dialog v-model="anomalyVisible" :title="t('oa.handle.aiAnomalyTitle')" width="var(--bs-layout-dialog-md)" v-loading="anomalyLoading">
     <template v-if="anomalyResult">
@@ -392,8 +458,15 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.no-op {
-  color: var(--bs-color-fg-muted);
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-3);
+}
+
+.section-title {
+  font-weight: 600;
+  color: var(--bs-color-fg-default);
 }
 
 .anomaly-section {

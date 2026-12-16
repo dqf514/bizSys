@@ -885,6 +885,13 @@ def instance_snapshot(db: Session, instance_id: int) -> dict | None:
         except ValueError:
             snap = None
     definition = db.get(ApprovalDefinition, inst.definition_id) if inst.definition_id else None
+    graph = parse_json(definition.process_graph, None) if definition else None
+    if graph is None and definition is not None:
+        # FB202612150016/#17：历史定义与企微导入的流程 process_graph 为 NULL ——
+        # 读时按节点重建（不回填库：节点清单是权威，图列只是设计时产物）。
+        # 否则「流程处理 / 我的申请」详情里流程图整块空白。
+        nodes = [n for n in definition.nodes if n.deleted == 0]
+        graph = build_process_graph(nodes) if nodes else None
     return {
         "instanceId": inst.id,
         "bizType": inst.biz_type,
@@ -896,7 +903,7 @@ def instance_snapshot(db: Session, instance_id: int) -> dict | None:
         "currentNodeIds": parse_json(inst.current_node_ids, []),
         "variables": parse_json(inst.variables, None),
         "definitionCode": inst.definition_code,
-        "processGraph": parse_json(definition.process_graph, None) if definition else None,
+        "processGraph": graph,
         "snapshot": snap,
     }
 
