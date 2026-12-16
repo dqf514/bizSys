@@ -1,8 +1,8 @@
 """模型中心的联动装配与事件开关（0.36.0 数模 + MES；0.37.0 质量 + 资产运维；0.38.0 EHS + 发运；
 0.39.0 平台能力）。
 
-- `modelcenter/wiring.py::install()` **幂等**（状态机 + 33 条订阅只装一次）；
-- 33 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
+- `modelcenter/wiring.py::install()` **幂等**（状态机 + 34 条订阅只装一次）；
+- 34 个开关键统一 `event.trigger.DocumentStatusChanged.mc.<biz_type>_<to_status>`，
   全部落在 `events.registered_switches()` 白名单里（设置面板能列出、白名单外 key 被拒）；
 - 写库的 6 条联动是 `critical=True`（失败回滚业务事务），纯通知是非 critical；
 - 30 类单据的**边级权限码 + 基础六码**都必须在 `sys_menu` 里登记 —— 漏登记会让前端
@@ -125,8 +125,8 @@ def test_flows_are_registered():
 def test_switch_keys_are_registered_and_whitelisted(client, admin_headers):
     wiring.install()
     keys = wiring.switch_keys()
-    assert len(keys) == 33
-    assert len(set(keys)) == 33
+    assert len(keys) == 34  # 0.58.1 +1：ast_maint_order_in_progress（设备状态镜像）
+    assert len(set(keys)) == 34
     assert all(k.startswith("event.trigger.DocumentStatusChanged.mc.") for k in keys)
 
     # 0.39.0 补的三条平台能力联动（全部非 critical：纯通知）

@@ -2979,6 +2979,10 @@ export interface AssetItemOption {
   spec: string
   unit: string
   unitPrice: number
+  /** 现存数量（0.58.1 起 `/asset/items/all` 下发；盘点账面数回显用） */
+  onHand?: number
+  /** 最近一次有价入库单价（出库单带出用；无入库价为 null/缺省） */
+  lastInPrice?: number | null
 }
 
 export interface AssetPurchaseOrderItem {
@@ -5439,6 +5443,9 @@ export interface LedgerField {
   ref: string
   maxLen: number
   options: Record<string, string>
+  /** number / int 的闭区间边界（0.58.1 起 meta 下发；null = 不限）。前端只做即时提示，服务端仍是权威校验 */
+  min?: number | null
+  max?: number | null
 }
 
 /** 状态词表的一项（英文码 + 后端中文标签） */

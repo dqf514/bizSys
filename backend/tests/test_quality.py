@@ -420,6 +420,91 @@ def test_ncr_flow_and_delete_guard(client, admin_headers, ctx):
     assert r["code"] == R.QMS_INVALID_STATE, r
 
 
+def test_ncr_inspection_source_consistency(client, admin_headers, ctx):
+    """FB202612150013：E09 只认 fail 判定；NCR 绑检验单的存在性/零件一致性/结论闸门。"""
+    # ① E09：判定「合格」+ 预填处置 → 不建 NCR（报告人场景：QC 合格单也曾触发建单链路）
+    row = _mk_inspection(client, admin_headers, ctx, revision="SRC")
+    r = _transition(client, admin_headers, "/inspections", row["id"], "start")
+    assert r["code"] == 0, r
+    r = client.put(f"{BASE}/inspections/{row['id']}", headers=admin_headers, json={"ncHandling": "scrap"}).json()
+    assert r["code"] == 0, r
+    r = _transition(client, admin_headers, "/inspections", row["id"], "judge", {"result": "pass"})
+    assert r["code"] == 0 and r["data"]["status"] == "judged", r
+    assert _ncrs_of(row["inspectionNo"]) == []
+
+    # ② 手工建 NCR 绑「合格」检验单 → 拒绝
+    r = client.post(
+        f"{BASE}/nonconformities",
+        headers=admin_headers,
+        json={
+            "sourceType": "inspection",
+            "sourceNo": row["inspectionNo"],
+            "projectNo": ctx["projectNo"],
+            "partNo": ctx["partNo"],
+            "severity": "major",
+            "description": "绑合格判定单应被拒绝",
+        },
+    ).json()
+    assert r["code"] == R.QMS_GUARD_BLOCKED, r
+
+    # ③ 来源检验单不存在 → QMS_REF_INVALID（自由文本单号的时代结束了）
+    r = client.post(
+        f"{BASE}/nonconformities",
+        headers=admin_headers,
+        json={
+            "sourceType": "inspection",
+            "sourceNo": f"QC-NOTEXIST-{SUF}",
+            "projectNo": ctx["projectNo"],
+            "severity": "minor",
+            "description": "不存在的检验单",
+        },
+    ).json()
+    assert r["code"] == R.QMS_REF_INVALID, r
+
+    # ④⑤ 用一张「fail + rework」检验单（rework 不触发 E09，排除自动建单干扰）验零件一致性
+    row2 = _mk_inspection(client, admin_headers, ctx, revision="SRC2")
+    r = _transition(client, admin_headers, "/inspections", row2["id"], "start")
+    assert r["code"] == 0, r
+    r = client.put(f"{BASE}/inspections/{row2['id']}", headers=admin_headers, json={"ncHandling": "rework"}).json()
+    assert r["code"] == 0, r
+    r = _transition(client, admin_headers, "/inspections", row2["id"], "judge", {"result": "fail"})
+    assert r["code"] == 0 and r["data"]["status"] == "judged", r
+    assert _ncrs_of(row2["inspectionNo"]) == []  # rework 不在触发处置里
+
+    other = f"QX{SUF}"
+    with _session(commit=True) as db:
+        db.add(Item(code=other, name=f"另料号_{SUF}"))
+    r = client.post(
+        f"{BASE}/nonconformities",
+        headers=admin_headers,
+        json={
+            "sourceType": "inspection",
+            "sourceNo": row2["inspectionNo"],
+            "projectNo": ctx["projectNo"],
+            "partNo": other,
+            "severity": "major",
+            "description": "零件号不一致应被拒绝",
+        },
+    ).json()
+    assert r["code"] == R.QMS_GUARD_BLOCKED, r
+
+    # 零件一致 → 放行（fail 判定 + 合法来源）
+    r = client.post(
+        f"{BASE}/nonconformities",
+        headers=admin_headers,
+        json={
+            "sourceType": "inspection",
+            "sourceNo": row2["inspectionNo"],
+            "projectNo": ctx["projectNo"],
+            "partNo": ctx["partNo"],
+            "severity": "major",
+            "description": "合法来源 NCR",
+        },
+    ).json()
+    assert r["code"] == 0, r
+    assert len(_ncrs_of(row2["inspectionNo"])) == 1
+
+
 def test_ncr_referenced_by_capa_cannot_be_deleted(client, admin_headers, ctx):
     r = client.post(
         f"{BASE}/nonconformities",

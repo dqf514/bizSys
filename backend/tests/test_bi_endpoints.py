@@ -110,8 +110,8 @@ def test_bi_summary_shape(client, admin_headers):
     # 状态标签一律由服务端下发（英文码 + 中文标签），前端不写死
     for row in data["project"]["byStatus"]:
         assert row["statusText"]
-    # 六类当前风险现算，与扫描日志无关
-    assert len(data["asset"]["live"]) == 8
+    # 当前风险现算，与扫描日志无关（0.58.1 起 10 类：+数值越界 value_range +低库存 low_stock）
+    assert len(data["asset"]["live"]) == 10
 
 
 def test_bi_cost_shape_and_caliber(client, admin_headers, ctx):
@@ -236,6 +236,34 @@ def test_resource_cost_view(client, admin_headers):
     assert "settlement" not in data and "settlements" not in data
 
 
+def test_low_stock_scan(client, admin_headers):
+    """FB202612160004：跌破安全库存进入每日扫描 + 当前风险计数（此前只有列表读时筛选）。"""
+    from app.modules.asset.models import Item
+    from app.modules.modelcenter import scan as scan_svc
+    from app.modules.modelcenter.models import ScanLog
+
+    code = f"LWS{SUF}"
+    with _session(commit=True) as db:
+        db.add(Item(code=code, name=f"低库存用例_{SUF}", safety_stock=10))
+    try:
+        with _session(commit=True) as db:
+            result = scan_svc.run_scan(db, kinds=("low_stock",))
+        by = result["byKind"]["low_stock"]
+        assert by["found"] >= 1 and by["created"] >= 1, result
+        # 幂等：同日重扫不重复留痕
+        with _session(commit=True) as db:
+            again = scan_svc.run_scan(db, kinds=("low_stock",))
+        assert again["byKind"]["low_stock"]["created"] == 0
+        # 当前风险计数含它（与采集器同口径）
+        with _session() as db:
+            live = scan_svc.live_counts(db)
+        assert live["low_stock"] >= 1
+    finally:
+        with _session(commit=True) as db:
+            db.execute(delete(ScanLog).where(ScanLog.kind == "low_stock", ScanLog.ref_no == code))
+            db.execute(delete(Item).where(Item.code == code))
+
+
 def test_resource_cost_separates_baseline_and_actual(client, admin_headers):
     """FB202612150009：按期间与 Top 项目**严禁**把预算（基线）与实际成本混加。
 
@@ -296,7 +324,7 @@ def test_resource_cost_separates_baseline_and_actual(client, admin_headers):
 def test_qc_summary(client, admin_headers):
     data = _get(client, admin_headers, "/qc/summary")
     assert {"total", "byKind", "bySeverity", "lastScanDate"} <= set(data["scanLog"])
-    assert len(data["live"]) == 8
+    assert len(data["live"]) == 10  # 0.58.1 起 10 类（+数值越界 +低库存）
     assert data["liveTotal"] == sum(i["count"] for i in data["live"])
     for row in data["live"]:
         assert row["kindText"] and row["link"]

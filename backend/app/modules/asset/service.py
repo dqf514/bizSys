@@ -210,6 +210,38 @@ def item_stock_map(db: Session, item_ids: list[int]) -> dict[int, float]:
     return {k: round(v, 2) for k, v in out.items()}
 
 
+def latest_in_price_map(db: Session, item_ids: list[int]) -> dict[int, float]:
+    """每存货**最近一次有价入库**的单价（FB202612160004：出库单价默认 0 → 出库金额=0）。
+
+    口径取「最近入库价」而非移动加权均价：出库定价应贴近最新采购成本，加权均价会被
+    陈旧历史价稀释。只在有 `unit_price > 0` 的入库流水里取（按流水 id 最大者），
+    没有的存货不出现在返回 dict 里（调用方回落档案价）。只读、不 commit。
+    """
+    if not item_ids:
+        return {}
+    latest_rows = db.execute(
+        select(StockLedger.item_id, func.max(StockLedger.id))
+        .where(
+            StockLedger.item_id.in_(item_ids),
+            StockLedger.direction == "in",
+            StockLedger.unit_price > 0,
+            StockLedger.deleted == 0,
+        )
+        .group_by(StockLedger.item_id)
+    ).all()
+    latest_ids = [int(max_id) for _item_id, max_id in latest_rows]
+    if not latest_ids:
+        return {}
+    price_rows = db.execute(
+        select(StockLedger.id, StockLedger.item_id, StockLedger.unit_price).where(StockLedger.id.in_(latest_ids))
+    ).all()
+    out: dict[int, float] = {}
+    for _lid, item_id, price in price_rows:
+        if price is not None:
+            out[int(item_id)] = round(float(price), 2)
+    return out
+
+
 def location_stock(db: Session, location_id: int) -> float:
     row = db.scalar(
         select(func.coalesce(func.sum(StockLedger.quantity), 0)).where(

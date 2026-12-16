@@ -84,18 +84,21 @@ _PATH_LEN = 500
 
 # ---------------- 字段规格 ----------------
 
+# 数值边界（FB202612160008）：湿度 150%、粉尘 -5、噪声 -10、电量 -500 曾全部合法入库。
+# 只加**物理不变量**边界（非负 / 百分比上限）；温度上限取决于设备额定值，由业务在
+# 台账登记时自定，不在规格层拍脑袋。压差（Pa）可为负（负压），刻意不设下限。
 ENV_RECORD_FIELDS = (
     Field("point_code", "监测点位", required=True, max_len=64),
     Field("zone", "所在区域", max_len=64),
     Field("zone_level", "区域等级", kind="select", options=ZONE_LEVELS),
-    Field("record_date", "记录日期", kind="date"),
+    Field("record_date", "记录日期", kind="date", required=True),
     Field("shift", "班次", kind="select", options=SHIFTS),
     Field("temperature", "温度(℃)", kind="number"),
-    Field("humidity", "相对湿度(%)", kind="number"),
+    Field("humidity", "相对湿度(%)", kind="number", min=0, max=100),
     Field("pressure", "压差(Pa)", kind="number"),
-    Field("dust", "粉尘(mg/m³)", kind="number"),
-    Field("noise", "噪声(dB)", kind="number"),
-    Field("illuminance", "照度(lx)", kind="number"),
+    Field("dust", "粉尘(mg/m³)", kind="number", min=0),
+    Field("noise", "噪声(dB)", kind="number", min=0),
+    Field("illuminance", "照度(lx)", kind="number", min=0),
     Field("result", "监测结果", kind="select", options=ENV_RESULTS),
     Field("recorder", "记录人", ref="person", max_len=64),
     Field("remark", "备注", max_len=500),
@@ -103,12 +106,14 @@ ENV_RECORD_FIELDS = (
 
 OVEN_RECORD_FIELDS = (
     Field("oven_record_no", "烘箱记录单号", max_len=32),
+    # 设备类别校验（CFD 集群被选作烘箱）需要 `ast_equipment.category` 有 oven 取值 +
+    # 台账先登记烘箱设备——属数据治理项，不在规格层拍脑袋造 ref kind（见修复答复）。
     Field("oven_no", "烘箱设备", ref="equipment", max_len=64),
     Field("project_no", "项目编号", ref="project", max_len=32),
     Field("part_no", "零件号", ref="part", max_len=64),
-    Field("bake_date", "烘烤日期", kind="date"),
-    Field("temperature", "设定温度(℃)", kind="number"),
-    Field("duration_hours", "保温时长(小时)", kind="number"),
+    Field("bake_date", "烘烤日期", kind="date", required=True),
+    Field("temperature", "设定温度(℃)", kind="number", required=True, min=0),
+    Field("duration_hours", "保温时长(小时)", kind="number", required=True, min=0.01),
     Field("curve", "温度曲线", kind="textarea"),
     Field("operator", "操作人", ref="person", max_len=64),
     Field("result", "烘烤结果", kind="select", options=OVEN_RESULTS),
@@ -123,8 +128,8 @@ CHEMICAL_FIELDS = (
     Field("spec", "规格", max_len=64),
     Field("unit", "单位", max_len=16),
     Field("storage_location", "存放位置", max_len=128),
-    Field("stock_qty", "当前库存", kind="number"),
-    Field("safety_stock", "安全库存", kind="number"),
+    Field("stock_qty", "当前库存", kind="number", min=0),
+    Field("safety_stock", "安全库存", kind="number", min=0),
     Field("msds_path", "MSDS 文件", max_len=_PATH_LEN),
     Field("expire_date", "有效期至", kind="date"),
     Field("owner", "责任人", ref="person", max_len=64),
@@ -136,7 +141,7 @@ WASTE_RECORD_FIELDS = (
     Field("waste_type", "废弃物类别", kind="select", options=WASTE_TYPES),
     Field("source", "产生来源", max_len=128),
     Field("project_no", "项目编号", ref="project", max_len=32),
-    Field("qty", "数量", kind="number"),
+    Field("qty", "数量", kind="number", min=0),
     Field("unit", "单位", max_len=16),
     Field("storage_location", "暂存位置", max_len=128),
     Field("dispose_method", "处置方式", kind="select", options=WASTE_DISPOSE_METHODS),
@@ -151,8 +156,8 @@ ENERGY_RECORD_FIELDS = (
     Field("project_no", "项目编号", ref="project", max_len=32),
     Field("equipment_no", "设备编号", ref="equipment", max_len=64),
     Field("period", "归期(YYYY-MM)", max_len=7),
-    Field("record_date", "记录日期", kind="date"),
-    Field("amount", "用量", kind="number"),
+    Field("record_date", "记录日期", kind="date", required=True),
+    Field("amount", "用量", kind="number", required=True, min=0),
     Field("unit", "单位", max_len=16),
     Field("meter_no", "表计编号", max_len=64),
     Field("recorder", "记录人", ref="person", max_len=64),

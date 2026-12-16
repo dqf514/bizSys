@@ -242,7 +242,35 @@ function onItemPick(itemId: number | null) {
   if (!itemId) return
   const opt = itemOpts.items.value.find((o) => o.id === itemId)
   if (!opt) return
-  if (form.unitPrice === null || form.unitPrice === undefined) form.unitPrice = opt.unitPrice
+  if (form.unitPrice === null || form.unitPrice === undefined) {
+    // 出库优先带出**最近一次有价入库**的单价（FB202612160004：档案价为 0 时出库金额=0）；
+    // 入库仍用档案价。带出的值可改，只是预填。
+    form.unitPrice = form.direction === 'out' ? (opt.lastInPrice ?? opt.unitPrice) : opt.unitPrice
+  }
+}
+
+/** 显式拦截非法数量/单价（FB202612160004）：此前 el-input-number :min 把 -5 **静默钳成 0.01** 入库。
+ *  现在放开输入边界，保存前按行报错；后端 LedgerIn（gt=0 / ge=0）仍是权威校验。 */
+function qtyValidator(_rule: unknown, value: unknown, callback: (err?: Error) => void) {
+  const n = Number(value)
+  if (value === null || value === undefined || value === '' || !Number.isFinite(n) || n <= 0) {
+    callback(new Error(t('asset.ledger.quantityPositive')))
+    return
+  }
+  callback()
+}
+
+function priceValidator(_rule: unknown, value: unknown, callback: (err?: Error) => void) {
+  if (value === null || value === undefined || value === '') {
+    callback()
+    return
+  }
+  const n = Number(value)
+  if (!Number.isFinite(n) || n < 0) {
+    callback(new Error(t('asset.ledger.unitPriceNegative')))
+    return
+  }
+  callback()
 }
 
 async function save() {
@@ -376,13 +404,20 @@ async function remove(row: AssetLedger) {
           </el-form-item>
         </el-col>
         <el-col :span="12">
-          <el-form-item :label="t('asset.ledger.quantity')" prop="quantity" :rules="[{ required: true, message: t('common.form.required') }]">
-            <el-input-number v-model="form.quantity" :min="0.01" :precision="2" :controls="false" style="width: 100%" />
+          <el-form-item
+            :label="t('asset.ledger.quantity')"
+            prop="quantity"
+            :rules="[
+              { required: true, message: t('common.form.required') },
+              { validator: qtyValidator, trigger: 'blur' },
+            ]"
+          >
+            <el-input-number v-model="form.quantity" :precision="2" :controls="false" style="width: 100%" />
           </el-form-item>
         </el-col>
         <el-col :span="12">
-          <el-form-item :label="t('asset.ledger.unitPrice')">
-            <el-input-number v-model="form.unitPrice" :min="0" :precision="2" :controls="false" style="width: 100%" />
+          <el-form-item :label="t('asset.ledger.unitPrice')" prop="unitPrice" :rules="[{ validator: priceValidator, trigger: 'blur' }]">
+            <el-input-number v-model="form.unitPrice" :precision="2" :controls="false" style="width: 100%" />
           </el-form-item>
         </el-col>
         <el-col :span="12">

@@ -116,6 +116,15 @@ export function listAllItems() {
   return request<AssetItemOption[]>({ url: '/asset/items/all', method: 'get' })
 }
 
+/** 存货（×库位）可用库存——与服务端盘点/出库校验同口径（FB202612160004） */
+export function stockAvailable(itemId: number, locationId?: number | null) {
+  return request<{ onHand: number }>({
+    url: '/asset/stock-available',
+    method: 'get',
+    params: { itemId, locationId: locationId ?? undefined },
+  })
+}
+
 export function getItem(id: number) {
   return request<AssetItem>({ url: `/asset/items/${id}`, method: 'get' })
 }

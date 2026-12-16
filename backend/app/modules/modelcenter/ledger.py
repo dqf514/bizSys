@@ -150,6 +150,9 @@ def _meta(lg: Ledger) -> dict:
                 "ref": f.ref,
                 "maxLen": f.max_len,
                 "options": dict(f.options),
+                # 数值边界（0.58.1，FB202612160008）：前端控件同步限界，服务端仍是权威校验
+                "min": f.min,
+                "max": f.max,
             }
             for f in lg.fields
         ],

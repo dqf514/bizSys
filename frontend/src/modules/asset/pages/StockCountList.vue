@@ -19,6 +19,7 @@ import {
   getStockCount,
   listStockCounts,
   startStockCount,
+  stockAvailable,
   stockCountCounts,
   updateStockCount,
 } from '@/api/asset'
@@ -193,8 +194,31 @@ function openEdit(row: AssetStockCount) {
   dialogVisible.value = true
 }
 
+/** 账面数回显（FB202612160004）：选存货 / 换库位后实时取服务端可用库存。
+ *  此前「账面数量」禁用框恒显示 0.00，而服务端按真实库存算差异——两边口径撕裂。
+ *  取数端点与出入库/盘点校验是**同一个函数**（`_stock_available`），显示即所算。 */
+async function refreshBookQty(row: AssetStockCountItem) {
+  if (!row.itemId) {
+    row.bookQty = 0
+    return
+  }
+  try {
+    const data = await stockAvailable(row.itemId, row.locationId)
+    row.bookQty = Number(data?.onHand) || 0
+  } catch {
+    row.bookQty = 0
+  }
+}
+
 function onItemPick(row: AssetStockCountItem, itemId: number | null) {
-  if (!itemId) return
+  if (!itemId) {
+    row.itemId = null
+    row.itemCode = ''
+    row.itemName = ''
+    row.unit = ''
+    row.bookQty = 0
+    return
+  }
   const opt = itemOpts.items.value.find((o) => o.id === itemId)
   if (!opt) return
   row.itemId = opt.id
@@ -202,6 +226,7 @@ function onItemPick(row: AssetStockCountItem, itemId: number | null) {
   row.itemName = opt.name
   row.unit = opt.unit
   row.price = opt.unitPrice
+  void refreshBookQty(row)
 }
 
 async function save() {
@@ -211,6 +236,11 @@ async function save() {
   const items = form.items.filter((i) => i.itemName.trim())
   if (!items.length) {
     ElMessage.warning(t('asset.common.emptyItems'))
+    return
+  }
+  // 实盘数量显式拦截负数（此前 :min="0" 静默钳位，用户以为 -2 已录入）
+  if (items.some((i) => !Number.isFinite(Number(i.actualQty)) || Number(i.actualQty) < 0)) {
+    ElMessage.warning(t('asset.count.actualQtyNegative'))
     return
   }
   saving.value = true
@@ -402,7 +432,13 @@ watch(
             </el-table-column>
             <el-table-column :label="t('asset.common.location')" width="170">
               <template #default="{ row }">
-                <el-select v-model="row.locationId" clearable filterable style="width: 100%">
+                <el-select
+                  v-model="row.locationId"
+                  clearable
+                  filterable
+                  style="width: 100%"
+                  @change="() => void refreshBookQty(row)"
+                >
                   <el-option v-for="o in locationOpts.opts.value" :key="o.value" :label="o.label" :value="o.value" />
                 </el-select>
               </template>
@@ -421,7 +457,8 @@ watch(
             </el-table-column>
             <el-table-column :label="t('asset.count.actualQty')" width="110">
               <template #default="{ row }">
-                <el-input-number v-model="row.actualQty" :min="0" :precision="2" :controls="false" style="width: 100%" />
+                <!-- 不设 :min 静默钳位（FB202612160004：实盘 -2 曾被钳成 0）；保存前显式校验 -->
+                <el-input-number v-model="row.actualQty" :precision="2" :controls="false" style="width: 100%" />
               </template>
             </el-table-column>
             <el-table-column :label="t('asset.count.reason')" min-width="140">

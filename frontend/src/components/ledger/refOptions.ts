@@ -16,6 +16,7 @@ export interface RemoteOption {
  */
 export const REF_KINDS = new Set([
   'project',
+  'project_id', // 按 id 引用项目（发运单等 int 列；0.58.1 与后端 refs.KINDS 同步登记）
   'part',
   'asset',
   'supplier',

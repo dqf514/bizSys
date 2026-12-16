@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core import response as R
@@ -324,6 +325,112 @@ def test_energy_record_period_derived_and_confirm(client, admin_headers, ctx):
     # 枚举取值非法
     r = client.post(f"{BASE}/energy-records", headers=admin_headers, json={"energyScope": "steam"}).json()
     assert r["code"] == R.GENERIC_PARAM, r
+
+
+# ---------------- 数值边界与确认必填（FB202612160008） ----------------
+
+
+def test_ehs_numeric_bounds_and_confirm_need_result(client, admin_headers, ctx):
+    """写入校验：负温度 / 零时长 / 湿度 150% / 粉尘 -5 / 电量 -500 全部拒绝；确认必须给结论。"""
+    base = {
+        "ovenNo": ctx["equipmentNo"],
+        "projectNo": ctx["projectNo"],
+        "partNo": ctx["partNo"],
+        "bakeDate": "2026-12-16",
+        "temperature": 180,
+        "durationHours": 4,
+        "operator": "admin",
+    }
+    # 烘箱：负温度 / 负时长拒绝（报错带边界文案，不静默钳位）
+    r = client.post(f"{BASE}/oven-records", headers=admin_headers, json={**base, "temperature": -5}).json()
+    assert r["code"] == R.GENERIC_PARAM and "不能小于" in r["message"], r
+    r = client.post(f"{BASE}/oven-records", headers=admin_headers, json={**base, "durationHours": -2}).json()
+    assert r["code"] == R.GENERIC_PARAM, r
+    # 必填缺失一次性汇总（日期/温度/时长）
+    r = client.post(f"{BASE}/oven-records", headers=admin_headers, json={"ovenNo": ctx["equipmentNo"]}).json()
+    assert r["code"] == R.GENERIC_PARAM and "烘烤日期" in r["message"], r
+    # 环境：湿度上限 100 / 粉尘非负
+    env = {"pointCode": f"PT{SUF}B", "recordDate": "2026-12-16", "shift": "day"}
+    r = client.post(f"{BASE}/env-records", headers=admin_headers, json={**env, "humidity": 150}).json()
+    assert r["code"] == R.GENERIC_PARAM and "不能大于" in r["message"], r
+    r = client.post(f"{BASE}/env-records", headers=admin_headers, json={**env, "dust": -5}).json()
+    assert r["code"] == R.GENERIC_PARAM, r
+    # 能耗：负用量拒绝
+    r = client.post(
+        f"{BASE}/energy-records",
+        headers=admin_headers,
+        json={"energyScope": "electricity", "recordDate": "2026-12-16", "amount": -500},
+    ).json()
+    assert r["code"] == R.GENERIC_PARAM, r
+    # 确认边必须给结论：空 result 不得把记录锁成证据（need_fields 弹补齐）
+    r = client.post(f"{BASE}/oven-records", headers=admin_headers, json=base).json()
+    assert r["code"] == 0, r
+    rid = r["data"]["id"]
+    r = _transition(client, admin_headers, "/oven-records", rid, "confirm")
+    assert r["code"] == R.MC_TRANSITION_NEED_FIELDS, r
+    r = _transition(client, admin_headers, "/oven-records", rid, "confirm", {"result": "pass"})
+    assert r["code"] == 0 and r["data"]["status"] == "confirmed", r
+
+
+def test_value_range_scan_detects_legacy_dirty_rows(client, admin_headers):
+    """FB202612160008：写入校验上线**之前**漏进来的存量脏数据由 `value_range` 扫描兜底检出。
+
+    直接落库越界行（模拟历史数据），只跑 value_range 一类（不触碰其它类的落库副作用），
+    断言扫描留痕与当前风险计数都非零，最后清场。
+    """
+    from datetime import date
+
+    from app.modules.ehs.models import EnvRecord
+    from app.modules.modelcenter import scan as scan_svc
+    from app.modules.modelcenter.models import ScanLog
+    from app.modules.project.models import Project, ProjectShipment
+
+    point = f"DIRT{SUF}"
+    proj_no = f"PJDIRT{SUF}"
+    with _session(commit=True) as db:
+        db.add(EnvRecord(point_code=point, record_date=date(2026, 12, 1), shift="day", humidity=150, dust=-5))
+        project = Project(project_no=proj_no, name=f"脏数据口径项目 {SUF}", status="executing")
+        db.add(project)
+        db.flush()
+        db.add(
+            ProjectShipment(
+                shipment_no=f"FYDIRT{SUF}",
+                project_id=project.id,
+                project_no=proj_no,
+                status="pending",
+                qty=-1,
+                weight=-50,
+            )
+        )
+        db.flush()
+        result = scan_svc.run_scan(db, kinds=("value_range",))
+        db.commit()
+
+    try:
+        by_kind = result["byKind"]["value_range"]
+        assert by_kind["found"] >= 2 and by_kind["created"] >= 2, result
+        with _session() as db:
+            # ScanLog 是 AppendOnlyModel（无 deleted 列）
+            logs = db.scalars(select(ScanLog).where(ScanLog.kind == "value_range")).all()
+        assert any(log.ref_no == point for log in logs), "环境脏行应留痕"
+        assert any(log.ref_no == f"FYDIRT{SUF}" for log in logs), "发运脏行应留痕"
+        with _session() as db:
+            live = scan_svc.live_counts(db)
+        assert live["value_range"] >= 2
+        # 幂等：同一天重扫不重复留痕
+        with _session(commit=True) as db:
+            again = scan_svc.run_scan(db, kinds=("value_range",))
+            db.commit()
+        assert again["byKind"]["value_range"]["created"] == 0
+    finally:
+        with _session(commit=True) as db:
+            db.execute(delete(ScanLog).where(ScanLog.kind == "value_range"))
+            db.execute(delete(ProjectShipment).where(ProjectShipment.project_no == proj_no))
+            db.execute(delete(EnvRecord).where(EnvRecord.point_code == point))
+            p = db.scalar(select(Project).where(Project.project_no == proj_no))
+            if p is not None:
+                db.delete(p)
+            db.flush()
 
 
 # ---------------- 静态路径 ----------------

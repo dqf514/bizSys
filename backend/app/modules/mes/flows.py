@@ -16,7 +16,13 @@ from __future__ import annotations
 
 from app.common.transitions import Edge, Flow, register_flows
 from app.core import response as R
-from app.modules.mes.guards import calibration_valid, first_piece_judged, spray_permit_passed
+from app.modules.mes.guards import (
+    calibration_valid,
+    first_piece_judged,
+    iqc_passed,
+    kitting_no_shortage,
+    spray_permit_passed,
+)
 
 CLAY_BATCH_FLOW = Flow(
     code="mes_clay_batch",
@@ -339,6 +345,9 @@ KITTING_FLOW = Flow(
             label="确认齐套",
             label_key="mes.kitting.action.confirm",
             perm="mes:kitting:confirm",
+            # FB202612150013：缺件清单未清空不得确认齐套（状态与清单一致性）
+            guard=kitting_no_shortage,
+            guard_code=R.MES_GUARD_BLOCKED,
         ),
         Edge(
             src="ready",
@@ -383,6 +392,9 @@ OUTSOURCING_FLOW = Flow(
             perm="mes:outsourcing:accept",
             need=("iqc_result",),
             need_labels={"iqc_result": "来料检验结论"},
+            # FB202612150013：未检先验硬闸门——回查真实来料检验单（判定合格/让步接收才放行）
+            guard=iqc_passed,
+            guard_code=R.MES_GUARD_BLOCKED,
         ),
     ),
 )

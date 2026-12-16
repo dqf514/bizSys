@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.common.events import DocumentStatusChanged, publish
 from app.modules.mes.models import WorkOrder
 from app.modules.modelcenter.recipients import notify_by_role
 
@@ -32,15 +33,22 @@ _LINK = "/modelcenter/change-requests"
 
 
 def on_change_approved(db: Session, row: Any, event: Any) -> None:
-    """工程变更审批通过：同项目在制工单打异常标记 + 通知 PM / 设备管理员。
+    """工程变更审批通过：同项目在制工单打异常标记，**在制（in_progress）的直接冻结** + 通知。
 
     口径：只动 `status ∈ {pending, in_progress}` 且 `anomaly_flag != 'yes'` 的工单 ——
     已完工 / 已冻结的不追溯，已标记过的不重复处理（重放同一事件不会二次置标）。
+
+    FB202612150013：ECN 此前「仅供参考」——批准后只打标记，在制工单照常开工，
+    极易按旧数模铣废模型。现在 in_progress 一律置 `frozen`（状态机既有状态：
+    冻结后禁编辑/删除 + `refs` 阻断引用），并发 `DocumentStatusChanged` 让既有
+    `_on_work_order_frozen` 订阅去通知。`pending` 工单尚未领料开工，维持打标记
+    （状态机没有 pending→frozen 边，开工前复核由标记 + 通知承担）。
     """
     operator_id = int(getattr(event, "operator_id", 0) or 0)
     project_no = str(getattr(row, "project_no", "") or "")
 
     impacted = 0
+    frozen = 0
     if project_no:
         orders = db.scalars(
             select(WorkOrder).where(
@@ -58,13 +66,30 @@ def on_change_approved(db: Session, row: Any, event: Any) -> None:
             # P1-9：只打标记不写原因，现场不知道「为什么异常」；把变更单号与摘要写进 hold_reason
             wo.hold_reason = reason[:500]
             wo.version = (wo.version or 0) + 1
+            if wo.status == "in_progress":
+                wo.status = "frozen"
+                publish(
+                    DocumentStatusChanged(
+                        biz_type="mes_work_order",
+                        biz_id=wo.id,
+                        doc_label=wo.work_order_no,
+                        from_status="in_progress",
+                        to_status="frozen",
+                        operator_id=operator_id,
+                        db=db,
+                    )
+                )
+                frozen += 1
             impacted += 1
         db.flush()
 
     change_no = str(getattr(row, "change_no", "") or "")
     content = f"工程变更 {change_no}（项目 {project_no or '未指定'}）已批准"
     if impacted:
-        content += f"，同项目 {impacted} 张在制工单已标记异常，请复核刀路与程序"
+        content += f"，同项目 {impacted} 张在制工单已标记异常"
+        if frozen:
+            content += f"（其中 {frozen} 张已自动冻结，复核刀路与程序前不得开工）"
+        content += "，请复核"
     else:
         content += "，当前没有需要标记的在制工单"
 

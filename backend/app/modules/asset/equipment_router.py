@@ -352,6 +352,7 @@ def update_equipment(
     if not e or e.deleted:
         raise BizException(R.ASSET_EQUIPMENT_NOT_FOUND, "设备不存在")
     svc.check_version(e, body.version)
+    prev_status = e.status  # 故障告警的「状态变化」判定基准（FB202612160002）
     dup = db.scalar(
         select(Equipment.id).where(
             Equipment.equipment_no == body.equipment_no, Equipment.id != eid, Equipment.deleted == 0
@@ -384,6 +385,50 @@ def update_equipment(
     e.version = (e.version or 0) + 1
     e.update_by = current.id
     e.update_time = datetime.now()
+    # FB202612160002：状态改「故障」立即生成预警并通知设备管理员岗——此前零告警
+    # （词表里登记了 fault 类型却没有任何生成方）。幂等口径与每日扫描一致：
+    # 同设备已有未关闭的 fault 预警则跳过。
+    if e.status == "fault" and prev_status != "fault":
+        has_open = db.scalar(
+            select(EquipmentAlert.id).where(
+                EquipmentAlert.equipment_id == e.id,
+                EquipmentAlert.rule_type == "fault",
+                EquipmentAlert.status != "closed",
+                EquipmentAlert.deleted == 0,
+            )
+        )
+        if not has_open:
+            db.add(
+                EquipmentAlert(
+                    alert_no=_next_alert_no(db),
+                    equipment_id=e.id,
+                    equipment_no=e.equipment_no,
+                    equipment_name=e.name,
+                    rule_type="fault",
+                    level="critical",
+                    title=f"{e.name} 设备故障",
+                    content=(
+                        f"设备 {e.equipment_no} 状态改为故障（操作人：{current.name or current.username}）；"
+                        "请及时安排检修，排产应避开该设备。"
+                    ),
+                    status="open",
+                    triggered_at=datetime.now(),
+                    create_by=current.id,
+                )
+            )
+            from app.modules.modelcenter.recipients import notify_by_role  # noqa: PLC0415
+
+            notify_by_role(
+                db,
+                "mc_equipment",
+                f"设备 {e.equipment_no} 故障",
+                f"{e.name} 状态改为故障，请及时安排检修并核对排产。",
+                biz_type="equipment",
+                biz_id=e.id,
+                link="/assets/equipment",
+                exclude_user_id=current.id,
+                create_by=current.id,
+            )
     resource_registry.sync_equipment(db, e)
     audit(
         db,

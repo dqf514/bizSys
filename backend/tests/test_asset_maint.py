@@ -24,6 +24,7 @@ from collections.abc import Iterator
 from datetime import date, timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import response as R
@@ -122,13 +123,61 @@ def test_maint_order_numbering_and_validation(client, admin_headers, ctx):
     r = client.post(f"{BASE}/maint-orders", headers=admin_headers, json={"planDate": "2026/01/01"}).json()
     assert r["code"] == R.GENERIC_PARAM, r
 
-    # 单号撞号
+    # 单号撞号（0.58.1 起设备/类型/内容必填——撞号用例要带全必填字段才能走到查重）
     r = client.post(
         f"{BASE}/maint-orders",
         headers=admin_headers,
-        json={"orderNo": row["orderNo"], "equipmentNo": ctx["equipmentNo"]},
+        json={
+            "orderNo": row["orderNo"],
+            "equipmentNo": ctx["equipmentNo"],
+            "orderType": "maintain",
+            "content": "撞号校验",
+        },
     ).json()
     assert r["code"] == R.ASSET_MAINT_DUPLICATE, r
+
+    # 必填缺失一次性汇总（FB202612160002：空表单曾可直接生成全空工单）
+    r = client.post(f"{BASE}/maint-orders", headers=admin_headers, json={"remark": "空表单"}).json()
+    assert r["code"] == R.GENERIC_PARAM and "请填写" in (r["message"] or ""), r
+    # 费用负数拦截（-200 曾污染资源与成本看板）
+    r = client.post(
+        f"{BASE}/maint-orders",
+        headers=admin_headers,
+        json={"equipmentNo": ctx["equipmentNo"], "orderType": "maintain", "content": "x", "cost": -200},
+    ).json()
+    assert r["code"] == R.GENERIC_PARAM and "不能小于" in (r["message"] or ""), r
+    # 开始日期晚于完成日期拦截（此前只有 complete 边守卫，创建畅通无阻）
+    r = client.post(
+        f"{BASE}/maint-orders",
+        headers=admin_headers,
+        json={
+            "equipmentNo": ctx["equipmentNo"],
+            "orderType": "maintain",
+            "content": "x",
+            "startDate": D(7),
+            "endDate": D(3),
+        },
+    ).json()
+    assert r["code"] == R.GENERIC_PARAM and "开始日期" in (r["message"] or ""), r
+
+
+def test_maint_order_syncs_equipment_status(client, admin_headers, ctx):
+    """FB202612160002：开始保养 → 设备置 maintenance；完成 → 回 idle（状态镜像联动）。
+
+    此前零联动：保养开始了设备台账还显示「运行中」，完成后也不恢复。
+    """
+    row = _mk_maint_order(client, admin_headers, ctx, startDate=D(0))
+    r = _transition(client, admin_headers, "/maint-orders", row["id"], "start")
+    assert r["code"] == 0 and r["data"]["status"] == "in_progress", r
+    with _session() as db:
+        eq = db.scalar(select(Equipment).where(Equipment.equipment_no == ctx["equipmentNo"]))
+        assert eq is not None and eq.status == "maintenance", eq and eq.status
+
+    r = _transition(client, admin_headers, "/maint-orders", row["id"], "complete", {"end_date": D(0)})
+    assert r["code"] == 0 and r["data"]["status"] == "done", r
+    with _session() as db:
+        eq = db.scalar(select(Equipment).where(Equipment.equipment_no == ctx["equipmentNo"]))
+        assert eq is not None and eq.status == "idle", eq and eq.status
 
 
 def test_maint_order_complete_guard_handles_string_and_date(client, admin_headers, ctx):

@@ -56,20 +56,33 @@ _PATH_LEN = 500
 
 # ---------------- 字段规格 ----------------
 
+# FB202612160002：此前 12 个字段**没有一个必填**——空表单直接生成全空工单，费用 -200、
+# 开始>完成 都能入库并污染看板。设备/类型/内容为业务最小集合；费用非负（fieldspec min）。
 MAINT_ORDER_FIELDS = (
     Field("order_no", "保养单号", max_len=32),
-    Field("equipment_no", "设备编号", ref="equipment", max_len=32),
-    Field("order_type", "工单类型", kind="select", options=MAINT_ORDER_TYPES),
+    Field("equipment_no", "设备编号", ref="equipment", required=True, max_len=32),
+    Field("order_type", "工单类型", kind="select", required=True, options=MAINT_ORDER_TYPES),
     Field("plan_date", "计划日期", kind="date"),
     Field("start_date", "开始日期", kind="date"),
     Field("end_date", "完成日期", kind="date"),
     Field("maintainer", "保养人", ref="person", max_len=64),
-    Field("content", "保养/维修内容", kind="textarea"),
+    Field("content", "保养/维修内容", kind="textarea", required=True),
     Field("result", "完成情况", kind="textarea"),
-    Field("cost", "费用", kind="number"),
+    Field("cost", "费用", kind="number", min=0),
     Field("delay_reason", "延迟原因", max_len=500),
     Field("remark", "备注", max_len=500),
 )
+
+
+def _assert_maint_dates(start: Any, end: Any) -> None:
+    """开始日期不得晚于完成日期（FB202612160002）。
+
+    此前该约束只挂在状态机 `complete` 边的守卫上——创建/编辑畅通无阻，倒挂日期的
+    工单进「进行中」后「完成」按钮被守卫**永久置灰**（补填的是完成情况不是日期，
+    守卫永远不过）。写入口拦住，流转守卫保留作兜底。
+    """
+    if start and end and start > end:
+        raise BizException(R.GENERIC_PARAM, "开始日期不能晚于完成日期")
 
 FIXTURE_FIELDS = (
     Field("fixture_no", "工装编号", required=True, max_len=64),
@@ -91,10 +104,11 @@ SOFTWARE_LICENSE_FIELDS = (
     Field("sw_version", "软件版本号", max_len=64),
     Field("vendor", "供应商", max_len=128),
     Field("license_type", "许可类型", kind="select", options=LICENSE_TYPES),
-    Field("seats", "授权席位数", kind="int"),
+    # FB202612160003：席位 -5、费用 -88000 曾可入库（fieldspec 无下限时代）
+    Field("seats", "授权席位数", kind="int", min=0),
     Field("purchase_date", "采购日期", kind="date"),
     Field("expire_date", "到期日期", kind="date"),
-    Field("cost", "费用", kind="number"),
+    Field("cost", "费用", kind="number", min=0),
     Field("owner", "责任人", ref="person", max_len=64),
     Field("equipment_no", "绑定设备", ref="equipment", max_len=32),
     Field("remark", "备注", max_len=500),
@@ -326,6 +340,7 @@ def turntable_job_out(row: TurntableJob) -> dict:
 
 def create_maint_order(db: Session, data: dict, user: Any) -> MaintOrder:
     values = _validate(db, MAINT_ORDER_FIELDS, data)
+    _assert_maint_dates(values.get("start_date"), values.get("end_date"))
     no = _doc_no(db, values, "order_no", "maint_order", MaintOrder, label="保养单号")
 
     row = MaintOrder(order_no=no, status="pending")
@@ -338,6 +353,8 @@ def create_maint_order(db: Session, data: dict, user: Any) -> MaintOrder:
 def update_maint_order(db: Session, row: MaintOrder, data: dict, user: Any) -> None:
     values = _validate(db, MAINT_ORDER_FIELDS, data, partial=True)
     values.pop("order_no", None)  # 单号不允许改
+    # 倒挂日期按「生效值」校验（partial：没传的字段沿用库中现值）
+    _assert_maint_dates(values.get("start_date", row.start_date), values.get("end_date", row.end_date))
     apply_values(row, values, user)
     bump(db, row)
 

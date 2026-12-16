@@ -242,6 +242,25 @@ async function removeTool(row: AssetTool) {
 }
 
 /* ---------- loan actions ---------- */
+
+/** 借出逾期的读时判定（FB202612160004）：与后端 `loan_overdue` 同口径
+ *  （borrowed 且 due_date < 今天）——列表不再只认原始 status，避免「接口说已逾期、
+ *  列表显示已借出」的两套口径。行操作仍按原始 status 派发（逾期单仍可归还）。 */
+function loanStatusOf(row: AssetToolLoan): string {
+  const status = String(row.status ?? '')
+  if (status !== 'borrowed' || !row.dueDate) return status
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  return row.dueDate < today ? 'overdue' : status
+}
+
+/** 应归还日期不得早于领用日期（前端引导；服务端 ToolLoanIn 同步硬校验） */
+function dueDateDisabled(date: Date): boolean {
+  const loan = loanForm.loanDate
+  if (!loan) return false
+  return date.getTime() < new Date(`${loan}T00:00:00`).getTime()
+}
+
 function loanActions(row: AssetToolLoan): ActionItem[] {
   const acts: ActionItem[] = []
   if (row.status === 'borrowed') {
@@ -468,7 +487,9 @@ async function removeLoan(row: AssetToolLoan) {
             <el-table-column :label="t('asset.tool.purpose')" prop="purpose" min-width="140" />
             <el-table-column :label="t('common.form.status')" width="100">
               <template #default="{ row }">
-                <StatusTag :status="String(row.status)" i18n-prefix="asset.status" />
+                <!-- 借出但已过应归还日 → 显示「已逾期」，与 counts/接口口径一致
+                     （FB202612160004：此前列表只认原始 status，接口说逾期、列表说已借出） -->
+                <StatusTag :status="loanStatusOf(row)" i18n-prefix="asset.status" />
               </template>
             </el-table-column>
             <el-table-column :label="t('common.action.operate')" width="110" fixed="right" align="center">
@@ -612,7 +633,14 @@ async function removeLoan(row: AssetToolLoan) {
           </el-col>
           <el-col :span="12">
             <el-form-item :label="t('asset.tool.dueDate')">
-              <el-date-picker v-model="loanForm.dueDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+              <!-- 应归还日期不得早于领用日期（FB202612160004；服务端 ToolLoanIn 同步硬校验） -->
+              <el-date-picker
+                v-model="loanForm.dueDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                :disabled-date="dueDateDisabled"
+                style="width: 100%"
+              />
             </el-form-item>
           </el-col>
         </el-row>

@@ -211,7 +211,20 @@ class PrototypeIn(CamelModel):
     version: int | None = None
 
 
-class PrototypeLoanIn(CamelModel):
+class _LoanDateOrderMixin:
+    """应归还日期不得早于领用日期（FB202612160004：倒挂日期曾可入库，
+    创建即「已逾期」但列表显示「已借出」）。工具借还与样件借出共用。"""
+
+    @model_validator(mode="after")
+    def _dates_ordered(self):
+        loan = getattr(self, "loan_date", None)
+        due = getattr(self, "due_date", None)
+        if loan and due and due < loan:
+            raise ValueError("应归还日期不能早于领用日期")
+        return self
+
+
+class PrototypeLoanIn(_LoanDateOrderMixin, CamelModel):
     prototype_id: int
     borrower_id: int | None = None
     borrower_name: str = Field("", max_length=64)
@@ -301,7 +314,7 @@ class ToolIn(CamelModel):
     version: int | None = None
 
 
-class ToolLoanIn(CamelModel):
+class ToolLoanIn(_LoanDateOrderMixin, CamelModel):
     tool_id: int
     borrower_id: int | None = None
     borrower_name: str = Field("", max_length=64)

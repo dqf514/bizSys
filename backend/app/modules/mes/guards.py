@@ -105,3 +105,62 @@ def spray_permit_passed(db: Session, obj: Any, user: Any, values: Mapping[str, A
     if str(value or "") != "pass":
         return "喷涂放行未通过，不能开始喷涂"
     return None
+
+
+def iqc_passed(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
+    """外协未检先验硬闸门（FB202612150013）。
+
+    `accept` 边原来只有 `need=iqc_result` 非空校验——而「待检」也是 `iqc_result` 的合法
+    选项，且没有任何代码回查真实检验单：OS-VW33-01 在 IQC 仍「待检」时就被验收并入账
+    18,500 成本。这里按外协单号反查 `qms_inspection`（回厂联动创建的来料检验草稿，
+    `source_type='outsourcing' + source_no=单号`）：
+
+    - 提交的验收结论是「待检」→ 拦；
+    - 查不到检验单 → 拦（未建检不得验收）；
+    - 检验单未判定 → 拦；
+    - 判定 `pass`，或 `fail` 且处置为 `concession`（让步接收本身就是一种验收，
+      NCR 由 E09 联动自动建单跟踪）→ 放行；
+    - 判定 `fail` 且处置为退货/报废等 → 拦（走不合格品流程）。
+
+    `qms_inspection` 表不存在（质量域未落地）时降级放行——与校准守卫同口径。
+    """
+    submitted = str(values.get("iqc_result", getattr(obj, "iqc_result", "")) or "")
+    if submitted == "pending":
+        return "验收结论不能是「待检」；请先完成来料检验判定"
+    order_no = str(getattr(obj, "order_no", "") or "").strip()
+    if not order_no or not table_exists(db, "qms_inspection"):
+        return None
+    try:
+        row = db.execute(
+            sa.text(
+                "SELECT status, result, nc_handling FROM qms_inspection "
+                "WHERE source_type = 'outsourcing' AND source_no = :no AND deleted = 0 "
+                "ORDER BY id DESC LIMIT 1"
+            ),
+            {"no": order_no},
+        ).first()
+    except Exception:  # noqa: BLE001 —— 列漂移时降级，不让验收 500
+        return None
+    if row is None:
+        return f"未找到对应来料检验单（外协 {order_no}）；未检先验被禁止，请先回厂建检并判定"
+    status, result, handling = (str(row[0] or ""), str(row[1] or ""), str(row[2] or ""))
+    if status != "judged":
+        return "来料检验尚未判定，未检先验被禁止；请先完成检验判定"
+    if result == "pass":
+        return None
+    if result == "fail" and handling == "concession":
+        return None  # 让步接收：按让步口径验收入账（NCR 已由 E09 自动建单）
+    return f"来料检验判定为「不合格」（处置：{handling or '未填'}），不能验收；请按不合格品流程处置"
+
+
+def kitting_no_shortage(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
+    """缺件清单未清空不得确认齐套（FB202612150013）。
+
+    KT-26-0001 状态「齐套」而缺件清单写着缺 2 把球头铣刀——`confirm` 边原来只有权限码，
+    `shortage_list` 与 `status` 零约束。齐套是开料/派工的放行依据，清单与状态必须一致；
+    确有问题先走「标记缺件」边回 shortage 解决后再确认。
+    """
+    shortage = str(values.get("shortage_list", getattr(obj, "shortage_list", "")) or "").strip()
+    if shortage:
+        return "缺件清单未清空，不能确认齐套；请先解决缺件（或标记缺件后走采购/领用）"
+    return None

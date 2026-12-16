@@ -4527,3 +4527,56 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 
 **前端**：`admin/pages/UploadSettings.vue`（总设置卡 + 分项表 + 配置对话框）；`UploadFiles` 组件新增可选
 `accept` prop；合同编辑页附件与 AI 识别输入从 `policy` 端点拉取 accept。无新增错误码。
+
+## 线上反馈批量整改（0.58.1 / 0.58.2）
+
+### 错误码（双侧已登记）
+
+- `70007 APPROVAL_NO_APPROVER`「审批节点无可用审批人，流程已阻断」：流程定义配置
+  `approverEmptyAction/handlerEmptyAction = block` 时，节点解析不到任何审批人即阻断提交/流转
+  （作业申请四类模板默认 block；抄送节点不受约束）。
+
+### 新增端点
+
+- `POST /project/costs/{cid}/price`（`project:cost:edit`，审计 `project_cost_price`）：工单完工
+  自动生成的 0 元「待核价」成本行核价通道。仅 `source_type='work_order'` 行；`amount ≥ 0`；
+  报价基线行仍拒绝（99117）；可重复核价纠错，审计记 old→new。
+- `GET /asset/stock-available?itemId=&locationId=`（`asset:count:list`）：存货（×库位）可用库存，
+  与盘点/出入库校验同一个 `_stock_available`——盘点单账面数回显不再与服务端算的差异打架。
+
+### 出参/入参变更
+
+- `GET /modelcenter/views/resource-cost` 与 `GET /modelcenter/bi/cost`：`byPeriod` 行改为
+  `{period, baseline, actual}`（废除混合 `amount`——预算与实际不再相加）；`topProjects` 行改为
+  `{…, baseline, actual, variance}`，按 actual 排序。
+- `GET /safety/board`：`completion` 增加 `expectedCount`（应巡次数）；`doneCount` 改为封顶后的
+  完成轮次；`rate` 恒 ≤ 100（旧口径「记录数÷计划数」量纲不一致可超 100%）。
+- `GET /asset/items/all`：每行新增 `onHand`（现存数量）与 `lastInPrice`（最近一次有价入库单价）。
+- `GET {ledger}/meta`：`fields[]` 新增 `min` / `max`（number/int 闭区间，null=不限），前端控件同步限界。
+- `POST /project/shipments`（及 PUT）：`projectId` 改为远程选择器口径（refs 新增 `project_id` 类型，
+  值仍是项目 id；校验存在 + 非 cancelled/closed）；`qty/weight/packageCount` 负数拒绝。
+- `POST/PUT /asset/maint-orders`：`equipmentNo/orderType/content` 必填；`cost ≥ 0`；
+  开始日期晚于完成日期拒绝（此前只有 complete 边守卫，创建畅通无阻）。
+- `POST/PUT /asset/software-licenses`：`seats ≥ 0`、`cost ≥ 0`。
+- `POST/PUT /asset/tool-loans`、样件借出：`dueDate` 早于 `loanDate` 拒绝（422）。
+- `POST /ehs/{oven,env}-records`：确认边（confirm）必须给 `result`；烘箱 `bakeDate/temperature/durationHours`
+  必填且 `temperature ≥ 0`、`durationHours > 0`；环境 `humidity 0–100`、`dust/noise/illuminance ≥ 0`、
+  `recordDate` 必填；能耗 `recordDate/amount` 必填且 `amount ≥ 0`。
+- `POST /quality/nonconformities`（及 PUT 改绑定三要素）：`sourceType='inspection'` 时校验来源检验单
+  存在（91003）、零件号一致、判定「合格」的单不得建 NCR（91004）。
+- `POST /mes/outsourcings/{id}/transition`（accept）：新增守卫——按外协单号反查来料检验单，
+  未建检/未判定/判定不合格（处置非让步接收）一律 69004 阻断（未检先验）。
+- `POST /mes/kittings/{id}/transition`（confirm）：缺件清单非空阻断（69004）；齐套态 PUT 不允许
+  再写非空缺件清单（69002）。
+- 审批通过 `mc_change_request` 的副作用升级：同项目 `in_progress` 工单自动置 `frozen`
+  （发 `DocumentStatusChanged`，既有通知订阅照发）；`pending` 工单维持异常标记。
+- 检验判定事件 E09 建 NCR 增加前置：`result == 'fail'`（此前先填处置再判合格也会建单）。
+- 设备状态改 `fault` 时立即生成 `rule_type='fault'` 预警（幂等：同设备已有未关闭 fault 预警则跳过）
+  并通知 `mc_equipment` 岗。
+- 保养工单 `start` → 设备台账置 `maintenance`；`done` → 回 `idle`（非 critical 尽力而为，
+  失败 SAVEPOINT 隔离留日志，不回滚工单流转）。
+- 扫描类型 8 → 10：新增 `value_range`「数值越界」（EHS 烘箱/环境/能耗 + 发运的存量越界行）与
+  `low_stock`「低库存预警」（`safety_stock > 0` 且现存低于安全库存，通知 `mc_warehouse`）；
+  BI/QC 的 `live` 计数同步为 10 类。
+- OA 数值字段支持 `props.min/max`（设计器/种子声明，服务端 `_validate_value` 强制 + 前端控件限界）。
+- 前端：`main.ts` 注册全局 `errorHandler`（渲染期未捕获异常不再整站白屏，console 留堆栈 + 页顶提示）。

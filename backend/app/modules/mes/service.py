@@ -579,6 +579,12 @@ def create_kitting(db: Session, data: dict, user: Any) -> Kitting:
 def update_kitting(db: Session, row: Kitting, data: dict, user: Any) -> None:
     values = _validate(db, KITTING_FIELDS, data, partial=True)
     values.pop("kitting_no", None)
+    # FB202612150013：齐套态不允许再写回非空缺件清单（状态与清单一致性由 confirm 边
+    # 的 kitting_no_shortage 守卫与这里共同保证；要改清单先走「标记缺件」边回 shortage）
+    if row.status == "ready" and str(values.get("shortage_list", "") or "").strip():
+        raise BizException(
+            R.MES_INVALID_STATE, "齐套状态下不能修改缺件清单；请先「标记缺件」回到缺件状态再处理"
+        )
     apply_values(row, values, user)
     bump(db, row)
 

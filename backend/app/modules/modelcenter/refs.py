@@ -18,12 +18,15 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import BizException
+
+logger = logging.getLogger("bizsys.modelcenter.refs")
 
 #: 软引用的最大长度（规格口径：长度 ≤ 60 且无首尾空格）
 SOFT_REF_MAX_LEN = 60
@@ -56,6 +59,10 @@ class RefKind:
 
 KINDS: dict[str, RefKind] = {
     "project": RefKind("project", "项目", "prj_project", "project_no", blocked=("cancelled", "closed")),
+    # 「按 id 引用项目」的例外口径（FB202612160008）：发运单等表的 project_id 列存的是
+    # **自增 id**（历史结构），候选下拉必须回传 id 才能写回。与 "project"（业务编码）并存，
+    # 新表一律用业务编码引用；状态阻断口径与 "project" 一致。
+    "project_id": RefKind("project_id", "项目", "prj_project", "id", blocked=("cancelled", "closed")),
     "part": RefKind("part", "零件", "ast_item", "code"),
     "asset": RefKind("asset", "数模资产", "das_asset_file", "asset_id", blocked=("void",)),
     "supplier": RefKind(
@@ -202,6 +209,8 @@ def options(db: Session, kind_code: str, q: str = "", limit: int = 30) -> list[d
     try:
         rows = db.execute(sa.text(sql), params).all()
     except Exception:  # noqa: BLE001 —— 列漂移 / 表结构异常时降级为空候选，不影响页面打开
+        # 静默吞错是排查黑洞（FB202612160002「保养人下拉为空」无从定位）——留 warning
+        logger.warning("引用候选降级为空：ref=%s 查询异常", kind_code, exc_info=True)
         return []
     out = []
     for code, name in rows:

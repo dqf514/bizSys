@@ -433,8 +433,53 @@ def update_controlled_doc(db: Session, row: ControlledDoc, data: dict, user: Any
 # ---------------- 不合格品 NCR ----------------
 
 
+def _assert_inspection_source(db: Session, source_type: str, source_no: str, part_no: str) -> None:
+    """NCR 绑定检验单时的一致性闸门（FB202612150013）。
+
+    NCR-26-0001（零件 P-VW33-002）曾绑到 QC-26-0001（零件 P-VW33-001、判定合格）——
+    `source_no` 是自由文本，此前存在性 / 零件一致性 / 判定结论零校验。现在
+    `source_type='inspection'` 且给了单号时：
+    - 检验单必须存在（不存在 → `QMS_REF_INVALID`）；
+    - 两侧零件号都非空时必须一致（不一致 → `QMS_GUARD_BLOCKED`）；
+    - 已判定「合格」的检验单不得建不合格单。
+    `qms_inspection` 表不存在时降级放行（与 mes 守卫同口径）。
+    """
+    if (source_type or "") != "inspection":
+        return
+    no = (source_no or "").strip()
+    if not no or not refs.table_exists(db, "qms_inspection"):
+        return
+    try:
+        row = db.execute(
+            sa.text(
+                "SELECT status, result, part_no FROM qms_inspection "
+                "WHERE inspection_no = :no AND deleted = 0 ORDER BY id DESC LIMIT 1"
+            ),
+            {"no": no},
+        ).first()
+    except Exception:  # noqa: BLE001 —— 列漂移时降级，不让 NCR 写入 500
+        return
+    if row is None:
+        raise BizException(R.QMS_REF_INVALID, f"来源检验单 {no} 不存在，请核对单号")
+    status, result, insp_part = str(row[0] or ""), str(row[1] or ""), str(row[2] or "")
+    want_part = (part_no or "").strip()
+    if want_part and insp_part and want_part != insp_part:
+        raise BizException(
+            R.QMS_GUARD_BLOCKED,
+            f"NCR 零件号 {want_part} 与来源检验单 {no} 的零件号 {insp_part} 不一致",
+        )
+    if status == "judged" and result == "pass":
+        raise BizException(R.QMS_GUARD_BLOCKED, f"来源检验单 {no} 判定结论为「合格」，不能对其创建不合格单")
+
+
 def create_nonconformity(db: Session, data: dict, user: Any) -> Nonconformity:
     values = _validate(db, NONCONFORMITY_FIELDS, data)
+    _assert_inspection_source(
+        db,
+        str(values.get("source_type", "") or ""),
+        str(values.get("source_no", "") or ""),
+        str(values.get("part_no", "") or ""),
+    )
     no = _doc_no(db, values, "ncr_no", "nonconformity", Nonconformity, label="不合格单号")
 
     row = Nonconformity(ncr_no=no, status="open")
@@ -447,6 +492,14 @@ def create_nonconformity(db: Session, data: dict, user: Any) -> Nonconformity:
 def update_nonconformity(db: Session, row: Nonconformity, data: dict, user: Any) -> None:
     values = _validate(db, NONCONFORMITY_FIELDS, data, partial=True)
     values.pop("ncr_no", None)  # 单号不允许改
+    if {"source_type", "source_no", "part_no"} & set(values):
+        # 绑定三要素任一变化都重新过一致性闸门（合并库中现值，partial 语义）
+        _assert_inspection_source(
+            db,
+            str(values.get("source_type", row.source_type) or ""),
+            str(values.get("source_no", row.source_no) or ""),
+            str(values.get("part_no", row.part_no) or ""),
+        )
     apply_values(row, values, user)
     bump(db, row)
 
@@ -588,7 +641,10 @@ def build_ncr_from_inspection(db: Session, row: Any, event: Any) -> Nonconformit
     """
     inspection_no = str(getattr(row, "inspection_no", "") or "").strip()
     handling = str(getattr(row, "nc_handling", "") or "").strip()
-    if not inspection_no or handling not in NCR_TRIGGER_DISPOSITIONS:
+    # FB202612150013：E09 的语义是「判定**不合格**且需处置」——`nc_handling` 是普通可编辑
+    # 字段，先填处置再判「合格」也曾合法触发建 NCR。判定结论必须是 fail。
+    result = str(getattr(row, "result", "") or "").strip()
+    if not inspection_no or result != "fail" or handling not in NCR_TRIGGER_DISPOSITIONS:
         return None
     dup = db.scalar(
         select(Nonconformity.id).where(

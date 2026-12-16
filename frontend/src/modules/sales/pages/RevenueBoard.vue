@@ -8,7 +8,7 @@
  *   回款额 = 已确认到账回款单金额合计（按到账日期归期）
  * 三口径各自独立归期，**不可相加**；口径说明由服务端 caliber 下发。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
@@ -97,6 +97,23 @@ async function doExport() {
 }
 
 onMounted(() => void load())
+
+// KeepAlive 会把默认范围冻结在首次打开那天（FB202612160008「截止日期漏算当天」的真实机理：
+// 代码默认截止=今天，但页签是几天前开的、切回来既不刷新也不推进日期）。
+// 再次激活时：截止日若已早于今天 → 推进到今天并重载；首次激活（mounted 后）不重复加载。
+let firstActivation = true
+onActivated(() => {
+  if (firstActivation) {
+    firstActivation = false
+    return
+  }
+  const today = fmtDate(new Date())
+  const [f, t] = range.value ?? []
+  if (!t || t < today) {
+    range.value = [f || today, today]
+  }
+  void load()
+})
 
 // ---------------- 展示工具 ----------------
 

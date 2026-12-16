@@ -549,3 +549,29 @@ def test_work_order_cost_price(client, admin_headers, db):
     assert r["code"] == 0, r
     assert r["data"]["baseline"] == 5000.0
     assert r["data"]["actual"] == 8600.5 + 120.0 + 10.0
+
+
+def test_shipment_numeric_bounds_and_project_ref(client, admin_headers):
+    """FB202612160008：发运负数拦截（此前 -1/-50/-2 全负数入库）；项目必须真实存在。"""
+    project = _mk_project(client, admin_headers)
+    # 负数数量/重量/件数拒绝（报错带边界文案）
+    r = client.post(
+        "/api/v1/project/shipments",
+        headers=admin_headers,
+        json={"projectId": project["id"], "qty": -1, "weight": -50, "packageCount": -2},
+    ).json()
+    assert r["code"] == R.GENERIC_PARAM and "不能小于" in r["message"], r
+    # 项目不存在 → 引用校验拒绝（选择器口径：能选到的才写得进去）
+    r = client.post(
+        "/api/v1/project/shipments", headers=admin_headers, json={"projectId": 99999999, "qty": 1}
+    ).json()
+    assert r["code"] == R.PROJECT_SHIPMENT_NOT_FOUND, r
+    # 合法创建：projectId 传字符串也接受（远程选择器回传的是编码字符串）
+    r = client.post(
+        "/api/v1/project/shipments",
+        headers=admin_headers,
+        json={"projectId": str(project["id"]), "qty": 2, "weight": 10.5, "packageCount": 1},
+    ).json()
+    assert r["code"] == 0, r
+    assert r["data"]["projectNo"] == project["projectNo"]
+    assert r["data"]["qty"] == 2.0

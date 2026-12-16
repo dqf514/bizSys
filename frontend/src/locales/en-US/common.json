@@ -116,6 +116,7 @@
     "operationSuccess": "Operation succeeded",
     "saveSuccess": "Saved",
     "deleteSuccess": "Deleted",
+    "globalErrorHint": "The page hit an unexpected error. Details are in the browser console; please refresh or try again later.",
     "createSuccess": "Created",
     "updateSuccess": "Updated",
     "submitSuccess": "Submitted",

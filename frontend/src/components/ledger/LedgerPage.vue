@@ -682,6 +682,8 @@ defineExpose({
               v-else-if="f.kind === 'number' || f.kind === 'int'"
               :model-value="numberValue(f.key)"
               :precision="f.kind === 'int' ? 0 : undefined"
+              :min="f.min ?? undefined"
+              :max="f.max ?? undefined"
               :disabled="fieldDisabled(f)"
               controls-position="right"
               style="width: 100%"

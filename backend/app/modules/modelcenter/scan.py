@@ -47,8 +47,10 @@ from app.modules.asset.metrology_models import (
     Resource,
 )
 from app.modules.asset.models import PrototypeLoan
+from app.modules.ehs.models import EnergyRecord, EnvRecord, OvenRecord
 from app.modules.modelcenter.models import ScanLog
 from app.modules.modelcenter.recipients import notify_by_role
+from app.modules.project.models import ProjectShipment
 from app.modules.quality.models import Capa, ControlledDoc
 
 logger = logging.getLogger("bizsys.modelcenter.scan")
@@ -66,6 +68,11 @@ KIND_LABELS: dict[str, str] = {
     "doc_due": "文件到期",
     "crm_expiry": "标准物质临期",
     "check_overdue": "期间核查逾期",
+    # 0.58.1（FB202612160008）：唯一的**数值型**扫描——前 8 类都是日期型到期/逾期，
+    # 写入校验上线前的存量脏数据（湿度 150%、电量 -500、发运 -50kg）没人兜底检出。
+    "value_range": "数值越界",
+    # 0.58.1（FB202612160004）：跌破安全库存此前只有列表页读时筛选，没有任何通知链路。
+    "low_stock": "低库存预警",
 }
 
 #: 全部扫描类型（顺序即执行顺序）
@@ -81,6 +88,8 @@ KIND_ROLES: dict[str, str] = {
     "loan_overdue": "mc_warehouse",
     "crm_expiry": "metrology_admin",
     "check_overdue": "metrology_admin",
+    "value_range": "mc_equipment",
+    "low_stock": "mc_warehouse",
 }
 
 #: 通知里的跳转链接（与菜单 path 一致）
@@ -93,6 +102,8 @@ KIND_LINKS: dict[str, str] = {
     "loan_overdue": "/asset/prototype-loans",
     "crm_expiry": "/asset/metrology/crm",
     "check_overdue": "/asset/metrology/checks",
+    "value_range": "/modelcenter/analytics/qc",
+    "low_stock": "/asset/items",
 }
 
 #: 保养工单「计划日期已过」自动标记延迟时补的兜底原因（人工 `delay` 边必填，扫描不能留空）
@@ -471,6 +482,171 @@ def _collect_check(db: Session, today: date) -> list[Finding]:
     return out
 
 
+# ---------------- 数值越界（0.58.1，FB202612160008） ----------------
+#
+# 前 8 类全是「日期型」到期检查；写入校验（fieldspec min/max）上线**之前**漏进来的
+# 数值脏数据（湿度 150%、电量 -500 kWh、发运 -50 kg）没有任何兜底检出通道——
+# 这就是报告人看到「立即扫描 0 检出、无留痕」的根因。
+# 谓词与「当前风险」计数共用一份，避免两套口径漂移；边界与写入侧字段规格一致：
+# 湿度 0–100 / 粉尘·噪声·照度·用量 ≥ 0 / 烘箱温度 ≥ 0 且时长 > 0 / 发运数量·重量·件数 ≥ 0。
+
+
+def _env_bad():
+    return or_(
+        EnvRecord.humidity < 0,
+        EnvRecord.humidity > 100,
+        EnvRecord.dust < 0,
+        EnvRecord.noise < 0,
+        EnvRecord.illuminance < 0,
+    )
+
+
+def _energy_bad():
+    return EnergyRecord.amount < 0
+
+
+def _oven_bad():
+    return or_(OvenRecord.temperature < 0, OvenRecord.duration_hours <= 0)
+
+
+def _shipment_bad():
+    return or_(ProjectShipment.qty < 0, ProjectShipment.weight < 0, ProjectShipment.package_count < 0)
+
+
+_VALUE_RANGE_TABLES: tuple[tuple[str, Any, Any], ...] = (
+    ("ehs_env_record", EnvRecord, _env_bad),
+    ("ehs_energy_record", EnergyRecord, _energy_bad),
+    ("ehs_oven_record", OvenRecord, _oven_bad),
+    ("prj_shipment", ProjectShipment, _shipment_bad),
+)
+
+
+def _collect_value_range(db: Session, today: date) -> list[Finding]:
+    """数值越界存量脏数据（只读源表；幂等键 (kind, ref_no, due_date) 里 due_date 取单据日期，
+    缺省回退创建日期——同一行脏数据不会每天重复留痕）。"""
+    out: list[Finding] = []
+
+    def add(table: str, ref_no: str, ref_id: int, due: date | None, created: date | None, detail: str) -> None:
+        out.append(
+            Finding(
+                kind="value_range",
+                ref_table=table,
+                ref_no=ref_no,
+                ref_id=ref_id,
+                due_date=due or created or today,
+                severity="warn",
+                title=f"数值越界 {ref_no}",
+                detail=detail,
+            )
+        )
+
+    for row in db.scalars(select(EnvRecord).where(EnvRecord.deleted == 0, _env_bad())).all():
+        bad: list[str] = []
+        if row.humidity is not None and not (0 <= float(row.humidity) <= 100):
+            bad.append(f"相对湿度 {row.humidity}%（应为 0–100）")
+        if row.dust is not None and float(row.dust) < 0:
+            bad.append(f"粉尘 {row.dust}（应 ≥ 0）")
+        if row.noise is not None and float(row.noise) < 0:
+            bad.append(f"噪声 {row.noise}（应 ≥ 0）")
+        if row.illuminance is not None and float(row.illuminance) < 0:
+            bad.append(f"照度 {row.illuminance}（应 ≥ 0）")
+        add(
+            "ehs_env_record",
+            row.point_code or f"ENV#{row.id}",
+            row.id,
+            row.record_date,
+            row.create_time.date() if row.create_time else None,
+            "；".join(bad) or "数值越界",
+        )
+    for row in db.scalars(select(EnergyRecord).where(EnergyRecord.deleted == 0, _energy_bad())).all():
+        add(
+            "ehs_energy_record",
+            row.energy_no or f"ER#{row.id}",
+            row.id,
+            row.record_date,
+            row.create_time.date() if row.create_time else None,
+            f"用量 {row.amount}（应 ≥ 0）",
+        )
+    for row in db.scalars(select(OvenRecord).where(OvenRecord.deleted == 0, _oven_bad())).all():
+        bad = []
+        if row.temperature is not None and float(row.temperature) < 0:
+            bad.append(f"设定温度 {row.temperature}℃（应 ≥ 0）")
+        if row.duration_hours is not None and float(row.duration_hours) <= 0:
+            bad.append(f"保温时长 {row.duration_hours}h（应 > 0）")
+        add(
+            "ehs_oven_record",
+            row.oven_record_no or f"OV#{row.id}",
+            row.id,
+            row.bake_date,
+            row.create_time.date() if row.create_time else None,
+            "；".join(bad) or "数值越界",
+        )
+    for row in db.scalars(select(ProjectShipment).where(ProjectShipment.deleted == 0, _shipment_bad())).all():
+        bad = []
+        if row.qty is not None and float(row.qty) < 0:
+            bad.append(f"数量 {row.qty}（应 ≥ 0）")
+        if row.weight is not None and float(row.weight) < 0:
+            bad.append(f"重量 {row.weight}kg（应 ≥ 0）")
+        if row.package_count is not None and int(row.package_count) < 0:
+            bad.append(f"件数 {row.package_count}（应 ≥ 0）")
+        add(
+            "prj_shipment",
+            row.shipment_no or f"FY#{row.id}",
+            row.id,
+            row.ship_date or row.plan_date,
+            row.create_time.date() if row.create_time else None,
+            "；".join(bad) or "数值越界",
+        )
+    return out
+
+
+# ---------------- 低库存预警（0.58.1，FB202612160004） ----------------
+#
+# 跌破安全库存此前只有列表页的读时筛选（filters[low_stock]），**没有任何通知链路**。
+# 采集器与当前风险计数共用 `_low_stock_pairs`（同一份口径，避免漂移）。
+
+
+def _low_stock_pairs(db: Session) -> list[tuple[Any, float, float]]:
+    """(存货, 现存数量, 安全库存) —— 只含 `safety_stock > 0` 且现存 < 安全库存的行。"""
+    from app.modules.asset.models import Item
+    from app.modules.asset.service import item_stock_map
+
+    rows = db.scalars(select(Item).where(Item.deleted == 0, Item.safety_stock > 0)).all()
+    if not rows:
+        return []
+    stock_map = item_stock_map(db, [i.id for i in rows])
+    out: list[tuple[Any, float, float]] = []
+    for item in rows:
+        on_hand = stock_map.get(item.id, 0.0)
+        safety = float(item.safety_stock or 0)
+        if on_hand < safety:
+            out.append((item, on_hand, safety))
+    return out
+
+
+def _collect_low_stock(db: Session, today: date) -> list[Finding]:
+    """低库存预警：due_date 取扫描日——低库存是**状态**不是时点，每天一行留痕
+    「今天仍然低于安全库存」，修好即止（幂等键同日不重复）。"""
+    out: list[Finding] = []
+    for item, on_hand, safety in _low_stock_pairs(db):
+        out.append(
+            Finding(
+                kind="low_stock",
+                ref_table="ast_item",
+                ref_no=item.code,
+                ref_id=item.id,
+                due_date=today,
+                severity="warn",
+                title=f"存货 {item.code} 低于安全库存",
+                detail=(
+                    f"{item.name or '未命名'} 现存 {on_hand:g} < 安全库存 {safety:g}"
+                    f"（单位：{item.unit or '—'}），请及时补货。"
+                ),
+            )
+        )
+    return out
+
+
 _COLLECTORS = {
     "calibration_due": _collect_calibration,
     "license_due": _collect_license,
@@ -480,6 +656,8 @@ _COLLECTORS = {
     "doc_due": _collect_doc,
     "crm_expiry": _collect_crm,
     "check_overdue": _collect_check,
+    "value_range": _collect_value_range,
+    "low_stock": _collect_low_stock,
 }
 
 
@@ -595,6 +773,13 @@ def live_counts(db: Session, today: date | None = None) -> dict[str, int]:
     out: dict[str, int] = {}
     for kind, (predicate, model) in _LIVE_PREDICATES.items():
         out[kind] = int(db.scalar(select(func.count()).select_from(model).where(*predicate(day))) or 0)
+    # 数值越界跨 4 张表，不适用 (predicate, model) 单表形状 —— 单独汇总（与采集器共用同一份谓词）
+    out["value_range"] = sum(
+        int(db.scalar(select(func.count()).select_from(model).where(model.deleted == 0, pred())) or 0)
+        for _table, model, pred in _VALUE_RANGE_TABLES
+    )
+    # 低库存同样是聚合口径（存货 × 流水净额），与采集器共用 `_low_stock_pairs`
+    out["low_stock"] = len(_low_stock_pairs(db))
     return out
 
 

@@ -32,6 +32,9 @@ ENV_RECORD_FLOW = Flow(
             label="确认记录",
             label_key="ehs.env.action.confirm",
             perm="ehs:env:confirm",
+            # 确认后即证据（FB202612160008）：必须先给监测结论，空结论不得锁定
+            need=("result",),
+            need_labels={"result": "监测结果"},
         ),
         Edge(
             src="confirmed",
@@ -58,6 +61,9 @@ OVEN_RECORD_FLOW = Flow(
             label="确认记录",
             label_key="ehs.oven.action.confirm",
             perm="ehs:oven:confirm",
+            # 必须先给烘烤结论（FB202612160008）：越界数值 + 空结论不得被「确认」成证据
+            need=("result",),
+            need_labels={"result": "烘烤结果"},
         ),
         Edge(
             src="confirmed",

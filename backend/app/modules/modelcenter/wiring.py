@@ -739,6 +739,9 @@ def _on_maint_order_done(event: DocumentStatusChanged) -> None:
     row = _load(event.db, MaintOrder, event)
     if row is None:
         return
+    # FB202612160002：保养完成 → 设备台账回 `idle`（尽力而为：本订阅非 critical，
+    # 失败由 publish 的 SAVEPOINT 隔离并留日志，不回滚工单业务——镜像状态可人工修正）
+    _sync_maint_equipment_status(event, "idle")
     _notify(
         event.db,
         ROLE_EQUIPMENT,
@@ -763,6 +766,49 @@ def _on_maint_order_delayed(event: DocumentStatusChanged) -> None:
         f"设备 {row.equipment_no or '未填'}：{row.delay_reason or '未填延迟原因'}",
         LINK_MAINT_ORDERS,
     )
+
+
+def _sync_maint_equipment_status(event: DocumentStatusChanged, target: str) -> None:
+    """保养工单状态 → 设备台账状态镜像（FB202612160002）。
+
+    开始保养（→in_progress）设备置 `maintenance`；保养完成（→done）回 `idle`。
+    此前**零联动**：保养开始了设备台账还显示「运行中」，完成后也不恢复。
+    设备不存在 / 已报废 / 表未落地 / 查询异常时静默跳过——台账是设备的真相源，
+    联动只做状态镜像，异常不阻断工单流转。
+    """
+    db = event.db
+    if db is None:
+        return
+    row = _load(db, MaintOrder, event)
+    if row is None:
+        return
+    eq_no = (row.equipment_no or "").strip()
+    if not eq_no:
+        return
+    from app.modules.asset.equipment_models import Equipment  # noqa: PLC0415
+    from app.modules.modelcenter import refs  # noqa: PLC0415
+
+    if not refs.table_exists(db, "ast_equipment"):
+        return
+    try:
+        eq = db.scalar(select(Equipment).where(Equipment.equipment_no == eq_no, Equipment.deleted == 0))
+    except Exception:  # noqa: BLE001 —— 列漂移 / 表结构异常：降级跳过
+        logger.warning("保养联动跳过：ast_equipment 查询异常（%s）", eq_no)
+        return
+    if eq is None or eq.status == "scrapped" or eq.status == target:
+        return
+    eq.status = target
+    eq.version = (eq.version or 0) + 1
+    db.flush()
+
+
+def _on_maint_started(event: DocumentStatusChanged) -> None:
+    """开始保养 → 设备置 `maintenance`（FB202612160002：此前保养开始了设备还显示运行中）。
+
+    非 critical：镜像写失败由 publish 的 SAVEPOINT 隔离并留日志，不回滚工单流转。
+    """
+    if event.biz_type == "ast_maint_order" and event.to_status == "in_progress":
+        _sync_maint_equipment_status(event, "maintenance")
 
 
 def _on_fixture_scrapped(event: DocumentStatusChanged) -> None:
@@ -984,6 +1030,9 @@ SUBSCRIPTIONS: tuple[tuple[Callable[[DocumentStatusChanged], None], str, str, bo
     # 0.37.0 资产运维
     (_on_maint_order_done, "ast_maint_order", "done", False),
     (_on_maint_order_delayed, "ast_maint_order", "delayed", False),
+    # 0.58.1（FB202612160002）：开始保养 → 设备置 maintenance（done 的镜像合并在
+    # _on_maint_order_done 里，避免同键双订阅把设置面板刷出重复行）
+    (_on_maint_started, "ast_maint_order", "in_progress", False),
     (_on_fixture_scrapped, "ast_fixture", "scrapped", False),
     (_on_plate_disabled, "ast_plate_log", "disabled", False),
     # 0.38.0 交付与 EHS（全部非 critical：通知类联动不该回滚业务动作）

@@ -129,10 +129,22 @@ const form = reactive<CertForm>({
 const ocr = reactive<{ loading: boolean; draft: CertOcrDraft | null }>({ loading: false, draft: null })
 
 function fetchInstruments(q: string) {
-  return getInstrumentOptions(q).then((data) =>
-    (data.items ?? []).map((i) => ({ id: i.code, label: `${i.code} · ${i.name}`, sub: i.statusText })),
-  )
+  return getInstrumentOptions(q)
+    .then((data) => {
+      const opts = (data.items ?? []).map((i) => ({ id: i.code, label: `${i.code} · ${i.name}`, sub: i.statusText }))
+      // FB202612160003：器具候选为空时给出明确指引——此前空下拉 + 手敲编号被打回
+      // 「器具不存在」，证书新建完全死锁且用户不知道该怎么办
+      instrumentOptsEmpty.value = opts.length === 0
+      return opts
+    })
+    .catch(() => {
+      instrumentOptsEmpty.value = true
+      return []
+    })
 }
+
+/** 器具候选是否为空（证书新建死锁的指路牌，FB202612160003） */
+const instrumentOptsEmpty = ref(false)
 
 function resetForm() {
   Object.assign(form, {
@@ -387,6 +399,7 @@ async function onRowAction(key: string, row: MetrologyCertRow) {
       </el-form-item>
       <el-form-item :label="t(`${NS}.field.asset_no`)" required>
         <RemoteSelect v-model="form.instrumentNo" :fetch="fetchInstruments" :disabled="dialog.mode === 'revision'" />
+        <div v-if="instrumentOptsEmpty" class="cert-empty-hint">{{ t(`${NS}.noInstrumentHint`) }}</div>
       </el-form-item>
       <el-form-item :label="t(`${NS}.field.calib_type`)">
         <el-select v-model="form.certType" style="width: 100%">
@@ -457,5 +470,11 @@ async function onRowAction(key: string, row: MetrologyCertRow) {
 .ml8 {
   margin-left: 8px;
   color: var(--bs-color-fg-secondary);
+}
+.cert-empty-hint {
+  margin-top: 4px;
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.5;
+  color: var(--bs-color-fg-muted);
 }
 </style>

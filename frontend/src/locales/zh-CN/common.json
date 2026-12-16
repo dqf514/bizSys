@@ -114,6 +114,7 @@
   },
   "message": {
     "operationSuccess": "操作成功",
+    "globalErrorHint": "页面遇到异常，详细堆栈已记录在浏览器控制台；请刷新页面或稍后重试。",
     "saveSuccess": "保存成功",
     "deleteSuccess": "删除成功",
     "createSuccess": "新增成功",

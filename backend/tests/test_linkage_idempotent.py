@@ -293,6 +293,21 @@ def test_cost_rows_are_written_once(client, admin_headers, ctx):
     for action in ("start", "return"):
         r = _transition(client, admin_headers, BASE, "/outsourcings", order["id"], action)
         assert r["code"] == 0, r
+    # FB202612150013 闸门：验收需要**已判定合格**的来料检验单（source_type=outsourcing +
+    # 外协单号，与回厂联动建草稿同口径）——先建单再验收
+    from app.modules.quality.models import Inspection
+
+    with _session(commit=True) as db:
+        db.add(
+            Inspection(
+                inspection_no=f"IQCLNK{SUF}",
+                inspection_type="iqc",
+                source_type="outsourcing",
+                source_no=order["orderNo"],
+                status="judged",
+                result="pass",
+            )
+        )
     r = _transition(client, admin_headers, BASE, "/outsourcings", order["id"], "accept", {"iqcResult": "pass"})
     assert r["code"] == 0 and r["data"]["status"] == "accepted", r
 

@@ -612,8 +612,13 @@ def resource_cost(db: Session, *, today: date | None = None) -> dict[str, Any]:
     """资源与成本看板：成本按类型 / 来源 + 保养成本 + 转台工时 + 能耗。"""
     day = today or date.today()
 
+    # 保养成本只聚**非负**费用（FB202612160002：写入侧已拦负数，存量 -200 类脏行
+    # 不再污染看板；计数仍是全部工单）
     maint_row = db.execute(
-        select(func.count(), func.coalesce(func.sum(MaintOrder.cost), 0)).where(MaintOrder.deleted == 0)
+        select(
+            func.count(),
+            func.coalesce(func.sum(case((MaintOrder.cost > 0, MaintOrder.cost), else_=0)), 0),
+        ).where(MaintOrder.deleted == 0)
     ).one()
     maint_delayed = _count(
         db,
@@ -624,8 +629,14 @@ def resource_cost(db: Session, *, today: date | None = None) -> dict[str, Any]:
         MaintOrder.plan_date < day,
     )
 
+    # 转台工时只计**已开工/已完成**（FB202612160002：「待作业」的计划工时曾直接计入
+    # 成本看板累计工时；作业单数仍是全部）
+    turntable_done = TurntableJob.status.in_(("in_progress", "done"))
     turntable_row = db.execute(
-        select(func.count(), func.coalesce(func.sum(TurntableJob.duration_hours), 0)).where(TurntableJob.deleted == 0)
+        select(
+            func.count(),
+            func.coalesce(func.sum(case((turntable_done, TurntableJob.duration_hours), else_=0)), 0),
+        ).where(TurntableJob.deleted == 0)
     ).one()
 
     energy_rows = db.execute(

@@ -358,6 +358,39 @@ def test_change_request_engine_bound_and_approval(client, admin_headers):
     assert r["code"] == 0 and r["data"]["status"] == "closed", r
 
 
+def test_change_request_freezes_in_progress_work_order(client, admin_headers):
+    """FB202612150013：ECN 批准后**在制**工单自动冻结（不再只是「仅供参考」打标记）。"""
+    project = _mk_project(client, admin_headers)
+    wo = _create(client, admin_headers, "/work-orders", {"projectNo": project["projectNo"]})
+    r = _transition(client, admin_headers, "/work-orders", wo["id"], "start", {"startTime": "2026-12-16 08:00"})
+    assert r["code"] == 0 and r["data"]["status"] == "in_progress", r
+
+    ecr = _create(
+        client,
+        admin_headers,
+        "/change-requests",
+        {
+            "projectNo": project["projectNo"],
+            "changeSource": "internal",
+            "changeContent": "前保分缝改 3.5mm（冻结验证）",
+            "scope": "bom",
+            "riskLevel": "medium",
+        },
+    )
+    r = client.post(f"{BASE}/change-requests/{ecr['id']}/submit", headers=admin_headers).json()
+    assert r["code"] == 0, r
+    approve_instance("mc_change_request", ecr["id"], times=2)
+
+    wo_after = client.get(f"{BASE}/work-orders/{wo['id']}", headers=admin_headers).json()["data"]
+    assert wo_after["anomalyFlag"] == "yes"
+    assert wo_after["status"] == "frozen", wo_after
+    assert ecr["changeNo"][:6] in (wo_after.get("holdReason") or ""), wo_after.get("holdReason")
+
+    # 冻结态 = locked_states：禁编辑（复核前不得按旧数模继续干）
+    r = client.put(f"{BASE}/work-orders/{wo['id']}", headers=admin_headers, json={"remark": "x"}).json()
+    assert r["code"] == R.MES_INVALID_STATE, r
+
+
 def test_change_request_rejected_writes_reason(client, admin_headers):
     project = _mk_project(client, admin_headers)
     ecr = _create(
@@ -454,10 +487,25 @@ def test_kitting_flow(client, admin_headers):
     # 新建即缺件，齐套要显式走流转
     assert kit["status"] == "shortage"
 
+    # FB202612150013：缺件清单未清空不得确认齐套（状态与清单一致性守卫）
+    r = _transition(client, admin_headers, "/kittings", kit["id"], "confirm")
+    assert r["code"] == R.MES_GUARD_BLOCKED, r
+
+    # 清空缺件清单后才能确认
+    r = client.put(f"{BASE}/kittings/{kit['id']}", headers=admin_headers, json={"shortageList": ""}).json()
+    assert r["code"] == 0, r
     r = _transition(client, admin_headers, "/kittings", kit["id"], "confirm")
     assert r["code"] == 0 and r["data"]["status"] == "ready", r
+
+    # FB202612150013：齐套态不允许再写回非空缺件清单（要改先走「标记缺件」边）
+    r = client.put(f"{BASE}/kittings/{kit['id']}", headers=admin_headers, json={"shortageList": "又缺了"}).json()
+    assert r["code"] == R.MES_INVALID_STATE, r
+
     r = _transition(client, admin_headers, "/kittings", kit["id"], "shortage")
     assert r["code"] == 0 and r["data"]["status"] == "shortage", r
+    # 回到缺件态后清单可再改
+    r = client.put(f"{BASE}/kittings/{kit['id']}", headers=admin_headers, json={"shortageList": "缺 1 件"}).json()
+    assert r["code"] == 0, r
 
 
 def test_outsourcing_flow_and_cost(client, admin_headers, supplier_no):
@@ -494,6 +542,34 @@ def test_outsourcing_flow_and_cost(client, admin_headers, supplier_no):
     # 验收必须给来料检验结论
     r = _transition(client, admin_headers, "/outsourcings", order["id"], "accept")
     assert r["code"] == R.MC_TRANSITION_NEED_FIELDS, r
+
+    # FB202612150013：未检先验被禁止——没有来料检验单，直接给结论也拦（69004）
+    r = _transition(client, admin_headers, "/outsourcings", order["id"], "accept", {"iqcResult": "pass"})
+    assert r["code"] == R.MES_GUARD_BLOCKED, r
+    # 结论填「待检」同样拦
+    r = _transition(client, admin_headers, "/outsourcings", order["id"], "accept", {"iqcResult": "pending"})
+    assert r["code"] == R.MES_GUARD_BLOCKED, r
+
+    # 建一张已判定「合格」的来料检验单（source_type=outsourcing + source_no=单号，回厂联动同口径）
+    from app.modules.quality.models import Inspection
+
+    db = SessionLocal()
+    try:
+        db.add(
+            Inspection(
+                inspection_no=f"IQC{SUF}OS",
+                inspection_type="iqc",
+                project_no=project["projectNo"],
+                source_type="outsourcing",
+                source_no=order["orderNo"],
+                status="judged",
+                result="pass",
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
     r = _transition(client, admin_headers, "/outsourcings", order["id"], "accept", {"iqcResult": "pass"})
     assert r["code"] == 0 and r["data"]["status"] == "accepted", r
 

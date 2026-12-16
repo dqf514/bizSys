@@ -881,8 +881,12 @@ def list_all_items(
     user: User = Depends(require_perm("asset:item:list")),
     db: Session = Depends(get_db),
 ):
-    """下拉选用的存货全集。"""
+    """下拉选用的存货全集（0.58.1 起附 `onHand` 现存数量与 `lastInPrice` 最近入库价——
+    FB202612160004：盘点账面数回显、出库单价带出都从这里取，不再各算各的）。"""
     rows = db.scalars(select(Item).where(Item.deleted == 0).order_by(Item.code)).all()
+    ids = [i.id for i in rows]
+    stock_map = svc.item_stock_map(db, ids)
+    price_map = svc.latest_in_price_map(db, ids)
     return [
         {
             "id": i.id,
@@ -891,9 +895,23 @@ def list_all_items(
             "spec": i.spec or "",
             "unit": i.unit or "",
             "unitPrice": _n(i.unit_price),
+            "onHand": stock_map.get(i.id, 0.0),
+            "lastInPrice": price_map.get(i.id),
         }
         for i in rows
     ]
+
+
+@router.get("/stock-available")
+def stock_available(
+    itemId: int = Query(..., alias="itemId"),
+    locationId: int | None = Query(None, alias="locationId"),
+    user: User = Depends(require_perm("asset:count:list")),
+    db: Session = Depends(get_db),
+):
+    """存货（×库位）可用库存——与盘点/出入库校验**同一个函数** `_stock_available`，
+    前端回显账面数不会再与服务端算的差异打架（FB202612160004）。只读。"""
+    return {"onHand": _stock_available(db, itemId, locationId)}
 
 
 @router.get("/items/{iid}")

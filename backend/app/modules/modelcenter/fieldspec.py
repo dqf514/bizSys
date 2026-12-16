@@ -43,6 +43,9 @@ class Field:
         ref: 硬引用类型码（`refs.KINDS`）。
         blocked: 枚举里**服务端硬拒**的取值。
         max_len: 文本长度上限（0 = 不限）。
+        min / max: `number` / `int` 的闭区间边界（None = 不限）。0.58.1 起支持——
+            此前湿度 150%、电量 -500 kWh、时长 -2h 全部合法入库（FB202612160008）。
+            经 `GET {path}/meta` 下发给前端控件同步限界。
     """
 
     key: str
@@ -53,6 +56,8 @@ class Field:
     ref: str = ""
     blocked: tuple[str, ...] = ()
     max_len: int = 0
+    min: float | None = None
+    max: float | None = None
 
 
 def _fail(code: int, msg: str) -> None:
@@ -73,6 +78,14 @@ def _as_int(value: Any, label: str, code: int) -> int:
     except (TypeError, ValueError):
         _fail(code, f"{label}必须是整数")
         raise  # pragma: no cover
+
+
+def _check_bounds(f: Field, value: float, code: int) -> None:
+    """number/int 闭区间校验（FB202612160008）：越界显式拒绝，不静默钳位。"""
+    if f.min is not None and value < f.min:
+        _fail(code, f"{f.label}不能小于 {f.min:g}")
+    if f.max is not None and value > f.max:
+        _fail(code, f"{f.label}不能大于 {f.max:g}")
 
 
 def _as_date(value: Any, label: str, code: int) -> date:
@@ -143,9 +156,13 @@ def validate_fields(
         elif f.kind == "soft_ref":
             out[f.key] = refs.check_soft_ref(str(raw), code=ref_code, field_label=f.label)
         elif f.kind == "number":
-            out[f.key] = _as_number(raw, f.label, code)
+            value = _as_number(raw, f.label, code)
+            _check_bounds(f, value, code)
+            out[f.key] = value
         elif f.kind == "int":
-            out[f.key] = _as_int(raw, f.label, code)
+            value = _as_int(raw, f.label, code)
+            _check_bounds(f, float(value), code)
+            out[f.key] = value
         elif f.kind == "date":
             out[f.key] = _as_date(raw, f.label, code)
         elif f.kind == "select":

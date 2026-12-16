@@ -28,7 +28,10 @@ from app.modules.project.models import Project, ProjectShipment
 
 SHIPMENT_FIELDS = (
     Field("shipment_no", "发运单号", max_len=32),
-    Field("project_id", "所属项目", kind="int", required=True),
+    # 项目改远程选择器（FB202612160008：此前是纯数字微调框，手敲 id 可以指向不存在的项目）。
+    # 值仍是项目 id 字符串（列存 int），校验走 refs "project_id"（存在 + 非 cancelled/closed），
+    # 写回前在 service 里转 int。
+    Field("project_id", "所属项目", kind="ref_select", required=True, ref="project_id"),
     Field("wbs_code", "WBS 编码", kind="soft_ref"),
     Field("plan_date", "计划发运日期", kind="date"),
     Field("ship_date", "实际发运日期", kind="date"),
@@ -37,9 +40,10 @@ SHIPMENT_FIELDS = (
     Field("address", "收货地址", max_len=255),
     Field("contact", "收货联系人", max_len=64),
     Field("contact_phone", "联系电话", max_len=32),
-    Field("qty", "数量", kind="number"),
-    Field("weight", "重量(kg)", kind="number"),
-    Field("package_count", "件数", kind="int"),
+    # 数值下限（FB202612160008：数量 -1、重量 -50、件数 -2 的全负数发运单曾入库）
+    Field("qty", "数量", kind="number", min=0),
+    Field("weight", "重量(kg)", kind="number", min=0),
+    Field("package_count", "件数", kind="int", min=0),
     Field("sign_date", "签收日期", kind="date"),
     Field("signer", "签收人", max_len=64),
     Field("remark", "备注", max_len=500),
@@ -108,6 +112,9 @@ def create_shipment(db: Session, data: dict, user: Any) -> ProjectShipment:
         db, "shipment", ProjectShipment, "shipment_no"
     )
     assert_unique(db, ProjectShipment, "shipment_no", no, code=R.PROJECT_SHIPMENT_DUPLICATE, label="发运单号")
+    # ref_select 校验产出的是字符串 id —— 列是整型，写回前显式转换
+    # （check_ref 已保证 id 存在，int() 不会炸）
+    values["project_id"] = int(values["project_id"])
     project = _load_project(db, values["project_id"])
 
     row = ProjectShipment(shipment_no=no, status="pending")
@@ -122,6 +129,7 @@ def update_shipment(db: Session, row: ProjectShipment, data: dict, user: Any) ->
     values = _validate(db, data, partial=True)
     values.pop("shipment_no", None)  # 单号不允许改
     if "project_id" in values:
+        values["project_id"] = int(values["project_id"])  # ref_select 字符串 id → 整型列
         _sync_project(row, _load_project(db, values["project_id"]))
     apply_values(row, values, user)
     bump(db, row)
