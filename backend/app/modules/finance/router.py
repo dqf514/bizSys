@@ -840,17 +840,19 @@ def ai_ocr_invoice(
     db: Session = Depends(get_db),
 ):
     """发票识别：返回字段草稿 + 金额复核（不落库，人工确认后走 PUT 登记）。"""
+    from app.common import upload_policy
     from app.modules.finance import ai_invoice_ocr
 
     i = db.get(Invoice, iid)
     if not i or i.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    _ocr_p = upload_policy.resolve(db, "finance_ocr")
     data = ai_invoice_ocr.ai_ocr_invoice(
         db,
         current,
         i,
         file.filename or "",
-        read_upload_limited(file, max_upload_bytes()),
+        read_upload_limited(file, max_upload_bytes(_ocr_p.max_mb)),
     )
     audit(db, user_id=current.id, module="finance", action="invoice_ai_ocr", biz_type="invoice", biz_id=iid)
     db.commit()

@@ -23,6 +23,7 @@ import {
   frameworkContractOptions,
 } from '@/api/contract'
 import type { Attachment, Contract, ContractParseResult, ContractRiskResult, CustomerOption } from '@/api/types'
+import { getUploadPolicy } from '@/api/uploadSettings'
 
 defineOptions({ name: 'ContractEdit' })
 
@@ -31,6 +32,23 @@ const route = useRoute()
 const router = useRouter()
 /** F5：合同审批流程总开关（关闭时页脚只显示「保存草稿」） */
 const { flowEnabled } = useFlowCapability()
+
+/** 0.58.0：上传格式/大小来自全站上传设置中心（contract / contract_ai 模块），拉取失败回落原硬编码 */
+const contractAccept = ref('')
+const aiAccept = ref('.pdf,.docx,.txt,.jpg,.jpeg,.png')
+
+onMounted(() => {
+  getUploadPolicy('contract')
+    .then((p) => {
+      contractAccept.value = p.accept || ''
+    })
+    .catch(() => {})
+  getUploadPolicy('contract_ai')
+    .then((p) => {
+      aiAccept.value = p.accept || aiAccept.value
+    })
+    .catch(() => {})
+})
 
 const formRef = ref<FormInstance>()
 const savingDraft = ref(false)
@@ -584,6 +602,7 @@ function appendReviewToRemark() {
                   :upload="(f: File) => upload(f, 'econtract')"
                   :download="download"
                   :remove-fn="removeAttachment"
+                  :accept="contractAccept"
                   @update:files="(v: Attachment[]) => onFilesUpdate(v, 'econtract')"
                 />
               </div>
@@ -594,6 +613,7 @@ function appendReviewToRemark() {
                   :upload="(f: File) => upload(f, 'other')"
                   :download="download"
                   :remove-fn="removeAttachment"
+                  :accept="contractAccept"
                   @update:files="(v: Attachment[]) => onFilesUpdate(v, 'other')"
                 />
               </div>
@@ -606,7 +626,7 @@ function appendReviewToRemark() {
     <input
       ref="parseFileInput"
       type="file"
-      accept=".pdf,.docx,.txt,.jpg,.jpeg,.png"
+      :accept="aiAccept"
       style="display: none"
       @change="onParseFileChange"
     />
@@ -688,7 +708,7 @@ function appendReviewToRemark() {
     <input
       ref="reviewFileInput"
       type="file"
-      accept=".pdf,.docx,.txt,.jpg,.jpeg,.png"
+      :accept="aiAccept"
       style="display: none"
       @change="onReviewFileChange"
     />

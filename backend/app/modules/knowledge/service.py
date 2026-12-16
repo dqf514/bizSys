@@ -66,23 +66,21 @@ PERM_VALUES = {"read", "edit", "manage"}
 
 
 def allowed_ext(db: Session) -> list[str]:
-    from app.modules.settings.service import get_value
+    """允许上传的格式（0.58.0 起走全站上传设置中心）。
 
-    raw = get_value(db, CFG_ALLOWED_EXT, "").strip()
-    if not raw:
-        return list(DEFAULT_ALLOWED_EXT)
-    items = [e.strip().lower().lstrip(".") for e in raw.split(",") if e.strip()]
-    return items or list(DEFAULT_ALLOWED_EXT)
+    解析链：``upload.knowledge.allowed_ext``（分项）→ ``knowledge.upload.allowed_ext``
+    （本模块旧键，仍被尊重）→ ``upload.global.allowed_ext``（总设置）→ 域内默认。
+    """
+    from app.common.upload_policy import resolve
+
+    return sorted(resolve(db, "knowledge").allowed_ext)
 
 
 def max_mb(db: Session) -> int:
-    from app.modules.settings.service import get_value
+    """单文件大小上限（MB）。解析链同上（旧键 ``knowledge.upload.max_mb`` 仍被尊重）。"""
+    from app.common.upload_policy import resolve
 
-    try:
-        val = int(get_value(db, CFG_MAX_MB, "") or 0)
-    except (TypeError, ValueError):
-        val = 0
-    return val if val > 0 else settings.upload_max_mb
+    return resolve(db, "knowledge").max_mb
 
 
 def preview_max_chars(db: Session) -> int:

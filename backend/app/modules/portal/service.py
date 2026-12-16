@@ -229,19 +229,31 @@ def login(db: Session, username: str, password: str, ip: str = "", ua: str = "")
 # ---------------- 附件（校验同内部：扩展名白名单 + 大小上限 + UUID 存储名） ----------------
 
 
-def save_upload(filename: str, data: bytes) -> tuple[str, str]:
+def save_upload(db: Session, filename: str, data: bytes) -> tuple[str, str]:
+    """0.58.0 起白名单/大小走全站上传设置中心（portal 模块）。"""
+    from app.common import upload_policy
+
+    p = upload_policy.resolve(db, "portal")
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext not in settings.upload_ext_set:
+    if ext not in p.allowed_ext:
         raise BizException(R.GENERIC_PARAM, f"不支持的文件类型：{ext or '无扩展名'}")
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
-    if len(data) > settings.upload_max_mb * 1024 * 1024:
-        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
+    if len(data) > p.max_mb * 1024 * 1024:
+        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {p.max_mb}MB")
     rel = Path("portal") / f"{uuid.uuid4().hex}.{ext}"
     dest = Path(settings.upload_dir) / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
     return str(rel), filename
+
+
+def _read_portal_upload(db: Session, file) -> bytes:
+    """按 portal 模块的生效上限流式读取上传文件。"""
+    from app.common import upload_policy
+
+    p = upload_policy.resolve(db, "portal")
+    return read_upload_limited(file, max_upload_bytes(p.max_mb))
 
 
 def file_bytes(rel_path: str) -> tuple[Path, str]:
@@ -400,7 +412,7 @@ def register_tender(
         raise BizException(R.GENERIC_PARAM, "已报名，请勿重复提交")
     path, name = ("", "")
     if file is not None:
-        path, name = save_upload(file.filename or "", read_upload_limited(file, max_upload_bytes()))
+        path, name = save_upload(db, file.filename or "", _read_portal_upload(db, file))
     r = TenderRegistration(
         tender_id=t.id,
         partner_user_id=partner.id,
@@ -450,7 +462,7 @@ def submit_bid(
         raise BizException(R.GENERIC_PARAM, "报价必须大于 0")
     path, name = ("", "")
     if file is not None:
-        path, name = save_upload(file.filename or "", read_upload_limited(file, max_upload_bytes()))
+        path, name = save_upload(db, file.filename or "", _read_portal_upload(db, file))
     bid = _my_bid(db, t.id, partner.id)
     if bid:
         bid.price = price

@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.common import attachments as att
 from app.core import response as R
-from app.core.config import settings
 from app.core.exceptions import BizException
+from app.core.upload import max_upload_bytes
 from app.modules.auth.models import User
 from app.modules.oa.models import OaInstance
 from app.modules.oa.schemas import FormFieldIn
@@ -22,18 +22,26 @@ OWNER_INSTANCE = "oa_instance"
 ATTACHMENT_TYPES = {"file", "image", "smart_receipt"}
 
 
-def attachment_policy() -> dict:
-    return att.policy(settings.upload_ext_set, settings.upload_max_mb)
+def attachment_policy(db: Session) -> dict:
+    """OA 附件生效策略（0.58.0 起走全站上传设置中心）。"""
+    from app.common import upload_policy
+
+    p = upload_policy.resolve(db, "oa")
+    return att.policy(p.allowed_ext, p.max_mb)
 
 
 def save_attachment(db: Session, file: UploadFile, user: User, image_only: bool = False) -> att.Attachment:
     """上传：先归属上传人、**不绑单据**（发起申请或节点改单时才绑定）。"""
+    from app.common import upload_policy
+
+    p = upload_policy.resolve(db, "oa")
     return att.save_upload(
         db,
         file,
         domain=DOMAIN,
-        allowed_ext=settings.upload_ext_set,
+        allowed_ext=p.allowed_ext,
         uploader=user,
+        max_bytes=max_upload_bytes(p.max_mb),
         image_only=image_only,
     )
 

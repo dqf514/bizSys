@@ -1324,6 +1324,35 @@ current: User = Depends(get_current_user)              # 仅登录
 - **其他**：`safety.schemas.VerifyIn.pass` 必填；结算绑定 `submit_from=("rejected",)`；API Key 不存在与未知路由
   统一信封；种子首装默认仓库 `WH01`；结算重复确认提示「客户已确认，无需重复操作」。
 
+### 全站上传设置中心（0.58.0）
+
+> 所有文件上传的格式/大小集中管理。**新增上传功能时：在 `upload_policy.MODULES` 注册表加一条
+> spec（含域内天花板），上传端点改为 `resolve(db, "<module>")` 取参** —— 设置页自动出现该行，
+> 不要再在模块里硬编码白名单/大小常量。
+
+- **核心**：`app/common/upload_policy.py` —— 注册表（18 个模块）+ 解析器 + 读写校验；配置落 `sys_config`
+  （`upload.global.allowed_ext|max_mb` 总设置、`upload.<module>.allowed_ext|max_mb` 分项），写入即生效。
+- **解析链**：分项 → 总设置 → 域内默认（`spec.default_ext`）→ 环境变量 `UPLOAD_ALLOWED_EXT`/`UPLOAD_MAX_MB`。
+  零配置时行为与改造前完全一致（环境变量兜底）。
+- **域内天花板（`spec.ceiling`）是代码声明的安全/功能边界**：配置结果一律与之取交集（中心设置只能收紧）；
+  交集为空回退天花板本身；写入时校验（分项覆盖越界 → `10001`）。`spec.size_cap_mb` 是产品硬上限
+  （feedback 20 / metrology_cert 30 / avatar 5 / logo 2 / favicon 1 MB），同样不可突破。
+- **固定集合模块必须同时设 `default_ext`**（logo/favicon/avatar/metrology_cert/crm_import）——
+  否则零配置时会走「环境变量 ∩ 天花板」把 env 白名单外的格式误删（曾因此弄丢 svg Logo / ico Favicon，
+  `tests/test_upload_settings.py` 有守卫）。knowledge/digital_asset 的 `default_ext` 是各自的既有默认集合。
+- **知识中心旧键兼容**：`knowledge.upload.allowed_ext|max_mb` 仍被尊重（`legacy_ext_key/legacy_mb_key`），
+  解析链插在分项与总设置之间；`GET/PUT /knowledge/settings` 行为不变。
+- **端点**：`GET/PUT /admin/upload-settings`（`admin:upload:list/edit`）、
+  `GET /admin/upload-settings/policy?module=`（**仅登录**，上传组件取 accept）、
+  `PUT/DELETE /admin/upload-settings/modules/{module}`；前端页 `admin/pages/UploadSettings.vue`
+  （菜单「系统管理 → 平台配置 → 上传设置」）。无新增错误码。
+- **反馈附件 html/htm**：域内集合含 `html/htm`（0.58.0 起），是否放行由设置中心决定；
+  `INLINE_TYPES` 不含 html → 下载强制 attachment + nosniff，无内联 XSS。
+- **前端消费**：`UploadFiles` 组件有可选 `accept` prop；ContractEdit 等页面经
+  `api/uploadSettings.ts::getUploadPolicy(module)` 拉取 accept（拉取失败回落硬编码）。
+- **回归守卫**：`tests/test_upload_settings.py` 断言注册表天花板与各模块常量一致（`ATTACHMENT_EXTS` /
+  `ALLOWED_EXT` / `DEFAULT_ALLOWED_EXT` / `CERT_ALLOWED_EXT` / `AVATAR_ALLOWED_EXT`）—— 改一边必须改另一边。
+
 ## 合规基线（B9）
 
 > 详细逐条对照见 [`docs/compliance-baseline.md`](docs/compliance-baseline.md)（原则 → 现状 → 机制 → 验收方法）。

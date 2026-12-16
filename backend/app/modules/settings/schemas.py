@@ -135,3 +135,20 @@ class SsoIn(CamelModel):
     base_url: str = Field(default="", max_length=255)
     #: 票据有效期（秒），10–300
     ticket_ttl: int = Field(default=60, ge=10, le=300)
+
+
+# ---------------- 全站上传设置（0.58.0） ----------------
+
+
+class UploadSettingsIn(CamelModel):
+    """总设置保存体。未传的键保持不变；``allowedExt=[]`` 清空（回落环境变量）、``maxMb=0`` 同理。"""
+
+    allowed_ext: list[str] | None = None
+    max_mb: int | None = Field(default=None, ge=0, le=4096)
+
+
+class UploadModuleOverrideIn(CamelModel):
+    """分项设置保存体。未传的键保持不变；``allowedExt=[]`` / ``maxMb=0`` 清除该项（继承总设置）。"""
+
+    allowed_ext: list[str] | None = None
+    max_mb: int | None = Field(default=None, ge=0, le=4096)

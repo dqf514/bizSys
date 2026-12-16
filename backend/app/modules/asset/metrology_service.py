@@ -1298,15 +1298,19 @@ def _apply_cert(db: Session, cert: CalibrationCert, user: Any) -> None:
 
 
 def upload_cert_file(db: Session, cert: CalibrationCert, file: Any, user: Any) -> Any:
+    from app.common import upload_policy
+
     for old in _cert_files(db, cert.id):
         att.soft_delete(db, old, user=user, module="asset", resource="Attachment")
+    # 0.58.0：白名单/大小走全站上传设置中心（metrology_cert 模块，域内上限 pdf/png/jpg/jpeg/webp ≤30MB）
+    _p = upload_policy.resolve(db, "metrology_cert")
     row = att.save_upload(
         db,
         file,
         domain=att.DOMAIN_METROLOGY,
-        allowed_ext=CERT_ALLOWED_EXT,
+        allowed_ext=_p.allowed_ext,
         uploader=getattr(user, "id", None),
-        max_bytes=CERT_FILE_MAX_MB * 1024 * 1024,
+        max_bytes=_p.max_mb * 1024 * 1024,
         owner_type="metrology_cert",
         owner_id=cert.id,
         category="certificate",
@@ -1352,11 +1356,15 @@ def import_legacy_cert_file(db: Session, cert: CalibrationCert, user: Any) -> di
     path = (base / rel).resolve()
     if not path.is_relative_to(base) or not path.is_file():
         raise BizException(R.ASSET_MAINT_NOT_FOUND, "旧版证书文件不存在")
-    if path.stat().st_size > CERT_FILE_MAX_MB * 1024 * 1024:
-        raise BizException(R.ASSET_MAINT_REF_INVALID, f"旧版证书文件超过 {CERT_FILE_MAX_MB}MB，请人工上传")
+    # 0.58.0：与上传同一口径 —— 全站上传设置中心（metrology_cert 模块）
+    from app.common import upload_policy
+
+    _p = upload_policy.resolve(db, "metrology_cert")
+    if path.stat().st_size > _p.max_mb * 1024 * 1024:
+        raise BizException(R.ASSET_MAINT_REF_INVALID, f"旧版证书文件超过 {_p.max_mb}MB，请人工上传")
     data = path.read_bytes()
     file_name = att.clean_file_name(path.name)
-    ext = att.ensure_ext(file_name, CERT_ALLOWED_EXT)
+    ext = att.ensure_ext(file_name, _p.allowed_ext)
     att.verify_content(ext, data)
     row = att.create(
         db,

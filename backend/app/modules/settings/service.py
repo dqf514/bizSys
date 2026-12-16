@@ -442,13 +442,16 @@ def _brand_file(db: Session, key: str, content_types: dict[str, str], label: str
 
 
 def save_logo(db: Session, filename: str, data: bytes, user_id: int) -> str:
+    from app.common.upload_policy import resolve
+
+    p = resolve(db, "logo")
     return _save_brand_file(
         db,
         key=KEY_SITE_LOGO,
         url=LOGO_URL,
         label="Logo",
-        allowed_ext=LOGO_ALLOWED_EXT,
-        max_bytes=LOGO_MAX_BYTES,
+        allowed_ext=set(p.allowed_ext),
+        max_bytes=p.max_mb * 1024 * 1024,
         filename=filename,
         data=data,
         user_id=user_id,
@@ -460,13 +463,16 @@ def logo_file(db: Session) -> tuple[Path, str]:
 
 
 def save_favicon(db: Session, filename: str, data: bytes, user_id: int) -> str:
+    from app.common.upload_policy import resolve
+
+    p = resolve(db, "favicon")
     return _save_brand_file(
         db,
         key=KEY_SITE_FAVICON,
         url=FAVICON_URL,
         label="Favicon",
-        allowed_ext=FAVICON_ALLOWED_EXT,
-        max_bytes=FAVICON_MAX_BYTES,
+        allowed_ext=set(p.allowed_ext),
+        max_bytes=p.max_mb * 1024 * 1024,
         filename=filename,
         data=data,
         user_id=user_id,

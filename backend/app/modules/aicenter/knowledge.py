@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from app.common import attachments as att
 from app.common.pagination import PageParams
 from app.core import response as R
-from app.core.config import settings
 from app.core.exceptions import BizException
 from app.modules.aicenter.models import KnowledgeEntry
 from app.modules.auth.models import User
@@ -200,13 +199,17 @@ def update_entry(db: Session, e: KnowledgeEntry, body, user: User) -> KnowledgeE
 def save_attachment(
     db: Session, e: KnowledgeEntry, filename: str, data: bytes, user: User | None = None
 ) -> att.Attachment:
-    """替换条目附件（0.30.0：走全站统一附件 —— 扩展名白名单 + 内容魔数 + 回收站软删旧件）。"""
+    """替换条目附件（0.30.0：走全站统一附件 —— 扩展名白名单 + 内容魔数 + 回收站软删旧件；
+    0.58.0：白名单/大小走全站上传设置中心 ai_knowledge 模块）。"""
+    from app.common import upload_policy
+
     name = att.clean_file_name(filename)
-    ext = att.ensure_ext(name, settings.upload_ext_set)
+    p = upload_policy.resolve(db, "ai_knowledge")
+    ext = att.ensure_ext(name, p.allowed_ext)
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
-    if len(data) > settings.upload_max_mb * 1024 * 1024:
-        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
+    if len(data) > p.max_mb * 1024 * 1024:
+        raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {p.max_mb}MB")
     att.verify_content(ext, data)
     old = attachment_of(db, e.id)
     if old is not None:

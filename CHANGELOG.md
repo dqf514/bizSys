@@ -8,6 +8,42 @@
 
 ---
 
+## [0.58.0] - 2026-12-16
+
+> **全站统一上传设置中心**：所有文件上传的格式/大小集中管理 —— 总设置（`upload.global.*`）+
+> 分项设置（`upload.<module>.*`，未设置继承总设置），18 个上传功能注册表 + 域内天花板
+> （代码声明的安全/功能边界，交集语义，中心设置只能收紧不能突破）+ 环境变量回落。
+> 反馈附件新增支持 html/htm（下载制 + nosniff，无内联 XSS 出口）；知识中心旧配置键兼容。
+
+### Added
+
+- `app/common/upload_policy.py` 全站上传设置中心：18 个上传模块注册表 + 解析链
+  （分项 → 总设置 → 域内默认 → 环境变量 `UPLOAD_ALLOWED_EXT`/`UPLOAD_MAX_MB`）+ 天花板交集 + 大小硬上限
+- 管理端点：`GET/PUT /admin/upload-settings`（总设置）、`GET /admin/upload-settings/policy?module=`
+  （**仅登录**，各页面上传组件取 accept/上限）、`PUT/DELETE /admin/upload-settings/modules/{module}`（分项）；
+  权限码 `admin:upload:list` / `admin:upload:edit`（登记于新菜单「上传设置」）
+- 新管理页「系统管理 → 平台配置 → 上传设置」（`admin/UploadSettings.vue`）：总设置卡 +
+  分项设置表（域内天花板 / 生效格式 / 生效大小 / 来源层 / 覆盖状态 / 配置与清除）
+- 反馈附件域内集合扩 `html`/`htm`（是否放行由设置中心决定；`INLINE_TYPES` 不含 html →
+  下载强制 `Content-Disposition: attachment` + `nosniff`，无内联渲染）
+- `UploadFiles` 组件新增可选 `accept` prop；合同编辑页附件与两处 AI 识别输入改为从设置中心拉取
+- `tests/test_upload_settings.py`：9 个回归用例（解析链 / 天花板交集 / 覆盖与清除 / 超界拒绝 /
+  大小硬上限 / 权限 / policy 端点 / 反馈 html 端到端 / 知识旧键兼容）+ 注册表与模块常量同步守卫
+
+### Changed
+
+- 全站上传端点统一改从设置中心取参：合同附件 + AI 识别/风险审查、CRM 附件 + Excel 导入、
+  OA 表单附件、知识库文档、报告文件、门户附件、AI 知识库附件、发票识别、计量证书（含旧证书导入）、
+  数模资产文件（回落数模专用环境变量）、用户头像、站点 Logo/Favicon、任务进度照片 + 样品识别
+- 固定集合模块（头像/Logo/Favicon/计量证书/CRM 导入）补 `default_ext`：零配置时保持原固定白名单，
+  不被环境变量交集误删（如 svg Logo / ico Favicon）
+- 系统管理区新增「上传设置」菜单（平台配置组，图标 Upload）
+
+### Deprecated
+
+- `knowledge.upload.allowed_ext` / `knowledge.upload.max_mb` 旧键降级为兼容回落
+  （解析链：分项 → 旧键 → 总设置 → 域内默认）；知识中心设置页仍可用，新入口以「上传设置」页为准
+
 ## [0.57.4] - 2026-12-16
 
 > **外部审计报告核实与缺陷修复**：部门重复编码 500、结项后 WBS 可改、项目名称与 ID 不一致、

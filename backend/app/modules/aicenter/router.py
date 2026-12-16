@@ -308,7 +308,11 @@ def knowledge_attachment_upload(
     e = db.get(KnowledgeEntry, kid)
     if not e or e.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
-    row = knowledge.save_attachment(db, e, file.filename or "", read_upload_limited(file, max_upload_bytes()), current)
+    from app.common import upload_policy
+
+    _p = upload_policy.resolve(db, "ai_knowledge")
+    _data = read_upload_limited(file, max_upload_bytes(_p.max_mb))
+    row = knowledge.save_attachment(db, e, file.filename or "", _data, current)
     record(db, user_id=current.id, module="admin", action="ai_knowledge_attachment",
            biz_type="ai_knowledge", biz_id=e.id, detail={"file": row.file_name})
     db.commit()

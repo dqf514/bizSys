@@ -12,6 +12,8 @@ const props = defineProps<{
   /** 已落库附件（数值 id）的删除接口；本地暂存文件不会触发 */
   removeFn?: (fileId: number) => Promise<void>
   disabled?: boolean
+  /** 文件选择器 accept（0.58.0：来自全站上传设置中心的模块策略）；空 = 不限制 */
+  accept?: string
 }>()
 
 const emit = defineEmits<{
@@ -96,7 +98,7 @@ function fmtSize(size: number) {
     <el-button v-if="!props.disabled" :loading="uploading" @click="pick">
       {{ t('common.action.upload') }}
     </el-button>
-    <input ref="inputRef" type="file" class="hidden-input" @change="onFile" />
+    <input ref="inputRef" type="file" class="hidden-input" :accept="props.accept || undefined" @change="onFile" />
   </div>
 </template>
 

@@ -14,11 +14,11 @@ from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import reqctx
 from app.core import response as R
-from app.core.config import settings
 from app.core.db import get_db
 from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
+from app.core.upload import max_upload_bytes
 from app.modules.approval import registry
 from app.modules.approval import service as approval_svc
 from app.modules.auth.models import User
@@ -234,12 +234,17 @@ def create_report(
         label="编制检测报告",
     )
     # 0.30.0：扩展名白名单 + **内容魔数**校验统一走 `app.common.attachments`
+    # 0.58.0：白名单/大小走全站上传设置中心（report 模块，域内天花板 pdf/doc/docx 不变）
+    from app.common import upload_policy
+
+    _p = upload_policy.resolve(db, "report")
     a = att.save_upload(
         db,
         file,
         domain=att.DOMAIN_REPORT,
-        allowed_ext=ALLOWED_EXT & settings.upload_ext_set,
+        allowed_ext=_p.allowed_ext,
         uploader=current,
+        max_bytes=max_upload_bytes(_p.max_mb),
         category="source",
     )
     filename = a.file_name

@@ -784,11 +784,13 @@ def ai_ocr_sample(
     db: Session = Depends(get_db),
 ):
     """样品标签拍照识别：返回字段草稿（不落库，人工确认后随任务/样品保存）。"""
+    from app.common import upload_policy
     from app.core.upload import read_upload_limited
     from app.modules.task import ai_sample_ocr
 
     return ai_sample_ocr.ai_ocr_sample(
-        db, current, file.filename or "", read_upload_limited(file, max_upload_bytes())
+        db, current, file.filename or "",
+        read_upload_limited(file, max_upload_bytes(upload_policy.resolve(db, "task_ocr").max_mb)),
     )
 
 
@@ -1007,7 +1009,9 @@ def ai_progress_image(
 
     if ext not in ai_svc.IMAGE_EXTS:
         raise BizException(R.GENERIC_PARAM, f"进度照片仅支持图片格式（{'/'.join(sorted(ai_svc.IMAGE_EXTS))}）")
-    data = read_upload_limited(file, max_upload_bytes())
+    from app.common import upload_policy
+
+    data = read_upload_limited(file, max_upload_bytes(upload_policy.resolve(db, "task_image").max_mb))
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
     rel = Path("task_progress") / f"{uuid.uuid4().hex}.{ext}"

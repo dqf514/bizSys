@@ -690,13 +690,16 @@ def _image_magic_ok(ext: str, data: bytes) -> bool:
 
 
 def save_avatar(db: Session, user: User, filename: str, data: bytes) -> str:
+    from app.common import upload_policy
+
+    p = upload_policy.resolve(db, "avatar")
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if ext not in AVATAR_ALLOWED_EXT:
-        raise BizException(R.GENERIC_PARAM, "仅支持 jpg/png/webp 图片")
+    if ext not in p.allowed_ext:
+        raise BizException(R.GENERIC_PARAM, f"仅支持 {'/'.join(sorted(p.allowed_ext))} 图片")
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
-    if len(data) > AVATAR_MAX_BYTES:
-        raise BizException(R.GENERIC_PARAM, "图片超过 5MB")
+    if len(data) > p.max_mb * 1024 * 1024:
+        raise BizException(R.GENERIC_PARAM, f"图片超过 {p.max_mb}MB")
     if not _image_magic_ok(ext, data):
         raise BizException(R.GENERIC_PARAM, "文件内容与图片格式不符")
     rel = Path("avatar") / f"{uuid.uuid4().hex}.{ext}"

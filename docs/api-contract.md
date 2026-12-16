@@ -4481,3 +4481,49 @@ WBS 行写入（`POST /projects/{pid}/tasks` · `PUT /project-tasks/{tid}`）新
   服务凭证不在配置内（API Key 管理页签发）。
 - `/auth/me` 出参新增 `ssoMeetingEnabled`（侧栏入口注入依据）。
 - 错误码 `20023`–`20026` 双侧登记（`app/core/response.py` + `frontend/src/api/types.ts`）。
+
+## 0.58.0 全站统一上传设置中心
+
+> 所有文件上传的格式/大小集中管理：总设置 + 分项设置（继承链）+ 域内天花板（交集语义）。
+> 实现：`backend/app/common/upload_policy.py`（注册表 + 解析器）；配置落 `sys_config`，写入即生效。
+
+**配置键与解析链**（扩展名；大小同理，键为 `.max_mb`）：
+
+```
+upload.<module>.allowed_ext  →  upload.global.allowed_ext  →  域内默认(spec.default_ext)  →  环境变量 UPLOAD_ALLOWED_EXT
+```
+
+- **域内天花板**（`spec.ceiling`，代码声明）：配置结果一律与之取**交集** —— 中心设置只能收紧、
+  不能突破域内安全/功能边界（report 永远只有 pdf/doc/docx；feedback 不收可执行文件）。
+  交集为空（配错）时回退天花板本身，保证上传可用。写入时即校验（分项覆盖必须是天花板子集，越界 → `10001`）。
+- **大小硬上限**（`spec.size_cap_mb`）：feedback 20MB / avatar 5MB / logo 2MB / favicon 1MB / 计量证书 30MB，
+  中心配置不可突破；`max_mb` 全局合法域 1–4096（0 = 清除该项）。
+- **模块注册表**（18 项）：contract / contract_ai / crm / crm_import / oa / feedback / knowledge / report /
+  portal / ai_knowledge / finance_ocr / metrology_cert / digital_asset / task_image / task_ocr / avatar / logo / favicon。
+  数字模型（digital_asset）未配置时回落数模专用环境变量（`DIGITAL_ASSET_ALLOWED_EXT`/`DIGITAL_ASSET_MAX_MB`，默认 2048MB）。
+- **知识中心旧键兼容**：`knowledge.upload.allowed_ext` / `knowledge.upload.max_mb` 仍被尊重，
+  插入在「分项」与「总设置」之间；`GET/PUT /knowledge/settings` 行为不变。
+
+**管理端点**（菜单「系统管理 → 平台配置 → 上传设置」，权限 `admin:upload:list` / `admin:upload:edit`）：
+
+| 端点 | 权限 | 说明 |
+| --- | --- | --- |
+| GET | `/admin/upload-settings` | `admin:upload:list` | `{global: {configuredExt, configuredMb, envExt, envMb}, modules: [...]}` |
+| PUT | `/admin/upload-settings` | `admin:upload:edit` | `{allowedExt?: string[]|null, maxMb?: number|null}`；未传键不改，`[]`/`0` 清除 |
+| GET | `/admin/upload-settings/policy?module=` | **仅登录** | 单模块生效策略（上传组件取 accept/上限用）；未知模块 → `10001` |
+| PUT | `/admin/upload-settings/modules/{module}` | `admin:upload:edit` | 分项覆盖；越界（超天花板/超硬上限）→ `10001` |
+| DELETE | `/admin/upload-settings/modules/{module}` | `admin:upload:edit` | 清除分项覆盖（恢复继承） |
+
+`modules[]` 行结构：`{module, labelKey, noteKey, allowedExt, maxMb, accept, source, ceiling, sizeCapMb, overrideExt, overrideMb, overridden}`；
+`source ∈ module|global|default|env`（生效扩展名来自哪一层）。写操作均记审计
+（`upload_settings_update` / `upload_module_override_update` / `upload_module_override_clear`）。
+
+**消费方迁移**（全部改为 `resolve(db, "<module>")` 取参，端点路径/权限码/出参形状不变）：
+合同附件与 AI 识别、CRM 附件与 Excel 导入、OA 表单附件、知识库文档、报告文件、门户附件、
+AI 知识库附件、发票识别、计量证书（含旧证书导入）、数模资产、头像、Logo/Favicon、任务进度照片与样品识别。
+
+**反馈附件新增 html/htm**：域内集合扩 `html`/`htm`（是否放行由设置中心决定）；`INLINE_TYPES` 不含 html →
+下载强制 `Content-Disposition: attachment` + `X-Content-Type-Options: nosniff`，无内联渲染（无存储型 XSS 出口）。
+
+**前端**：`admin/pages/UploadSettings.vue`（总设置卡 + 分项表 + 配置对话框）；`UploadFiles` 组件新增可选
+`accept` prop；合同编辑页附件与 AI 识别输入从 `policy` 端点拉取 accept。无新增错误码。

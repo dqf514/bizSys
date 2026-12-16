@@ -2,20 +2,29 @@
 
 import secrets
 
-from fastapi import APIRouter, Depends, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
+from app.common import upload_policy as upsvc
 from app.common.audit import record as audit
 from app.core.config import settings
 from app.core.db import get_db
-from app.core.deps import require_perm
+from app.core.deps import get_current_user, require_perm
 from app.core.route import EnvelopeRoute
 from app.core.upload import read_upload_limited
 from app.modules.auth.models import User
 from app.modules.auth.service import mask_email, mask_mobile
 from app.modules.settings import automation, email_login, notify, sso
 from app.modules.settings import service as svc
-from app.modules.settings.schemas import AutomationIn, EmailLoginIn, MessagingTestIn, SettingsIn, SsoIn
+from app.modules.settings.schemas import (
+    AutomationIn,
+    EmailLoginIn,
+    MessagingTestIn,
+    SettingsIn,
+    SsoIn,
+    UploadModuleOverrideIn,
+    UploadSettingsIn,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin-settings"], route_class=EnvelopeRoute)
 public_router = APIRouter(prefix="/public", tags=["public"], route_class=EnvelopeRoute)
@@ -129,6 +138,81 @@ def put_sso(
     )
     db.commit()
     return out
+
+
+# ---------------- 全站上传设置中心（0.58.0） ----------------
+
+
+@router.get("/upload-settings")
+def get_upload_settings(
+    _: User = Depends(require_perm("admin:upload:list")),
+    db: Session = Depends(get_db),
+):
+    """全站上传设置：总设置 + 各模块清单（生效值 / 覆盖值 / 域内天花板 / 来源层）。"""
+    return {"global": upsvc.global_out(db), "modules": upsvc.modules_out(db)}
+
+
+@router.put("/upload-settings")
+def put_upload_settings(
+    body: UploadSettingsIn,
+    current: User = Depends(require_perm("admin:upload:edit")),
+    db: Session = Depends(get_db),
+):
+    """保存总设置：未传的键不变；``allowedExt=[]`` / ``maxMb=0`` 清除（回落环境变量）。"""
+    upsvc.set_global(db, body.allowed_ext, body.max_mb, current.id)
+    audit(
+        db,
+        user_id=current.id,
+        module="admin",
+        action="upload_settings_update",
+        detail={"allowedExt": body.allowed_ext, "maxMb": body.max_mb},
+    )
+    db.commit()
+    return {"global": upsvc.global_out(db), "modules": upsvc.modules_out(db)}
+
+
+@router.get("/upload-settings/policy")
+def get_upload_policy(
+    module: str = Query(..., max_length=32),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """取某模块的生效上传策略（**仅登录**）—— 各页面上传组件据此拿 accept / 大小上限。"""
+    return upsvc.policy_out(db, module)
+
+
+@router.put("/upload-settings/modules/{module}")
+def put_upload_module(
+    module: str,
+    body: UploadModuleOverrideIn,
+    current: User = Depends(require_perm("admin:upload:edit")),
+    db: Session = Depends(get_db),
+):
+    """保存模块分项设置（覆盖即时生效；超出域内天花板在写入时拒绝）。"""
+    upsvc.set_override(db, module, body.allowed_ext, body.max_mb, current.id)
+    audit(
+        db,
+        user_id=current.id,
+        module="admin",
+        action="upload_module_override_update",
+        detail={"module": module, "allowedExt": body.allowed_ext, "maxMb": body.max_mb},
+    )
+    db.commit()
+    return upsvc.policy_out(db, module)
+
+
+@router.delete("/upload-settings/modules/{module}")
+def delete_upload_module(
+    module: str,
+    current: User = Depends(require_perm("admin:upload:edit")),
+    db: Session = Depends(get_db),
+):
+    """清除模块分项设置（恢复继承总设置）。"""
+    upsvc.clear_override(db, module, current.id)
+    audit(db, user_id=current.id, module="admin", action="upload_module_override_clear",
+          detail={"module": module})
+    db.commit()
+    return {"module": module, "cleared": True}
 
 
 @router.post("/settings/logo")

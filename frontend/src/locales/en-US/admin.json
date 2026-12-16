@@ -663,5 +663,73 @@
     "callDuration": "Duration(ms)",
     "callIp": "Client IP",
     "callTrace": "Trace ID"
+  },
+  "uploadSettings": {
+    "title": "Upload Settings",
+    "subtitle": "Site-wide file upload formats and size limits. The global settings apply to all upload modules; a module without its own config inherits the global settings; when neither is configured the environment-variable defaults apply. Modules with a domain ceiling can only be narrowed, never exceeded.",
+    "global": {
+      "title": "Global Settings",
+      "allowedExt": "Allowed Formats",
+      "allowedExtTip": "Empty = use the environment-variable default whitelist. A module's effective formats = intersection of this config and the module's domain ceiling",
+      "maxMb": "Max File Size (MB)",
+      "maxMbTip": "0 = clear, fall back to the environment default (currently {n}MB)",
+      "envExt": "Environment default whitelist",
+      "envMb": "Environment default limit",
+      "saved": "Global settings saved"
+    },
+    "table": {
+      "title": "Per-Module Settings",
+      "subtitle": "Effective policy of each upload feature. Click \"Configure\" to set a module override (empty = inherit global).",
+      "colModule": "Upload Feature",
+      "colCeiling": "Domain Ceiling",
+      "colEffectiveExt": "Effective Formats",
+      "colMaxMb": "Effective Size",
+      "colSource": "Source",
+      "colStatus": "Override",
+      "colActions": "Actions",
+      "noCeiling": "None",
+      "sizeCap": "Hard cap {n}MB",
+      "edit": "Configure",
+      "clear": "Clear Override",
+      "cleared": "Module override cleared",
+      "overridden": "Overridden",
+      "inherit": "Inherited"
+    },
+    "source": {
+      "module": "Module config",
+      "global": "Global",
+      "default": "Domain default",
+      "env": "Environment"
+    },
+    "dialog": {
+      "title": "Configure: {module}",
+      "allowedExt": "Allowed Formats",
+      "allowedExtTip": "Empty = inherit global; formats outside the domain ceiling will be rejected",
+      "maxMb": "Max Size (MB)",
+      "maxMbTip": "0 = inherit global",
+      "ceiling": "Domain Ceiling",
+      "saved": "Module settings saved"
+    },
+    "noteSizeOnly": "Only the size limit is unified; formats are decided by the feature itself",
+    "modules": {
+      "contract": "Contract Attachments",
+      "contract_ai": "AI Contract Parsing",
+      "crm": "Customer/Supplier Attachments",
+      "crm_import": "Customer Excel Import",
+      "oa": "OA Form Attachments",
+      "feedback": "Feedback Attachments",
+      "knowledge": "Knowledge Base Documents",
+      "report": "Report Files",
+      "portal": "Portal Attachments",
+      "ai_knowledge": "AI Knowledge Attachments",
+      "finance_ocr": "Invoice OCR",
+      "metrology_cert": "Metrology Certificates",
+      "digital_asset": "Digital Asset Files",
+      "task_image": "Task Progress Photos",
+      "task_ocr": "Sample Label OCR",
+      "avatar": "User Avatar",
+      "logo": "Site Logo",
+      "favicon": "Site Favicon"
+    }
   }
 }

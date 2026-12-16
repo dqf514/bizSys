@@ -80,18 +80,22 @@ async def upload_asset_file(
         raise BizException(R.DIGITAL_ASSET_INVALID_STATE, "只有草稿状态的版本可以上传 / 替换数模文件")
 
     raw_name = Path(file.filename or "").name
+    # 0.58.0：白名单/大小走全站上传设置中心（digital_asset 模块，未配置时回落数模专用环境变量）
+    from app.common import upload_policy
+
+    _da_p = upload_policy.resolve(db, "digital_asset")
     ext = Path(raw_name).suffix.lower().lstrip(".")
-    if not ext or ext not in settings.digital_asset_ext_set:
+    if not ext or ext not in _da_p.allowed_ext:
         raise BizException(
             R.DIGITAL_ASSET_FILE_INVALID,
-            f"不支持的数模格式：{ext or '（无扩展名）'}（可选：{'、'.join(sorted(settings.digital_asset_ext_set))}）",
+            f"不支持的数模格式：{ext or '（无扩展名）'}（可选：{'、'.join(sorted(_da_p.allowed_ext))}）",
         )
 
     root = _storage_root()
     root.mkdir(parents=True, exist_ok=True)
     storage_name = f"{uuid.uuid4().hex}.{ext}"
     target = root / storage_name
-    limit = int(settings.digital_asset_max_mb) * 1024 * 1024
+    limit = int(_da_p.max_mb) * 1024 * 1024
     digest = hashlib.sha256()
     size = 0
     try:
@@ -104,7 +108,7 @@ async def upload_asset_file(
                 if size > limit:
                     raise BizException(
                         R.DIGITAL_ASSET_FILE_INVALID,
-                        f"数模文件超过上限 {settings.digital_asset_max_mb} MB",
+                        f"数模文件超过上限 {_da_p.max_mb} MB",
                     )
                 digest.update(chunk)
                 out.write(chunk)

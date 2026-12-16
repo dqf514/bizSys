@@ -234,11 +234,13 @@ def upload_avatar(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """头像上传：扩展名 + 大小 + 魔数校验，UUID 存储名。"""
+    """头像上传：扩展名 + 大小 + 魔数校验，UUID 存储名（0.58.0：策略走全站上传设置中心 avatar 模块）。"""
+    from app.common import upload_policy
     from app.core.upload import read_upload_limited
 
+    _av_p = upload_policy.resolve(db, "avatar")
     data = read_upload_limited(
-        file, 5 * 1024 * 1024, message="图片超过 5MB"
+        file, _av_p.max_mb * 1024 * 1024, message=f"图片超过 {_av_p.max_mb}MB"
     )
     url = service.save_avatar(db, user, file.filename or "", data)
     return {"avatarUrl": url}

@@ -16,7 +16,6 @@ from app.common.audit import record as audit
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
-from app.core.config import settings
 from app.core.db import get_db
 from app.core.deps import get_current_user, require_perm
 from app.core.exceptions import BizException
@@ -364,9 +363,14 @@ def import_customers(
        `ValidationError`（:347 构造 CustomerIn）与 `IntegrityError`（:366 flush），
        一行脏数据就让整批 500 全量回滚。现在按行报错、其余行照常入库。
     """
-    if not (file.filename or "").lower().endswith(".xlsx"):
-        raise BizException(R.GENERIC_PARAM, "仅支持 .xlsx 文件")
-    data = read_upload_limited(file, max_upload_bytes())
+    # 0.58.0：格式/大小走全站上传设置中心（crm_import 模块，域内天花板 xlsx）
+    from app.common import upload_policy
+
+    _imp_p = upload_policy.resolve(db, "crm_import")
+    _ext = (file.filename or "").rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ""
+    if _ext not in _imp_p.allowed_ext:
+        raise BizException(R.GENERIC_PARAM, f"仅支持 {'/'.join('.' + e for e in sorted(_imp_p.allowed_ext))} 文件")
+    data = read_upload_limited(file, max_upload_bytes(_imp_p.max_mb))
     cols = [{"key": c["key"], "label": c["label"]} for c in EXPORT_COLS if c["key"] != "createTime"]
 
     def require_name(v, row):
@@ -663,16 +667,21 @@ def upload_partner_attachment(
     _load_customer(db, cid)
     if category not in ATTACHMENT_CATEGORIES:
         raise BizException(R.GENERIC_PARAM, f"不支持的附件分类：{category}")
+    # 0.58.0：白名单/大小走全站上传设置中心（crm 模块）
+    from app.common import upload_policy
+
+    _p = upload_policy.resolve(db, "crm")
     row = att.save_upload(
         db,
         file,
         domain=att.DOMAIN_PARTNER,
-        allowed_ext=settings.upload_ext_set,
+        allowed_ext=_p.allowed_ext,
         uploader=current,
         owner_type=OWNER_CUSTOMER,
         owner_id=cid,
         category=category,
         remark=remark,
+        max_bytes=max_upload_bytes(_p.max_mb),
     )
     audit(db, user_id=current.id, module="crm", action="partner_attachment_upload", biz_type="customer", biz_id=cid,
           detail={"fileId": row.id, "file": row.file_name, "category": category})

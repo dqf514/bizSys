@@ -122,8 +122,8 @@ def _load(db: Session, fid: int, user: User) -> Feedback:
 
 
 @router.get("/attachment-policy")
-def attachment_policy(user: User = Depends(get_current_user)):
-    return att.attachment_policy()
+def attachment_policy(_: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return att.attachment_policy(db)
 
 
 @router.post("/attachments")

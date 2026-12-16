@@ -2398,6 +2398,18 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "knowledge-setting-edit", "", "", "", "knowledge:setting:edit", []),
                         ],
                     ),
+                    # 全站上传设置中心（0.58.0）：总设置 + 分项设置（继承链）
+                    (
+                        "menu.uploadSettings",
+                        "UploadSettings",
+                        "/admin/upload-settings",
+                        "admin/UploadSettings",
+                        "Upload",
+                        "admin:upload:list",
+                        [
+                            (None, "upload-settings-edit", "", "", "", "admin:upload:edit", []),
+                        ],
+                    ),
                 ],
             ),
             # 审计与数据（0.42.0 新建）：审计 / 回收站 / 数据维护 / 变更日志 + OA 流程统计与处理

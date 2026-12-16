@@ -663,5 +663,73 @@
     "callDuration": "耗时(ms)",
     "callIp": "客户端 IP",
     "callTrace": "Trace ID"
+  },
+  "uploadSettings": {
+    "title": "上传设置",
+    "subtitle": "全站文件上传的格式与大小统一设置。总设置对所有上传模块生效；模块未单独配置时继承总设置；都未配置时回落环境变量默认值。带「域内上限」的模块只能在上限内收紧，不能突破。",
+    "global": {
+      "title": "总设置",
+      "allowedExt": "允许的格式",
+      "allowedExtTip": "留空 = 使用环境变量默认白名单。各模块实际可用格式 = 此处配置与该模块域内上限的交集",
+      "maxMb": "单文件大小上限（MB）",
+      "maxMbTip": "0 = 清除，回落环境变量默认值（当前 {n}MB）",
+      "envExt": "环境变量默认白名单",
+      "envMb": "环境变量默认上限",
+      "saved": "总设置已保存"
+    },
+    "table": {
+      "title": "分项设置",
+      "subtitle": "各上传功能的生效策略。点击「配置」为单个模块设置覆盖值（留空即继承总设置）。",
+      "colModule": "上传功能",
+      "colCeiling": "域内上限",
+      "colEffectiveExt": "生效格式",
+      "colMaxMb": "生效大小",
+      "colSource": "来源",
+      "colStatus": "覆盖",
+      "colActions": "操作",
+      "noCeiling": "不限",
+      "sizeCap": "硬上限 {n}MB",
+      "edit": "配置",
+      "clear": "清除覆盖",
+      "cleared": "已清除分项设置",
+      "overridden": "已覆盖",
+      "inherit": "继承"
+    },
+    "source": {
+      "module": "分项配置",
+      "global": "总设置",
+      "default": "域内默认",
+      "env": "环境变量"
+    },
+    "dialog": {
+      "title": "配置：{module}",
+      "allowedExt": "允许的格式",
+      "allowedExtTip": "留空 = 继承总设置；超出域内上限的格式会被拒绝保存",
+      "maxMb": "大小上限（MB）",
+      "maxMbTip": "0 = 继承总设置",
+      "ceiling": "域内上限",
+      "saved": "分项设置已保存"
+    },
+    "noteSizeOnly": "仅统一大小上限，可用格式由功能本身决定",
+    "modules": {
+      "contract": "合同附件",
+      "contract_ai": "AI 合同识别",
+      "crm": "客户/供应商附件",
+      "crm_import": "客户 Excel 导入",
+      "oa": "OA 表单附件",
+      "feedback": "反馈附件",
+      "knowledge": "知识库文档",
+      "report": "报告文件",
+      "portal": "门户附件",
+      "ai_knowledge": "AI 知识库附件",
+      "finance_ocr": "发票识别",
+      "metrology_cert": "计量证书",
+      "digital_asset": "数模资产文件",
+      "task_image": "任务进度照片",
+      "task_ocr": "样品标签识别",
+      "avatar": "用户头像",
+      "logo": "站点 Logo",
+      "favicon": "站点图标"
+    }
   }
 }

@@ -69,8 +69,8 @@ def _with_q(params, q: str):
 
 
 @router.get("/attachment-policy")
-def oa_attachment_policy(_: User = Depends(require_perm("oa:apply"))):
-    return attachment_svc.attachment_policy()
+def oa_attachment_policy(_: User = Depends(require_perm("oa:apply")), db: Session = Depends(get_db)):
+    return attachment_svc.attachment_policy(db)
 
 
 @router.post("/attachments", status_code=201)

@@ -14,7 +14,6 @@ from app.common.audit import record as audit
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
-from app.core.config import settings
 from app.core.db import get_db
 from app.core.deps import require_any_perm, require_perm
 from app.core.exceptions import BizException
@@ -472,15 +471,20 @@ def upload_attachment(
     svc.check_editable(c)
     if category not in ATTACHMENT_CATEGORIES:
         raise BizException(R.GENERIC_PARAM, f"不支持的附件分类：{category}")
+    # 0.58.0：白名单/大小走全站上传设置中心（contract 模块）
+    from app.common import upload_policy
+
+    _p = upload_policy.resolve(db, "contract")
     a = att.save_upload(
         db,
         file,
         domain=att.DOMAIN_CONTRACT,
-        allowed_ext=settings.upload_ext_set,
+        allowed_ext=_p.allowed_ext,
         uploader=current,
         owner_type=OWNER_CONTRACT,
         owner_id=cid,
         category=category,
+        max_bytes=max_upload_bytes(_p.max_mb),
     )
     c.update_time = datetime.now()
     audit(db, user_id=current.id, module="contract", action="attachment_upload", biz_type="contract", biz_id=cid,
@@ -564,8 +568,10 @@ def ai_parse_contract(
     db: Session = Depends(get_db),
 ):
     """上传合同文件 → AI 抽取字段草稿（不落库，前端人工确认后走正常创建/更新）。"""
+    from app.common import upload_policy
+
     filename = file.filename or ""
-    data = read_upload_limited(file, max_upload_bytes())
+    data = read_upload_limited(file, max_upload_bytes(upload_policy.resolve(db, "contract_ai").max_mb))
     if not data:
         raise BizException(R.GENERIC_PARAM, "文件为空")
     result = svc.ai_parse_contract(db, current, filename, data)
@@ -597,9 +603,12 @@ def ai_risk_review(
         raise BizException(R.GENERIC_PARAM, "payload 必须是 JSON 对象") from exc
 
     filename, data = "", b""
+    from app.common import upload_policy
+
+    _ai_p = upload_policy.resolve(db, "contract_ai")
     if file is not None and file.filename:
         filename = file.filename
-        data = read_upload_limited(file, max_upload_bytes())
+        data = read_upload_limited(file, max_upload_bytes(_ai_p.max_mb))
     elif attachment_id:
         a = att.require(db, att.DOMAIN_CONTRACT, attachment_id, message="附件不存在")
         dest = att.abs_path(a)
@@ -610,8 +619,8 @@ def ai_risk_review(
     text = ""
     images = None
     if data:
-        if len(data) > settings.upload_max_mb * 1024 * 1024:
-            raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {settings.upload_max_mb}MB")
+        if len(data) > _ai_p.max_mb * 1024 * 1024:
+            raise BizException(R.GENERIC_PARAM, f"文件超过大小上限 {_ai_p.max_mb}MB")
         ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
         if ext in ai_svc.TEXT_EXTS:
             text = ai_svc.extract_text(filename, data)
