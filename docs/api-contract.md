@@ -4675,3 +4675,29 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - 导航：`McDigitalAsset`（数模与刀路）拆为 `McModelFiles`（数模管控）与 `McCamToolpath`（CAM 刀路），
   `ScanChecks`（扫描比对）并入 `McQuality`；旧目录进 `REMOVED_MENUS` + `RETIRE_ONLY_IF_EMPTY`
   （先迁空再下线）。菜单 name/path/权限码不变；存量库跑 `scripts/migrate_nav_zones.py`。
+
+## 全面测试报告整改·第一波（0.59.6 · FB202612170001）
+
+- **结算审批闭环（P0-1）**：种子新增 `settlement_approve` 流程定义（biz_type=settlement，
+  部门负责人 → 分管领导两级）。`POST /finance/settlements` 行为变化：有启用定义且流程总开关
+  启用时 → 创建即发起审批（status=approving，任务保持 finished；审批通过后 pending + 任务
+  settled）；**总开关关闭 → 人工直通**（先判 flow_enabled，避免 70006 打死创建）；无定义 →
+  直通（require_manual 放行）。`GET /approval/flow-capabilities` 的 settlement
+  definitionReady 变为 true（submitFrom 仍为 ["rejected"]——创建已自动发起，重提仅限驳回后）。
+- **流程定义单启用版本（P0-3）**：`PUT /approval/definitions/{id}` 启用某版本时自动停用同
+  code 其它启用版本（出参不变；列表可见旧版本 enabled=0）。存量实例按 definition_id 锁定
+  版本继续流转，不受停用影响。
+- **种子流程 fail-closed（P0-4 代码侧）**：`_seed_flow` 对所有种子定义强制
+  `options.approverEmptyAction=block` + `handlerEmptyAction=block`（存量定义同步补打，只动
+  这两个键）；节点解析不到审批人 → 提交/流转阻断 70007。引擎默认策略（未配置时 auto_approve）
+  不变。
+- **检验单出参**：`GET /quality/inspections` 与 `/{rid}` 新增 `inspectorName`（账号批量解析
+  姓名，解析不到回落账号）；导出列「检验人」改用 inspectorName。台账九件套新增可选
+  `Ledger.enrich(db, items)` 批量富化钩子（列表/详情/导出调用）。
+- **结项单入参**：`ClosureIn.closeDate` 不得晚于今天（422→10001 信封，消息「结项日期不能
+  晚于今天」）；不填则审批通过时落当天（既有行为）。
+- **字典**：task_type / task_owner_rule 的 windtunnel 项 label「风洞实验」→「风洞试验」
+  （value 不变；存量库种子定向替换）。回收站登记 title 回落清单补 `label`（DictItem 等）。
+- **前端展示（无接口变化）**：审批快照过滤纯数字 `*Id` 键；项目台账列 labelKey 中文化；
+  油泥批次芯材/工序列译文；回收站「所属模块」列独立表头；工作台概览卡失败显示「—」+
+  KeepAlive 切回重取；往来单位对话框重开清校验。

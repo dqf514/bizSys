@@ -10,13 +10,14 @@ import type { SearchField } from '@/components/list/SearchBar.vue'
 defineOptions({ name: 'ClayBatchList' })
 
 const NS = 'mes.clayBatch'
-const { opts } = useLedgerOptions(NS)
+const { opts, fmt } = useLedgerOptions(NS)
 
 const columns: ListColumn[] = [
   { prop: 'clayBatchNo', minWidth: 150, showOverflowTooltip: true },
   { prop: 'projectNo', minWidth: 140, showOverflowTooltip: true },
-  { prop: 'coreMaterial', width: 110 },
-  { prop: 'processStep', width: 130 },
+  // FB202612170001 §四.7：枚举列必须渲染译文（键已存在，此前漏挂 formatter）
+  { prop: 'coreMaterial', width: 110, formatter: fmt('coreMaterial') },
+  { prop: 'processStep', width: 130, formatter: fmt('processStep') },
   { prop: 'laborHour', width: 110, align: 'right' },
   { prop: 'cncHour', width: 110, align: 'right' },
   { prop: 'revisionSnapshot', minWidth: 140, showOverflowTooltip: true },

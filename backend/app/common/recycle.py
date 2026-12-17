@@ -213,7 +213,9 @@ def _json_load(raw: str | None) -> Any:
 
 
 def _title_of(obj: Any, fallback: str = "") -> str:
-    for attr in ("title", "name", "code", "no", "subject"):
+    # FB202612170001 §四.10：DictItem 等模型的展示文本在 `label` 字段 —— 不进回落清单
+    # 会让回收站条目显示成「#127」裸 id。放最后：只在 title/name/code/no/subject 全缺时启用。
+    for attr in ("title", "name", "code", "no", "subject", "label"):
         val = getattr(obj, attr, None)
         if isinstance(val, str) and val.strip():
             return val.strip()

@@ -8,6 +8,83 @@
 
 ---
 
+## [0.59.6] - 2026-12-18
+
+> **线上反馈第九批（#35 全面测试报告整改·第一波）**：结算审批闭环（P0-1）、流程定义单启用版本
+> 与种子流程全面 fail-closed（P0-3/P0-4 代码侧）、结项日期校验、审批快照/检验人/台账表头等
+> 展示修正。报告基于生产旧版实测，部分项已在 0.59.x 修复（见反馈答复逐条核对）。
+> 【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+
+### Added
+
+- **结算审批默认流程（P0-1）**：种子新增 `settlement_approve` 定义（部门负责人 → 分管领导两级
+  顺序审批）。此前结算单创建后**静默直通**直达「待开票」（definitionReady=false），与新建弹窗
+  「提交后立即发起结算审批」的承诺相悖（财务内控失效）；现在创建即发起审批，通过后才
+  pending + 任务 settled，驳回可重提。**总开关关闭时恢复人工直通**（`_submit_settlement_flow`
+  先判 `flow_enabled`——否则「关开关」会被 70006 变成「结算创建整体打死」）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **流程定义同 code 单启用版本（P0-3）**：`update_definition` 启用某版本时自动停用同 code
+  其它启用版本（`_disable_other_enabled`）——杜绝实测出现的 contract_approve 三版本同时
+  enabled、生效版本不透明。存量实例按 definition_id 锁定版本继续流转（引擎处理中不校验
+  enabled），停用旧版不影响在途单据。空节点定义本就有发起守卫（engine.start 拒绝）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **台账批量富化钩子**：`modelcenter/ledger.py::Ledger.enrich(db, items)` —— 列表/详情/导出
+  三条出参路径统一调用（`out` 是单行纯函数拿不到 db）。首个使用者：检验单检验人
+  账号 → 姓名（`quality/router.py::_enrich_inspection`，出参新增 `inspectorName`，
+  导出列同改；前端列优先姓名、回落账号）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+
+### Changed
+
+- **种子流程全面 fail-closed（P0-4 代码侧）**：`_seed_flow` 对**所有**种子定义强制
+  `approverEmptyAction=block` + `handlerEmptyAction=block`（此前只在演示账号回落组织岗位时
+  打 block——`oa_leave_approve`/`quote_approve` 等组织节点流程解析不到部门负责人时仍会
+  auto_pass 零审批放行，备注还写着「解析失败自动跳过」）。存量定义同步补打（只动这两个
+  safety 键，节点保留管理员改动）；过时备注定向替换为「解析失败阻断（block）」。
+  引擎默认策略保持 auto_approve 不变（全局翻转会立即打死未配置组织数据的存量流程，
+  需与部门数据治理协同，另行决策）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **结项日期不得为未来（§3.5）**：`ClosureIn.close_date` 校验 `<= 今天`（实测出现 archived
+  结项单带未来 closeDate、早于项目关闭日的时序矛盾；模型注释本就约定「审批通过时落」）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **审批快照不显示裸内部 ID（§3.6/§四.9）**：TodoList 业务快照过滤纯数字 `*Id` 键
+  （各域快照都带 `*Name`/`*No` 展示字段；「客户: 61」这类既不可读也不该暴露）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **项目台账表头中文化（§四.6）**：McProjectList 列全部挂 labelKey（此前回落英文 prop，
+  显示 projectNo/secrecyLevel/currentRevision 等；其余 LedgerPage 台账本就有 field 键）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **油泥批次枚举中译（§四.7）**：芯材/工序列挂 `fmt()`（译文键早已存在，此前漏挂 formatter，
+  单元格显示 wood/clay_apply 裸码）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **回收站（§四.10）**：「所属模块」列独立 labelKey（此前与「类型」列同键 → 表头重复两列）；
+  `recycle._title_of` 回落清单补 `label`（DictItem 中文在 label 字段，此前条目显示 #127 裸 id）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **工作台概览卡（§四.16）**：加载失败显示「—」不再静默归 0（失败与真实 0 可区分）；
+  KeepAlive 切回自动重取（StatCards/FinanceOverview 补 onActivated，此前只有 onMounted，
+  切回展示陈旧数字——「刷新后 0/0/0」的两个成因都修掉）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **术语统一（§四.11）**：任务类型字典「风洞实验」→「风洞试验」（task_type / task_owner_rule
+  两处种子文案 + 存量库定向替换；value=windtunnel 不变，与部门名「风洞试验部」、工序名一致）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **往来单位对话框**：重开时清除上次校验错误残留（clearValidate）。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+
+### Fixed
+
+- **回收站保留期文案（§四.18）**：删除确认提示不再写「超过保留期（30/90/180 天）」
+  （暗示按对象不同），改为「全局设置（默认 180 天），管理员可在 30/90/180 天中调整」。
+  【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+- **组织节点 block 误伤自审排除**：部门负责人只有发起人自己时（结构性自审排除，非组织
+  数据缺失）不再被 70007 阻断——标记「可跳过空」auto_pass 留痕（流程其它节点如上级部门
+  负责人仍把关）；block 只针对「部门/角色根本解析不到任何人」。修复 test_withdraw
+  （manager1 发起请假被误拦）。
+- 测试：结算流适配「创建即审批」（test_finance_flow 4 处 approving → approve_instance×2 →
+  pending）；test_f3 直通段改为**开关关闭直通**新用例；流程开关直写 sys_config 必须
+  `invalidate_switch`（Redis 共享缓存）；test_flow_versioning 改随机 biz_id（残留 running
+  实例撞 70004）+ 断言按单启用版本策略更新；通知断言改「任一命中」。
+
+---
+
 ## [0.59.5] - 2026-12-17
 
 > **线上反馈第八批（#6 模块拆分 + #18① 审批链预览 + #17④ 催办推广）**：数模与刀路拆为独立模块、

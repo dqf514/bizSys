@@ -1277,6 +1277,39 @@ current: User = Depends(get_current_user)              # 仅登录
 - `feedback_api.py` 用 **`resolve`**（fix 回复 → resolved）不再 direct close；等待提交人确认/复议。
 - 站内通知：开发者回复 → 通知提交人；提交人确认/复议 → 通知开发者（+ 指派人）。
 
+### 全面测试报告整改·第一波（0.59.6 · FB202612170001）
+
+> 逐项核实线上全面测试报告后的第一批修复。报告基于**生产旧版**实测，多项已在 0.59.x 修复
+> （核实结论逐条回复在反馈单里）；以下是本批代码口径。
+
+- **结算审批闭环（P0-1）**：种子新增 `settlement_approve`（biz_type=settlement，两级顺序）。
+  `finance/router.py::_submit_settlement_flow` 的判定顺序是**先 `registry.flow_enabled` 再
+  `resolve_definition`**——总开关关闭时即使有定义也走人工直通（否则 `engine.start` 的 70006
+  会把「关开关」变成「结算创建整体打死」）。新增结算测试必须 `approve_instance("settlement", sid, times=2)`。
+- **流程定义同 code 单启用版本（P0-3）**：`update_definition` 启用某版本时
+  `_disable_other_enabled` 自动停用同 code 其它启用版本。存量实例按 `definition_id` 锁定
+  版本继续流转（引擎处理中**不校验** enabled），停用旧版不影响在途单据；空节点定义发起时
+  本就有守卫（engine.start 拒绝）。`test_flow_versioning.py` 的断言已按新策略更新
+  （v2 创建后 v1.enabled==0）。
+- **种子流程全面 fail-closed（P0-4 代码侧）**：`_seed_flow` 对新建与存量种子定义一律
+  `_ensure_block_option`（`approverEmptyAction=block` + `handlerEmptyAction=block`，只动这两个
+  键、节点保留管理员改动）；组织节点解析不到人 → 70007 阻断，不再 auto_pass。**引擎默认策略
+  仍是 auto_approve**——全局翻转会立即打死未配置组织数据的存量流程，需与部门数据治理协同后
+  另行决策（别擅自改 `_empty_node_assignees` 的默认值）。
+- **台账批量富化钩子**：`modelcenter/ledger.py::Ledger.enrich(db, items)`——列表/详情/导出
+  三条出参路径统一调用（`out` 是单行纯函数拿不到 db）。首个使用者：`quality/router.py::
+  _enrich_inspection`（检验人账号 → `inspectorName`，导出列同改）。新增「账号→姓名」类展示
+  字段一律走 enrich，别在 `out` 里查库。
+- **结项日期**：`ClosureIn.close_date` 校验 `<= 今天`（不填则审批通过时落当天）。
+- **术语**：task_type / task_owner_rule 的 windtunnel 项 label「风洞实验」→「风洞试验」
+  （value 不变；`_seed_dicts` 只插不改，存量库靠种子内的定向替换语句）。
+- **测试基建坑（本批踩过）**：① 流程开关有 **Redis 共享缓存**（`settings._raw_value`）——
+  测试里直接 SQL 写 `sys_config` 后必须 `settings_svc.invalidate_switch(key)`，否则 `flag()`
+  读旧值（`test_settlement_amount._manual_flows` 与开关直通用例已修）；② 测试库是
+  **bizsys_test**（conftest 把 DB_URL 库名替换）——独立脚本直连 .env 会连到**开发库**，
+  清理/核查残留数据时必须同样替换库名；③ 跨次运行残留的 running 审批实例会让固定 biz_id
+  撞 70004——`test_flow_versioning` 已改随机 biz_id。
+
 ### 线上反馈闭环流程（0.55.1 起；0.58.1 起强化归因与完结口径）
 
 - **获取**：开发环境用 `backend/scripts/feedback_api.py list --status open`（读 `backend/.env` 的

@@ -67,6 +67,12 @@ def _start_instance(biz_id: int) -> ApprovalInstance:
         db.close()
 
 
+def _biz_id() -> int:
+    """随机 biz_id：测试库跨次运行残留，上一次运行中途失败留下的 running 实例
+    会让固定 id 撞 70004（FB202612170001 批次排查踩过的坑）。"""
+    return uuid.uuid4().int % 900_000_000 + 1_000_000
+
+
 def _finish_instance(instance_id: int) -> None:
     """依次同意该实例所有 pending 待办直到完成。"""
     db = SessionLocal()
@@ -114,7 +120,7 @@ def test_definition_versioning_flow(client, admin_headers):
     assert len(data["nodes"]) == 2
 
     # 3) 发起实例（走当前 v1：2 节点）
-    inst1 = _start_instance(900001)
+    inst1 = _start_instance(_biz_id())
     assert inst1.definition_id == v1_id
 
     # 4) 有进行中实例 → 编辑自动另存 v2（3 节点），v1 原行不动
@@ -124,10 +130,12 @@ def test_definition_versioning_flow(client, admin_headers):
     v2_id = data["id"]
     assert v2_id != v1_id
     v1 = _get_def(v1_id)
-    assert v1.enabled == 1 and len([n for n in v1.nodes if n.deleted == 0]) == 2
+    # 单启用版本（FB202612170001 P0-3）：v2 启用时 v1 自动停用（不再多版本同时 enabled）；
+    # 存量实例按 definition_id 锁定 v1，引擎处理中不校验 enabled → inst1 照常流转（步骤 6 验证）。
+    assert v1.enabled == 0 and len([n for n in v1.nodes if n.deleted == 0]) == 2
 
     # 5) 新发起解析最新启用版 v2
-    inst2 = _start_instance(900002)
+    inst2 = _start_instance(_biz_id())
     assert inst2.definition_id == v2_id
 
     # 6) 老实例按 v1（2 节点）流转完成；新实例 v2 需 3 次审批
@@ -145,7 +153,7 @@ def test_definition_versioning_flow(client, admin_headers):
         db.close()
 
     # 7) 删除有进行中实例的定义 → 停用而非报错
-    inst3 = _start_instance(900003)
+    inst3 = _start_instance(_biz_id())
     assert inst3.definition_id == v2_id
     r = client.delete(f"/api/v1/approval/definitions/{v2_id}", headers=admin_headers).json()
     assert r["code"] == 0 and r["data"]["disabled"] is True

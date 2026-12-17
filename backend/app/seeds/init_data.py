@@ -2576,7 +2576,9 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
         [
             ("工程咨询", "Engineering Consulting", "consulting"),
             ("模型加工中心", "Model Processing Center", "model"),
-            ("风洞实验", "Wind Tunnel Test", "windtunnel"),
+            # FB202612170001 §四.11：行业规范用语为「试验」（部门名「风洞试验部」、工序「风洞试验」），
+            # 此前任务类型字典误写「风洞实验」，系统内术语不统一。value 不变（windtunnel）。
+            ("风洞试验", "Wind Tunnel Test", "windtunnel"),
             ("CFD仿真", "CFD Simulation", "cfd"),
             ("委外测试", "Outsourced Testing", "outsource"),
         ],
@@ -2635,7 +2637,7 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
         "任务默认负责人规则",
         [
             ("CFD仿真", "CFD Simulation", "cfd", "sim_engineer"),
-            ("风洞实验", "Wind Tunnel Test", "windtunnel", "test_engineer"),
+            ("风洞试验", "Wind Tunnel Test", "windtunnel", "test_engineer"),
             ("模型加工中心", "Model Processing Center", "model", "model_engineer"),
             ("委外测试", "Outsourced Testing", "outsource", "outsource_specialist"),
         ],
@@ -4096,6 +4098,20 @@ def _seed_dicts(db: Session) -> None:
                         sort=0,
                     )
                 )
+    # FB202612170001 §四.11：存量库术语定向修正「风洞实验」→「风洞试验」。
+    # 字典种子只插不改（保留管理员自定义 label），所以已知笔误要单独替换 ——
+    # 只匹配「value=windtunnel 且 label 恰为旧笔误」的行，不波及其它定制。
+    for _code in ("task_type", "task_owner_rule"):
+        _it = db.scalar(
+            select(DictItem).where(
+                DictItem.dict_type_code == _code,
+                DictItem.value == "windtunnel",
+                DictItem.label == "风洞实验",
+                DictItem.deleted == 0,
+            )
+        )
+        if _it:
+            _it.label = "风洞试验"
 
 
 def _seed_number_rules(db: Session) -> None:
@@ -4152,6 +4168,19 @@ def _seed_flows(db: Session) -> None:
         biz_type="invoice",
         remark="开票申请默认一级审批",
         nodes=((1, "部门负责人审批", "manager1"),),
+    )
+    # 结算审批（FB202612170001 P0-1）：结算单**创建即自动发起审批**（见 finance 域
+    # `_submit_settlement_flow`），此前没有种子定义 → definitionReady=false → 创建走
+    # 人工直通直达「待开票」，与新建弹窗「提交后立即发起结算审批」的承诺相悖（财务内控
+    # 失效）。绑定按 biz_type 解析（definition_code=""），这里补默认两级顺序审批；
+    # 生产无 manager1/leader1 时由 _repair_user_nodes 回落到组织岗位并打 block。
+    _seed_flow(
+        db,
+        code="settlement_approve",
+        name="结算审批",
+        biz_type="settlement",
+        remark="结算单创建即自动发起：部门负责人 → 分管领导两级顺序审批",
+        nodes=((1, "部门负责人审批", "manager1"), (2, "分管领导审批", "leader1")),
     )
     _seed_flow(
         db,
@@ -4216,7 +4245,7 @@ def _seed_flows(db: Session) -> None:
         code="oa_leave_approve",
         name="OA 请假审批",
         biz_type="oa",
-        remark="组织多级审批：发起人主部门负责人 → 上级部门负责人（解析失败自动跳过）",
+        remark="组织多级审批：发起人主部门负责人 → 上级部门负责人（解析失败阻断 block）",
         nodes=((1, "部门负责人审批", "DEPT_LEADER", ""), (2, "分管领导审批", "PARENT_DEPT_LEADER", "")),
     )
     for code, name in (
@@ -4237,7 +4266,7 @@ def _seed_flows(db: Session) -> None:
         code="quote_approve",
         name="报价审批",
         biz_type="sales_quotation",
-        remark="组织两级审批：发起人主部门负责人 → 上级部门负责人（解析失败自动跳过）",
+        remark="组织两级审批：发起人主部门负责人 → 上级部门负责人（解析失败阻断 block）",
         nodes=((1, "部门负责人审批", "DEPT_LEADER", ""), (2, "分管领导审批", "PARENT_DEPT_LEADER", "")),
     )
     # ===== F5：流程驱动新增的单据审批 =====
@@ -4423,7 +4452,13 @@ def _org_fallback(usernames: list[str]) -> tuple[str, str] | None:
 
 
 def _ensure_block_option(d: ApprovalDefinition) -> None:
-    """回落到组织岗位时强制 block：组织解析不到人 → 阻断提交（70007），不静默跳过。"""
+    """强制 fail-closed（FB202612160001 #19 / FB202612170001 P0-4）：
+
+    审批人/办理人解析为 0 人时阻断提交（70007），不静默 auto_pass 跳过。
+    引擎默认策略是 auto_approve（向后兼容），只有定义里显式配置了 block 才阻断——
+    所以**种子拥有的流程定义一律打上 block**，杜绝「部门无负责人 → 零审批放行」。
+    管理员仍可在「流程设置」里按定义调整（种子只在缺省时强制）。
+    """
     opts: dict = {}
     if d.options:
         try:
@@ -4432,8 +4467,14 @@ def _ensure_block_option(d: ApprovalDefinition) -> None:
                 opts = parsed
         except ValueError:
             opts = {}
+    changed = False
     if opts.get("approverEmptyAction") != "block":
         opts["approverEmptyAction"] = "block"
+        changed = True
+    if opts.get("handlerEmptyAction") != "block":
+        opts["handlerEmptyAction"] = "block"
+        changed = True
+    if changed:
         d.options = json.dumps(opts, ensure_ascii=False)
 
 
@@ -4550,6 +4591,12 @@ def _seed_flow(db: Session, *, code: str, name: str, biz_type: str, remark: str,
     )
     if existing:
         _repair_user_nodes(db, existing, nodes)
+        # 种子拥有的定义一律 fail-closed（FB202612170001 P0-4）：组织解析不到人 → 70007 阻断，
+        # 不再「解析失败自动跳过」造成零审批放行。只动 options  safety 键，节点仍保留管理员改动。
+        _ensure_block_option(existing)
+        # 过时的备注文案同步（「解析失败自动跳过」已不成立，误导审计视图）
+        if existing.remark and "解析失败自动跳过" in existing.remark:
+            existing.remark = existing.remark.replace("解析失败自动跳过", "解析失败阻断（block）")
         return
     d = ApprovalDefinition(code=code, name=name, biz_type=biz_type, remark=remark)
     if variables_schema:
@@ -4641,6 +4688,8 @@ def _seed_flow(db: Session, *, code: str, name: str, biz_type: str, remark: str,
             )
         )
     db.flush()
+    # 种子定义一律 fail-closed（FB202612170001 P0-4）：解析不到审批人 → 70007 阻断
+    _ensure_block_option(d)
     # 线性定义自动生成等价 LogicFlow 图
     d.process_graph = dumps_graph(build_process_graph([n for n in d.nodes if n.deleted == 0]))
 

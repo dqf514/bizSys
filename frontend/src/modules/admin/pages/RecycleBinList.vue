@@ -108,7 +108,8 @@ function resetQuery() {
 const columns = computed<ListColumn[]>(() => [
   { prop: 'title', labelKey: 'knowledge.common.name', minWidth: 200 },
   { prop: 'resource', labelKey: 'knowledge.common.type', width: 150 },
-  { prop: 'module', labelKey: 'knowledge.common.type', width: 130 },
+  // FB202612170001 §四.10：module 列此前与 resource 列同用「类型」键 → 表头重复两列
+  { prop: 'module', labelKey: 'admin.recycle.module', width: 130 },
   { prop: 'deletedByName', labelKey: 'knowledge.common.operator', width: 130 },
   { prop: 'deletedAt', labelKey: 'knowledge.common.updateTime', minWidth: 160 },
   { prop: 'purgeAfter', labelKey: 'knowledge.common.expireAt', minWidth: 160 },

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type UploadFile } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -247,6 +247,8 @@ function openCreate() {
     remark: '',
   })
   dialogVisible.value = true
+  // FB202612170001 §四.1 残留：重开对话框清除上一次校验错误（否则旧红字残留到再次输入）
+  nextTick(() => formRef.value?.clearValidate())
 }
 
 function openEdit(row: Customer) {
@@ -275,6 +277,8 @@ function openEdit(row: Customer) {
     remark: row.remark ?? '',
   })
   dialogVisible.value = true
+  // 同 openCreate：重开时清除上一次校验错误状态
+  nextTick(() => formRef.value?.clearValidate())
 }
 
 async function save() {

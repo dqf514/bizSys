@@ -19,16 +19,18 @@ _FLOW_KEYS = ("flow.task.enabled", "flow.settlement.enabled")
 
 @pytest.fixture(autouse=True)
 def _manual_flows():
-    """临时关掉任务 / 结算的流程总开关。
+    """临时关掉任务 / 结算的流程总开关，让本文件专注验金额口径（与流程无关）。
 
-    本机测试库里的 `task` / `settlement` 流程定义要么不存在、要么被历史用例软删，
-    而流程总开关默认开启 → 人工直通被 70005 拦住（与本文件要验的金额口径无关）。
+    开关关闭时结算创建走**人工直通**（FB202612170001 P0-1 后的口径：即使种子已带
+    settlement_approve 定义，开关关 = 恢复直通，不发起审批也不报 70006）。
     用完即还原，不影响其它用例。
     """
     from app.core.db import SessionLocal
+    from app.modules.settings import service as settings_svc
 
     db = SessionLocal()
     saved: dict[str, str | None] = {}
+    keys_touched: list[str] = []
     try:
         for key in _FLOW_KEYS:
             row = db.execute(text("SELECT value FROM sys_config WHERE `key` = :k"), {"k": key}).first()
@@ -43,7 +45,12 @@ def _manual_flows():
                     ),
                     {"k": key},
                 )
+            # 开关值有 Redis 共享缓存（settings._raw_value）——直接写库必须失效缓存，
+            # 否则 flag() 仍读到旧值（种子带定义后开关才真正参与结算分支决策）。
+            keys_touched.append(key)
         db.commit()
+        for key in keys_touched:
+            settings_svc.invalidate_switch(key)
         yield
     finally:
         for key, value in saved.items():
@@ -51,6 +58,7 @@ def _manual_flows():
                 db.execute(text("DELETE FROM sys_config WHERE `key` = :k"), {"k": key})
             else:
                 db.execute(text("UPDATE sys_config SET value = :v WHERE `key` = :k"), {"k": key, "v": value})
+            settings_svc.invalidate_switch(key)
         db.commit()
         db.close()
 

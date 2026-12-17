@@ -27,7 +27,13 @@ const columns: ListColumn[] = [
   { prop: 'qty', width: 100, align: 'right' },
   { prop: 'result', width: 110, formatter: fmt('result') },
   { prop: 'ncHandling', slot: 'disposition', width: 120 },
-  { prop: 'inspector', width: 110, showOverflowTooltip: true },
+  {
+    prop: 'inspector',
+    width: 110,
+    showOverflowTooltip: true,
+    // FB202612170001 §四.8：优先展示姓名（后端 enrich 批量解析），解析不到回落账号
+    formatter: (row) => String(row.inspectorName || row.inspector || '-'),
+  },
   { prop: 'inspectDate', width: 120 },
   { prop: 'updateTime', labelKey: 'common.form.updateTime', width: 160, sortable: 'update_time' },
 ]

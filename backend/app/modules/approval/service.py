@@ -796,6 +796,27 @@ def _running_count(db: Session, definition_id: int) -> int:
     ) or 0
 
 
+def _disable_other_enabled(db: Session, code: str, except_id: int) -> None:
+    """同一 code 只保留一个启用版本（FB202612170001 P0-3）。
+
+    启用某版本时自动停用同 code 的其它启用版本 —— 杜绝「多版本同时 enabled、
+    版本选择规则不透明」（实测生产曾出现 contract_approve 三条记录全部 enabled）。
+    存量实例按 `definition_id` 锁定版本继续流转，引擎处理中**不校验定义 enabled**，
+    停用旧版本不影响在途实例；新发起一律解析到唯一启用版本。
+    """
+    rows = db.scalars(
+        select(ApprovalDefinition).where(
+            ApprovalDefinition.code == code,
+            ApprovalDefinition.id != except_id,
+            ApprovalDefinition.enabled == 1,
+            ApprovalDefinition.deleted == 0,
+        )
+    ).all()
+    for row in rows:
+        row.enabled = 0
+        row.update_time = datetime.now()
+
+
 def update_definition(db: Session, def_id: int, body: DefinitionIn) -> dict:
     """编辑定义：无进行中实例原地修改；有进行中实例自动另存为新版本（老版本老实例继续流转）。"""
     _validate_nodes(body)
@@ -834,6 +855,9 @@ def update_definition(db: Session, def_id: int, body: DefinitionIn) -> dict:
         db.flush()
         _persist_nodes(db, nd, body)
         db.flush()
+        # 新版本启用时停用同 code 的其它启用版本（FB202612170001 P0-3）
+        if nd.enabled:
+            _disable_other_enabled(db, body.code, nd.id)
         out = next(x for x in list_definitions(db) if x["id"] == nd.id)
         return {**out, "newVersion": True, "version": next_version, "runningCount": running}
     # 原地修改（保持版本号）
@@ -850,6 +874,9 @@ def update_definition(db: Session, def_id: int, body: DefinitionIn) -> dict:
     db.flush()
     _persist_nodes(db, d, body)
     db.flush()
+    # 原地修改为启用时停用同 code 的其它启用版本（FB202612170001 P0-3）
+    if d.enabled:
+        _disable_other_enabled(db, d.code, d.id)
     db.refresh(d)
     out = next(x for x in list_definitions(db) if x["id"] == d.id)
     return {**out, "newVersion": False, "version": d.flow_version, "runningCount": 0}

@@ -263,6 +263,17 @@ function snapshotValue(v: unknown, key = ''): string {
   return s
 }
 
+/**
+ * FB202612170001 §3.6/§四.9：业务快照不展示裸内部 ID（「客户: 61」既不可读也不该暴露）。
+ * 各域快照都同时带 `*Name` / `*No` 展示字段，纯数字的 `*Id` 键直接过滤；
+ * 非数字值（如字符串编码）不在此列，保持原样。
+ */
+function snapshotEntries(snapshot: Record<string, unknown>): Array<[string, unknown]> {
+  return Object.entries(snapshot).filter(
+    ([k, v]) => !(typeof v === 'number' && Number.isInteger(v) && v > 0 && /Id$/i.test(k)),
+  )
+}
+
 function onDone() {
   drawerVisible.value = false
   list.refresh()
@@ -486,7 +497,11 @@ onMounted(() => {
       <template v-if="detail?.snapshot && Object.keys(detail.snapshot).length">
         <div class="section-title">{{ t('approval.approval.formSnapshot') }}</div>
         <el-descriptions :column="1" border>
-          <el-descriptions-item v-for="(v, k) in detail.snapshot" :key="k" :label="snapshotLabel(String(k))">
+          <el-descriptions-item
+            v-for="([k, v], i) in snapshotEntries(detail.snapshot)"
+            :key="`${i}-${k}`"
+            :label="snapshotLabel(String(k))"
+          >
             <pre v-if="typeof v === 'object' && v !== null" class="snapshot-json">{{ snapshotValue(v, String(k)) }}</pre>
             <template v-else>{{ snapshotValue(v, String(k)) }}</template>
           </el-descriptions-item>

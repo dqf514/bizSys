@@ -100,6 +100,10 @@ class Ledger:
     sort_cols: frozenset[str] = frozenset({"id", "status", "create_time", "update_time"})
     export_cols: tuple[dict, ...] = ()
     export_name: str = ""
+    #: 出参**批量**富化钩子 `(db, items) -> None`（就地改 dict）：用于账号 → 姓名这类
+    #: 需要跨表批量解析的展示字段（`out` 是单行纯函数、拿不到 db，FB202612170001 §四.8）。
+    #: 列表 / 详情 / 导出三条出参路径都会调用。
+    enrich: Callable[[Session, list[dict]], None] | None = None
 
     def perm(self, action: str) -> str:
         return f"{self.perm_prefix}:{action}"
@@ -175,7 +179,10 @@ def register_routes(router: APIRouter, lg: Ledger) -> None:
     ):
         stmt, total = _stmt(db, lg, request.query_params, PageParams(page=page, size=size))
         rows = list(db.scalars(stmt).all())
-        return {"items": [lg.out(r) for r in rows], "total": total, "page": page, "size": size}
+        items = [lg.out(r) for r in rows]
+        if lg.enrich:
+            lg.enrich(db, items)
+        return {"items": items, "total": total, "page": page, "size": size}
 
     @router.get(f"{path}/counts", name=f"{lg.audit_prefix}_counts")
     def count_rows(
@@ -211,7 +218,10 @@ def register_routes(router: APIRouter, lg: Ledger) -> None:
         # 的导出同口径（`SimpleNamespace(page=1, size=100_000)`）。
         stmt, _total = _stmt(db, lg, request.query_params, SimpleNamespace(page=1, size=100_000))
         rows = list(db.scalars(stmt).all())
-        payload = export_xlsx_styled([lg.out(r) for r in rows], list(lg.export_cols), lg.export_name)
+        items = [lg.out(r) for r in rows]
+        if lg.enrich:
+            lg.enrich(db, items)
+        payload = export_xlsx_styled(items, list(lg.export_cols), lg.export_name)
         audit(
             db,
             user_id=current.id,
@@ -261,7 +271,10 @@ def register_routes(router: APIRouter, lg: Ledger) -> None:
         user: User = Depends(require_perm(lg.perm("list"))),
         db: Session = Depends(get_db),
     ):
-        return lg.out(load(db, lg, rid))
+        item = lg.out(load(db, lg, rid))
+        if lg.enrich:
+            lg.enrich(db, [item])
+        return item
 
     @router.put(rid_path, name=f"{lg.audit_prefix}_update")
     def update_row(

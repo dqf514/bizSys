@@ -6,7 +6,8 @@
     "myTasks": "My Tasks",
     "contractApproving": "Contracts Approving",
     "customerTotal": "Customers",
-    "taskTotal": "Tasks"
+    "taskTotal": "Tasks",
+    "loadFailed": "Failed to load; count unavailable"
   },
   "widget": {
     "myWork": "My Work Today",

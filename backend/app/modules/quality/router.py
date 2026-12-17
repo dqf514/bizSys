@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.common.audit import record as audit
@@ -33,7 +34,28 @@ from app.modules.quality.models import Capa, ControlledDoc, Inspection, Internal
 
 router = APIRouter(prefix="/quality", tags=["质量体系"], route_class=EnvelopeRoute)
 
-#: 受控文件绑定（`approval/registry.py::BINDINGS` 里的 `mc_controlled_doc`）
+
+def _enrich_inspection(db: Session, items: list[dict]) -> None:
+    """检验人账号 → 姓名（FB202612170001 §四.8）。
+
+    `inspector` 存的是账号（0.43.0 口径：「指派给我」按 username 命中），列表直接展示
+    会露出 `zhouming` 这类裸账号。批量解析出 `inspectorName`（解析不到回落账号本身），
+    前端列与导出都优先用它。
+    """
+    accounts = {str(i.get("inspector") or "") for i in items} - {""}
+    if not accounts:
+        return
+    rows = db.scalars(
+        select(User).where(User.username.in_(accounts), User.deleted == 0)
+    ).all()
+    name_by = {u.username: (u.name or u.username) for u in rows}
+    for i in items:
+        acc = str(i.get("inspector") or "")
+        if acc:
+            i["inspectorName"] = name_by.get(acc, acc)
+
+
+# 受控文件绑定（`approval/registry.py::BINDINGS` 里的 `mc_controlled_doc`）
 CONTROLLED_DOC_BIZ_TYPE = "mc_controlled_doc"
 
 _DOC_LEDGER = Ledger(
@@ -124,6 +146,7 @@ _INSPECTION_LEDGER = Ledger(
     not_found=R.QMS_NOT_FOUND,
     invalid_state=R.QMS_INVALID_STATE,
     out=svc.inspection_out,
+    enrich=_enrich_inspection,
     fields=svc.INSPECTION_FIELDS,
     create=svc.create_inspection,
     update=svc.update_inspection,
@@ -140,7 +163,7 @@ _INSPECTION_LEDGER = Ledger(
         {"key": "qty", "label": "送检数量", "width": 12},
         {"key": "result", "label": "检验结论", "width": 12},
         {"key": "ncHandling", "label": "不合格处置", "width": 14},
-        {"key": "inspector", "label": "检验人", "width": 14},
+        {"key": "inspectorName", "label": "检验人", "width": 14},
         {"key": "inspectDate", "label": "检验日期", "width": 14},
         {"key": "statusText", "label": "状态", "width": 12},
     ),

@@ -120,7 +120,9 @@ def test_finance_full_flow(client, admin_headers, manager_headers, leader_header
     ).json()
     assert r["code"] == 80003, r
 
-    # 创建结算单：HK 编号、invoiceableAmount 默认=amount、任务 finished → settled
+    # 创建结算单：HK 编号、invoiceableAmount 默认=amount；
+    # FB202612170001 P0-1：种子带 settlement_approve 定义 → 创建即发起审批（approving），
+    # 审批通过（部门负责人 → 分管领导）后才 pending + 任务 settled。
     r = client.post(
         "/api/v1/finance/settlements",
         headers=headers,
@@ -129,8 +131,11 @@ def test_finance_full_flow(client, admin_headers, manager_headers, leader_header
     assert r["code"] == 0, r
     sid = r["data"]["id"]
     assert r["data"]["settlementNo"].startswith("HK")
-    assert r["data"]["status"] == "pending"
+    assert r["data"]["status"] == "approving"
     assert r["data"]["invoiceableAmount"] == 10000.0
+    approve_instance("settlement", sid, times=2)
+    r = client.get(f"/api/v1/finance/settlements/{sid}", headers=headers).json()
+    assert r["data"]["status"] == "pending"
     t = client.get(f"/api/v1/task/tasks/{tid}", headers=headers).json()["data"]
     assert t["status"] == "settled"
 
@@ -291,6 +296,8 @@ def test_settlement_confirm_flow(client, admin_headers, manager_headers):
     assert r["code"] == 0, r
     sid = r["data"]["id"]
     assert r["data"]["confirmStatus"] == ""
+    # 创建即审批（P0-1）：通过后 pending 才能发送客户确认
+    approve_instance("settlement", sid, times=2)
 
     # 收件人 = manager1；不存在用户 → 10002
     users = client.get("/api/v1/admin/users/options", headers=headers, params={"q": "manager1"}).json()["data"]
@@ -312,7 +319,9 @@ def test_settlement_confirm_flow(client, admin_headers, manager_headers):
         "/api/v1/admin/notifies", headers=manager_headers, params={"status": "unread", "size": 100}
     ).json()["data"]["items"]
     hit = [n for n in notifies if n["bizType"] == "settlement" and n["bizId"] == sid]
-    assert hit and sid and hit[0]["link"] == "/finance/settlements"
+    # 创建即审批（P0-1）后 manager1 会多一条审批待办通知（link=/approval），
+    # 这里只断言「发送客户确认」的通知存在且链接正确。
+    assert hit and any(n["link"] == "/finance/settlements" for n in hit)
 
     # 待确认时申请开票 → 80001
     r = client.post(f"/api/v1/finance/settlements/{sid}/apply-invoice", headers=headers, json={}).json()
@@ -367,6 +376,7 @@ def test_invoice_list_and_export(client, admin_headers, manager_headers):
     assert r["code"] == 0, r
     sid = r["data"]["id"]
     sno = r["data"]["settlementNo"]
+    approve_instance("settlement", sid, times=2)  # 创建即审批（P0-1）→ pending 后才能确认/开票
     _confirm_settlement(client, headers, sid)
 
     # 审批中：发票行尚未生成（审批通过才落行）
@@ -448,6 +458,7 @@ def test_settlement_links_and_finance_summary(client, admin_headers, manager_hea
     assert r["code"] == 0, r
     sid = r["data"]["id"]
     assert r["data"]["contractId"] == cid and r["data"]["customerId"] == cust_id
+    approve_instance("settlement", sid, times=2)  # 创建即审批（P0-1）→ pending
 
     # 结算单列表：filters[contract_id] / filters[customer_id]
     for key, val in (("contract_id", cid), ("customer_id", cust_id)):

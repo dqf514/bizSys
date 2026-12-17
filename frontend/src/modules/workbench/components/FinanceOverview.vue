@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import WidgetShell from './WidgetShell.vue'
@@ -49,20 +49,25 @@ const visibleDefs = computed(() => DEFS.filter((d) => auth.hasPerm(d.perm)))
 
 const values = ref<Record<string, number>>({})
 const loading = ref(false)
+/** FB202612170001 §四.16：失败与真实 0 可区分（失败显示「—」） */
+const failed = ref<Record<string, boolean>>({})
 
 async function load() {
   loading.value = true
-  const safeTotal = async (fn: () => Promise<{ total?: number }>) => {
+  const safeTotal = async (key: string, fn: () => Promise<{ total?: number }>) => {
     try {
-      return (await fn()).total ?? 0
+      const v = (await fn()).total ?? 0
+      failed.value[key] = false
+      return v
     } catch {
+      failed.value[key] = true
       return 0
     }
   }
   const tasks: Record<string, () => Promise<number>> = {
-    settlementPending: () => safeTotal(() => listSettlements({ page: 1, size: 1, status: 'pending' })),
-    invoiceApproving: () => safeTotal(() => listInvoices({ page: 1, size: 1, status: 'approving' })),
-    paymentTotal: () => safeTotal(() => listPayments({ page: 1, size: 1 })),
+    settlementPending: () => safeTotal('settlementPending', () => listSettlements({ page: 1, size: 1, status: 'pending' })),
+    invoiceApproving: () => safeTotal('invoiceApproving', () => listInvoices({ page: 1, size: 1, status: 'approving' })),
+    paymentTotal: () => safeTotal('paymentTotal', () => listPayments({ page: 1, size: 1 })),
   }
   const out: Record<string, number> = {}
   await Promise.all(
@@ -74,7 +79,16 @@ async function load() {
   loading.value = false
 }
 
+let firstActivate = true
 onMounted(() => {
+  void load()
+})
+// KeepAlive 切回时重取（与 StatCards 同口径，FB202612170001 §四.16）
+onActivated(() => {
+  if (firstActivate) {
+    firstActivate = false
+    return
+  }
   void load()
 })
 </script>
@@ -85,7 +99,8 @@ onMounted(() => {
       <button v-for="d in visibleDefs" :key="d.key" type="button" class="fin-card" @click="router.push(d.path)">
         <span class="fin-label">{{ t(d.labelKey) }}</span>
         <span class="fin-value" :style="{ color: d.color }">
-          <CountUp :value="values[d.key] ?? 0" />
+          <span v-if="failed[d.key]" class="fin-failed" :title="t('workbench.card.loadFailed')">—</span>
+          <CountUp v-else :value="values[d.key] ?? 0" />
         </span>
       </button>
     </div>
@@ -124,5 +139,10 @@ onMounted(() => {
   font-size: var(--bs-typography-font-size-xxl);
   font-weight: 700;
   line-height: 1.2;
+}
+
+.fin-failed {
+  color: var(--bs-color-fg-muted);
+  font-weight: 400;
 }
 </style>

@@ -6,7 +6,8 @@
     "myTasks": "我的任务",
     "contractApproving": "合同审批中",
     "customerTotal": "客户总数",
-    "taskTotal": "任务总数"
+    "taskTotal": "任务总数",
+    "loadFailed": "加载失败，暂无法显示数量"
   },
   "widget": {
     "myWork": "我今天要做的",

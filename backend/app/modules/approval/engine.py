@@ -104,6 +104,24 @@ def _resolve_role_users(db: Session, value: str) -> list[User]:
     return list(db.scalars(stmt).unique().all())
 
 
+#: 组织节点「可跳过空」标记：部门负责人只有发起人自己（结构性自审排除）。
+#: 这不是组织数据缺失 —— block 策略对它不适用（auto_pass 留痕跳过，流程其它节点仍把关）；
+#: block 只针对「部门/角色根本解析不到任何人」的数据缺失场景（FB202612170001 P0-4）。
+SELF_LEADER_NOTE = "部门负责人为发起人本人（不自行审批）"
+
+
+class _SelfSkip:
+    """「自审豁免跳过」哨兵：_walk 见到它直接路由下一节点，**不做** _empty_node_assignees
+    二次检查（否则 block 定义会把豁免场景打死）。与普通 recorded=None 的区别：None 还要
+    给 transfer / admin_handover 留救援机会。"""
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return "<self-skip>"
+
+
+_SELF_SKIP = _SelfSkip()
+
+
 def _resolve_org_assignees(db: Session, node: ApprovalNode, initiator_id: int) -> tuple[list[User], list[str]]:
     """组织审批人解析（对齐 TPC assignee_resolver）：
 
@@ -128,6 +146,11 @@ def _resolve_org_assignees(db: Session, node: ApprovalNode, initiator_id: int) -
     if node.approver_type == "DEPT_LEADER":
         ids = org.dept_leader_ids(db, dept_id, exclude_user_id=initiator_id)
         if not ids:
+            if org.dept_leader_ids(db, dept_id):
+                # 部门负责人**只有发起人自己**：结构性自审排除，不是组织数据缺失 ——
+                # 标记为「可跳过空」（block 不适用；流程其它节点如上级部门负责人仍把关，
+                # FB202612170001 P0-4 的 block 针对的是「解析不到任何人」）。
+                return [], [SELF_LEADER_NOTE]
             notes.append("发起人主部门无可用负责人")
     elif node.approver_type == "PARENT_DEPT_LEADER":
         dept = db.get(Dept, dept_id)
@@ -136,6 +159,8 @@ def _resolve_org_assignees(db: Session, node: ApprovalNode, initiator_id: int) -
             return [], ["发起人主部门无上级部门"]
         ids = org.dept_leader_ids(db, parent_id, exclude_user_id=initiator_id)
         if not ids:
+            if org.dept_leader_ids(db, parent_id):
+                return [], [SELF_LEADER_NOTE]
             notes.append("上级部门无可用负责人")
     else:  # SUPERVISOR_CHAIN
         ids, notes = org.leader_chain(db, dept_id, levels=node.chain_levels or 0, exclude_user_id=initiator_id)
@@ -284,6 +309,20 @@ def _resolve_with_fallback(
     if node.approver_type not in ORG_APPROVER_TYPES:
         return assignees
     if not assignees:
+        # 自审豁免（部门负责人只有发起人自己）：留痕后**直接跳过本节点** ——
+        # 返回 _SELF_SKIP 让 _walk 不进 _empty_node_assignees 二次 block（block 只针对
+        # 「根本解析不到任何人」的数据缺失场景，FB202612170001 P0-4）。
+        if any(SELF_LEADER_NOTE in n for n in notes):
+            _record(
+                db,
+                instance,
+                "auto_pass",
+                operator,
+                comment="；".join(notes),
+                node_name=node.node_name,
+                seq=node.seq,
+            )
+            return _SELF_SKIP
         fallback = _resolve_role_users(db, node.approver_value)
         if fallback:
             notes.append(f"组织审批人解析失败，转兜底角色：{node.approver_value}")
@@ -502,6 +541,13 @@ def _walk(db: Session, instance: ApprovalInstance, nodes: list[ApprovalNode], se
             continue
         # approval / executor 节点
         assignees = _resolve_with_fallback(db, instance, node, operator)
+        # 自审豁免（负责人只有发起人自己）：_resolve_with_fallback 已留痕决定跳过 ——
+        # 不进下面的 _empty_node_assignees 二次检查（block 会把豁免场景打死，
+        # FB202612170001 P0-4 批次）。注意：普通 recorded=None（FORM/ORG 解析空）仍要
+        # 走二次检查 —— transfer / admin_handover 的救援在那里（tpc 对齐用例钉住的行为）。
+        if assignees is _SELF_SKIP:
+            seq = route_from(nodes, seq, variables)
+            continue
         recorded = assignees is None  # 触发点①/②已写 auto_pass 时间线，避免重复记录
         if not assignees:
             assignees = _empty_node_assignees(db, instance, node)  # block 策略在内部抛 70007

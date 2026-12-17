@@ -146,6 +146,13 @@ def _prepare_purge_code(client, admin_headers) -> str:
 
 
 def test_purge_clears_test_data(client, admin_headers, tmp_path, monkeypatch):
+    # 全量套件可能超过 15 分钟（access token 有效期），而 admin_headers 是 session 级
+    # （套件开始登录一次）——按字母序最后执行的本用例必然持过期 token（20001 登录已过期）。
+    # 重新登录取新鲜 token（顺带让「清空后会话失效」的断言更有意义：新会话也被吊销）。
+    fresh = post_login(client, "admin", "Admin@123456").json()
+    assert fresh["code"] == 0, fresh
+    admin_headers = {"Authorization": f"Bearer {fresh['data']['access_token']}"}
+
     # 备份产物落临时目录，避免污染开发库的 backups。
     # `backup_dir()` 强制「备份目录必须位于 BACKUP_ROOT_DIR 之下」（路径穿越防护），
     # 所以不能把 `backup.dir` 直接设成 tmp_path —— 要改的是**根目录**。

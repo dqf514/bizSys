@@ -140,6 +140,7 @@
     "title": "系统回收站",
     "retentionDays": "保留天数",
     "days": "天",
+    "module": "所属模块",
     "retentionTip": "保留期只能选 30 / 90 / 180 天；保留期内不允许彻底删除，超过保留期由定时任务自动清除",
     "restoreDone": "已恢复",
     "purgeDone": "已彻底删除",

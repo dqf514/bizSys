@@ -232,7 +232,9 @@ def test_my_instances_filter(client, admin_headers, manager_headers, leader_head
 def test_withdraw(client, admin_headers, manager_headers):
     flow_id = _seeded_flow_id(client, admin_headers, "oa_leave_approve")
     fid = _create_form(client, admin_headers, _uniq("ut_wd_"), flow_id=flow_id)
-    inst = _apply(client, manager_headers, fid, GOOD_DATA)["data"]
+    applied = _apply(client, manager_headers, fid, GOOD_DATA)
+    assert applied["code"] == 0, applied  # 发起失败时给出具体错误码（而不是 NoneType 下标错）
+    inst = applied["data"]
     r = client.post(f"{BASE}/instances/{inst['id']}/withdraw", headers=manager_headers).json()
     assert r["code"] == 0
     detail = client.get(f"{BASE}/instances/{inst['id']}", headers=manager_headers).json()["data"]

@@ -26,15 +26,16 @@ const { t } = useI18n()
 const router = useRouter()
 
 const columns: ListColumn[] = [
-  { prop: 'projectNo', minWidth: 150, showOverflowTooltip: true },
-  { prop: 'name', minWidth: 200, showOverflowTooltip: true },
-  { prop: 'projectType', width: 120, slot: 'projectType' },
-  { prop: 'customerName', minWidth: 140, showOverflowTooltip: true },
-  { prop: 'secrecyLevel', width: 90, slot: 'secrecyLevel' },
-  { prop: 'currentRevision', width: 90 },
-  { prop: 'status', width: 100, slot: 'status' },
-  { prop: 'taskCount', width: 90 },
-  { prop: 'endDate', width: 115 },
+  // FB202612170001 §四.6：表头禁止回落英文 prop —— 全部挂 labelKey（复用现有键，不新增）
+  { prop: 'projectNo', labelKey: 'project.projectNo', minWidth: 150, showOverflowTooltip: true },
+  { prop: 'name', labelKey: 'project.name', minWidth: 200, showOverflowTooltip: true },
+  { prop: 'projectType', labelKey: 'project.center.type', width: 120, slot: 'projectType' },
+  { prop: 'customerName', labelKey: 'project.customerName', minWidth: 140, showOverflowTooltip: true },
+  { prop: 'secrecyLevel', labelKey: 'project.center.secrecy', width: 90, slot: 'secrecyLevel' },
+  { prop: 'currentRevision', labelKey: 'project.center.revision', width: 90 },
+  { prop: 'status', labelKey: 'common.form.status', width: 100, slot: 'status' },
+  { prop: 'taskCount', labelKey: 'project.taskCount', width: 90 },
+  { prop: 'endDate', labelKey: 'project.endDate', width: 115 },
   { prop: 'updateTime', labelKey: 'common.form.updateTime', width: 160 },
 ]
 

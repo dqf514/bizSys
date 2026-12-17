@@ -1,6 +1,8 @@
 """项目管理入参模型（B5 CSV 31）+ 模型中心 0.34.0 的项目报价 / 费率卡入参。"""
 
-from pydantic import Field
+from datetime import date
+
+from pydantic import Field, field_validator
 
 from app.core.schemas import CamelModel, OptionalDate
 
@@ -216,3 +218,13 @@ class ClosureIn(CamelModel):
     final_revision: str = Field("", max_length=32)
     remark: str = Field("", max_length=500)
     version: int | None = None
+
+    @field_validator("close_date")
+    @classmethod
+    def _close_date_not_future(cls, v: date | None) -> date | None:
+        # FB202612170001 §3.5：结项日期是**实际结项日**（不填则审批通过时落当天，
+        # 见 project/flow_handlers.py::on_closure_approved）。未来日期会与「项目已结项」
+        # 矛盾（实测出现过 archived 结项单带未来 closeDate、早于项目关闭日）→ 拒绝。
+        if v is not None and v > date.today():
+            raise ValueError("结项日期不能晚于今天")
+        return v

@@ -392,11 +392,21 @@ def create_settlement(
 
 
 def _submit_settlement_flow(db: Session, s: Settlement, t: Task, current: User) -> None:
-    """结算单创建即发起结算审批；未绑定 settlement 定义时直通（pending + 任务 settled）。"""
-    definition = approval_svc.resolve_definition(db, "settlement")
+    """结算单创建即发起结算审批；流程总开关关闭或未绑定 settlement 定义时直通（pending + 任务 settled）。
+
+    FB202612170001 P0-1：种子已带 `settlement_approve` 定义 → 默认创建即发起审批，
+    与新建弹窗「提交后立即发起结算审批」的承诺一致（此前无定义 → 静默直通，财务内控失效）。
+    总开关关闭时按 F5 口径**恢复人工直通**（即使存在定义也不发起）——否则「关掉流程」
+    会变成「结算创建整体被 70006 打死」，关开关反而阻断业务。
+    """
+    from app.modules.approval import registry
+
+    definition = None
+    if registry.flow_enabled(db, "settlement"):
+        definition = approval_svc.resolve_definition(db, "settlement")
     if not definition:
-        # 遗留 A：人工直通分支必须受流程总开关约束 —— 开关启用（默认）时不允许绕过审批。
-        # 注意：守卫放在**直通分支**上而不是函数开头，否则「提交审批」本身会被 70005 打死。
+        # 开关启用但未绑定定义 → 没有任何流程可被绕过，按人工审核口径直通
+        # （require_manual 在「开关关 / 无定义」两种情况下都放行）。
         registry.require_manual(db, "settlement")
         s.status = "pending"
         s.version += 1

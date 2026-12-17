@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.core.db import SessionLocal
 from app.modules.admin.models import Notify
@@ -153,26 +153,18 @@ def test_task_submit_direct_without_definition(client, admin_headers):
 
 
 def test_settlement_flow(client, admin_headers):
-    """结算单：未绑定义直通；绑定后 创建→approving→通过→pending+任务settled；驳回→rejected→重提。"""
+    """结算单：创建即发起审批（FB202612170001 P0-1，种子带 settlement_approve 定义）；
+    通过→pending+任务settled；驳回→rejected→重提。
+
+    总开关关闭时的直通口径见 `test_settlement_flow_switch_off_pass_through`
+    与 test_settlement_amount.py 的 `_manual_flows` fixture（整个文件都在开关关下跑直通）。
+    """
     admin_id = _user_id("admin")
     manager_id = _user_id("manager1")
 
-    # 直通（无 settlement 定义）
-    t1 = _make_finished_task(admin_id)
-    r = client.post(
-        "/api/v1/finance/settlements", headers=admin_headers, json={"taskId": t1, "amount": 8000}
-    ).json()
-    assert r["code"] == 0, r
-    assert r["data"]["status"] == "pending"
-    db = SessionLocal()
-    try:
-        assert db.get(Task, t1).status == "settled"
-    finally:
-        db.close()
-
     def_id = _create_definition(client, admin_headers, f"settle_f3_{UUID}", "settlement", manager_id)
     try:
-        # 绑定后：创建即发起审批
+        # 绑定后：创建即发起审批（测试定义 id 更大，同 flow_version 下按 biz_type 解析优先命中）
         t2 = _make_finished_task(admin_id)
         r = client.post(
             "/api/v1/finance/settlements", headers=admin_headers, json={"taskId": t2, "amount": 9000}
@@ -205,3 +197,59 @@ def test_settlement_flow(client, admin_headers):
         assert r["data"]["status"] == "pending"
     finally:
         _delete_definition(client, admin_headers, def_id)
+
+
+def test_settlement_flow_switch_off_pass_through(client, admin_headers):
+    """FB202612170001 P0-1：流程总开关关闭 → 结算创建直通（即使存在启用定义也不发起）。
+
+    「关掉流程」的语义是恢复人工直通（F5 口径），不能变成 70006 把结算业务整体打死。
+    """
+    from app.core.db import SessionLocal
+    from app.modules.settings import service as settings_svc
+
+    admin_id = _user_id("admin")
+    t1 = _make_finished_task(admin_id)
+    db = SessionLocal()
+    saved: str | None = None
+    try:
+        row = db.execute(text("SELECT value FROM sys_config WHERE `key` = 'flow.settlement.enabled'")).first()
+        saved = row[0] if row else None
+        if row:
+            db.execute(text("UPDATE sys_config SET value = '0' WHERE `key` = 'flow.settlement.enabled'"))
+        else:
+            db.execute(
+                text(
+                    "INSERT INTO sys_config (`key`, value, remark, version, deleted) "
+                    "VALUES ('flow.settlement.enabled', '0', 'test', 0, 0)"
+                )
+            )
+        db.commit()
+    finally:
+        db.close()
+    # 开关值有 Redis 共享缓存 —— 直接写库后必须失效（与 PUT /admin/automation 同效）
+    settings_svc.invalidate_switch("flow.settlement.enabled")
+    try:
+        r = client.post(
+            "/api/v1/finance/settlements", headers=admin_headers, json={"taskId": t1, "amount": 8000}
+        ).json()
+        assert r["code"] == 0, r
+        assert r["data"]["status"] == "pending"  # 直通：不发起审批
+        db = SessionLocal()
+        try:
+            assert db.get(Task, t1).status == "settled"
+        finally:
+            db.close()
+    finally:
+        db = SessionLocal()
+        try:
+            if saved is None:
+                db.execute(text("DELETE FROM sys_config WHERE `key` = 'flow.settlement.enabled'"))
+            else:
+                db.execute(
+                    text("UPDATE sys_config SET value = :v WHERE `key` = 'flow.settlement.enabled'"),
+                    {"v": saved},
+                )
+            db.commit()
+        finally:
+            db.close()
+        settings_svc.invalidate_switch("flow.settlement.enabled")
