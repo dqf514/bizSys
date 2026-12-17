@@ -267,7 +267,10 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     assert _children(mc) == [
         # 0.51.0 项目中心（项目是主干，排在最前）
         "McProject",
-        "McDigitalAsset",
+        # 0.59.5（FB202612150006 #6）：原 McDigitalAsset 拆为 数模管控 / CAM 刀路，
+        # 扫描比对并入 McQuality
+        "McModelFiles",
+        "McCamToolpath",
         "McMes",
         "McChange",
         "McQuality",
@@ -277,7 +280,9 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "McAnalytics",
     ]
     assert _children(_find(tree, "McProject")) == ["McProjects", "McWorkspace", "McOpsBoard", "McAtlas"]
-    assert _children(_find(tree, "McDigitalAsset")) == ["AssetFiles", "CamToolpaths", "ScanChecks"]
+    assert _find(tree, "McDigitalAsset") is None, "数模与刀路目录应已拆空下线"
+    assert _children(_find(tree, "McModelFiles")) == ["AssetFiles"]
+    assert _children(_find(tree, "McCamToolpath")) == ["CamToolpaths"]
     assert _children(_find(tree, "McMes")) == [
         "ClayBatches",
         "ClayMaterials",
@@ -295,6 +300,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "Nonconformities",
         "Capas",
         "InternalAudits",
+        "ScanChecks",  # 0.59.5 自「数模与刀路」并入（质量证据链）
         "QualityKpis",
     ]
     assert _children(_find(tree, "McEhs")) == [

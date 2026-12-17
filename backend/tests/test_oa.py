@@ -113,6 +113,17 @@ def test_form_crud_publish(client, admin_headers):
     assert d["code"] == 62005
 
 
+def test_catalog_exposes_flow_definition_code(client, admin_headers):
+    """FB202612150018 #18①：目录附绑定流程 code（申请页审批链预览用）；未绑定 = 空串。"""
+    flow_id = _seeded_flow_id(client, admin_headers, "oa_leave_approve")
+    bound = _create_form(client, admin_headers, _uniq("ut_cat_bound_"), flow_id=flow_id)
+    unbound = _create_form(client, admin_headers, _uniq("ut_cat_unbound_"), flow_id=None)
+    cat = client.get(f"{BASE}/catalog", headers=admin_headers).json()["data"]
+    forms = {f["id"]: f for g in cat for f in g["forms"]}
+    assert forms[bound]["flowDefinitionCode"] == "oa_leave_approve"
+    assert forms[unbound]["flowDefinitionCode"] == ""
+
+
 def test_form_delete_recreate_repeatable(client, admin_headers):
     # 同 key 草稿 删除→重建→再删除 可重复（软删写行 id，不与历史软删行撞唯一键）
     key = _uniq("ut_del_")

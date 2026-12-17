@@ -4662,3 +4662,16 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - 前端 `ScheduleBoard.vue`：「新建方案」按钮（POST /plans 已有端点，此前 UI 未接）+
   方案详情「新增排程行」弹窗（任务远程候选 RemoteSelect / 资源类型 / 编码名称 / 数量单位 /
   起止时间 / 备注）。
+
+## 审批链预览 / 采购催办 / 数模刀路拆分（0.59.5 · #18① / #17④ / #6）
+
+- `GET /oa/catalog`：每表单新增 `flowDefinitionCode`（绑定流程 code；未绑定 = 空串）——
+  申请页「审批链预览」据此调 `POST /approval/preview`（variables 只传 exposeVariable 字段当前值，
+  条件分支按已填值推算；最终链以提交时引擎判定为准）。
+- `POST /procurement/requests/{rid}/urge`（`procurement:request:list` + **发起人本人**或
+  `procurement:request:edit` / `oa:admin:handle` / 超管）：给当前全部待办审批人各写一条站内通知
+  （notify 统一去重，不改流程状态）；仅 `approving` 且流程 running 可催，否则 95001/
+  「当前无待办审批人」。审计 `purchase_request_urge`。出参 `{requestId, urged}`。
+- 导航：`McDigitalAsset`（数模与刀路）拆为 `McModelFiles`（数模管控）与 `McCamToolpath`（CAM 刀路），
+  `ScanChecks`（扫描比对）并入 `McQuality`；旧目录进 `REMOVED_MENUS` + `RETIRE_ONLY_IF_EMPTY`
+  （先迁空再下线）。菜单 name/path/权限码不变；存量库跑 `scripts/migrate_nav_zones.py`。

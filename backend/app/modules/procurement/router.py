@@ -358,6 +358,70 @@ def submit_request(
     return _request_out(r)
 
 
+@router.post("/requests/{rid}/urge")
+def urge_request(
+    rid: int,
+    current: User = Depends(require_perm("procurement:request:list")),
+    db: Session = Depends(get_db),
+):
+    """催办（FB202612150017 #17④）：给当前全部待办审批人各写一条站内通知，不改变流程状态。
+
+    谁可以催：**发起人本人**，或持有 `procurement:request:edit` / `oa:admin:handle` / 超管
+    （与 OA 管理侧催办同权）。此前催办只有 OA 单据有、且仅管理侧 —— 采购发起人必须
+    切到审批中心才能催，业务页没有入口。
+    """
+    from app.common import notify as notify_svc  # noqa: PLC0415
+    from app.modules.approval.models import ApprovalInstance, ApprovalTask  # noqa: PLC0415
+
+    r = db.get(PurchaseRequest, rid)
+    if not r or r.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    perms = set(getattr(current, "perm_codes", None) or [])
+    roles = set(getattr(current, "role_codes", None) or [])
+    if not (
+        r.create_by == current.id
+        or "procurement:request:edit" in perms
+        or "oa:admin:handle" in perms
+        or "super" in roles
+    ):
+        raise BizException(R.AUTH_FORBIDDEN, "仅发起人或管理人员可催办", http_status=403)
+    if r.status != "approving" or not r.flow_instance_id:
+        raise BizException(R.PROCUREMENT_INVALID_STATE, "仅审批中的申请可催办")
+    flow = db.get(ApprovalInstance, r.flow_instance_id)
+    if not flow or flow.deleted or flow.status != "running":
+        raise BizException(R.PROCUREMENT_INVALID_STATE, "审批流程不在处理中")
+    tasks = db.scalars(
+        select(ApprovalTask).where(
+            ApprovalTask.instance_id == flow.id,
+            ApprovalTask.status == "pending",
+            ApprovalTask.deleted == 0,
+        )
+    ).all()
+    if not tasks:
+        raise BizException(R.APPROVAL_NO_TODO, "当前无待办审批人")
+    no = r.request_no or f"#{r.id}"
+    urged = notify_svc.notify(
+        db,
+        [t.assignee_id for t in tasks],
+        f"催办：{no} {r.title}",
+        f"采购申请已滞留，请尽快处理（当前节点：{tasks[0].node_name or '审批'}）。",
+        biz_type="purchase_request",
+        biz_id=r.id,
+        link="/procurement/requests",
+    )
+    audit(
+        db,
+        user_id=current.id,
+        module="procurement",
+        action="purchase_request_urge",
+        biz_type="purchase_request",
+        biz_id=rid,
+        detail={"requestNo": no, "urged": urged},
+    )
+    db.commit()
+    return {"requestId": r.id, "urged": urged}
+
+
 @router.post("/requests/{rid}/void")
 def void_request(
     rid: int,

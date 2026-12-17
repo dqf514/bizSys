@@ -9,6 +9,8 @@ import ListPage from '@/components/list/ListPage.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
 import { aiPrefillOaForm, applyOa, deleteOaDraft, getOaInstance, listOaCatalog, saveOaDraft, submitOaDraft } from '@/api/oa'
+import { previewFlow } from '@/api/approval'
+import type { FlowPreviewNode } from '@/api/types'
 import { useDict } from '@/composables/useDict'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import { useFlowCapability } from '@/composables/useFlowCapability'
@@ -254,6 +256,42 @@ async function submit() {
   }
 }
 
+/* ---------- 审批链预览（FB202612150018 #18①） ---------- */
+const previewVisible = ref(false)
+const previewLoading = ref(false)
+const previewNodes = ref<FlowPreviewNode[]>([])
+
+async function openFlowPreview() {
+  if (!currentForm.value?.flowDefinitionCode) return
+  previewVisible.value = true
+  previewLoading.value = true
+  previewNodes.value = []
+  try {
+    // 只传流程变量（exposeVariable 字段）供条件分支推算；其余字段不参与路由
+    const vars: Record<string, unknown> = {}
+    for (const f of currentForm.value.fields ?? []) {
+      if (f.exposeVariable && f.key && formData.value[f.key] !== undefined) {
+        vars[f.key] = formData.value[f.key]
+      }
+    }
+    const data = await previewFlow(currentForm.value.flowDefinitionCode, vars)
+    previewNodes.value = data.route ?? []
+  } catch {
+    previewNodes.value = []
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+function nodeTypeTag(n: FlowPreviewNode): string {
+  if (n.nodeType === 'cc') return t('oa.form.nodeCc')
+  if (n.nodeType === 'condition') return t('oa.form.nodeCondition')
+  if (n.nodeType === 'executor') return t('oa.form.nodeExecutor')
+  if (n.signMode === 'and') return t('oa.form.signAnd')
+  if (n.signMode === 'sequential') return t('oa.form.signSeq')
+  return t('oa.form.signOr')
+}
+
 // --- AI 表单预填（按本人历史申请生成草稿，人工确认后随正常发起提交） ---
 
 const aiCaps = useAiCapabilities()
@@ -321,6 +359,10 @@ onMounted(() => void aiCaps.ensureLoaded())
       <PageHeader :title="currentForm?.name">
         <template #actions>
           <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
+          <!-- FB202612150018 #18①：绑定流程的表单可预览审批链（未绑定 = 直通，无预览意义） -->
+          <el-button v-if="currentForm?.flowDefinitionCode" :loading="previewLoading" @click="openFlowPreview">
+            {{ t('oa.form.flowPreview') }}
+          </el-button>
           <el-button :loading="draftSaving" @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
           <el-button v-if="flowEnabled('oa')" type="primary" :loading="submitting" @click="submit">
             {{ t('common.action.submitApproval') }}
@@ -369,6 +411,35 @@ onMounted(() => void aiCaps.ensureLoaded())
         </div>
         <span v-if="savedAt" class="saved-at">{{ t('oa.form.autoSaved', { time: savedAt }) }}</span>
       </div>
+    </template>
+  </el-dialog>
+
+  <!-- 审批链预览（FB202612150018 #18①）：按当前已填的流程变量实时推算 -->
+  <el-dialog
+    v-model="previewVisible"
+    :title="t('oa.form.flowPreviewTitle')"
+    width="var(--bs-layout-dialog-sm)"
+    append-to-body
+  >
+    <div v-loading="previewLoading" class="preview-body">
+      <el-empty
+        v-if="!previewLoading && !previewNodes.length"
+        :description="t('oa.form.flowPreviewEmpty')"
+        :image-size="60"
+      />
+      <template v-else>
+        <div v-for="n in previewNodes" :key="`${n.seq}-${n.nodeName}`" class="preview-node">
+          <span class="preview-seq">{{ n.seq }}</span>
+          <span class="preview-name">{{ n.nodeName }}</span>
+          <el-tag size="small" effect="plain" :type="n.nodeType === 'approval' ? 'primary' : 'info'">
+            {{ nodeTypeTag(n) }}
+          </el-tag>
+        </div>
+        <div class="preview-note">{{ t('oa.form.flowPreviewNote') }}</div>
+      </template>
+    </div>
+    <template #footer>
+      <el-button @click="previewVisible = false">{{ t('common.action.close') }}</el-button>
     </template>
   </el-dialog>
 </template>
@@ -460,6 +531,46 @@ onMounted(() => void aiCaps.ensureLoaded())
 }
 
 .saved-at {
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+}
+
+/* 审批链预览（FB202612150018 #18①） */
+.preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-2);
+  min-height: 96px;
+}
+
+.preview-node {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
+}
+
+.preview-seq {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--bs-radius-full);
+  background: var(--bs-color-fill-light);
+  color: var(--bs-color-fg-secondary);
+  font-size: var(--bs-typography-font-size-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.preview-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--bs-typography-font-size-sm);
+  color: var(--bs-color-fg-default);
+}
+
+.preview-note {
+  margin-top: var(--bs-space-2);
   color: var(--bs-color-fg-muted);
   font-size: var(--bs-typography-font-size-xs);
 }

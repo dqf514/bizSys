@@ -119,6 +119,8 @@
   "feedback": "用户反馈",
   "modelCenter": "模型中心",
   "mcDigitalAsset": "数模与刀路",
+  "mcModelFiles": "数模管控",
+  "mcCamToolpath": "CAM 刀路",
   "mcMes": "加工执行",
   "mcChange": "变更管理",
   "assetFiles": "数模资产",

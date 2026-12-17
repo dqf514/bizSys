@@ -17,9 +17,9 @@
     {
       "title": "二、数字资产与版本中心",
       "items": [
-        { "name": "数模资产与版本链", "where": "模型中心 → 数模与刀路", "path": "/modelcenter/asset-files", "state": "ok" },
-        { "name": "刀路与 NC 校验", "where": "模型中心 → 数模与刀路", "path": "/modelcenter/cam-toolpaths", "state": "ok" },
-        { "name": "扫描回灌与偏差比对", "where": "模型中心 → 数模与刀路", "path": "/modelcenter/scan-checks", "state": "ok" }
+        { "name": "数模资产与版本链", "where": "模型中心 → 数模管控", "path": "/modelcenter/asset-files", "state": "ok" },
+        { "name": "刀路与 NC 校验", "where": "模型中心 → CAM 刀路", "path": "/modelcenter/cam-toolpaths", "state": "ok" },
+        { "name": "扫描回灌与偏差比对", "where": "模型中心 → 质量 → 扫描比对", "path": "/modelcenter/scan-checks", "state": "ok" }
       ]
     },
     {

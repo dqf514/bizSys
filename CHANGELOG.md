@@ -10,13 +10,41 @@
 
 ## [0.59.5] - 2026-12-17
 
-> 同步 0.59.4 发版时遗漏的 `pyproject.toml` / `uv.lock` 版本号。
+> **线上反馈第八批（#6 模块拆分 + #18① 审批链预览 + #17④ 催办推广）**：数模与刀路拆为独立模块、
+> 扫描比对并入质量；OA 申请页可预览审批链；采购申请业务页可撤回/催办。
+> 并同步 0.59.4 发版时遗漏的 `pyproject.toml` / `uv.lock` 版本号。
+
+### Changed
+
+- **数模与刀路模块拆分（#6）**：「数模与刀路」（McDigitalAsset）拆为两个独立模块 ——
+  **数模管控**（McModelFiles：数模文件/版本链）与 **CAM 刀路**（McCamToolpath：刀路审批/下发/首件判定）；
+  **扫描比对**（ScanChecks）并入**质量**（McQuality，与检验/NCR/CAPA 同属质量证据链，
+  规格书《数模与刀路管控》v1.1 的 SCAN 模块边界）。旧目录迁空下线
+  （REMOVED_MENUS + RETIRE_ONLY_IF_EMPTY）；菜单 name/path/权限码不变，深链与授权不受影响。
+  导航断言（test_batch_a / test_batch_e_nav）、mcAtlas、guide 同步；开发库/测试库已跑
+  `migrate_nav_zones.py`（先迁空再下线的 WARN 防护按预期生效）。
+  【提交源：线上反馈 FB202612150006 · 提交者：蒋侃（项目建设部） · 时间：2026-12-15 22:52:03 · 链接：https://portal.hmvic.cn/feedback/6】
+
+### Added
+
+- **OA 审批链预览（#18①）**：`GET /oa/catalog` 每表单附 `flowDefinitionCode`；申请页对绑定流程的
+  表单提供「审批链预览」——按当前已填的**流程变量**（exposeVariable 字段）调 `POST /approval/preview`
+  实时推算路径，节点标注 会签/或签/依次/抄送/条件分支/办理；未绑定流程（直通）不显示按钮。
+  【提交源：线上反馈 FB202612150018 · 提交者：王建新（项目建设部） · 时间：2026-12-15 23:40:21 · 链接：https://portal.hmvic.cn/feedback/18】
+- **采购申请催办（#17④）**：`POST /procurement/requests/{rid}/urge` —— 给当前全部待办审批人各写
+  一条站内通知（不改流程状态，notify 统一去重）；谁可催：**发起人本人**或持
+  `procurement:request:edit` / `oa:admin:handle` / 超管；仅审批中可催。列表「审批中」行新增
+  撤回 + 催办两个动作（此前撤回都要切审批中心，催办只有 OA 管理侧有）。审计 `purchase_request_urge`。
+  【提交源：线上反馈 FB202612150017 · 提交者：王建新（项目建设部） · 时间：2026-12-15 23:39:56 · 链接：https://portal.hmvic.cn/feedback/17】
 
 ### Fixed
 
-- **版本号不一致（`test_changelog_versions_consistent` 失败）**：上游 0.59.4 将 `app_version`
-  与 `frontend/package.json` 升到 0.59.4，但 `backend/pyproject.toml` 与 `backend/uv.lock`
-  仍停留在 0.59.3 → `test_changelog.py` 校验失败。三处后端版本统一到 0.59.5。
+- 测试：催办全链用例（草稿守卫/发起人催办/审毕不可催）+ catalog `flowDefinitionCode` 用例。
+- **版本号不一致（`test_changelog_versions_consistent` 失败）**：0.59.4 将 `app_version` 与
+  `frontend/package.json` 升到 0.59.4，但 `backend/pyproject.toml` / `backend/uv.lock` 仍停在
+  0.59.3 → 校验失败；统一到 0.59.5。根因：发版提交 `git add` 漏了这两个文件（工作区一致
+  所以本地测试全绿、提交树不一致）——**版本号 bump 提交必须同时包含
+  `backend/pyproject.toml` + `backend/uv.lock`**。
 
 ---
 

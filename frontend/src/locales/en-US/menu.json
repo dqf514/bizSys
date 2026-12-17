@@ -119,6 +119,8 @@
   "feedback": "Feedback",
   "modelCenter": "Model Center",
   "mcDigitalAsset": "Digital Assets & Toolpaths",
+  "mcModelFiles": "Model Files",
+  "mcCamToolpath": "CAM Toolpaths",
   "mcMes": "Machining Execution",
   "mcChange": "Change Management",
   "assetFiles": "Digital Asset Files",

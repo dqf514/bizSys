@@ -29,6 +29,7 @@ import {
 } from '@/api/procurement'
 import { listTasks } from '@/api/task'
 import { withdrawInstance } from '@/api/approval'
+import { urgePurchaseRequest } from '@/api/procurement'
 import { customerOptions } from '@/api/crm'
 import { getPriceReference } from '@/api/ai'
 import DangerZone from '@/components/common/DangerZone.vue'
@@ -110,12 +111,18 @@ function rowActions(row: PurchaseRequest): ActionItem[] {
       loading: busy.isBusy(row.id),
     })
   }
-  // FB202612150017 #17④：审批中的单据在业务页直接撤回（此前必须切到审批中心「我发起的」）
+  // FB202612150017 #17④：审批中的单据在业务页直接撤回（此前必须切到审批中心「我发起的」）+ 催办
   if (s === 'approving' && Number(row.flowInstanceId) > 0) {
     acts.push({
       key: 'withdraw',
       tip: 'procurement.request.withdraw',
       icon: 'RefreshLeft',
+      loading: busy.isBusy(row.id),
+    })
+    acts.push({
+      key: 'urge',
+      tip: 'procurement.request.urge',
+      icon: 'Bell',
       loading: busy.isBusy(row.id),
     })
   }
@@ -133,6 +140,7 @@ function onRowAction(key: string, row: PurchaseRequest) {
   else if (key === 'edit') openEdit(row)
   else if (key === 'submit') void doSubmit(row)
   else if (key === 'withdraw') void doWithdraw(row)
+  else if (key === 'urge') void doUrge(row)
   else if (key === 'generate') openGenerate(row)
   else if (key === 'void') void doVoid(row)
   else if (key === 'delete') void remove(row)
@@ -152,6 +160,23 @@ async function doWithdraw(row: PurchaseRequest) {
       list.refresh()
     } catch {
       /* http notifies（无人处理过才能撤——引擎口径） */
+    }
+  })
+}
+
+/* ---------- 催办（FB202612150017 #17④） ---------- */
+async function doUrge(row: PurchaseRequest) {
+  try {
+    await ElMessageBox.confirm(t('procurement.request.urgeTip'), t('common.action.confirm'), { type: 'info' })
+  } catch {
+    return
+  }
+  await busy.run(row.id, async () => {
+    try {
+      const res = await urgePurchaseRequest(row.id)
+      ElMessage.success(t('procurement.request.urgeDone', { count: res.urged }))
+    } catch {
+      /* http notifies */
     }
   })
 }

@@ -1032,12 +1032,25 @@ def catalog(db: Session, user: User | None = None) -> list[dict]:
     """模板目录：published 表单按 category 分组（category 展示名由前端字典渲染）。
 
     E1：按模板可见范围（scope_json）裁剪 —— 部门 / 角色 / 账号任一命中即对当前用户可见。
+    0.59.5（FB202612150018 #18①）：附 `flowDefinitionCode` —— 申请页据此做审批链预览
+    （`POST /approval/preview` 只认 code；未绑定流程的表单为空串）。
     """
     rows = db.scalars(
         select(OaForm)
         .where(OaForm.status == "published", OaForm.deleted == 0)
         .order_by(OaForm.sort, OaForm.id)
     ).all()
+    def_ids = {f.flow_definition_id for f in rows if f.flow_definition_id}
+    code_by_id: dict[int, str] = {}
+    if def_ids:
+        code_by_id = {
+            d.id: d.code
+            for d in db.scalars(
+                select(ApprovalDefinition).where(
+                    ApprovalDefinition.id.in_(def_ids), ApprovalDefinition.deleted == 0
+                )
+            ).all()
+        }
     groups: dict[str, list[dict]] = {}
     for f in rows:
         scope = _scope_of(f)
@@ -1045,6 +1058,7 @@ def catalog(db: Session, user: User | None = None) -> list[dict]:
             continue
         payload = _form_payload(f)
         payload["scope"] = scope
+        payload["flowDefinitionCode"] = code_by_id.get(f.flow_definition_id or 0, "")
         groups.setdefault(f.category or "", []).append(payload)
     return [{"category": k, "forms": v} for k, v in groups.items()]
 

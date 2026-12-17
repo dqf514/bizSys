@@ -1992,6 +1992,8 @@ export interface OaForm {
   /** E1：模板可见范围（空 = 全员可见） */
   scope?: OaFormScope | null
   flowDefinitionId: number | null
+  /** 0.59.5（FB202612150018 #18①）：绑定流程 code（catalog 下发；申请页审批链预览用） */
+  flowDefinitionCode?: string | null
   /** 绑定流程名（列表接口给出） */
   flowName?: string | null
   /** 绑定流程定义的版本（列表接口给出） */

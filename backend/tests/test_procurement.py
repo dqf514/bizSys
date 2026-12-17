@@ -245,6 +245,29 @@ def test_purchase_request_reject_withdraw(client, admin_headers, manager_headers
     assert detail["status"] == "draft"
 
 
+def test_purchase_request_urge(client, admin_headers, manager_headers, leader_headers):
+    """FB202612150017 #17④：发起人在业务页催办（给待办审批人发站内通知）+ 状态守卫。"""
+    req = _mk_request(client, admin_headers, f"pp_催办申请{UUID}")
+    rid = req["id"]
+
+    # 草稿不可催
+    r = client.post(f"/api/v1/procurement/requests/{rid}/urge", headers=admin_headers).json()
+    assert r["code"] == 95001, r
+
+    client.post(f"/api/v1/procurement/requests/{rid}/submit", headers=admin_headers, json={})
+    # 发起人催办 → 成功（当前待办人 = manager1）
+    r = client.post(f"/api/v1/procurement/requests/{rid}/urge", headers=admin_headers).json()
+    assert r["code"] == 0 and r["data"]["urged"] >= 1, r
+
+    # 审完两级 → approved → 不可再催（流程不在处理中）
+    todo = _todo_for(client, manager_headers, rid, "purchase_request")
+    client.post(f"/api/v1/approval/tasks/{todo[0]['id']}/approve", headers=manager_headers, json={"comment": "ok"})
+    todo = _todo_for(client, leader_headers, rid, "purchase_request")
+    client.post(f"/api/v1/approval/tasks/{todo[0]['id']}/approve", headers=leader_headers, json={"comment": "ok"})
+    r = client.post(f"/api/v1/procurement/requests/{rid}/urge", headers=admin_headers).json()
+    assert r["code"] == 95001, r
+
+
 def test_purchase_contract_countersign(client, admin_headers, manager_headers, leader_headers):
     """会签：manager1+leader1 同时持待办、全员过节点 → 终审 → approved；幂等生成；出入库链路。"""
     req = _mk_request(client, admin_headers, f"pp_会签申请{UUID}")

@@ -72,6 +72,7 @@ HIDDEN_MENUS = {
 REMOVED_MENUS = {
     "Resources",
     "SalesSystem",
+    "McDigitalAsset",
     "KnowledgeCategories",
     "KnowledgeSpaces",
     "Materials",
@@ -85,7 +86,7 @@ REMOVED_MENUS = {
 #: 这些菜单**必须先迁空子页面**才能下线 —— 还有非按钮子菜单时直接跳过（只打印警告），
 #: 绝不连坐软删页面 / 物理删除角色授权。存量库必须先跑 `scripts/migrate_nav_zones.py`
 #: （种子 → reparent → 再种子），单跑 `init_data` 只会跳过、不会破坏。
-RETIRE_ONLY_IF_EMPTY = {"SysOps", "OaAdmin", "Resources", "SalesSystem"}
+RETIRE_ONLY_IF_EMPTY = {"SysOps", "OaAdmin", "Resources", "SalesSystem", "McDigitalAsset"}
 
 MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashboard", "Odometer", "workbench:view", []),
     # 业务中心：往来单位/合同/任务/报告/项目/财务（财务分组按业务顺序：结算→开票→到账）
@@ -1580,9 +1581,14 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                     ),
                 ],
             ),
+            # —— 0.59.5 导航拆分（FB202612150006 #6，规格书《数模与刀路管控》v1.1 边界）——
+            # 原「数模与刀路」（McDigitalAsset）拆为两个独立模块：数模管控 / CAM 刀路；
+            # 扫描比对（ScanChecks）并入「质量」（McQuality，与检验/NCR 同属质量证据链）。
+            # 旧目录迁空下线（REMOVED_MENUS + RETIRE_ONLY_IF_EMPTY）。
+            # 菜单 name/path/权限码全部未动，角色授权与深链不受影响。
             (
-                "menu.mcDigitalAsset",
-                "McDigitalAsset",
+                "menu.mcModelFiles",
+                "McModelFiles",
                 "",
                 "",
                 "Camera",
@@ -1606,6 +1612,16 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "da-asset-void", "", "", "", "digitalasset:assetFile:void", []),
                         ],
                     ),
+                ],
+            ),
+            (
+                "menu.mcCamToolpath",
+                "McCamToolpath",
+                "",
+                "",
+                "Operation",
+                "",
+                [
                     (
                         "menu.camToolpaths",
                         "CamToolpaths",
@@ -1622,23 +1638,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "da-toolpath-verify", "", "", "", "digitalasset:toolpath:verify", []),
                             (None, "da-toolpath-release", "", "", "", "digitalasset:toolpath:release", []),
                             (None, "da-toolpath-void", "", "", "", "digitalasset:toolpath:void", []),
-                        ],
-                    ),
-                    (
-                        "menu.scanChecks",
-                        "ScanChecks",
-                        "/modelcenter/scan-checks",
-                        "digitalasset/ScanCheckList",
-                        "Monitor",
-                        "digitalasset:scan:list",
-                        [
-                            (None, "da-scan-create", "", "", "", "digitalasset:scan:create", []),
-                            (None, "da-scan-edit", "", "", "", "digitalasset:scan:edit", []),
-                            (None, "da-scan-delete", "", "", "", "digitalasset:scan:delete", []),
-                            (None, "da-scan-export", "", "", "", "digitalasset:scan:export", []),
-                            (None, "da-scan-transition", "", "", "", "digitalasset:scan:transition", []),
-                            (None, "da-scan-start", "", "", "", "digitalasset:scan:start", []),
-                            (None, "da-scan-complete", "", "", "", "digitalasset:scan:complete", []),
                         ],
                     ),
                 ],
@@ -1917,6 +1916,25 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                             (None, "qms-ia-report", "", "", "", "quality:audit:report", []),
                             (None, "qms-ia-verify", "", "", "", "quality:audit:verify", []),
                             (None, "qms-ia-close", "", "", "", "quality:audit:close", []),
+                        ],
+                    ),
+                    # —— 0.59.5（FB202612150006 #6）：扫描比对自「数模与刀路」并入质量模块 ——
+                    # 与检验单 / NCR / CAPA 同属质量证据链（规格书 v1.1 的 SCAN 模块边界）
+                    (
+                        "menu.scanChecks",
+                        "ScanChecks",
+                        "/modelcenter/scan-checks",
+                        "digitalasset/ScanCheckList",
+                        "Monitor",
+                        "digitalasset:scan:list",
+                        [
+                            (None, "da-scan-create", "", "", "", "digitalasset:scan:create", []),
+                            (None, "da-scan-edit", "", "", "", "digitalasset:scan:edit", []),
+                            (None, "da-scan-delete", "", "", "", "digitalasset:scan:delete", []),
+                            (None, "da-scan-export", "", "", "", "digitalasset:scan:export", []),
+                            (None, "da-scan-transition", "", "", "", "digitalasset:scan:transition", []),
+                            (None, "da-scan-start", "", "", "", "digitalasset:scan:start", []),
+                            (None, "da-scan-complete", "", "", "", "digitalasset:scan:complete", []),
                         ],
                     ),
                     (

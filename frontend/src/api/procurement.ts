@@ -47,6 +47,14 @@ export function submitPurchaseRequest(id: number, comment = '') {
   return request<PurchaseRequest>({ url: `/procurement/requests/${id}/submit`, method: 'post', data: { comment } })
 }
 
+/** 催办（FB202612150017 #17④）：给当前待办审批人发站内通知，不改变流程状态 */
+export function urgePurchaseRequest(id: number) {
+  return request<{ requestId: number; urged: number }>({
+    url: `/procurement/requests/${id}/urge`,
+    method: 'post',
+  })
+}
+
 export function voidPurchaseRequest(id: number) {
   return request<PurchaseRequest>({ url: `/procurement/requests/${id}/void`, method: 'post' })
 }
