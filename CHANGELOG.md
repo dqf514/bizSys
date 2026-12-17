@@ -8,6 +8,18 @@
 
 ---
 
+## [0.59.5] - 2026-12-17
+
+> 同步 0.59.4 发版时遗漏的 `pyproject.toml` / `uv.lock` 版本号。
+
+### Fixed
+
+- **版本号不一致（`test_changelog_versions_consistent` 失败）**：上游 0.59.4 将 `app_version`
+  与 `frontend/package.json` 升到 0.59.4，但 `backend/pyproject.toml` 与 `backend/uv.lock`
+  仍停留在 0.59.3 → `test_changelog.py` 校验失败。三处后端版本统一到 0.59.5。
+
+---
+
 ## [0.59.4] - 2026-12-17
 
 > **线上反馈第七批（P2 波次 A + 导航重构）**：导航「生产资源/销售中心」拆空下线（#33/#34）、
