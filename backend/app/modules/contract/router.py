@@ -133,7 +133,7 @@ def _check_quotation(db: Session, quotation_id: int | None) -> None:
         raise BizException(R.GENERIC_NOT_FOUND, "来源报价单不存在")
 
 
-def _apply(c: Contract, body: S.ContractIn, customer_name: str) -> None:
+def _apply(db: Session, c: Contract, body: S.ContractIn, customer_name: str) -> None:
     c.name = body.name
     c.customer_id = body.customer_id
     c.customer_name = customer_name
@@ -145,8 +145,18 @@ def _apply(c: Contract, body: S.ContractIn, customer_name: str) -> None:
     c.pay_cycle = body.pay_cycle
     c.delivery = body.delivery
     c.seal_type = body.seal_type
+    # FB202612170001 §四.12：经办人给了 ID 就按主数据派生姓名（下拉源 = 内部账号，
+    # 即内部掌印人；不信任客户端文本——与项目 _derive_project_refs 同口径）。
     c.handler_id = body.handler_id
-    c.handler_name = body.handler_name
+    if body.handler_id:
+        from app.modules.auth.models import User
+
+        u = db.get(User, body.handler_id)
+        if not u or u.deleted:
+            raise BizException(R.GENERIC_NOT_FOUND, "经办人不存在")
+        c.handler_name = u.name or u.username
+    else:
+        c.handler_name = body.handler_name
     c.framework_no = body.framework_no
     c.payment_org = body.payment_org
     c.contact_person = body.contact_person
@@ -332,7 +342,7 @@ def create_contract(
     _check_quotation(db, body.quotation_id)
     # draft 不占正式 HT 编号：提交审批时才由编号规则发放（F3 流程驱动）
     c = Contract(contract_no=None, create_by=current.id, status="draft")
-    _apply(c, body, customer_name)
+    _apply(db, c, body, customer_name)
     if not c.handler_id:
         c.handler_id = current.id
         c.handler_name = c.handler_name or current.name or current.username
@@ -357,7 +367,7 @@ def update_contract(
     _check_version(c, body.version)
     customer_name = svc.load_customer_name(db, body.customer_id)
     _check_quotation(db, body.quotation_id)
-    _apply(c, body, customer_name)
+    _apply(db, c, body, customer_name)
     c.version += 1
     c.update_by = current.id
     c.update_time = datetime.now()

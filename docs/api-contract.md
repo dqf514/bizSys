@@ -4701,3 +4701,18 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - **前端展示（无接口变化）**：审批快照过滤纯数字 `*Id` 键；项目台账列 labelKey 中文化；
   油泥批次芯材/工序列译文；回收站「所属模块」列独立表头；工作台概览卡失败显示「—」+
   KeepAlive 切回重取；往来单位对话框重开清校验。
+
+## 任务立项审批 / 税号校验 / 合同经办人（0.59.7 · FB202612170001 第二波）
+
+- **任务提交语义**：种子新增 `task_approve`（biz_type=task，两级顺序）。
+  `POST /task/tasks/{id}/submit`：开关启用且有定义 → `approving` + 审批实例；两级通过 →
+  `in_progress`（`_handle_completed`）。**总开关关闭 → 人工直通**（`_submit` 先判
+  `flow_enabled` 再解析定义，同结算单口径）。`flow-capabilities` 的 task definitionReady=true。
+- **客户税号**：`CustomerIn` 新增 `taxLegacy`（bool，默认 false）；`tax_no` 非空且非旧证 →
+  必须匹配 18 位统一社会信用代码 `USCC_RE`（GB 32100-2015 字符集，大小写不敏感），否则
+  422→10001 信封。`crm_customer.tax_legacy` 列（迁移 `c12b3c4d5e6`，不回填）。出参新增
+  `taxLegacy`。Excel 导入同样经 `CustomerIn` 校验（单行 ValidationError 不拖垮整批）。
+- **合同经办人**：`ContractIn.handlerId` 给了即按主数据派生 `handlerName`（用户不存在 →
+  10002）；前端经办人改为内部账号选择（`/admin/users/options`）。盖章类型字典
+  `contract_seal_type`（value=中文，与存量自由文本/AI 解析结果兼容）。
+- **字典管理页**：左栏 `minmax(240px, max-content)` 自适应 + nowrap（会话内反馈，无接口变化）。

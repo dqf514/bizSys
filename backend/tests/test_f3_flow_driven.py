@@ -140,16 +140,58 @@ def test_task_initiation_flow(client, admin_headers):
         _delete_definition(client, admin_headers, def_id)
 
 
-def test_task_submit_direct_without_definition(client, admin_headers):
-    """未绑定 task 定义：直通 in_progress（演示环境开箱即用）。"""
+def test_task_submit_switch_off_pass_through(client, admin_headers):
+    """流程总开关关闭 → 任务提交直通 in_progress（即使种子已带 task_approve 定义）。
+
+    FB202612170001 P0-2：种子带定义后默认提交即发起立项审批（见 test_task_initiation_flow）；
+    开关关闭的直通口径与结算单一致（task/service.py::_submit 先判 flow_enabled，
+    避免 70006 把任务提交整体打死）。
+    """
+    from app.core.db import SessionLocal
+    from app.modules.settings import service as settings_svc
+
     r = client.post(
         "/api/v1/task/tasks", headers=admin_headers, json={"task_name": f"直通_{UUID}", "items": [], "samples": []}
     ).json()
     tid = r["data"]["id"]
-    r = client.post(f"/api/v1/task/tasks/{tid}/submit", headers=admin_headers).json()
-    assert r["code"] == 0 and r["data"]["status"] == "in_progress"
-    r = client.get(f"/api/v1/task/tasks/{tid}", headers=admin_headers).json()
-    assert r["data"]["flow"] is None
+    db = SessionLocal()
+    saved: str | None = None
+    try:
+        row = db.execute(text("SELECT value FROM sys_config WHERE `key` = 'flow.task.enabled'")).first()
+        saved = row[0] if row else None
+        if row:
+            db.execute(text("UPDATE sys_config SET value = '0' WHERE `key` = 'flow.task.enabled'"))
+        else:
+            db.execute(
+                text(
+                    "INSERT INTO sys_config (`key`, value, remark, version, deleted) "
+                    "VALUES ('flow.task.enabled', '0', 'test', 0, 0)"
+                )
+            )
+        db.commit()
+    finally:
+        db.close()
+    # 开关值有 Redis 共享缓存——直接写库后必须失效（与 PUT /admin/automation 同效）
+    settings_svc.invalidate_switch("flow.task.enabled")
+    try:
+        r = client.post(f"/api/v1/task/tasks/{tid}/submit", headers=admin_headers).json()
+        assert r["code"] == 0 and r["data"]["status"] == "in_progress"
+        r = client.get(f"/api/v1/task/tasks/{tid}", headers=admin_headers).json()
+        assert r["data"]["flow"] is None
+    finally:
+        db = SessionLocal()
+        try:
+            if saved is None:
+                db.execute(text("DELETE FROM sys_config WHERE `key` = 'flow.task.enabled'"))
+            else:
+                db.execute(
+                    text("UPDATE sys_config SET value = :v WHERE `key` = 'flow.task.enabled'"),
+                    {"v": saved},
+                )
+            db.commit()
+        finally:
+            db.close()
+        settings_svc.invalidate_switch("flow.task.enabled")
 
 
 def test_settlement_flow(client, admin_headers):

@@ -7,7 +7,7 @@ F5 起「到账登记」只是登记（状态 draft），必须提交复核审�
 import io
 import uuid
 
-from conftest import approve_instance, post_login
+from conftest import approve_instance, post_login, uscc_no
 from openpyxl import load_workbook
 
 UUID = uuid.uuid4().hex[:8]
@@ -25,7 +25,7 @@ def _approved_contract(client, headers, amount=10000):
     cust = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": f"财务客户_{suf}", "tax_no": f"913401FIN{suf}", "status": "enabled"},
+        json={"name": f"财务客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert cust["code"] == 0, cust
     con = client.post(
@@ -72,12 +72,13 @@ def _finished_task(client, headers):
     ).json()
     assert r["code"] == 0, r
     tid = r["data"]["id"]
-    for action, expect in [
-        ("submit", "in_progress"),
-        ("finish", "finished"),
-    ]:
-        r = client.post(f"/api/v1/task/tasks/{tid}/{action}", headers=headers).json()
-        assert r["code"] == 0 and r["data"]["status"] == expect, (action, r)
+    # FB202612170001 P0-2：种子带 task_approve → 提交即发起立项审批（approving），
+    # 两级审批通过后才 in_progress，方可 finish。
+    r = client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()
+    assert r["code"] == 0 and r["data"]["status"] == "approving", r
+    approve_instance("task", tid, times=2)
+    r = client.post(f"/api/v1/task/tasks/{tid}/finish", headers=headers).json()
+    assert r["code"] == 0 and r["data"]["status"] == "finished", r
     return tid, r["data"] and client.get(f"/api/v1/task/tasks/{tid}", headers=headers).json()["data"]
 
 

@@ -3,7 +3,7 @@
 import io
 import uuid
 
-from conftest import approve_instance
+from conftest import approve_instance, uscc_no
 from openpyxl import load_workbook
 
 UUID = uuid.uuid4().hex[:8]
@@ -14,7 +14,7 @@ def _approved_contract(client, headers):
     cust = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": f"任务客户_{suf}", "tax_no": f"913401TSK{suf}", "status": "enabled"},
+        json={"name": f"任务客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert cust["code"] == 0, cust
     con = client.post(
@@ -94,7 +94,7 @@ def test_task_state_machine_and_errors(client, admin_headers):
     cust = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": f"草稿客户_{suf}", "tax_no": f"913401TSK{suf}", "status": "enabled"},
+        json={"name": f"草稿客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert cust["code"] == 0, cust
     draft = client.post(
@@ -132,9 +132,11 @@ def test_task_state_machine_and_errors(client, admin_headers):
     r = client.post(f"/api/v1/task/tasks/{tid}/finish", headers=headers).json()
     assert r["code"] == 60001
 
-    # 全链路流转到 in_progress；条目 need_report=1 未签章 → finish 门禁 60003
+    # 全链路流转到 in_progress（FB202612170001 P0-2：提交即发起立项审批，两级通过后才 in_progress）；
+    # 条目 need_report=1 未签章 → finish 门禁 60003
     r = client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()
-    assert r["code"] == 0 and r["data"]["status"] == "in_progress", r
+    assert r["code"] == 0 and r["data"]["status"] == "approving", r
+    approve_instance("task", tid, times=2)
     r = client.post(f"/api/v1/task/tasks/{tid}/finish", headers=headers).json()
     assert r["code"] == 60003, r
 
@@ -194,6 +196,7 @@ def test_sample_no_unique_after_delete(client, admin_headers):
     # 草稿无编号；提交后才发放
     assert r["data"]["samples"][0]["sampleNo"] == ""
     assert client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()["code"] == 0
+    approve_instance("task", tid, times=2)  # FB202612170001 P0-2：提交即发起立项审批
     detail = client.get(f"/api/v1/task/tasks/{tid}", headers=headers).json()["data"]
     tno = detail["taskNo"]
     assert tno.startswith("RW")
@@ -236,6 +239,7 @@ def test_sample_no_assigned_on_submit_batch(client, admin_headers):
 
     # 提交 → 统一编号（A 从未占号，B/C 依次 -01/-02）
     assert client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()["code"] == 0
+    approve_instance("task", tid, times=2)  # FB202612170001 P0-2：提交即发起立项审批
     detail = client.get(f"/api/v1/task/tasks/{tid}", headers=headers).json()["data"]
     tno = detail["taskNo"]
     nos = [s["sampleNo"] for s in detail["samples"]]
@@ -256,6 +260,7 @@ def test_task_detail_logs(client, admin_headers):
 
     # 提交发号后再补登样品（写「初始登记」流水），样品即带编号
     assert client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()["code"] == 0
+    approve_instance("task", tid, times=2)  # FB202612170001 P0-2：提交即发起立项审批
     r = client.post(f"/api/v1/task/tasks/{tid}/samples", headers=headers, json={"name": "样车X"}).json()
     assert r["code"] == 0, r
     sid = r["data"]["id"]
@@ -314,7 +319,7 @@ def test_task_draft_empty_date_tolerant(client, admin_headers):
     cust = client.post(
         "/api/v1/crm/customers",
         headers=admin_headers,
-        json={"name": f"空日期客户_{suf}", "tax_no": f"913401TSK{suf}", "status": "enabled"},
+        json={"name": f"空日期客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert cust["code"] == 0, cust
     r = client.post(

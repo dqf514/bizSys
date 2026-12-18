@@ -16,6 +16,7 @@
     "sealType": "Seal Type",
     "handlerId": "Handler",
     "handlerName": "Handler",
+    "handlerPlaceholder": "Select internal handler (seal keeper)",
     "frameworkNo": "Framework No.",
     "paymentOrg": "Payment Org",
     "contactPerson": "Contact Person",

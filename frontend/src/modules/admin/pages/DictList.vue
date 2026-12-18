@@ -340,7 +340,10 @@ function onItemAction(key: string, row: DictItem) {
 <style scoped>
 .dict-layout {
   display: grid;
-  grid-template-columns: 240px 1fr;
+  /* FB202612170017 会话反馈：左栏固定 240px 太窄——长 code + 中文名 + 徽标挤一行，
+     中文名被压到零宽后逐字竖排。改自适应（按最宽条目撑开），配合 code/name 的
+     nowrap 保证不折行；右栏 1fr 相应收窄（原本偏稀松）。 */
+  grid-template-columns: minmax(240px, max-content) 1fr;
   gap: var(--bs-space-3);
   flex: 1;
   min-height: 0;
@@ -378,12 +381,14 @@ function onItemAction(key: string, row: DictItem) {
 .type-code {
   font-weight: 600;
   font-size: var(--bs-typography-font-size-sm);
+  white-space: nowrap;
 }
 
 .type-name {
   flex: 1;
   font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-muted);
+  white-space: nowrap;
 }
 
 .type-count {

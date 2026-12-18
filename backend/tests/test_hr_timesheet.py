@@ -8,7 +8,7 @@ import io
 import uuid
 from datetime import date, timedelta
 
-from conftest import approve_instance
+from conftest import approve_instance, uscc_no
 from openpyxl import load_workbook
 
 BASE = "/api/v1/hr"
@@ -30,7 +30,7 @@ def _approved_contract(client, headers) -> int:
     cust = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": f"工时客户_{suf}", "tax_no": f"913401HR{suf}", "status": "enabled"},
+        json={"name": f"工时客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert cust["code"] == 0, cust
     con = client.post(
@@ -80,8 +80,11 @@ def _in_progress_task(client, headers, contract_id: int, name: str) -> int:
     ).json()
     assert r["code"] == 0, r
     tid = r["data"]["id"]
+    # FB202612170001 P0-2：种子带 task_approve → 提交即发起立项审批（approving），
+    # 两级审批通过后才 in_progress。
     r = client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()
-    assert r["code"] == 0 and r["data"]["status"] == "in_progress", r
+    assert r["code"] == 0 and r["data"]["status"] == "approving", r
+    approve_instance("task", tid, times=2)
     return tid
 
 

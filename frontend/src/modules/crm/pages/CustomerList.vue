@@ -167,6 +167,8 @@ const form = reactive({
   code: '',
   customerType: '',
   taxNo: '',
+  // FB202612170001 §四.4：旧证开关——勾选 = 跳过税号 18 位统一社会信用代码校验（人工审核）
+  taxLegacy: false,
   grade: '',
   status: 'enabled' as 'enabled' | 'disabled',
   address: '',
@@ -188,6 +190,37 @@ watch(
   (isSupplier) => {
     if (!isSupplier) form.supplyCategories = []
   },
+)
+
+// FB202612170001 §四.4：税号默认按 18 位统一社会信用代码校验（GB 32100-2015 字符集，
+// 大小写不敏感，与后端 USCC_RE 同口径）；「旧证」勾选 → 跳过校验（人工审核口径）。
+const USCC_RE = /^[0-9A-HJ-NPQRTUWXY]{2}\d{6}[0-9A-HJ-NPQRTUWXY]{10}$/i
+const taxNoRules = computed(() =>
+  form.taxLegacy
+    ? []
+    : [
+        {
+          validator: (_rule: unknown, value: string, callback: (err?: Error) => void) => {
+            const v = (value || '').trim()
+            if (v && !USCC_RE.test(v)) {
+              callback(new Error(t('crm.customer.taxNoInvalid')))
+              return
+            }
+            callback()
+          },
+          trigger: 'blur',
+        },
+      ],
+)
+// 勾选/取消「旧证」时清掉税号的旧校验态（否则勾上后红字仍挂着）
+watch(
+  () => form.taxLegacy,
+  () => formRef.value?.clearValidate(['taxNo']),
+)
+// 勾选/取消「旧证」时清掉税号的旧校验态（否则勾上后红字仍挂着）
+watch(
+  () => form.taxLegacy,
+  () => formRef.value?.clearValidate(['taxNo']),
 )
 
 const detailVisible = ref(false)
@@ -231,6 +264,7 @@ function openCreate() {
     code: '',
     customerType: '',
     taxNo: '',
+    taxLegacy: false,
     grade: '',
     status: 'enabled',
     address: '',
@@ -261,6 +295,7 @@ function openEdit(row: Customer) {
     code: row.code ?? '',
     customerType: row.customerType ?? '',
     taxNo: row.taxNo ?? '',
+    taxLegacy: row.taxLegacy ?? false,
     grade: row.grade ?? '',
     status: row.status,
     address: row.address ?? '',
@@ -496,9 +531,14 @@ async function doImport() {
           </el-form-item>
         </el-col>
         <el-col :span="12">
-          <el-form-item :label="t('crm.customer.taxNo')">
+          <el-form-item :label="t('crm.customer.taxNo')" :rules="taxNoRules">
             <el-input v-model="form.taxNo" :placeholder="t('crm.customer.placeholderTaxNo')" />
           </el-form-item>
+          <!-- FB202612170001 §四.4：旧证开关——勾选跳过格式校验，直接放行给审批人审核 -->
+          <el-checkbox v-model="form.taxLegacy" class="tax-legacy-check">
+            {{ t('crm.customer.taxLegacy') }}
+          </el-checkbox>
+          <div v-if="form.taxLegacy" class="tax-legacy-hint">{{ t('crm.customer.taxLegacyHint') }}</div>
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('crm.customer.grade')">
@@ -637,6 +677,18 @@ async function doImport() {
   flex-direction: column;
   height: 100%;
   min-height: 0;
+}
+
+/* FB202612170001 §四.4：旧证开关与提示 */
+.tax-legacy-check {
+  margin-top: -4px;
+}
+
+.tax-legacy-hint {
+  margin-top: 2px;
+  font-size: var(--bs-typography-font-size-xs);
+  color: var(--bs-color-fg-muted);
+  line-height: 1.5;
 }
 
 .page-body {

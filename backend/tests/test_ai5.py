@@ -3,6 +3,8 @@
 import json
 import uuid
 
+from conftest import uscc_no
+
 
 def _uniq(prefix: str) -> str:
     return f"{prefix}{uuid.uuid4().hex[:8]}"
@@ -45,7 +47,7 @@ def _create_customer(client, headers, name=None) -> int:
     r = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": name or _uniq("AI客户_"), "tax_no": f"913401AI{suf}", "status": "enabled"},
+        json={"name": name or _uniq("AI客户_"), "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert r["code"] == 0, r
     return r["data"]["id"]

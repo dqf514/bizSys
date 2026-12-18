@@ -14,6 +14,7 @@
 import uuid
 
 import pytest
+from conftest import uscc_no
 from sqlalchemy import select
 
 from app.common import attachments as att
@@ -27,12 +28,13 @@ PDF = b"%PDF-1.4 unified attachment test"
 # ---------------- 工具 ----------------
 
 
+
 def _mk_customer(client, headers) -> int:
     suf = uuid.uuid4().hex[:8]
     r = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": f"ua_单位_{suf}", "partner_type": "supplier", "tax_no": f"9134UA{suf}".upper()},
+        json={"name": f"ua_单位_{suf}", "partner_type": "supplier", "tax_no": uscc_no(suf)},
     ).json()
     assert r["code"] == 0, r
     return r["data"]["id"]

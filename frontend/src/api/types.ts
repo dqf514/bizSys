@@ -1074,6 +1074,8 @@ export interface Customer {
   code: string
   customerType: string
   taxNo: string
+  /** 旧证税号：跳过 18 位统一社会信用代码校验（FB202612170001 §四.4） */
+  taxLegacy?: boolean
   grade: string
   status: 'enabled' | 'disabled'
   address: string

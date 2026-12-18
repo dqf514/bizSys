@@ -138,13 +138,17 @@ def _submit(db: Session, task: Task, user: User) -> Task:
             i.report_status = i.report_status or "pending"
     db.flush()
 
-    definition = approval_svc.resolve_definition(db, "task")
-    if not definition:
-        # 未配流程定义 → 人工直通。**流程总开关启用时必须堵死这条后门**
-        # （`registry.require_manual` 抛 70005）；否则管理员在「流程与事件开关」
-        # 里关掉任务审批只是前端隐藏了按钮，后端仍照收不误。
-        from app.modules.approval import registry
+    # FB202612170001 P0-2：种子已带 task_approve 定义 → 提交即发起立项审批。
+    # 判定顺序与结算单同口径：**先判总开关再解析定义** —— 开关关闭时即使有定义也直通
+    # （否则 engine.start 的 70006 会把「关开关」变成「任务提交整体打死」）。
+    from app.modules.approval import registry
 
+    definition = None
+    if registry.flow_enabled(db, "task"):
+        definition = approval_svc.resolve_definition(db, "task")
+    if not definition:
+        # 未配流程定义（或开关已关）→ 人工直通。**流程总开关启用时 require_manual
+        # 会堵死无定义的直通后门**（70005）；开关关闭时恢复直通。
         registry.require_manual(db, "task")
         _enter_in_progress(db, task, user)
         return task

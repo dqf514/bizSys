@@ -16,6 +16,7 @@
     "sealType": "盖章类型",
     "handlerId": "经办人",
     "handlerName": "经办人",
+    "handlerPlaceholder": "选择内部经办人（掌印人）",
     "frameworkNo": "框架合同号",
     "paymentOrg": "付款单位",
     "contactPerson": "联系人",

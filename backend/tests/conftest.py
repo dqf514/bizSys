@@ -33,6 +33,10 @@ os.environ["AUDIT_ANCHOR_DIR"] = tempfile.mkdtemp(prefix="bizsys_test_audit_anch
 # 用 tempfile.gettempdir() 而不是硬编码 "/tmp"：Linux 上它就是 /tmp（或 $TMPDIR），
 # Windows 上 pytest 的 tmp_path 落在 %TEMP% 下，硬编码 /tmp 会被解析成 C:\tmp 而越界。
 os.environ["BACKUP_ROOT_DIR"] = tempfile.gettempdir()
+# 全量套件要跑 20+ 分钟，而 session 级 auth 头（套件开始登录一次）在默认 15 分钟
+# access token 下必然中途过期（20001 登录已过期，setup/后置用例连环挂）——
+# 测试 token 统一放宽到 4 小时（仅测试进程生效，不动生产口径）。
+os.environ["ACCESS_TOKEN_EXPIRE_MINUTES"] = "240"
 # Redis 与生产隔离到 db15（同一实例不同 DB）：限流计数 / 验证码 / MFA 码 / 刷新令牌
 # 若与生产共库，整套跑几百次登录会把 auth_login 20/60s 窗口打爆（20015 连环失败），
 # 同时测试也会清掉真实用户的限流计数。
@@ -538,6 +542,7 @@ _ensure_columns(
         "COMMENT '字典 mc_cooperation_status'",
         "admit_status": "admit_status VARCHAR(16) NOT NULL DEFAULT '' COMMENT '字典 mc_supplier_admit_status'",
         "nda_valid_to": "nda_valid_to DATE NULL COMMENT '保密协议有效期至'",
+        "tax_legacy": "tax_legacy TINYINT(1) NOT NULL DEFAULT 0 COMMENT '旧证税号：跳过格式校验'",
     },
 )
 _ensure_columns(
@@ -732,6 +737,18 @@ def post_login(client, username: str, password: str):
         "/api/v1/auth/login",
         json={"username": username, "password": password, **captcha_fields(client)},
     )
+
+
+def uscc_no(suf: str) -> str:
+    """生成符合 GB 32100-2015 字符集的 18 位统一社会信用代码样本（测试专用）。
+
+    FB202612170001 §四.4：税号默认按 18 位统一社会信用代码校验——测试里的假税号
+    （f"913401XX{suf}" 等 17/14 位）会被 422 拒绝。结构：91 + 340100（6 位数字）
+    + 10 位主体码（hex 大写 ⊂ 允许字符集，补 XY）。`suf` 保证跨用例唯一
+    （税号有查重，重复会 40001）。
+    """
+    tail = (str(suf).upper() + "XYXYXYXYXY")[:10]
+    return f"91340100{tail}"
 
 
 def _login(client, username: str, password: str) -> dict:

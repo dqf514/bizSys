@@ -10,6 +10,8 @@
 
 import uuid
 
+from conftest import uscc_no
+
 
 def _register_and_review(client, admin_headers, *, scopes: str, company_type="customer"):
     """注册门户账号 + 内部审核（绑定往来单位），返回 (access, refresh, headers)。"""
@@ -30,7 +32,7 @@ def _register_and_review(client, admin_headers, *, scopes: str, company_type="cu
     cust = client.post(
         "/api/v1/crm/customers",
         headers=admin_headers,
-        json={"name": f"F6守卫客户_{suf}", "tax_no": f"913401F6{suf}", "status": "enabled"},
+        json={"name": f"F6守卫客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert cust["code"] == 0, cust
     accs = client.get("/api/v1/crm/accounts", headers=admin_headers, params={"q": username}).json()

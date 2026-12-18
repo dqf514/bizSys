@@ -3,9 +3,11 @@
 import io
 import uuid
 
+from conftest import uscc_no
 from openpyxl import load_workbook
 
 UUID = uuid.uuid4().hex[:8]
+
 
 
 def _create_customer(client, headers):
@@ -15,7 +17,7 @@ def _create_customer(client, headers):
         headers=headers,
         json={
             "name": f"测试客户_{suf}",
-            "tax_no": f"913401TEST{suf}",
+            "tax_no": uscc_no(suf),
             "customer_type": "enterprise",
             "grade": "A",
             "status": "enabled",

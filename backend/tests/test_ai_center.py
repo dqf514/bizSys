@@ -6,6 +6,7 @@ import uuid
 import zipfile
 from datetime import date, timedelta
 
+from conftest import approve_instance, uscc_no
 from openpyxl import load_workbook
 
 
@@ -76,7 +77,7 @@ def _create_customer(client, headers, name=None) -> int:
     r = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": name or _uniq("AI客户_"), "tax_no": f"913401AI{suf}", "status": "enabled"},
+        json={"name": name or _uniq("AI客户_"), "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert r["code"] == 0, r
     return r["data"]["id"]
@@ -261,7 +262,7 @@ def _in_progress_task(client, headers) -> int:
     cust = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": f"进度客户_{suf}", "tax_no": f"913401PG{suf}", "status": "enabled"},
+        json={"name": f"进度客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     con = client.post(
         "/api/v1/contract/contracts",
@@ -303,6 +304,8 @@ def _in_progress_task(client, headers) -> int:
     tid = r["data"]["id"]
     r2 = client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()
     assert r2["code"] == 0, r2
+    # FB202612170001 P0-2：种子带 task_approve → 提交即发起立项审批；两级通过后才 in_progress
+    approve_instance("task", tid, times=2)
     status = client.get(f"/api/v1/task/tasks/{tid}", headers=headers).json()["data"]["status"]
     assert status == "in_progress", status
     return tid
@@ -374,6 +377,7 @@ def _make_report(client, headers) -> int:
     ).json()
     tid2 = r["data"]["id"]
     assert client.post(f"/api/v1/task/tasks/{tid2}/submit", headers=headers).json()["code"] == 0
+    approve_instance("task", tid2, times=2)  # FB202612170001 P0-2：提交即发起立项审批
     item = client.get(f"/api/v1/task/tasks/{tid2}", headers=headers).json()["data"]["items"][0]
     docx_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     # 0.30 统一附件起 verify_content 要求 OOXML 真结构（zip + [Content_Types].xml），
@@ -448,7 +452,7 @@ def _submit_contract_instance(client, headers, name=None, customer_id=None) -> t
         cust = client.post(
             "/api/v1/crm/customers",
             headers=headers,
-            json={"name": name or f"助手客户_{suf}", "tax_no": f"913401AS{suf}", "status": "enabled"},
+            json={"name": name or f"助手客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
         ).json()
     con = client.post(
         "/api/v1/contract/contracts",
@@ -759,7 +763,7 @@ def _approved_contract(client, headers, prefix="pa2_") -> tuple[int, str]:
     cust_name = f"{prefix}客户_{suf}"
     cust = client.post(
         "/api/v1/crm/customers", headers=headers,
-        json={"name": cust_name, "tax_no": f"913401P2{suf}", "status": "enabled"},
+        json={"name": cust_name, "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     con = client.post(
         "/api/v1/contract/contracts", headers=headers,

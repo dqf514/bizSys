@@ -10,7 +10,10 @@
 
 import uuid
 
+from conftest import uscc_no
+
 SUF = uuid.uuid4().hex[:8]
+
 
 
 def _mk_item(client, headers, name: str, spec: str = "", unit: str = "个", price: float | None = None) -> dict:
@@ -143,7 +146,7 @@ def test_purchase_order_links_contract(client, admin_headers):
         json={
             "name": f"sl_供应商_{SUF}",
             "partner_type": "supplier",
-            "tax_no": f"913401SL{SUF}",
+            "tax_no": uscc_no(SUF),
             "customer_type": "enterprise",
             "status": "enabled",
         },

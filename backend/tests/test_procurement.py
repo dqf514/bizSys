@@ -6,7 +6,7 @@
 import io
 import uuid
 
-from conftest import post_login
+from conftest import post_login, uscc_no
 from openpyxl import load_workbook
 
 UUID = uuid.uuid4().hex[:8]
@@ -27,7 +27,7 @@ def _create_partner(client, headers, partner_type: str, name: str):
         json={
             "name": f"{name}_{suf}",
             "partner_type": partner_type,
-            "tax_no": f"913401PP{suf}",
+            "tax_no": uscc_no(suf),
             "customer_type": "enterprise",
             "status": "enabled",
             "supply_category": "equipment" if partner_type in ("supplier", "both") else "",

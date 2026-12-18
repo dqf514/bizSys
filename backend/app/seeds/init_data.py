@@ -2571,6 +2571,19 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             ("框架合同", "Framework", "framework"),
         ],
     ),
+    # 合同盖章类型（FB202612170001 §四.12）：下拉必须来自字典/数据源，不写死选项。
+    # 选项集与 OA「用章申请」表单的印章类型一致（公章/合同专用章/财务专用章/法人章），
+    # 管理员可在「字典管理」里增改。**value 用中文本身**：存量合同 seal_type 是自由中文
+    # 文本、AI 解析结果也是中文——value=中文才能与存量数据和解析结果对上（OA 用章表单同口径）。
+    "contract_seal_type": (
+        "合同盖章类型",
+        [
+            ("公章", "Official Seal", "公章"),
+            ("合同专用章", "Contract Seal", "合同专用章"),
+            ("财务专用章", "Finance Seal", "财务专用章"),
+            ("法人章", "Legal Person Seal", "法人章"),
+        ],
+    ),
     "task_type": (
         "任务类型",
         [
@@ -4180,6 +4193,18 @@ def _seed_flows(db: Session) -> None:
         name="结算审批",
         biz_type="settlement",
         remark="结算单创建即自动发起：部门负责人 → 分管领导两级顺序审批",
+        nodes=((1, "部门负责人审批", "manager1"), (2, "分管领导审批", "leader1")),
+    )
+    # 任务立项审批（FB202612170001 P0-2）：绑定按 biz_type 解析（definition_code=""）。
+    # 此前无种子定义 → 提交直通 in_progress，「提交审批」形同虚设。用户确认（2026-12-18）：
+    # 开关打开、链路可在「流程设置」自定义，默认两级顺序审批；开关关闭时恢复人工直通
+    # （task/service.py::_submit 先判 flow_enabled，同结算单口径）。
+    _seed_flow(
+        db,
+        code="task_approve",
+        name="任务立项审批",
+        biz_type="task",
+        remark="任务立项默认两级顺序审批；通过后任务生效进入执行（in_progress）",
         nodes=((1, "部门负责人审批", "manager1"), (2, "分管领导审批", "leader1")),
     )
     _seed_flow(

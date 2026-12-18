@@ -10,7 +10,7 @@
 
 import uuid
 
-from conftest import approve_instance, post_login
+from conftest import approve_instance, post_login, uscc_no
 
 BASE = "/api/v1"
 
@@ -64,7 +64,7 @@ def _approved_contract(client, headers) -> int:
     cust = client.post(
         f"{BASE}/crm/customers",
         headers=headers,
-        json={"name": f"F5客户_{suf}", "tax_no": f"913401B6{suf}", "status": "enabled"},
+        json={"name": f"F5客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert cust["code"] == 0, cust
     con = client.post(
@@ -279,6 +279,7 @@ def test_event_switch_off_disables_cross_domain_link(client, admin_headers):
     try:
         _set_event(client, admin_headers, key, False)
         assert client.post(f"{BASE}/task/tasks/{t1['id']}/submit", headers=admin_headers).json()["code"] == 0
+        approve_instance("task", t1["id"], times=2)  # FB202612170001 P0-2：提交即发起立项审批
         cur = client.get(f"{BASE}/project/projects/{pid}", headers=admin_headers).json()["data"]
         assert cur["status"] == "planning", cur  # 联动已停用，项目不被自动推进
     finally:
@@ -292,5 +293,6 @@ def test_event_switch_off_disables_cross_domain_link(client, admin_headers):
         json={"task_ids": [t2["id"]]},
     ).json()["code"] == 0
     assert client.post(f"{BASE}/task/tasks/{t2['id']}/submit", headers=admin_headers).json()["code"] == 0
+    approve_instance("task", t2["id"], times=2)  # 审批通过 → _enter_in_progress → TaskAssigned → 项目 executing
     cur = client.get(f"{BASE}/project/projects/{pid}", headers=admin_headers).json()["data"]
     assert cur["status"] == "executing", cur

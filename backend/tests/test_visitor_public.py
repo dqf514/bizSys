@@ -11,6 +11,8 @@
 import uuid
 from datetime import datetime, timedelta
 
+from conftest import uscc_no
+
 from app.core import response as R
 
 UUID = uuid.uuid4().hex[:8]
@@ -48,6 +50,7 @@ ALLOWED_MY_KEYS = {
 
 
 # ---------------- 工具 ----------------
+
 
 
 def _mk_zone(client, headers, *, security_level=1, need_nda=False) -> int:
@@ -218,7 +221,7 @@ def test_public_zones_and_company_suggest(client, admin_headers):
     c = client.post(
         "/api/v1/crm/customers",
         headers=admin_headers,
-        json={"name": f"联想单位_{suf}", "tax_no": f"913401VP{suf}", "status": "enabled"},
+        json={"name": f"联想单位_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert c["code"] == 0, c
 

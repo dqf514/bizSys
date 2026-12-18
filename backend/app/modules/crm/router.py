@@ -101,6 +101,7 @@ def _out(c: Customer) -> dict:
         "code": c.code,
         "customerType": c.customer_type,
         "taxNo": c.tax_no,
+        "taxLegacy": bool(c.tax_legacy),
         "grade": c.grade,
         "status": c.status,
         "country": c.country,
@@ -138,6 +139,7 @@ def _apply(c: Customer, body: S.CustomerIn) -> None:
     c.code = body.code
     c.customer_type = body.customer_type
     c.tax_no = body.tax_no
+    c.tax_legacy = body.tax_legacy
     c.grade = body.grade
     c.status = body.status
     c.country = body.country

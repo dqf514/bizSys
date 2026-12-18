@@ -12,10 +12,13 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
+from conftest import uscc_no
+
 SUF = uuid.uuid4().hex[:8]
 
 
 # ---------------- 工具 ----------------
+
 
 
 def _mk_customer(client, headers, tag="F6体验") -> int:
@@ -23,7 +26,7 @@ def _mk_customer(client, headers, tag="F6体验") -> int:
     r = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": f"{tag}客户_{suf}", "tax_no": f"913401F6{suf}", "status": "enabled"},
+        json={"name": f"{tag}客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert r["code"] == 0, r
     return r["data"]["id"]

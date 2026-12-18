@@ -5,10 +5,12 @@ import json
 import uuid
 from datetime import date, timedelta
 
+from conftest import uscc_no
 from openpyxl import load_workbook
 
 BASE = "/api/v1/sales"
 TODAY = date.today()
+
 
 
 def _uniq(prefix: str) -> str:
@@ -24,7 +26,7 @@ def _create_customer(client, headers, name=None) -> int:
     r = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": name or f"报价客户_{suf}", "tax_no": f"913401SQ{suf}", "status": "enabled"},
+        json={"name": name or f"报价客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert r["code"] == 0, r
     return r["data"]["id"]

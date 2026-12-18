@@ -5,7 +5,7 @@
 
 import uuid
 
-from conftest import post_login
+from conftest import post_login, uscc_no
 
 UUID = uuid.uuid4().hex[:8]
 
@@ -37,7 +37,7 @@ def _mk_partner(client, headers, partner_type="supplier") -> int:
     r = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": f"pt_单位_{suf}", "partner_type": partner_type, "tax_no": f"9134PT{suf}".upper()},
+        json={"name": f"pt_单位_{suf}", "partner_type": partner_type, "tax_no": uscc_no(suf)},
     ).json()
     assert r["code"] == 0, r
     return r["data"]["id"]

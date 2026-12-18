@@ -1310,6 +1310,30 @@ current: User = Depends(get_current_user)              # 仅登录
   清理/核查残留数据时必须同样替换库名；③ 跨次运行残留的 running 审批实例会让固定 biz_id
   撞 70004——`test_flow_versioning` 已改随机 biz_id。
 
+### 全面测试报告整改·第二波（0.59.7 · FB202612170001 + 会话内反馈）
+
+> 三个待确认问题的答复（2026-12-18）落地：审批链可自定义（开关打开、链路随意）；
+> 税号做旧证开关；下拉必须来自数据源/字典、经办人关联内部掌印人。
+
+- **任务立项审批（P0-2）**：种子新增 `task_approve`（biz_type=task，两级）。
+  `task/service.py::_submit` 的判定顺序与结算单**同口径**：先 `registry.flow_enabled` 再
+  `resolve_definition`——开关关闭时即使有定义也直通（否则 engine.start 的 70006 会把
+  「关开关」变成「任务提交整体打死」）。新增任务提交测试一律
+  `approve_instance("task", tid, times=2)`；「无定义直通」前提已失效，开关直通用例见
+  `test_f3_flow_driven.py::test_task_submit_switch_off_pass_through`。
+- **税号校验 + 旧证开关（§四.4）**：`crm_customer.tax_legacy`（迁移 `c12b3c4d5e6`，不回填）；
+  `CustomerIn` 的 `_tax_no_format`：税号非空且非旧证 → 必须 18 位 USCC（`USCC_RE`，
+  GB 32100-2015 字符集，大小写不敏感）。**测试里的假税号一律用 conftest `uscc_no(suf)`**
+  （合法 18 位样本 + 唯一后缀防查重撞车）——别再写 `f"913401XX{suf}"` 这类假值。
+- **合同经办人/盖章类型（§四.12）**：经办人 = 内部账号选择（RemoteSelect
+  `/admin/users/options`），后端 `_apply` 给了 `handler_id` 就按主数据派生姓名（不信任
+  客户端文本）。盖章类型字典 `contract_seal_type` **value 用中文本身**——存量 seal_type 是
+  自由中文文本、AI 解析结果也是中文，value=英文码会对不上（OA 用章表单同口径）。
+  下拉原则：只来自数据源/字典，不写死选项。
+- **字典管理页左栏**：`minmax(240px, max-content)` 自适应 + code/name nowrap——固定窄宽会把
+  中文名压到零宽逐字竖排（会话内反馈）。改 grid 轨道时注意 `min()` 不接受 max-content
+  关键字（整条声明会失效），用 `max-content` 或 `fit-content(<length>)`。
+
 ### 线上反馈闭环流程（0.55.1 起；0.58.1 起强化归因与完结口径）
 
 - **获取**：开发环境用 `backend/scripts/feedback_api.py list --status open`（读 `backend/.env` 的

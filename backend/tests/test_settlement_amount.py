@@ -11,10 +11,12 @@
 import uuid
 
 import pytest
+from conftest import uscc_no
 from sqlalchemy import text
 from test_finance_flow import _approved_contract, _confirm_settlement
 
 _FLOW_KEYS = ("flow.task.enabled", "flow.settlement.enabled")
+
 
 
 @pytest.fixture(autouse=True)
@@ -188,7 +190,7 @@ def test_contract_quotation_link(client, admin_headers, db):
     cust = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": f"报价客户_{suf}", "tax_no": f"913401QUO{suf}", "status": "enabled"},
+        json={"name": f"报价客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert cust["code"] == 0, cust
 

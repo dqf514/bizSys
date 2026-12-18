@@ -693,9 +693,13 @@ async function disableAccount(row: PartnerAccount) {
           <el-descriptions-item :label="t('crm.customer.contactPhone')">{{
             detail.contactPhone || '-'
           }}</el-descriptions-item>
-          <el-descriptions-item :label="t('crm.customer.taxNo')">{{
-            detail.taxNo || '-'
-          }}</el-descriptions-item>
+          <el-descriptions-item :label="t('crm.customer.taxNo')">
+            {{ detail.taxNo || '-' }}
+            <!-- FB202612170001 §四.4：旧证税号给审核人可见标识（未做 18 位格式校验） -->
+            <el-tag v-if="detail.taxLegacy" size="small" type="warning" effect="plain" class="tax-legacy-tag">
+              {{ t('crm.customer.taxLegacy') }}
+            </el-tag>
+          </el-descriptions-item>
           <el-descriptions-item :label="t('crm.customer.payOrg')">{{
             detail.payOrg || '-'
           }}</el-descriptions-item>
@@ -1004,6 +1008,11 @@ async function disableAccount(row: PartnerAccount) {
   display: flex;
   align-items: center;
   gap: var(--bs-space-2);
+}
+
+/* FB202612170001 §四.4：旧证税号标识 */
+.tax-legacy-tag {
+  margin-left: var(--bs-space-2);
 }
 
 .drawer-title {

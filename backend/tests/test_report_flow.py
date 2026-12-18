@@ -8,7 +8,7 @@ import io
 import uuid
 import zipfile
 
-from conftest import approve_instance
+from conftest import approve_instance, uscc_no
 from openpyxl import load_workbook
 
 UUID = uuid.uuid4().hex[:8]
@@ -35,7 +35,7 @@ def _approved_contract(client, headers) -> int:
     cust = client.post(
         "/api/v1/crm/customers",
         headers=headers,
-        json={"name": f"报告客户_{suf}", "tax_no": f"913401RPT{suf}", "status": "enabled"},
+        json={"name": f"报告客户_{suf}", "tax_no": uscc_no(suf), "status": "enabled"},
     ).json()
     assert cust["code"] == 0, cust
     con = client.post(
@@ -88,6 +88,8 @@ def _make_task(client, headers, suf: str, need_report: int = 1):
     # 提交审批时才发放报告编号（草稿不占号）
     r2 = client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()
     assert r2["code"] == 0, r2
+    # FB202612170001 P0-2：种子带 task_approve → 提交即发起立项审批；两级通过后才 in_progress
+    approve_instance("task", tid, times=2)
     detail = client.get(f"/api/v1/task/tasks/{tid}", headers=headers).json()["data"]
     return tid, detail["items"][0]
 
@@ -306,6 +308,7 @@ def test_report_list_contract_filter(client, admin_headers):
     tid = r["data"]["id"]
     # 提交审批时才发放报告编号（草稿不占号）
     assert client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()["code"] == 0
+    approve_instance("task", tid, times=2)  # FB202612170001 P0-2：提交即发起立项审批
     item = client.get(f"/api/v1/task/tasks/{tid}", headers=headers).json()["data"]["items"][0]
 
     # item-options：task_id 限定到本任务 / 其他任务为空

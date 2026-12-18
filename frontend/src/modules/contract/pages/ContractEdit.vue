@@ -12,6 +12,7 @@ import { recordSmartHistory } from '@/composables/smartInputHistory'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import { useFlowCapability } from '@/composables/useFlowCapability'
 import { aiParseContract, aiContractRiskReview } from '@/api/ai'
+import { userOptions } from '@/api/admin'
 import {
   getContract,
   createContract,
@@ -69,6 +70,8 @@ const form = reactive({
   payCycle: '',
   delivery: '',
   sealType: '',
+  /** 经办人 = 内部账号（掌印人）关联：ID 为权威，姓名由后端按主数据派生 */
+  handlerId: null as number | null,
   handlerName: '',
   frameworkNo: '',
   paymentOrg: '',
@@ -95,6 +98,17 @@ const otherFiles = computed(() => attachments.value.filter((a) => attCategory(a)
 const typeOpts = useDictOptions('contract_type')
 const payCycleOpts = useDictOptions('pay_cycle')
 const deliveryOpts = useDictOptions('delivery_way')
+// FB202612170001 §四.12：盖章类型/经办人不再自由文本——字典/内部账号数据源
+const sealTypeOpts = useDictOptions('contract_seal_type')
+
+function fetchHandlerOptions(q: string) {
+  return userOptions(q).then((items) => (items ?? []).map((u) => ({ id: u.id, label: u.label, sub: u.sub })))
+}
+
+function onHandlerChange(v: number | string | null, opt?: RemoteOption) {
+  form.handlerId = v ? Number(v) : null
+  form.handlerName = opt?.label ?? ''
+}
 
 const endDateRules = [
   { required: true, message: t('common.form.required') },
@@ -149,6 +163,7 @@ async function load() {
       payCycle: data.payCycle ?? '',
       delivery: data.delivery ?? '',
       sealType: data.sealType ?? '',
+      handlerId: data.handlerId ?? null,
       handlerName: data.handlerName ?? '',
       frameworkNo: data.frameworkNo ?? '',
       paymentOrg: data.paymentOrg ?? '',
@@ -193,8 +208,8 @@ async function persist(): Promise<number | null> {
     if (contractId.value && pendingFiles.value.length) {
       await flushPending(contractId.value)
     }
-    recordSmartHistory('contract.sealType', form.sealType)
-    recordSmartHistory('contract.handlerName', form.handlerName)
+    // FB202612170001 §四.12：盖章类型改字典下拉、经办人改内部账号选择——不再是自由文本，
+    // 不记 SmartInput 本地历史
     recordSmartHistory('contract.paymentOrg', form.paymentOrg)
     return contractId.value
   } catch {
@@ -555,12 +570,28 @@ function appendReviewToRemark() {
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('contract.contract.sealType')">
-            <SmartInput v-model="form.sealType" field="contract.sealType" :maxlength="32" />
+            <!-- FB202612170001 §四.12：下拉必须来自字典（contract_seal_type），不写死选项 -->
+            <el-select
+              v-model="form.sealType"
+              clearable
+              filterable
+              :placeholder="t('common.form.placeholderSelect')"
+              style="width: 100%"
+            >
+              <el-option v-for="o in sealTypeOpts.opts.value" :key="o.value" :label="o.label" :value="o.value" />
+            </el-select>
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('contract.contract.handlerName')">
-            <SmartInput v-model="form.handlerName" field="contract.handlerName" :maxlength="64" />
+            <!-- FB202612170001 §四.12：经办人 = 关联内部账号（掌印人），姓名由后端按主数据派生 -->
+            <RemoteSelect
+              :model-value="form.handlerId"
+              :fetch="fetchHandlerOptions"
+              :placeholder="t('contract.contract.handlerPlaceholder')"
+              @update:model-value="form.handlerId = $event === null ? null : Number($event)"
+              @change="onHandlerChange"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="12">

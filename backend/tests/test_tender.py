@@ -7,9 +7,11 @@ import io
 import uuid
 from datetime import datetime, timedelta
 
+from conftest import uscc_no
 from openpyxl import load_workbook
 
 UUID = uuid.uuid4().hex[:8]
+
 
 
 def _portal_register(client, username: str, company: str) -> dict:
@@ -84,7 +86,7 @@ def _mk_supplier(client, headers, name: str) -> dict:
         json={
             "name": f"{name}_{suf}",
             "partner_type": "supplier",
-            "tax_no": f"913401PT{suf}",
+            "tax_no": uscc_no(suf),
             "customer_type": "enterprise",
             "status": "enabled",
             "supply_category": "equipment",
@@ -584,7 +586,7 @@ def test_partner_admin_crud(client, admin_headers):
     cust = client.post(
         "/api/v1/crm/customers",
         headers=admin_headers,
-        json={"name": f"pt_纯客户{suf}", "partner_type": "customer", "tax_no": f"913401CU{suf}"},
+        json={"name": f"pt_纯客户{suf}", "partner_type": "customer", "tax_no": uscc_no(suf)},
     ).json()["data"]
     r = client.post(
         "/api/v1/procurement/partners",

@@ -1,8 +1,14 @@
 """CRM 入参模型。"""
 
-from pydantic import Field, field_validator
+import re
+
+from pydantic import Field, field_validator, model_validator
 
 from app.core.schemas import CamelModel, OptionalDate
+
+#: 18 位统一社会信用代码（GB 32100-2015）：字符集不含 I/O/Z/S/V，大小写不敏感。
+#: FB202612170001 §四.4：税号默认按此格式校验；旧证（15 位工商号等）勾 tax_legacy 跳过。
+USCC_RE = re.compile(r"^[0-9A-HJ-NPQRTUWXY]{2}\d{6}[0-9A-HJ-NPQRTUWXY]{10}$")
 
 
 class CustomerIn(CamelModel):
@@ -11,6 +17,8 @@ class CustomerIn(CamelModel):
     code: str = Field("", max_length=64)
     customer_type: str = Field("", max_length=32)
     tax_no: str = Field("", max_length=64)
+    #: 旧证开关：勾选 = 跳过税号格式校验直接放行（留给人工审核），页面给适当提示
+    tax_legacy: bool = False
     grade: str = Field("", max_length=16)
     status: str = Field("enabled", pattern="^(enabled|disabled)$")
     country: str = Field("", max_length=64)
@@ -27,6 +35,14 @@ class CustomerIn(CamelModel):
     supply_categories: list[str] | None = Field(None, max_length=20)
     supplier_rating: str = Field("", max_length=8)
     remark: str = Field("", max_length=2000)
+
+    @model_validator(mode="after")
+    def _tax_no_format(self) -> "CustomerIn":
+        # 税号填了且非旧证 → 必须 18 位统一社会信用代码（空税号仍允许）。
+        if self.tax_no.strip() and not self.tax_legacy:
+            if not USCC_RE.match(self.tax_no.strip().upper()):
+                raise ValueError("税号须为 18 位统一社会信用代码；旧证税号请勾选「旧证」")
+        return self
 
     @field_validator("supply_categories")
     @classmethod

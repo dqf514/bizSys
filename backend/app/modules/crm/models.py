@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Date, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -63,6 +63,11 @@ class Customer(BaseModel):
     code: Mapped[str] = mapped_column(String(64), default="", comment="客户代码")
     customer_type: Mapped[str] = mapped_column(String(32), default="", comment="字典 customer_type")
     tax_no: Mapped[str] = mapped_column(String(64), default="", index=True, comment="纳税识别号")
+    tax_legacy: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        comment="旧证税号：跳过 18 位统一社会信用代码格式校验（人工审核口径，FB202612170001 §四.4）",
+    )
     grade: Mapped[str] = mapped_column(String(16), default="", comment="字典 customer_grade")
     status: Mapped[str] = mapped_column(String(16), default="enabled", index=True)
     country: Mapped[str] = mapped_column(String(64), default="")

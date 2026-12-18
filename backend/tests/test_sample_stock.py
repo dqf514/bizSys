@@ -5,6 +5,8 @@
 
 import uuid
 
+from conftest import approve_instance
+
 UUID = uuid.uuid4().hex[:8]
 
 
@@ -15,6 +17,7 @@ def _mk_sample(client, headers, name: str) -> tuple[int, dict]:
     assert r["code"] == 0, r
     tid = r["data"]["id"]
     assert client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()["code"] == 0
+    approve_instance("task", tid, times=2)  # FB202612170001 P0-2：提交即发起立项审批
     r = client.post(
         f"/api/v1/task/tasks/{tid}/samples",
         headers=headers,
