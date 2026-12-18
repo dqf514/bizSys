@@ -11,6 +11,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useDict, useDictOptions } from '@/composables/useDict'
 import {
   createPosition,
   deletePosition,
@@ -28,26 +29,28 @@ defineOptions({ name: 'PositionList' })
 
 const { t } = useI18n()
 
-/* ---------------- 枚举 ---------------- */
+/* ---------------- 枚举（字典驱动，0.59.8：不写死选项） ----------------
+ * 岗位类型 / 关键岗位标记的选项与标签一律来自字典
+ * （hr_position_type / hr_position_key_role，管理员可在「字典管理」增改）；
+ * 后端写入校验同口径（org_router::_assert_position_enums）。 */
 
-const POSITION_TYPES = ['staff', 'manager', 'key']
-const KEY_ROLES = ['tech_leader', 'qa_leader', 'signer', 'supervisor', 'sample_manager', 'device_manager']
+const posTypeDict = useDictOptions('hr_position_type')
+const keyRoleDict = useDictOptions('hr_position_key_role')
+const { labelOf } = useDict()
 
-const positionTypeOptions = computed(() =>
-  POSITION_TYPES.map((v) => ({ label: t(`hr.position.type.${v}`), value: v })),
-)
-const keyRoleOptions = computed(() =>
-  KEY_ROLES.map((v) => ({ label: t(`hr.position.keyRoleType.${v}`), value: v })),
-)
+const positionTypeOptions = computed(() => posTypeDict.opts.value)
+const keyRoleOptions = computed(() => keyRoleDict.opts.value)
 
 function positionTypeLabel(v: unknown) {
   const key = String(v ?? '')
-  return POSITION_TYPES.includes(key) ? t(`hr.position.type.${key}`) : key || '-'
+  const item = posTypeDict.items.value.find((x) => x.value === key)
+  return item ? labelOf(item) : key || '-'
 }
 
 function keyRoleLabel(v: unknown) {
   const key = String(v ?? '')
-  return key && KEY_ROLES.includes(key) ? t(`hr.position.keyRoleType.${key}`) : '-'
+  const item = keyRoleDict.items.value.find((x) => x.value === key)
+  return item ? labelOf(item) : '-'
 }
 
 /* ---------------- 部门 / 人员选项 ---------------- */

@@ -4716,3 +4716,15 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
   10002）；前端经办人改为内部账号选择（`/admin/users/options`）。盖章类型字典
   `contract_seal_type`（value=中文，与存量自由文本/AI 解析结果兼容）。
 - **字典管理页**：左栏 `minmax(240px, max-content)` 自适应 + nowrap（会话内反馈，无接口变化）。
+
+## 岗位类型 / 关键岗位标记字典化（0.59.8 · 会话内反馈）
+
+- 新增字典 `hr_position_type`（岗位类型）/ `hr_position_key_role`（关键岗位标记），
+  种子值取自 `hr/constants.py`；字典管理 CRUD 不变，`GET /admin/dict/items?type=...`
+  （仅登录）即前端下拉数据源。
+- `POST/PUT /hr/org/positions`：`positionType` / `keyRole` 改按字典**启用值**校验
+  （字典缺失回落内置常量）；字典外取值 → **63010**（此前 Pydantic 白名单报 422→10001，
+  校验移至 `org_router::_assert_position_enums`）。
+- 出参 `positionTypeText` / `keyRoleText` 由字典派生（含停用项，存量值不退裸码）；
+  `GET /hr/org/options` 的 `positionTypes` / `keyRoles` = 字典启用项 {value, label}。
+- 端点路径 / 权限码 / 响应形状不变；无迁移（纯种子 + 校验逻辑）。

@@ -1118,6 +1118,8 @@ current: User = Depends(get_current_user)              # 仅登录
 - **门岗看板的 `counts` 在 `status` 过滤之前统计**（0.44.0）：页签要显示各状态数量，所以不能先按状态过滤再数。别为了让「列表条数 = 页签数」改成过滤后统计。
 - **`/v` 前缀不会误伤 `/visitor/*`**（0.44.0）：`guards.ts` 用 `path === p || path.startsWith(p + '/')` 精确前缀匹配。但 **`/portal/visits/:id/pass` 的放行必须在 `/portal` 分支最前**，否则被 `PORTAL_AUTH_REQUIRED` 的 `/portal/visits` 前缀挡到门户登录页（已发出的二维码扫出来就是登录页）。
 - **公开页不能用内部 `http` / `useBrandingStore`**（0.44.0）：`src/api/publicHttp.ts` 是裸 axios（不带 token、**不做 401 refresh**、只拆信封）—— 公开页可能被员工在同浏览器里打开，复用 `http.ts` 会带上内部 token 并在 401 时触发 refresh 冲掉正在填的表单。
+- **岗位类型 / 关键岗位标记是字典驱动**（0.59.8）：`hr_position_type` / `hr_position_key_role` 是真相源（种子值取自 `hr/constants.py`，管理员可在字典管理增改）。写入校验在 `org_router::_assert_position_enums`（读字典**启用值**，字典缺失回落常量，错误 63010）；出参标签走 `org.py::dict_label_map`（**含停用项**——存量值不退裸码）；`org_options` 的 `positionTypes`/`keyRoles` = `dict_options`（启用项）。**别再给 `PositionIn` 加回 Pydantic 写死白名单**（Pydantic 拿不到 db，字典外取值应报 63010 而非 422）。自定义岗位类型入职生效时默认角色经 `DEFAULT_ROLE_BY_POSITION.get(..., "biz_user")` 兜底 —— 预期行为，不是漏配。
+- **`db.scalars` 只保单列 select**（0.59.8）：`db.scalars(select(A.col, B.col))` 多列时解包行为不对（`ValueError: too many values to unpack`）—— 多列取值用 `db.execute(...)`，或像 `hr/org.py` 字典三件套那样 **select 实体再在 Python 组装**。
 
 ### 导航检索（0.40.0）
 

@@ -15,7 +15,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.modules.admin.models import Dept, UserDept
+from app.modules.admin.models import Dept, DictItem, UserDept
 from app.modules.auth.models import User
 from app.modules.hr.constants import (
     DEPT_TYPE_CN,
@@ -34,6 +34,11 @@ __all__ = [
     "POSITION_TYPE_CN",
     "KEY_ROLES",
     "KEY_ROLE_CN",
+    "POSITION_TYPE_DICT",
+    "KEY_ROLE_DICT",
+    "dict_values",
+    "dict_label_map",
+    "dict_options",
     "user_names",
     "site_of_dept",
     "dept_counts",
@@ -43,6 +48,50 @@ __all__ = [
     "write_org_change",
     "org_options",
 ]
+
+
+# —— 字典数据源：岗位类型 / 关键岗位标记（0.59.8 起字典是真相源）——
+# 下拉选项与出参标签一律读字典（管理员可在「字典管理」增改）；
+# 内置常量只用于 ① 种子初始值 ② 字典类型缺失/无启用项时的回落。
+POSITION_TYPE_DICT = "hr_position_type"
+KEY_ROLE_DICT = "hr_position_key_role"
+
+
+def dict_values(db: Session, code: str, fallback: list[str]) -> set[str]:
+    """字典**启用**取值集合（写入校验用）；字典缺失回落内置常量。"""
+    rows = db.scalars(
+        select(DictItem.value).where(
+            DictItem.dict_type_code == code,
+            DictItem.deleted == 0,
+            DictItem.status == "enabled",
+        )
+    ).all()
+    return set(rows) if rows else set(fallback)
+
+
+def dict_label_map(db: Session, code: str, fallback: dict[str, str]) -> dict[str, str]:
+    """value → 中文标签（出参展示用；**含停用项** —— 存量数据可能仍挂着停用值，
+    展示不能因为字典停用就退回裸码）。字典缺失回落内置常量。"""
+    rows = db.scalars(
+        select(DictItem).where(DictItem.dict_type_code == code, DictItem.deleted == 0)
+    ).all()
+    return {i.value: (i.label or i.value) for i in rows} if rows else dict(fallback)
+
+
+def dict_options(db: Session, code: str, fallback_cn: dict[str, str]) -> list[dict]:
+    """启用字典项 {value, label}（组织下拉数据源）；字典缺失回落内置常量。"""
+    rows = db.scalars(
+        select(DictItem)
+        .where(
+            DictItem.dict_type_code == code,
+            DictItem.deleted == 0,
+            DictItem.status == "enabled",
+        )
+        .order_by(DictItem.sort, DictItem.id)
+    ).all()
+    if not rows:
+        return [{"value": k, "label": v} for k, v in fallback_cn.items()]
+    return [{"value": i.value, "label": i.label or i.value} for i in rows]
 
 
 def _now() -> datetime:
@@ -155,6 +204,10 @@ def position_out_batch(db: Session, rows: list[HrPosition]) -> list[dict]:
         if report_ids
         else {}
     )
+    # 类型/关键岗位标签走字典（0.59.8）：管理员在字典里改了标签或加了自定义取值，
+    # 列表/导出/详情同口径显示；字典缺失回落内置常量。
+    type_labels = dict_label_map(db, POSITION_TYPE_DICT, POSITION_TYPE_CN)
+    role_labels = dict_label_map(db, KEY_ROLE_DICT, KEY_ROLE_CN)
     out = []
     for p in rows:
         out.append(
@@ -167,13 +220,13 @@ def position_out_batch(db: Session, rows: list[HrPosition]) -> list[dict]:
                 "siteId": p.site_id,
                 "siteName": dept_names.get(p.site_id, "") if p.site_id else "",
                 "positionType": p.position_type,
-                "positionTypeText": POSITION_TYPE_CN.get(p.position_type, p.position_type),
+                "positionTypeText": type_labels.get(p.position_type, p.position_type),
                 "duty": p.duty,
                 "requirement": p.requirement,
                 "reportToId": p.report_to_id,
                 "reportToName": report_names.get(p.report_to_id, "") if p.report_to_id else "",
                 "keyRole": p.key_role,
-                "keyRoleText": KEY_ROLE_CN.get(p.key_role, p.key_role),
+                "keyRoleText": role_labels.get(p.key_role, p.key_role),
                 "primaryUserId": p.primary_user_id,
                 "primaryUserName": names.get(p.primary_user_id, "") if p.primary_user_id else "",
                 "backupUserId": p.backup_user_id,
@@ -233,6 +286,7 @@ def org_options(db: Session) -> dict:
         db,
         [p.primary_user_id for p in positions] + [p.backup_user_id for p in positions],
     )
+    role_labels = dict_label_map(db, KEY_ROLE_DICT, KEY_ROLE_CN)
     return {
         "sites": [
             {"value": d.id, "label": d.name, "siteCode": d.site_code, "deptType": d.dept_type}
@@ -262,7 +316,7 @@ def org_options(db: Session) -> dict:
                 "value": p.id,
                 "label": p.name,
                 "keyRole": p.key_role,
-                "keyRoleText": KEY_ROLE_CN.get(p.key_role, p.key_role),
+                "keyRoleText": role_labels.get(p.key_role, p.key_role),
                 "primaryUserId": p.primary_user_id,
                 "primaryUserName": names.get(p.primary_user_id, "") if p.primary_user_id else "",
                 "backupUserId": p.backup_user_id,
@@ -272,6 +326,7 @@ def org_options(db: Session) -> dict:
             if p.key_role
         ],
         "deptTypes": [{"value": k, "label": v} for k, v in DEPT_TYPE_CN.items()],
-        "positionTypes": [{"value": k, "label": v} for k, v in POSITION_TYPE_CN.items()],
-        "keyRoles": [{"value": k, "label": v} for k, v in KEY_ROLE_CN.items()],
+        # 岗位类型 / 关键岗位标记：字典启用项（0.59.8），字典缺失回落内置常量
+        "positionTypes": dict_options(db, POSITION_TYPE_DICT, POSITION_TYPE_CN),
+        "keyRoles": dict_options(db, KEY_ROLE_DICT, KEY_ROLE_CN),
     }

@@ -228,6 +228,67 @@ def test_position_crud_and_key_role(client, admin_headers):
         db.close()
 
 
+def test_position_type_dict_driven(client, admin_headers):
+    """岗位类型 / 关键岗位标记字典驱动（0.59.8 会话反馈）：
+    种子字典存在 + 管理员自定义取值可建岗 + 字典外取值被拒 + 出参标签来自字典。"""
+    # 1) 种子字典已落库且含内置取值
+    types = _data(
+        client.get(
+            "/api/v1/admin/dict/items", params={"type": "hr_position_type"}, headers=admin_headers
+        )
+    )
+    assert {"staff", "manager", "key"} <= {x["value"] for x in types}
+    roles = _data(
+        client.get(
+            "/api/v1/admin/dict/items", params={"type": "hr_position_key_role"}, headers=admin_headers
+        )
+    )
+    assert {"tech_leader", "qa_leader", "signer"} <= {x["value"] for x in roles}
+
+    # 2) 管理员新增字典项 → 岗位可用该取值创建，出参标签来自字典
+    tag = _tag()
+    custom_value = f"expert_{tag}"
+    custom_label = f"专家岗{tag}"
+    item = _data(
+        client.post(
+            "/api/v1/admin/dict/items",
+            json={
+                "dictTypeCode": "hr_position_type",
+                "label": custom_label,
+                "labelEn": f"Expert {tag}",
+                "value": custom_value,
+                "status": "enabled",
+            },
+            headers=admin_headers,
+        )
+    )
+    pos = None
+    try:
+        pos = _mk_position(client, admin_headers, positionType=custom_value, keyRole="qa_leader")
+        assert pos["positionType"] == custom_value
+        assert pos["positionTypeText"] == custom_label, "出参标签应来自字典而非裸码"
+
+        # 3) 字典外取值 → 拒绝（HR_ORG_INVALID_STATE）
+        bad = client.post(
+            "/api/v1/hr/org/positions",
+            json={"code": f"P{tag}", "name": "未知类型", "positionType": "no_such_type"},
+            headers=admin_headers,
+        )
+        assert _err(bad) == 63010
+
+        # 4) 关键岗位标记同样字典驱动
+        bad_role = client.post(
+            "/api/v1/hr/org/positions",
+            json={"code": f"P{tag}", "name": "未知关键岗", "positionType": "staff", "keyRole": "no_such_role"},
+            headers=admin_headers,
+        )
+        assert _err(bad_role) == 63010
+    finally:
+        if pos:
+            client.delete(f"/api/v1/hr/org/positions/{pos['id']}", headers=admin_headers)
+        client.delete(f"/api/v1/admin/dict/items/{item['id']}", headers=admin_headers)
+
+
 # ---------------- 3. 组织变更轨迹 ----------------
 
 

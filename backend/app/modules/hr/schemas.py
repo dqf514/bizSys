@@ -13,8 +13,6 @@ from app.modules.hr.constants import (
     EMPLOY_STATUSES,
     EMPLOY_TYPES,
     EVENT_TYPES,
-    KEY_ROLES,
-    POSITION_TYPES,
 )
 
 
@@ -97,7 +95,13 @@ class AuthorizationSubmitIn(CamelModel):
 
 
 class PositionIn(CamelModel):
-    """岗位新建/编辑入参（B10-1 组织架构）。"""
+    """岗位新建/编辑入参（B10-1 组织架构）。
+
+    `position_type` / `key_role` 的取值**字典驱动**（`hr_position_type` /
+    `hr_position_key_role`，0.59.8 起）—— 校验不在本 schema 做（Pydantic 拿不到
+    db），由 `org_router` 创建/编辑时按字典启用值校验（字典缺失回落内置常量，
+    见 `org.py::dict_values`）。这里只保长度上限。
+    """
 
     code: str = Field(min_length=1, max_length=32)
     name: str = Field(min_length=1, max_length=128)
@@ -112,20 +116,6 @@ class PositionIn(CamelModel):
     backup_user_id: int | None = None
     status: str = Field("enabled", max_length=16)
     remark: str = Field("", max_length=500)
-
-    @field_validator("position_type")
-    @classmethod
-    def _position_type(cls, v: str) -> str:
-        if v not in POSITION_TYPES:
-            raise ValueError(f"岗位类型必须是 {', '.join(POSITION_TYPES)} 之一")
-        return v
-
-    @field_validator("key_role")
-    @classmethod
-    def _key_role(cls, v: str) -> str:
-        if v and v not in KEY_ROLES:
-            raise ValueError(f"关键岗位标记必须是 {', '.join(KEY_ROLES)} 之一")
-        return v
 
 
 class EmployeeIn(CamelModel):

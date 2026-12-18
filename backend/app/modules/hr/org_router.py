@@ -33,6 +33,7 @@ from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
 from app.modules.hr import org as org_svc
 from app.modules.hr import schemas as S
+from app.modules.hr.constants import KEY_ROLES, POSITION_TYPES
 from app.modules.hr.models import HrDelegate, HrEmployee, HrOrgChange, HrPosition
 from app.services.excel import export_xlsx_styled, now_filename
 
@@ -112,6 +113,18 @@ def _position_out(db: Session, p: HrPosition) -> dict:
     data = org_svc.position_out(db, p)
     data["statusText"] = POSITION_STATUS_CN.get(p.status, p.status)
     return data
+
+
+def _assert_position_enums(db: Session, body: S.PositionIn) -> None:
+    """岗位类型 / 关键岗位标记按**字典启用值**校验（0.59.8 字典驱动）。
+
+    取值来源 = 字典 `hr_position_type` / `hr_position_key_role`（管理员可在
+    「字典管理」增改）；字典类型缺失/无启用项时回落内置常量（`dict_values`）。
+    """
+    if body.position_type not in org_svc.dict_values(db, org_svc.POSITION_TYPE_DICT, POSITION_TYPES):
+        raise BizException(R.HR_ORG_INVALID_STATE, "岗位类型必须是字典「岗位类型」中启用的取值之一")
+    if body.key_role and body.key_role not in org_svc.dict_values(db, org_svc.KEY_ROLE_DICT, KEY_ROLES):
+        raise BizException(R.HR_ORG_INVALID_STATE, "关键岗位标记必须是字典「关键岗位标记」中启用的取值之一")
 
 
 def _change_out(c: HrOrgChange) -> dict:
@@ -243,6 +256,7 @@ def create_position(
         raise BizException(R.HR_ORG_INVALID_STATE, f"岗位编码已存在：{body.code}")
     if body.primary_user_id and body.primary_user_id == body.backup_user_id:
         raise BizException(R.HR_ORG_INVALID_STATE, "A 角与 B 角不能是同一人")
+    _assert_position_enums(db, body)
 
     p = HrPosition(**body.model_dump(), create_by=current.id)
     db.add(p)
@@ -294,6 +308,7 @@ def update_position(
         raise BizException(R.HR_ORG_INVALID_STATE, f"岗位编码已存在：{body.code}")
     if body.primary_user_id and body.primary_user_id == body.backup_user_id:
         raise BizException(R.HR_ORG_INVALID_STATE, "A 角与 B 角不能是同一人")
+    _assert_position_enums(db, body)
 
     before = _position_out(db, p)
     data = body.model_dump()

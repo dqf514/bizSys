@@ -8,6 +8,39 @@
 
 ---
 
+## [0.59.8] - 2026-12-18
+
+> **会话内反馈**：新建岗位时「岗位类型」下拉是写死的（前端常量 + 后端 Pydantic 白名单），
+> 违反「任何下拉都有字典或内部数据源」原则。岗位类型与同页「关键岗位标记」一并字典化。
+
+### Added
+
+- **字典 `hr_position_type`（岗位类型）/ `hr_position_key_role`（关键岗位标记）**：种子值
+  取自 `hr/constants.py`（单一来源：普通岗/管理岗/关键岗位；技术负责人/质量负责人/授权
+  签字人/监督员/样品管理员/设备管理员），管理员可在「字典管理」增改。
+  【提交源：会话内反馈（岗位管理页）】
+
+### Changed
+
+- **岗位类型 / 关键岗位标记字典驱动（会话内反馈）**：后端写入校验（创建/编辑岗位）改按
+  字典**启用值**校验（字典缺失回落内置常量，`org.py::dict_values`）；出参标签
+  `positionTypeText` / `keyRoleText` 由字典派生（`dict_label_map`，**含停用项**——存量数据
+  可能仍挂停用值）；`GET /hr/org/options` 的 `positionTypes` / `keyRoles` 改字典启用项。
+  前端 `PositionList` / `OrgStructureList` 的下拉与标签改 `useDictOptions`（locale 感知，
+  不再写死选项数组）。入职生效的默认角色绑定不受影响：自定义岗位类型不在
+  `DEFAULT_ROLE_BY_POSITION` 时经 `.get(...)` 兜底落 `biz_user`（角色可在入职单显式指定）。
+- **`PositionIn` 移除写死白名单**：校验移至 `org_router::_assert_position_enums`（Pydantic
+  拿不到 db）；字典外取值报错码仍为 63010。
+
+### Fixed
+
+- **`useDictOptions` 的 `items` 回填**：原先声明后从未赋值（恒为空数组），页面无法按
+  value 反查字典标签——本次起 `reload` 同时写 `items`（既有只用 `opts` 的页面不受影响）。
+- 测试：`test_b10_1_hr_l1.py` 新增 `test_position_type_dict_driven`（种子字典存在 / 管理员
+  自定义取值可建岗 / 字典外取值拒绝 / 出参标签来自字典 / 用后即清理）。
+
+---
+
 ## [0.59.7] - 2026-12-18
 
 > **线上反馈第十批（#35 第二波 + 会话内反馈）**：任务立项审批闭环（P0-2）、税号校验 +

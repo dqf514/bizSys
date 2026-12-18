@@ -24,6 +24,14 @@ from app.modules.admin.models import (
 from app.modules.approval.graph import build_process_graph, dumps_graph
 from app.modules.approval.models import ApprovalDefinition, ApprovalNode
 from app.modules.auth.models import User
+from app.modules.hr.constants import (
+    KEY_ROLE_CN,
+    KEY_ROLE_EN,
+    KEY_ROLES,
+    POSITION_TYPE_CN,
+    POSITION_TYPE_EN,
+    POSITION_TYPES,
+)
 from app.modules.hr.models import HrAuthorization, HrAuthorizationEvent
 from app.modules.integration.models import IntgLink
 from app.services.numbering import next_no
@@ -2583,6 +2591,17 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             ("财务专用章", "Finance Seal", "财务专用章"),
             ("法人章", "Legal Person Seal", "法人章"),
         ],
+    ),
+    # 岗位类型 / 关键岗位标记（0.59.8 会话反馈）：下拉字典化，不写死选项。
+    # 种子值取自 hr/constants.py（单一来源），管理员可在「字典管理」增改；
+    # 字典缺失时后端校验/出参回落内置常量（hr/org.py::dict_values / dict_label_map）。
+    "hr_position_type": (
+        "岗位类型",
+        [(POSITION_TYPE_CN[k], POSITION_TYPE_EN[k], k) for k in POSITION_TYPES],
+    ),
+    "hr_position_key_role": (
+        "关键岗位标记",
+        [(KEY_ROLE_CN[k], KEY_ROLE_EN[k], k) for k in KEY_ROLES],
     ),
     "task_type": (
         "任务类型",

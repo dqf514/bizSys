@@ -7,6 +7,7 @@ import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { createDept, listDepts, updateDept, userOptions } from '@/api/admin'
 import { listOrgChanges, listPositions } from '@/api/hr'
+import { useDict, useDictOptions } from '@/composables/useDict'
 import type { Dept, HrOrgChange, HrPosition } from '@/api/types'
 
 defineOptions({ name: 'OrgStructureList' })
@@ -24,6 +25,23 @@ const deptTypeOptions = computed(() =>
 function deptTypeLabel(v: unknown) {
   const key = String(v ?? '')
   return DEPT_TYPES.includes(key) ? t(`hr.org.deptTypeType.${key}`) : key || '-'
+}
+
+/* 岗位类型 / 关键岗位标记：字典驱动显示（0.59.8），字典缺失回落后端下发的 *Text */
+const posTypeDict = useDictOptions('hr_position_type')
+const keyRoleDict = useDictOptions('hr_position_key_role')
+const { labelOf } = useDict()
+
+function positionTypeLabel(row: HrPosition & Record<string, unknown>) {
+  const item = posTypeDict.items.value.find((x) => x.value === row.positionType)
+  if (item) return labelOf(item)
+  return (row.positionTypeText as string) || (row.positionType as string) || '-'
+}
+
+function keyRoleLabel(row: HrPosition & Record<string, unknown>) {
+  const item = keyRoleDict.items.value.find((x) => x.value === row.keyRole)
+  if (item) return labelOf(item)
+  return (row.keyRoleText as string) || '-'
 }
 
 function objectTypeLabel(v: unknown) {
@@ -347,10 +365,10 @@ onMounted(() => {
             @update:size="(v: number) => { positionSize = v; positionPage = 1; loadPositions() }"
           >
             <template #positionTypeText="{ row }">
-              {{ t(`hr.position.type.${row.positionType}`) }}
+              {{ positionTypeLabel(row) }}
             </template>
             <template #keyRoleText="{ row }">
-              {{ row.keyRole ? t(`hr.position.keyRoleType.${row.keyRole}`) : '-' }}
+              {{ keyRoleLabel(row) }}
             </template>
             <template #statusText="{ row }">
               <StatusTag :status="String(row.status)" i18n-prefix="hr.position.statusType" />

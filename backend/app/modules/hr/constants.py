@@ -17,12 +17,21 @@ DEPT_TYPE_CN = {
 }
 
 # —— 岗位类型 ——
+# 0.59.8 起**字典是真相源**（`hr_position_type` / `hr_position_key_role`，管理员可在
+# 「字典管理」增改）；本文件常量只用于 ① 种子字典的初始值 ② 字典缺失时的回落
+# （校验 / 出参标签）。新增取值请走字典，不要再改这里。
 POSITION_TYPES = ["staff", "manager", "key"]
 
 POSITION_TYPE_CN = {
     "staff": "普通岗",
     "manager": "管理岗",
     "key": "关键岗位",
+}
+
+POSITION_TYPE_EN = {
+    "staff": "Standard Position",
+    "manager": "Management Position",
+    "key": "Key Position",
 }
 
 # 关键岗位标记（HR docx 2.1：技术负责人 / 质量负责人 / 授权签字人 / 监督员 /
@@ -43,6 +52,15 @@ KEY_ROLE_CN = {
     "supervisor": "监督员",
     "sample_manager": "样品管理员",
     "device_manager": "设备管理员",
+}
+
+KEY_ROLE_EN = {
+    "tech_leader": "Technical Lead",
+    "qa_leader": "Quality Lead",
+    "signer": "Authorized Signer",
+    "supervisor": "Supervisor",
+    "sample_manager": "Sample Manager",
+    "device_manager": "Equipment Manager",
 }
 
 # —— 员工雇佣类型 ——

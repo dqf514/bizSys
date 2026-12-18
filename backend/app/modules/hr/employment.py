@@ -63,7 +63,9 @@ TRANSITIONS: dict[str, tuple[str, ...]] = {
 ACCOUNT_PASSWORD_DOMAIN = "hr-account-password"
 
 # 岗位类型 → 默认角色 code（仓库内暂无 manager 角色，管理岗同样落 biz_user，
-# 由 HR 在入职单里显式指定角色覆盖 —— 角色能力映射属 B10-2）
+# 由 HR 在入职单里显式指定角色覆盖 —— 角色能力映射属 B10-2）。
+# 岗位类型 0.59.8 起字典驱动：管理员自定义的类型不在本表时，`_default_role_ids`
+# 经 `.get(..., "biz_user")` 兜底落 biz_user（角色可在入职单里显式指定，不阻断）。
 DEFAULT_ROLE_BY_POSITION = {
     "staff": "biz_user",
     "manager": "biz_user",

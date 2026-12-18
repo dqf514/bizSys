@@ -48,14 +48,16 @@ export function useDict() {
 export function useDictOptions(type: string) {
   const items = ref<DictItemOption[]>([])
   const loading = ref(false)
-  const { options: toOptions } = useDict()
+  const { load, labelOf } = useDict()
   const { locale } = useI18n()
   const opts = ref<{ label: string; value: string }[]>([])
 
   async function reload() {
     loading.value = true
     try {
-      opts.value = await toOptions(type)
+      // load 返回原始项（含 labelEn/extra）；items 供页面按 value 反查标签
+      items.value = await load(type)
+      opts.value = items.value.map((x) => ({ label: labelOf(x), value: x.value }))
     } finally {
       loading.value = false
     }
