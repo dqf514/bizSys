@@ -4763,3 +4763,18 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
   同源）：编号规则页新建下拉与列表标签数据源。`NumberRuleIn.biz_type` 仍无白名单
   （API 可建任意类型；UI 下拉为字典全量目录）。
 - 无迁移（纯代码 + 种子字典）；端点路径 / 权限码 / 响应形状不变。
+
+## 主数据编码自动发号 + 项目主数据强制选择（0.61.0 · 会话内反馈）
+
+- **主数据编码自动发放**：`POST /asset/items`（WL）· `/asset/warehouses`（CK）·
+  `/asset/locations`（KW）· `/asset/prototypes`（YC）——`code` 入参保留但**被忽略**
+  （恒自动发号，`next_asset_no` 含存量跳过试探）；`PUT` 不可改码。编号规则种子新增
+  4 条（纯流水：`WL0001` 起，reset=none），字典 `numbering_biz_type` 同步 4 标签。
+  存量手输编码不迁移。员工工号**暂留人工**（用户决策）。
+- **项目经理/部门强制选主数据**：`POST/PUT /project/projects` 与 `POST .../from-contract`
+  ——`managerName`/`deptName` 只传文本（无对应 ID，且项目/合同无兜底 ID）→ **10001**；
+  名称一律由 ID 派生。from-contract 的 `contract.handler_id` 兜底经理；更新时项目
+  已有 ID 不拒（存量文本保留）。前端只提交 ID。`customerName`/`contractNo` 文本通道保留。
+- **场所编码格式校验**：`POST/PUT /admin/depts` 的 `siteCode` 非空时须匹配
+  `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`（非法 → 422→10001 信封）。
+- 无迁移（纯代码 + 种子规则/字典）；响应形状不变。

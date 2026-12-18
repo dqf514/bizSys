@@ -46,6 +46,8 @@ def check_version(obj, version: int | None) -> None:
 # ---------------- 单号生成 ----------------
 
 # 资产域单号规则 → (模型, 编号列)
+# 0.61.0 起含 4 类**主数据编码**（存货/仓库/库位/样车样件）：创建时一律自动发号，
+# 客户端传号被忽略、更新不可改（人工编码通道封死，语义由 name/规格等字段承载）。
 _NO_SOURCES: dict[str, tuple[type, str]] = {
     "asset_purchase_order": (PurchaseOrder, "order_no"),
     "asset_receipt": (Receipt, "receipt_no"),
@@ -54,6 +56,10 @@ _NO_SOURCES: dict[str, tuple[type, str]] = {
     "asset_tool_loan": (ToolLoan, "loan_no"),
     "asset_disposal": (Disposal, "disposal_no"),
     "asset_bom": (Bom, "bom_no"),
+    "inventory_item": (Item, "code"),
+    "warehouse": (Warehouse, "code"),
+    "warehouse_location": (Location, "code"),
+    "prototype": (Prototype, "code"),
 }
 
 

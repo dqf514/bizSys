@@ -249,10 +249,10 @@ async function saveProject(submit = false) {
     customerName: form.customerName,
     contractId: form.contractId,
     contractNo: form.contractNo,
+    // 0.61.0：经理/部门只提交 ID —— 名称由后端从主数据派生（手填名称通道已封死，
+    // 只传文本会被拒绝；不传名称时存量项目的旧文本由后端保留）
     managerId: form.managerId,
-    managerName: form.managerName,
     deptId: form.deptId,
-    deptName: form.deptName,
     startDate: form.startDate || undefined,
     endDate: form.endDate || undefined,
     budgetAmount: form.budgetAmount,

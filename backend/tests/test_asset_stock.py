@@ -37,20 +37,24 @@ def _dept(client, headers) -> dict:
 
 
 def _mk_warehouse(client, headers, dept_id: int | None = None, **kw) -> dict:
+    # 0.61.0：传的 code 被忽略，服务端自动发号（CK 前缀）
     body = {"code": f"WH-{_sfx()}", "name": f"as_仓库_{_sfx()}", "address": "A区1号"}
     if dept_id:
         body["deptId"] = dept_id
     body.update(kw)
     r = client.post(f"{BASE}/warehouses", headers=headers, json=body).json()
     assert r["code"] == 0, r
+    assert r["data"]["code"].startswith("CK"), r["data"]
     return r["data"]
 
 
 def _mk_location(client, headers, warehouse_id: int, **kw) -> dict:
+    # 0.61.0：传的 code 被忽略，服务端自动发号（KW 前缀）
     body = {"warehouseId": warehouse_id, "code": f"LO-{_sfx()}", "name": "as_库位", "area": "A区"}
     body.update(kw)
     r = client.post(f"{BASE}/locations", headers=headers, json=body).json()
     assert r["code"] == 0, r
+    assert r["data"]["code"].startswith("KW"), r["data"]
     return r["data"]
 
 
@@ -67,12 +71,14 @@ def _get_location(client, headers, location_id: int, warehouse_id: int) -> dict:
 
 
 def _mk_item(client, headers, supplier_id: int | None = None, **kw) -> dict:
+    # 0.61.0：传的 code 被忽略，服务端自动发号（WL 前缀）
     body = {"code": f"IT-{_sfx()}", "name": "as_存货", "unit": "个", "unitPrice": 12.5, "safetyStock": 2}
     if supplier_id:
         body["supplierId"] = supplier_id
     body.update(kw)
     r = client.post(f"{BASE}/items", headers=headers, json=body).json()
     assert r["code"] == 0, r
+    assert r["data"]["code"].startswith("WL"), r["data"]
     return r["data"]
 
 
@@ -88,11 +94,13 @@ def test_warehouse_crud_with_dept(client, admin_headers):
     assert wh["locationCount"] == 0
     assert wh["status"] == "enabled"
 
-    # 编码重复
+    # 0.61.0：编码一律自动发放（CK）—— 客户端传号被忽略，另发新号
     r = client.post(
         f"{BASE}/warehouses", headers=admin_headers, json={"code": wh["code"], "name": "重复"}
     ).json()
-    assert r["code"] == 97004, r
+    assert r["code"] == 0, r
+    assert r["data"]["code"] != wh["code"] and r["data"]["code"].startswith("CK"), r
+    client.delete(f"{BASE}/warehouses/{r['data']['id']}", headers=admin_headers)
 
     # 详情 + 库位列表挂载
     r = client.get(f"{BASE}/warehouses/{wh['id']}", headers=admin_headers).json()
@@ -105,14 +113,15 @@ def test_warehouse_crud_with_dept(client, admin_headers):
     assert r["data"]["total"] == 1
     assert r["data"]["items"][0]["id"] == wh["id"]
 
-    # 修改
+    # 修改（0.61.0：编码不可改 —— 传的 code 被忽略）
     r = client.put(
         f"{BASE}/warehouses/{wh['id']}",
         headers=admin_headers,
-        json={"code": wh["code"], "name": "as_仓库_改名", "status": "disabled", "version": wh["version"]},
+        json={"code": "HACK-9999", "name": "as_仓库_改名", "status": "disabled", "version": wh["version"]},
     ).json()
     assert r["code"] == 0, r
     assert r["data"]["name"] == "as_仓库_改名" and r["data"]["status"] == "disabled"
+    assert r["data"]["code"] == wh["code"], "更新不应改编码"
 
     # 乐观锁：旧版本号应被拒
     r = client.put(
@@ -138,18 +147,20 @@ def test_warehouse_crud_with_dept(client, admin_headers):
 
 
 def test_location_crud_and_warehouse_guard(client, admin_headers):
-    """库位增删改查 + 同仓编码唯一 + 仓库下有库位不可删。"""
+    """库位增删改查 + 编码自动发放 + 仓库下有库位不可删。"""
     wh = _mk_warehouse(client, admin_headers)
     loc = _mk_location(client, admin_headers, wh["id"], capacity=50)
     assert loc["warehouseId"] == wh["id"] and loc["qtyOnHand"] == 0
 
-    # 同仓编码重复
+    # 0.61.0：编码一律自动发放（KW）—— 客户端传号被忽略，另发新号
     r = client.post(
         f"{BASE}/locations",
         headers=admin_headers,
         json={"warehouseId": wh["id"], "code": loc["code"], "name": "重复"},
     ).json()
-    assert r["code"] == 97004, r
+    assert r["code"] == 0, r
+    assert r["data"]["code"] != loc["code"] and r["data"]["code"].startswith("KW"), r
+    client.delete(f"{BASE}/locations/{r['data']['id']}", headers=admin_headers)
 
     # 仓库下有库位 → 不可删仓库
     r = client.delete(f"{BASE}/warehouses/{wh['id']}", headers=admin_headers).json()
@@ -166,19 +177,20 @@ def test_location_crud_and_warehouse_guard(client, admin_headers):
     assert r["code"] == 0, r
     assert any(x["id"] == loc["id"] and x["warehouseName"] == wh["name"] for x in r["data"])
 
-    # 修改库位
+    # 修改库位（0.61.0：编码不可改）
     r = client.put(
         f"{BASE}/locations/{loc['id']}",
         headers=admin_headers,
         json={
             "warehouseId": wh["id"],
-            "code": loc["code"],
+            "code": "HACK-9999",
             "name": "as_库位_改名",
             "area": "B区",
             "version": loc["version"],
         },
     ).json()
     assert r["code"] == 0 and r["data"]["area"] == "B区", r
+    assert r["data"]["code"] == loc["code"], "更新不应改编码"
 
     # 删库位 → 再删仓库
     r = client.delete(f"{BASE}/locations/{loc['id']}", headers=admin_headers).json()
@@ -223,11 +235,13 @@ def test_item_crud_and_supplier_frame(client, admin_headers):
     assert item["supplierId"] == supplier_id
     assert item["supplierName"].startswith("as_供应商_")
 
-    # 编码重复
+    # 0.61.0：编码一律自动发放（WL）—— 客户端传号被忽略，另发新号
     r = client.post(
         f"{BASE}/items", headers=admin_headers, json={"code": item["code"], "name": "重复"}
     ).json()
-    assert r["code"] == 97004, r
+    assert r["code"] == 0, r
+    assert r["data"]["code"] != item["code"] and r["data"]["code"].startswith("WL"), r
+    client.delete(f"{BASE}/items/{r['data']['id']}", headers=admin_headers)
 
     # 客户型往来单位不能当供应商用（97006）
     cust = client.post(
@@ -255,13 +269,14 @@ def test_item_crud_and_supplier_frame(client, admin_headers):
     assert r["code"] == 0, r
     assert r["data"]["total"] == 1 and r["data"]["items"][0]["lowStock"] is True
 
-    # 修改 / 删除
+    # 修改 / 删除（0.61.0：编码不可改）
     r = client.put(
         f"{BASE}/items/{item['id']}",
         headers=admin_headers,
-        json={"code": item["code"], "name": "as_存货_改名", "unit": "台", "version": item["version"]},
+        json={"code": "HACK-9999", "name": "as_存货_改名", "unit": "台", "version": item["version"]},
     ).json()
     assert r["code"] == 0 and r["data"]["name"] == "as_存货_改名", r
+    assert r["data"]["code"] == item["code"], "更新不应改编码"
     r = client.delete(f"{BASE}/items/{item['id']}", headers=admin_headers).json()
     assert r["code"] == 0, r
 

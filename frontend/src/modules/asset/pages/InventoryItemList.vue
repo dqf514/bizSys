@@ -463,8 +463,13 @@ async function remove(row: AssetItem) {
     <el-form ref="formRef" :model="form" label-width="120px">
       <el-row :gutter="12">
         <el-col :span="12">
-          <el-form-item :label="t('asset.item.code')" prop="code" :rules="[{ required: true, message: t('common.form.required') }]">
-            <el-input v-model="form.code" :maxlength="32" />
+          <!-- 0.61.0：编码自动发放（WL 前缀），创建/编辑均不可输入 -->
+          <el-form-item :label="t('asset.item.code')">
+            <el-input
+              :model-value="form.code"
+              disabled
+              :placeholder="editingId ? '' : t('asset.item.codeAuto')"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="12">

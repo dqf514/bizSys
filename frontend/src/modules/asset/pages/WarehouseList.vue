@@ -434,8 +434,13 @@ async function removeLocation(row: AssetLocation) {
       <el-form ref="whFormRef" :model="whForm" label-width="120px">
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item :label="t('asset.warehouse.code')" prop="code" :rules="[{ required: true, message: t('common.form.required') }]">
-              <el-input v-model="whForm.code" :maxlength="32" />
+            <!-- 0.61.0：编码自动发放（CK 前缀），创建/编辑均不可输入 -->
+            <el-form-item :label="t('asset.warehouse.code')">
+              <el-input
+                :model-value="whForm.code"
+                disabled
+                :placeholder="whEditingId ? '' : t('asset.warehouse.codeAuto')"
+              />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -496,8 +501,13 @@ async function removeLocation(row: AssetLocation) {
 
     <el-dialog v-model="locDialogVisible" :title="locDialogTitle" width="var(--bs-layout-dialog-sm)" append-to-body>
       <el-form ref="locFormRef" :model="locForm" label-width="110px">
-        <el-form-item :label="t('asset.warehouse.locationCode')" prop="code" :rules="[{ required: true, message: t('common.form.required') }]">
-          <el-input v-model="locForm.code" :maxlength="32" />
+        <!-- 0.61.0：编码自动发放（KW 前缀），创建/编辑均不可输入 -->
+        <el-form-item :label="t('asset.warehouse.locationCode')">
+          <el-input
+            :model-value="locForm.code"
+            disabled
+            :placeholder="locEditingId ? '' : t('asset.warehouse.codeAuto')"
+          />
         </el-form-item>
         <el-form-item :label="t('asset.warehouse.locationName')">
           <el-input v-model="locForm.name" :maxlength="128" />

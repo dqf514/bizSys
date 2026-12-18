@@ -8,7 +8,9 @@ from app.core.schemas import CamelModel, OptionalDate
 
 
 class WarehouseIn(CamelModel):
-    code: str = Field(..., min_length=1, max_length=32)
+    # 0.61.0：编码一律自动发放（CK 前缀，编号规则 warehouse）——创建时忽略客户端传号、
+    # 更新不可改；字段保留仅为兼容旧客户端提交（值被忽略）。
+    code: str = Field("", max_length=32)
     name: str = Field(..., min_length=1, max_length=128)
     dept_id: int | None = None
     address: str = Field("", max_length=255)
@@ -23,7 +25,8 @@ class WarehouseIn(CamelModel):
 
 class LocationIn(CamelModel):
     warehouse_id: int
-    code: str = Field(..., min_length=1, max_length=32)
+    # 0.61.0：编码一律自动发放（KW 前缀，编号规则 warehouse_location），同 WarehouseIn
+    code: str = Field("", max_length=32)
     name: str = Field("", max_length=128)
     area: str = Field("", max_length=64)
     capacity: float | None = Field(None, ge=0, le=9999999999.99)
@@ -36,7 +39,8 @@ class LocationIn(CamelModel):
 
 
 class ItemIn(CamelModel):
-    code: str = Field(..., min_length=1, max_length=32)
+    # 0.61.0：编码一律自动发放（WL 前缀，编号规则 inventory_item），同 WarehouseIn
+    code: str = Field("", max_length=32)
     name: str = Field(..., min_length=1, max_length=128)
     spec: str = Field("", max_length=255)
     unit: str = Field("", max_length=16)
@@ -197,7 +201,8 @@ class StockCountIn(CamelModel):
 
 
 class PrototypeIn(CamelModel):
-    code: str = Field(..., min_length=1, max_length=64)
+    # 0.61.0：编码一律自动发放（YC 前缀，编号规则 prototype），同 WarehouseIn
+    code: str = Field("", max_length=64)
     name: str = Field(..., min_length=1, max_length=128)
     kind: str = Field("", max_length=32)
     model: str = Field("", max_length=64)

@@ -178,6 +178,27 @@ def test_dept_extended_fields(client, admin_headers):
         db.close()
 
 
+def test_dept_site_code_format(client, admin_headers):
+    """0.61.0 第 3 组：场所编码格式校验 —— 字母/数字开头，仅字母数字下划线连字符。"""
+    tag = _tag()
+    # 非法格式（中文 + 空格 + 感叹号）→ 拒
+    r = client.post(
+        "/api/v1/admin/depts",
+        headers=admin_headers,
+        json={"name": f"场所坏码_{tag}", "code": f"S{tag}", "siteCode": "坏 码!"},
+    ).json()
+    assert r["code"] == 10001, r
+    # 合法格式 → 通过并回显
+    good = f"SITE-{tag}"
+    r = client.post(
+        "/api/v1/admin/depts",
+        headers=admin_headers,
+        json={"name": f"场所好码_{tag}", "code": f"S2{tag}", "siteCode": good},
+    ).json()
+    assert r["code"] == 0, r
+    assert r["data"]["siteCode"] == good
+
+
 # ---------------- 2. 岗位 CRUD + 关键岗位 ----------------
 
 

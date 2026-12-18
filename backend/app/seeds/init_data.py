@@ -2590,6 +2590,10 @@ NUMBER_BIZ_LABELS: dict[str, str] = {
     "asset_tool_loan": "工具领用单编号",
     "asset_disposal": "资产处置单编号",
     "asset_bom": "BOM 编号",
+    "inventory_item": "存货编码",
+    "warehouse": "仓库编码",
+    "warehouse_location": "库位编码",
+    "prototype": "样车样件编码",
     "instrument": "计量器具编号",
     "calibration_plan": "校准计划编号",
     "metrology_send": "送检单编号",
@@ -3338,6 +3342,13 @@ NUMBER_RULES = [
     ("asset_tool_loan", "", "LY", 4, 2, 2, 4, 1, "", "daily", "LY202611210001"),
     ("asset_disposal", "", "CZ", 4, 2, 2, 4, 1, "", "daily", "CZ202611210001"),
     ("asset_bom", "", "BM", 4, 2, 2, 4, 1, "", "daily", "BM202611210001"),
+    # 0.61.0 主数据编码自动发号（存货/仓库/库位/样车样件）：纯流水不带日期位，
+    # 创建时一律自动发放、客户端传号被忽略、更新不可改（人工编码通道封死）。
+    # 员工工号按用户决策暂留人工（人员不多）。
+    ("inventory_item", "", "WL", 0, 0, 0, 4, 1, "", "none", "WL0001"),
+    ("warehouse", "", "CK", 0, 0, 0, 4, 1, "", "none", "CK0001"),
+    ("warehouse_location", "", "KW", 0, 0, 0, 4, 1, "", "none", "KW0001"),
+    ("prototype", "", "YC", 0, 0, 0, 4, 1, "", "none", "YC0001"),
     # 资产计量与校准（0.45.0）：器具 / 计划 / 送检 / 机构 / 豁免 / 期间核查 / 不确定度 / 标准物质领用
     ("instrument", "", "JL", 2, 0, 0, 4, 1, "-", "yearly", "JL-26-0001"),
     ("calibration_plan", "", "JD", 2, 0, 0, 4, 1, "-", "yearly", "JD-26-0001"),

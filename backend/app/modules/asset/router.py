@@ -407,11 +407,9 @@ def create_warehouse(
     current: User = Depends(require_perm("asset:warehouse:create")),
     db: Session = Depends(get_db),
 ):
-    exists = db.scalar(select(Warehouse.id).where(Warehouse.code == body.code, Warehouse.deleted == 0))
-    if exists:
-        raise BizException(R.ASSET_CODE_DUPLICATE, "仓库编码已存在")
+    # 0.61.0：编码一律按编号规则自动发放（CK，含存量跳过试探），客户端传号被忽略
     w = Warehouse(
-        code=body.code,
+        code=svc.next_asset_no(db, "warehouse"),
         name=body.name,
         dept_id=body.dept_id,
         dept_name=svc.load_dept_name(db, body.dept_id),
@@ -445,12 +443,7 @@ def update_warehouse(
     if not w or w.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     svc.check_version(w, body.version)
-    dup = db.scalar(
-        select(Warehouse.id).where(Warehouse.code == body.code, Warehouse.id != wid, Warehouse.deleted == 0)
-    )
-    if dup:
-        raise BizException(R.ASSET_CODE_DUPLICATE, "仓库编码已存在")
-    w.code = body.code
+    # 0.61.0：编码不可人工改（创建时自动发放；此处不再接收 body.code）
     w.name = body.name
     w.dept_id = body.dept_id
     w.dept_name = svc.load_dept_name(db, body.dept_id)
@@ -596,16 +589,10 @@ def create_location(
     db: Session = Depends(get_db),
 ):
     warehouse_id, _ = svc.load_warehouse(db, body.warehouse_id)
-    dup = db.scalar(
-        select(Location.id).where(
-            Location.warehouse_id == warehouse_id, Location.code == body.code, Location.deleted == 0
-        )
-    )
-    if dup:
-        raise BizException(R.ASSET_CODE_DUPLICATE, "同一仓库下库位编码已存在")
+    # 0.61.0：编码一律按编号规则自动发放（KW），客户端传号被忽略
     loc = Location(
         warehouse_id=warehouse_id,
-        code=body.code,
+        code=svc.next_asset_no(db, "warehouse_location"),
         name=body.name,
         area=body.area,
         capacity=body.capacity,
@@ -637,18 +624,8 @@ def update_location(
         raise BizException(R.GENERIC_NOT_FOUND)
     svc.check_version(loc, body.version)
     warehouse_id, _ = svc.load_warehouse(db, body.warehouse_id)
-    dup = db.scalar(
-        select(Location.id).where(
-            Location.warehouse_id == warehouse_id,
-            Location.code == body.code,
-            Location.id != lid,
-            Location.deleted == 0,
-        )
-    )
-    if dup:
-        raise BizException(R.ASSET_CODE_DUPLICATE, "同一仓库下库位编码已存在")
+    # 0.61.0：编码不可人工改（创建时自动发放；此处不再接收 body.code）
     loc.warehouse_id = warehouse_id
-    loc.code = body.code
     loc.name = body.name
     loc.area = body.area
     loc.capacity = body.capacity
@@ -932,12 +909,10 @@ def create_item(
     current: User = Depends(require_perm("asset:item:create")),
     db: Session = Depends(get_db),
 ):
-    exists = db.scalar(select(Item.id).where(Item.code == body.code, Item.deleted == 0))
-    if exists:
-        raise BizException(R.ASSET_CODE_DUPLICATE, "存货编码已存在")
+    # 0.61.0：编码一律按编号规则自动发放（WL，含存量跳过试探），客户端传号被忽略
     supplier_name = svc.load_supplier_name(db, body.supplier_id)
     item = Item(
-        code=body.code,
+        code=svc.next_asset_no(db, "inventory_item"),
         name=body.name,
         spec=body.spec,
         unit=body.unit,
@@ -978,10 +953,7 @@ def update_item(
     if not item or item.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     svc.check_version(item, body.version)
-    dup = db.scalar(select(Item.id).where(Item.code == body.code, Item.id != iid, Item.deleted == 0))
-    if dup:
-        raise BizException(R.ASSET_CODE_DUPLICATE, "存货编码已存在")
-    item.code = body.code
+    # 0.61.0：编码不可人工改（创建时自动发放；此处不再接收 body.code）
     item.name = body.name
     item.spec = body.spec
     item.unit = body.unit
@@ -2460,12 +2432,10 @@ def create_prototype(
     current: User = Depends(require_perm("asset:prototype:create")),
     db: Session = Depends(get_db),
 ):
-    exists = db.scalar(select(Prototype.id).where(Prototype.code == body.code, Prototype.deleted == 0))
-    if exists:
-        raise BizException(R.ASSET_CODE_DUPLICATE, "样件编号已存在")
+    # 0.61.0：编码一律按编号规则自动发放（YC，含存量跳过试探），客户端传号被忽略
     _, _, loc_name, _ = svc.load_location(db, body.location_id)
     p = Prototype(
-        code=body.code,
+        code=svc.next_asset_no(db, "prototype"),
         name=body.name,
         kind=body.kind,
         model=body.model,
@@ -2502,7 +2472,7 @@ def update_prototype(
         raise BizException(R.GENERIC_NOT_FOUND)
     svc.check_version(p, body.version)
     _, _, loc_name, _ = svc.load_location(db, body.location_id)
-    p.code = body.code
+    # 0.61.0：编码不可人工改（创建时自动发放；此处不再接收 body.code）
     p.name = body.name
     p.kind = body.kind
     p.model = body.model

@@ -516,8 +516,7 @@ def test_project_crud_and_gantt(client, admin_headers):
         json={
             "name": f"风洞项目_{UUID}",
             "customer_name": f"客户_{UUID}",
-            "manager_name": "项目经理",
-            "dept_name": "风洞实验室",
+            # 0.61.0：经理/部门须选主数据（只传名称文本会被拒），本用例不挂经理
             "start_date": "2026-02-01",
             "end_date": "2026-06-30",
             "budget_amount": 100000,

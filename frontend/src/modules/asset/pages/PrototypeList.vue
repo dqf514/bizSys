@@ -351,12 +351,13 @@ watch(
     <el-form ref="formRef" :model="form" label-width="110px">
       <el-row :gutter="12">
         <el-col :span="8">
-          <el-form-item
-            :label="t('asset.prototype.code')"
-            prop="code"
-            :rules="[{ required: true, message: t('common.form.required') }]"
-          >
-            <el-input v-model="form.code" :maxlength="64" />
+          <!-- 0.61.0：编码自动发放（YC 前缀），创建/编辑均不可输入 -->
+          <el-form-item :label="t('asset.prototype.code')">
+            <el-input
+              :model-value="form.code"
+              disabled
+              :placeholder="editingId ? '' : t('asset.prototype.codeAuto')"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="8">

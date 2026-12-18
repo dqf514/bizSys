@@ -128,6 +128,25 @@ def _derive_project_refs(
     return out
 
 
+def _assert_project_refs_selected(
+    body: S.ProjectIn,
+    *,
+    existing_manager_id: int | None = None,
+    existing_dept_id: int | None = None,
+) -> None:
+    """项目**经理 / 部门必须从主数据选择**（0.61.0 第 3 组）：只传名称文本（无 ID）拒绝。
+
+    同 WBS 负责人（99126）原则：名称由 ID 派生，杜绝手打随意名。
+    - 更新时项目已有 ID（body 未传）→ 派生优先，不拒；
+    - 从合同立项时 `contract.handler_id` 兜底经理，视为「已有 ID」；
+    - 客户 / 合同号不在本组范围（合同号可能引用历史外部合同）。
+    """
+    if body.manager_id is None and existing_manager_id is None and (body.manager_name or "").strip():
+        raise BizException(R.GENERIC_PARAM, "项目经理必须从系统账号选择，不接受手填姓名")
+    if body.dept_id is None and existing_dept_id is None and (body.dept_name or "").strip():
+        raise BizException(R.GENERIC_PARAM, "项目所属部门必须从部门主数据选择，不接受手填名称")
+
+
 def _task_field_text(value) -> str:
     if isinstance(value, (date, datetime)):
         return value.strftime("%Y-%m-%d") if isinstance(value, date) else value.strftime("%Y-%m-%d %H:%M:%S")
@@ -295,6 +314,7 @@ def create_project(
     current: User = Depends(require_perm("project:create")),
     db: Session = Depends(get_db),
 ):
+    _assert_project_refs_selected(body)
     refs = _derive_project_refs(
         db,
         customer_id=body.customer_id,
@@ -351,6 +371,8 @@ def create_from_contract(
     if contract.status != "approved":
         raise BizException(R.CONTRACT_INVALID_STATE, "合同未审批通过，不能立项")
     mgr_id = body.manager_id or contract.handler_id
+    # 合同经办人兜底经理 —— 视为「已有 ID」，经理名称文本不拒；部门仍须选择
+    _assert_project_refs_selected(body, existing_manager_id=contract.handler_id)
     refs = _derive_project_refs(
         db,
         customer_id=contract.customer_id,
@@ -466,6 +488,8 @@ def update_project(
     new_contract_id = body.contract_id if body.contract_id is not None else p.contract_id
     new_manager_id = body.manager_id if body.manager_id is not None else p.manager_id
     new_dept_id = body.dept_id if body.dept_id is not None else p.dept_id
+    # 0.61.0：经理/部门须选主数据（项目已有 ID 时派生优先，不拒 —— 存量文本照常保留）
+    _assert_project_refs_selected(body, existing_manager_id=p.manager_id, existing_dept_id=p.dept_id)
     refs = _derive_project_refs(
         db,
         customer_id=new_customer_id,

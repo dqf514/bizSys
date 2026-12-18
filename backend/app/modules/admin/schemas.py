@@ -1,8 +1,14 @@
 """系统管理接口 Schemas。"""
 
+import re
+
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.schemas import CamelModel, OptionalDate
+
+# 场所编码格式（0.61.0）：字母/数字开头，允许字母数字下划线连字符，总长 ≤32。
+# 场所编码参与场所识别与跨系统引用（org.site_of_dept / org_options），不允许空格/中文/特殊字符。
+SITE_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
 
 
 class UserIn(CamelModel):
@@ -202,6 +208,16 @@ class DeptIn(CamelModel):
     manager_id: int | None = None
     effective_from: OptionalDate = None
     effective_to: OptionalDate = None
+
+    @field_validator("site_code")
+    @classmethod
+    def _site_code_format(cls, v: str) -> str:
+        """场所编码格式校验（0.61.0 第 3 组）：非空时须为字母数字开头的
+        字母/数字/下划线/连字符（≤32 位）——杜绝手输空格/中文/特殊字符。"""
+        v = (v or "").strip()
+        if v and not SITE_CODE_RE.match(v):
+            raise ValueError("场所编码只能为字母/数字开头的字母数字下划线连字符（1-32 位）")
+        return v
 
 
 class DeptMemberIn(CamelModel):

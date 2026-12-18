@@ -37,6 +37,56 @@ def _mk_project(client, headers) -> dict:
     return r["data"]
 
 
+def test_project_refs_must_be_selected(client, admin_headers):
+    """0.61.0 第 3 组：项目**经理 / 部门必须从主数据选择** —— 只传名称文本被拒。"""
+    # 只传 manager_name（无 managerId）→ 拒
+    r = client.post(
+        "/api/v1/project/projects",
+        headers=admin_headers,
+        json={"name": f"手填经理_{UUID}", "manager_name": "随便写的经理"},
+    ).json()
+    assert r["code"] == R.GENERIC_PARAM, r
+    # 只传 dept_name → 拒
+    r = client.post(
+        "/api/v1/project/projects",
+        headers=admin_headers,
+        json={"name": f"手填部门_{UUID}", "dept_name": "随便写的部门"},
+    ).json()
+    assert r["code"] == R.GENERIC_PARAM, r
+
+    # 传 ID（admin 账号）→ 通过，名称由主数据派生（客户端伪造名被覆盖）
+    from app.core.db import SessionLocal
+    from app.modules.auth.models import User
+
+    db = SessionLocal()
+    try:
+        admin = db.scalar(select(User).where(User.username == "admin", User.deleted == 0))
+        admin_id, admin_name = admin.id, admin.name
+    finally:
+        db.close()
+    r = client.post(
+        "/api/v1/project/projects",
+        headers=admin_headers,
+        json={"name": f"选账号经理_{UUID}", "managerId": admin_id, "managerName": "伪造经理名"},
+    ).json()
+    assert r["code"] == 0, r
+    assert r["data"]["managerName"] == admin_name, r["data"]
+
+    # 更新：无经理的项目只传 managerName 文本 → 拒（必须选账号）
+    r2 = client.post(
+        "/api/v1/project/projects",
+        headers=admin_headers,
+        json={"name": f"无经理项目_{UUID}"},
+    ).json()
+    assert r2["code"] == 0, r2
+    r3 = client.put(
+        f"/api/v1/project/projects/{r2['data']['id']}",
+        headers=admin_headers,
+        json={"name": f"无经理项目_{UUID}", "managerName": "手填名字"},
+    ).json()
+    assert r3["code"] == R.GENERIC_PARAM, r3
+
+
 def _mk_review(client, headers, pid: int, round_no: int = 1, **extra) -> dict:
     body = {"projectId": pid, "roundNo": round_no, "title": f"第 {round_no} 轮评审", "revision": "R1"}
     body.update(extra)

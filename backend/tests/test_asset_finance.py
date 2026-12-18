@@ -21,10 +21,12 @@ def _sfx() -> str:
 
 
 def _mk_prototype(client, headers, **kw) -> dict:
+    # 0.61.0：传的 code 被忽略，服务端自动发号（YC 前缀）
     body = {"code": f"af_PT-{_sfx()}", "name": "as_样车样件", "kind": "vehicle", "model": "M1", "value": 100000}
     body.update(kw)
     r = client.post(f"{BASE}/prototypes", headers=headers, json=body).json()
     assert r["code"] == 0, r
+    assert r["data"]["code"].startswith("YC"), r["data"]
     return r["data"]
 
 
@@ -70,16 +72,18 @@ def _mk_equipment(client, headers, **kw) -> dict:
 
 
 def test_prototype_crud(client, admin_headers):
-    """样件台账 CRUD + 编号重复拦截 + 下拉全集 + 计数。"""
+    """样件台账 CRUD + 编码自动发放 + 下拉全集 + 计数。"""
     p = _mk_prototype(client, admin_headers)
     assert p["status"] == "in_stock"
     assert p["kindText"]
 
-    # 编号重复
+    # 0.61.0：编码一律自动发放（YC）—— 客户端传号被忽略，另发新号
     r = client.post(
         f"{BASE}/prototypes", headers=admin_headers, json={"code": p["code"], "name": "重复"}
     ).json()
-    assert r["code"] == 97004, r
+    assert r["code"] == 0, r
+    assert r["data"]["code"] != p["code"] and r["data"]["code"].startswith("YC"), r
+    client.delete(f"{BASE}/prototypes/{r['data']['id']}", headers=admin_headers)
 
     # 列表检索
     r = client.get(f"{BASE}/prototypes", headers=admin_headers, params={"q": p["code"]}).json()
@@ -93,12 +97,12 @@ def test_prototype_crud(client, admin_headers):
     r = client.get(f"{BASE}/prototypes/counts", headers=admin_headers).json()
     assert r["code"] == 0 and r["data"]["all"] >= 1, r
 
-    # 修改
+    # 修改（0.61.0：编码不可改）
     r = client.put(
         f"{BASE}/prototypes/{p['id']}",
         headers=admin_headers,
         json={
-            "code": p["code"],
+            "code": "HACK-9999",
             "name": "as_样车样件_改名",
             "kind": "part",
             "status": "maintenance",
@@ -107,6 +111,7 @@ def test_prototype_crud(client, admin_headers):
     ).json()
     assert r["code"] == 0 and r["data"]["name"] == "as_样车样件_改名", r
     assert r["data"]["status"] == "maintenance"
+    assert r["data"]["code"] == p["code"], "更新不应改编码"
 
     # 删除
     r = client.delete(f"{BASE}/prototypes/{p['id']}", headers=admin_headers).json()
