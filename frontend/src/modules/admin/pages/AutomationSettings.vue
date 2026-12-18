@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { getAutomation, updateAutomation } from '@/api/settings'
-import type { AutomationEvent, AutomationFlow } from '@/api/settings'
+import type { AutomationEvent, AutomationFlow, AutomationSla } from '@/api/settings'
 import { useAuthStore } from '@/stores/auth'
 import PageHeader from '@/components/common/PageHeader.vue'
 
@@ -19,6 +19,8 @@ const loading = ref(false)
 const saving = ref(false)
 const flows = ref<AutomationFlow[]>([])
 const events = ref<AutomationEvent[]>([])
+/** 审批 SLA（0.62.0）：超时提醒 / 升级阈值 */
+const sla = ref<AutomationSla>({ enabled: true, reminderHours: 48, escalationHours: 96 })
 
 /** 单据类型：优先取 i18n，未登记的新类型回落到后端给的名称 */
 function flowLabel(row: AutomationFlow) {
@@ -37,6 +39,7 @@ async function load() {
     const data = await getAutomation()
     flows.value = data.flows ?? []
     events.value = data.events ?? []
+    if (data.sla) sla.value = data.sla
   } catch {
     /* http layer already notified */
   } finally {
@@ -52,10 +55,16 @@ async function save() {
       events: events.value.flatMap((e) =>
         (e.switches ?? []).map((s) => ({ key: s.key, enabled: s.enabled })),
       ),
+      sla: {
+        enabled: sla.value.enabled,
+        reminderHours: Number(sla.value.reminderHours),
+        escalationHours: Number(sla.value.escalationHours),
+      },
     }
     const data = await updateAutomation(payload)
     flows.value = data.flows ?? []
     events.value = data.events ?? []
+    if (data.sla) sla.value = data.sla
     ElMessage.success(t('admin.automation.savedTip'))
   } catch {
     /* http layer already notified */
@@ -169,6 +178,39 @@ onMounted(load)
       </div>
     </el-card>
 
+    <el-card shadow="never" class="section-card">
+      <template #header>
+        <span class="card-title">{{ t('admin.automation.slaSection') }}</span>
+      </template>
+      <div class="field-tip">{{ t('admin.automation.slaTip') }}</div>
+      <div class="sla-row">
+        <span class="sla-label">{{ t('admin.automation.slaEnabled') }}</span>
+        <el-switch v-model="sla.enabled" :disabled="!canEdit" />
+      </div>
+      <div class="sla-row">
+        <span class="sla-label">{{ t('admin.automation.slaReminder') }}</span>
+        <el-input-number
+          v-model="sla.reminderHours"
+          :min="1"
+          :max="720"
+          :step="1"
+          :disabled="!canEdit || !sla.enabled"
+        />
+        <span class="flow-code">{{ t('admin.automation.slaHours') }}</span>
+      </div>
+      <div class="sla-row">
+        <span class="sla-label">{{ t('admin.automation.slaEscalation') }}</span>
+        <el-input-number
+          v-model="sla.escalationHours"
+          :min="1"
+          :max="720"
+          :step="1"
+          :disabled="!canEdit || !sla.enabled"
+        />
+        <span class="flow-code">{{ t('admin.automation.slaHours') }}</span>
+      </div>
+    </el-card>
+
     <div class="save-bar">
       <el-button v-permission="'admin:automation:edit'" type="primary" :loading="saving" @click="save">
         {{ t('admin.automation.save') }}
@@ -233,6 +275,18 @@ onMounted(load)
   font-size: var(--bs-typography-font-size-xs, 12px);
   line-height: 1.6;
   margin-bottom: var(--bs-space-2);
+}
+
+.sla-row {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-3);
+  margin-bottom: var(--bs-space-3);
+}
+
+.sla-label {
+  min-width: 160px;
+  font-weight: 600;
 }
 
 .save-bar {

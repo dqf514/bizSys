@@ -55,6 +55,8 @@ class RefKind:
     blocked: tuple[str, ...] = ()
     where: str = ""
     probe: bool = False
+    #: 附加关键词搜索列（0.62.0）：候选下拉按该列模糊匹配（如 task_id 按 task_no 搜）
+    search_col: str = ""
 
 
 KINDS: dict[str, RefKind] = {
@@ -96,6 +98,10 @@ KINDS: dict[str, RefKind] = {
     "crm_batch": RefKind(
         "crm_batch", "标准物质批次", "ast_crm_batch", "batch_no", blocked=("expired", "disabled")
     ),
+    # 0.62.0 制造域追溯链（FB202612170001 P1-1）：工单/油泥批次/变更/检验单的 task_id 列
+    # 存 **task_task.id 自增主键**（任务编号提交才发放、草稿为空，ID 才是稳定关联键；
+    # 同 "project_id" 的按 id 引用口径）。已停止的任务不可被新单据引用。
+    "task_id": RefKind("task_id", "任务", "task_task", "id", blocked=("stopped",), search_col="task_no"),
 }
 
 
@@ -184,6 +190,7 @@ NAME_COLS: dict[str, str] = {
     "ncr": "description",
     "metrology_instrument": "instrument_name",
     "crm_batch": "material_name",
+    "task_id": "task_name",
 }
 
 
@@ -203,7 +210,9 @@ def options(db: Session, kind_code: str, q: str = "", limit: int = 30) -> list[d
         params.update({f"b{i}": b for i, b in enumerate(kind.blocked)})
     keyword = (q or "").strip()
     if keyword:
-        sql += f" AND ({kind.key_col} LIKE :kw OR COALESCE({name_col}, '') LIKE :kw)"
+        # search_col（0.62.0）：附加模糊列 —— 如 task_id 按任务编号（task_no）搜
+        extra = f" OR COALESCE({kind.search_col}, '') LIKE :kw" if kind.search_col else ""
+        sql += f" AND ({kind.key_col} LIKE :kw OR COALESCE({name_col}, '') LIKE :kw{extra})"
         params["kw"] = f"%{keyword}%"
     sql += f" ORDER BY {kind.key_col} LIMIT {int(limit)}"
     try:

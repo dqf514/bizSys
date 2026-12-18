@@ -286,7 +286,7 @@ async function saveAndSubmit() {
           <el-row :gutter="16">
             <el-col :span="12">
               <el-form-item :label="t('task.task.taskName')" prop="taskName" :rules="[{ required: true, message: t('common.form.required') }]">
-                <el-input v-model="form.taskName" />
+                <el-input v-model="form.taskName" :placeholder="t('task.task.taskNamePlaceholder')" />
               </el-form-item>
             </el-col>
             <el-col :span="12">
@@ -298,7 +298,7 @@ async function saveAndSubmit() {
             </el-col>
             <el-col :span="12">
               <el-form-item :label="t('task.task.partySystem')">
-                <el-input v-model="form.partySystem" />
+                <el-input v-model="form.partySystem" :placeholder="t('task.task.partySystemPlaceholder')" />
               </el-form-item>
             </el-col>
             <el-col :span="12">
@@ -308,7 +308,7 @@ async function saveAndSubmit() {
             </el-col>
             <el-col :span="24">
               <el-form-item :label="t('task.task.content')">
-                <el-input v-model="form.content" type="textarea" :rows="3" />
+                <el-input v-model="form.content" type="textarea" :rows="3" :placeholder="t('task.task.contentPlaceholder')" />
               </el-form-item>
             </el-col>
           </el-row>
@@ -353,12 +353,12 @@ async function saveAndSubmit() {
             </el-col>
             <el-col :span="12">
               <el-form-item :label="t('task.task.receiver')">
-                <el-input v-model="form.receiver" />
+                <el-input v-model="form.receiver" :placeholder="t('task.task.receiverPlaceholder')" />
               </el-form-item>
             </el-col>
             <el-col :span="12">
               <el-form-item :label="t('task.task.receiverUnit')">
-                <el-input v-model="form.receiverUnit" />
+                <el-input v-model="form.receiverUnit" :placeholder="t('task.task.receiverUnitPlaceholder')" />
               </el-form-item>
             </el-col>
           </el-row>

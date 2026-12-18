@@ -101,6 +101,14 @@ export function withdrawInstance(instanceId: number) {
   })
 }
 
+/** 催办（0.62.0）：发起人给当前待办审批人发站内通知；同一实例每小时一次 */
+export function urgeInstance(instanceId: number) {
+  return request<{ instanceId: number; urged: number }>({
+    url: `/approval/instances/${instanceId}/urge`,
+    method: 'post',
+  })
+}
+
 export function getInstanceTimeline(instanceId: number) {
   return request<ApprovalTimeline>({
     url: `/approval/instances/${instanceId}/timeline`,

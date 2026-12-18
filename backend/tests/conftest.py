@@ -232,6 +232,18 @@ _ensure_columns(
     },
 )
 
+# 0.62.0 制造域任务关联（FB202612170001 P1-1）：task_id 软引用 → task_task.id
+# （迁移 d12b3c4d5e6；测试库 create_all 不给已存在表加列，这里幂等补齐）
+for _t in ("mes_work_order", "mes_clay_batch", "mes_change_request", "qms_inspection"):
+    _ensure_columns(
+        _t,
+        {"task_id": "task_id BIGINT NULL COMMENT '关联任务 id（task_task.id，软引用不建外键）'"},
+    )
+    _ensure_indexes(
+        _t,
+        {f"ix_{_t}_task_id": f"CREATE INDEX ix_{_t}_task_id ON {_t} (task_id)"},
+    )
+
 _ensure_columns(
     "ast_disposal",
     {

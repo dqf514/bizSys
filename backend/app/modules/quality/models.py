@@ -35,6 +35,9 @@ class Inspection(BaseModel):
         String(16), default="", index=True, comment="iqc/first_article/process/final/cmm"
     )
     project_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="所属项目编号")
+    # 0.62.0 制造域追溯链（FB202612170001 P1-1）：任务 ↔ 检验单 —— 软引用 task_task.id，
+    # 不建外键（存在性写入时校验，refs "task_id" kind）
+    task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联任务 id")
     part_no: Mapped[str] = mapped_column(String(64), default="", index=True, comment="零件号（ast_item.code）")
     revision: Mapped[str] = mapped_column(String(32), default="", comment="版本号")
     source_type: Mapped[str] = mapped_column(

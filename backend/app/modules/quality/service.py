@@ -93,6 +93,7 @@ INSPECTION_FIELDS = (
     Field("inspection_no", "检验单号", max_len=32),
     Field("inspection_type", "检验类型", kind="select", required=True, options=INSPECTION_TYPES),
     Field("project_no", "项目编号", ref="project", max_len=32),
+    Field("task_id", "关联任务", kind="ref_select", ref="task_id"),
     Field("part_no", "零件号", ref="part", max_len=64),
     Field("revision", "版本号", max_len=32),
     Field("source_type", "来源类型", kind="select", options=INSPECTION_SOURCES),
@@ -202,6 +203,17 @@ def _validate(db: Session, fields: tuple[Field, ...], data: dict, *, partial: bo
     return validate_fields(db, fields, data, code=R.GENERIC_PARAM, ref_code=R.QMS_REF_INVALID, partial=partial)
 
 
+def _coerce_task_id(values: dict) -> None:
+    """task_id 是 ref_select 产出的字符串 id —— INT 列写回前显式转换（同发运单
+    project_id 口径）；partial 更新未提交该键则不动，提交空值 = 清除关联。"""
+    if "task_id" not in values:
+        return
+    raw = values.get("task_id")
+    if isinstance(raw, str):
+        raw = raw.strip()
+    values["task_id"] = int(raw) if raw else None
+
+
 def _doc_no(db: Session, values: dict, key: str, biz_type: str, model: Any, *, label: str) -> str:
     """取号：**一律按编号规则自动发放**（0.60.0 起忽略客户端传来的编号 —— 封死人工通道）。"""
     values.pop(key, None)
@@ -249,6 +261,7 @@ def inspection_out(row: Inspection) -> dict:
             "inspectionNo": row.inspection_no,
             "inspectionType": row.inspection_type or "",
             "projectNo": row.project_no or "",
+            "taskId": row.task_id,
             "partNo": row.part_no or "",
             "revision": row.revision or "",
             "sourceType": row.source_type or "",
@@ -381,6 +394,7 @@ def kpi_out(row: QualityKpi) -> dict:
 
 def create_inspection(db: Session, data: dict, user: Any) -> Inspection:
     values = _validate(db, INSPECTION_FIELDS, data)
+    _coerce_task_id(values)
     _check_report(db, values.get("report_id"))
     category = "iqc" if (values.get("inspection_type") or "") == "iqc" else None
     # 单号一律按编号规则自动发放（0.60.0：忽略客户端传来的编号）
@@ -398,6 +412,7 @@ def create_inspection(db: Session, data: dict, user: Any) -> Inspection:
 def update_inspection(db: Session, row: Inspection, data: dict, user: Any) -> None:
     values = _validate(db, INSPECTION_FIELDS, data, partial=True)
     values.pop("inspection_no", None)  # 单号不允许改
+    _coerce_task_id(values)
     _check_report(db, values.get("report_id", row.report_id))
     apply_values(row, values, user)
     bump(db, row)

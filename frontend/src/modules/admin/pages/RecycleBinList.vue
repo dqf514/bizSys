@@ -19,7 +19,7 @@ import type { RecycleEntry } from '@/api/types'
 
 defineOptions({ name: 'RecycleBinList' })
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const items = ref<RecycleEntry[]>([])
 const modules = ref<{ module: string; count: number }[]>([])
@@ -107,7 +107,7 @@ function resetQuery() {
 
 const columns = computed<ListColumn[]>(() => [
   { prop: 'title', labelKey: 'knowledge.common.name', minWidth: 200 },
-  { prop: 'resource', labelKey: 'knowledge.common.type', width: 150 },
+  { prop: 'resource', labelKey: 'knowledge.common.type', width: 150, slot: 'resource' },
   // FB202612170001 §四.10：module 列此前与 resource 列同用「类型」键 → 表头重复两列
   { prop: 'module', labelKey: 'admin.recycle.module', width: 130 },
   { prop: 'deletedByName', labelKey: 'knowledge.common.operator', width: 130 },
@@ -115,6 +115,15 @@ const columns = computed<ListColumn[]>(() => [
   { prop: 'purgeAfter', labelKey: 'knowledge.common.expireAt', minWidth: 160 },
   { prop: 'actions', labelKey: 'common.action.operate', width: 120, fixed: 'right', align: 'center', slot: 'actions' },
 ])
+
+/** 类型列翻译（FB202612170001 §四.10）：resource 是后端 track() 的 PascalCase 资源码，
+ *  逐值登记在 admin.recycle.resource.*；未登记的新资源码回落原文（不显示裸键名）。 */
+function resourceLabel(value: unknown): string {
+  const raw = String(value ?? '')
+  if (!raw) return '-'
+  const key = `admin.recycle.resource.${raw}`
+  return te(key) ? t(key) : raw
+}
 
 const rowActions = computed<ActionItem[]>(() => [
   { key: 'restore', tip: 'common.action.enable', perm: 'admin:recycle:restore' },
@@ -199,6 +208,9 @@ async function saveRetention() {
         @update:page="setPage"
         @update:size="setSize"
       >
+        <template #resource="{ row }">
+          {{ resourceLabel(row.resource) }}
+        </template>
         <template #actions="{ row }">
           <ActionBar
             :actions="rowActions"

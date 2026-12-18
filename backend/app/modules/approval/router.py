@@ -11,7 +11,7 @@ from app.common.audit import record
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
 from app.core.db import get_db
-from app.core.deps import get_current_user, require_perm
+from app.core.deps import SUPER_ROLE, get_current_user, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.approval import packages, registry, service
@@ -272,6 +272,85 @@ def withdraw(
            detail={"instanceId": instance_id})
     db.commit()
     return {"instanceId": inst.id, "status": inst.status}
+
+
+@router.post("/instances/{instance_id}/urge")
+def urge_instance(
+    instance_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """催办（0.62.0，FB202612170001 §2.5 P1-5）：发起人本人（或超管）给当前待办审批人发站内通知。
+
+    不改变流程状态。同一实例**每小时只能催一次** —— 以 `sys_notify` 的催办记录为时间窗，
+    防刷屏。OA / 采购单据另有各自业务页的催办入口（同语义），本端点是审批中心的通用入口。
+    外部门户发起人（initiator_id=0）不会出现在「我发起的」页签，也走不到这里。
+    """
+    from sqlalchemy import func, text  # noqa: PLC0415
+
+    from app.common import notify as notify_svc  # noqa: PLC0415
+    from app.modules.admin.models import Notify  # noqa: PLC0415
+    from app.modules.approval.models import ApprovalInstance, ApprovalTask  # noqa: PLC0415
+
+    inst = db.get(ApprovalInstance, instance_id)
+    if not inst or inst.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    roles = set(getattr(user, "role_codes", None) or [])
+    if not (inst.initiator_id == user.id or SUPER_ROLE in roles):
+        raise BizException(R.AUTH_FORBIDDEN, "仅发起人或管理人员可催办", http_status=403)
+    if inst.status != "running":
+        raise BizException(R.APPROVAL_INVALID_STATE, "仅审批中的实例可催办")
+    tasks = db.scalars(
+        select(ApprovalTask).where(
+            ApprovalTask.instance_id == inst.id,
+            ApprovalTask.status == "pending",
+            ApprovalTask.deleted == 0,
+        )
+    ).all()
+    if not tasks:
+        raise BizException(R.APPROVAL_NO_TODO, "当前无待办审批人")
+    # 一小时限流窗口**两边都用数据库时钟**：`create_time` 是 `server_default=func.now()`
+    # 落的（DB 时钟），与 Python `datetime.now()` 混比会随时区/时钟偏移整体失效
+    # （部署环境实测 MySQL UTC vs 应用 UTC+8 差 8 小时，窗口永远不命中）。
+    recent = db.scalar(
+        select(Notify.id)
+        .where(
+            Notify.biz_type == "approval_urge",
+            Notify.biz_id == inst.id,
+            Notify.deleted == 0,
+            Notify.create_time >= func.now() - text("INTERVAL 1 HOUR"),
+        )
+        .limit(1)
+    )
+    if recent:
+        raise BizException(R.GENERIC_PARAM, "一小时之内已催办过，请稍后再催")
+    oldest = min(tasks, key=lambda t: t.create_time)
+    # 滞留时长按数据库时钟算（与 create_time 的 server_default 同一时钟，避免时区偏移）
+    db_now = db.scalar(select(func.now()))
+    elapsed_h = max((db_now - oldest.create_time).total_seconds() / 3600, 0.0)
+    elapsed_text = f"{elapsed_h / 24:.1f} 天" if elapsed_h >= 48 else f"{elapsed_h:.0f} 小时"
+    title = f"催办：{inst.title or inst.biz_type}"
+    content = f"单据已在节点「{tasks[0].node_name or '审批'}」滞留约 {elapsed_text}，请尽快处理。"[:500]
+    urged = notify_svc.notify(
+        db,
+        [t.assignee_id for t in tasks],
+        title,
+        content,
+        biz_type="approval_urge",
+        biz_id=inst.id,
+        link="/approval",
+    )
+    record(
+        db,
+        user_id=user.id,
+        module="approval",
+        action="approval_urge",
+        biz_type=inst.biz_type,
+        biz_id=inst.biz_id,
+        detail={"instanceId": inst.id, "urged": urged},
+    )
+    db.commit()
+    return {"instanceId": inst.id, "urged": urged}
 
 
 # --- 抄送我的 / 分支预览 ---

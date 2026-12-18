@@ -86,6 +86,7 @@ _SHA_LEN = 64
 CLAY_BATCH_FIELDS = (
     Field("clay_batch_no", "批次单号", max_len=32),
     Field("project_no", "项目编号", required=True, ref="project", max_len=32),
+    Field("task_id", "关联任务", kind="ref_select", ref="task_id"),
     Field("core_material", "芯材", kind="select", options=CORE_MATERIALS),
     Field("oven_temp_curve", "烘烤温度曲线", kind="textarea"),
     Field("recycle_rate", "回收率(%)", kind="number"),
@@ -111,6 +112,7 @@ CLAY_MATERIAL_FIELDS = (
 WORK_ORDER_FIELDS = (
     Field("work_order_no", "工单号", max_len=32),
     Field("project_no", "项目编号", required=True, ref="project", max_len=32),
+    Field("task_id", "关联任务", kind="ref_select", ref="task_id"),
     Field("part_no", "零件号", ref="part", max_len=64),
     Field("revision", "版本号", max_len=32),
     Field("process_step_no", "工序号", max_len=32),
@@ -136,6 +138,7 @@ WORK_ORDER_FIELDS = (
 CHANGE_REQUEST_FIELDS = (
     Field("change_no", "变更单号", max_len=32),
     Field("project_no", "项目编号", required=True, ref="project", max_len=32),
+    Field("task_id", "关联任务", kind="ref_select", ref="task_id"),
     Field("change_source", "变更来源", kind="select", required=True, options=CHANGE_SOURCES),
     Field("change_content", "变更内容", kind="textarea", required=True),
     Field("scope", "变更范围", kind="select", required=True, options=CHANGE_SCOPES),
@@ -220,6 +223,7 @@ def clay_batch_out(row: ClayBatch) -> dict:
         {
             "clayBatchNo": row.clay_batch_no,
             "projectNo": row.project_no or "",
+            "taskId": row.task_id,
             "coreMaterial": row.core_material or "",
             "ovenTempCurve": row.oven_temp_curve or "",
             "recycleRate": _f(row.recycle_rate),
@@ -257,6 +261,7 @@ def work_order_out(row: WorkOrder) -> dict:
         {
             "workOrderNo": row.work_order_no,
             "projectNo": row.project_no or "",
+            "taskId": row.task_id,
             "partNo": row.part_no or "",
             "revision": row.revision or "",
             "processStepNo": row.process_step_no or "",
@@ -287,6 +292,7 @@ def change_request_out(row: ChangeRequest) -> dict:
         {
             "changeNo": row.change_no,
             "projectNo": row.project_no or "",
+            "taskId": row.task_id,
             "changeSource": row.change_source or "",
             "changeContent": row.change_content or "",
             "scope": row.scope or "",
@@ -389,6 +395,17 @@ def _validate(db: Session, fields: tuple[Field, ...], data: dict, *, partial: bo
     )
 
 
+def _coerce_task_id(values: dict) -> None:
+    """task_id 是 ref_select 产出的字符串 id —— INT 列写回前显式转换（同发运单
+    project_id 口径）；partial 更新未提交该键则不动，提交空值 = 清除关联。"""
+    if "task_id" not in values:
+        return
+    raw = values.get("task_id")
+    if isinstance(raw, str):
+        raw = raw.strip()
+    values["task_id"] = int(raw) if raw else None
+
+
 def _check_asset_revision(db: Session, asset_id: str, revision: str) -> None:
     """引用数模时「资产码 + 版本号」组合必须存在（资产码跨版本共用，光校验资产码不够）。"""
     if not (asset_id or "").strip() or not (revision or "").strip():
@@ -410,6 +427,7 @@ def _doc_no(db: Session, values: dict, key: str, biz_type: str, model: Any, *, l
 
 def create_clay_batch(db: Session, data: dict, user: Any) -> ClayBatch:
     values = _validate(db, CLAY_BATCH_FIELDS, data)
+    _coerce_task_id(values)
     no = _doc_no(db, values, "clay_batch_no", "clay_batch", ClayBatch, label="批次单号")
     row = ClayBatch(clay_batch_no=no, status="in_progress")
     apply_values(row, values, user, is_new=True)
@@ -421,6 +439,7 @@ def create_clay_batch(db: Session, data: dict, user: Any) -> ClayBatch:
 def update_clay_batch(db: Session, row: ClayBatch, data: dict, user: Any) -> None:
     values = _validate(db, CLAY_BATCH_FIELDS, data, partial=True)
     values.pop("clay_batch_no", None)  # 单号不允许改
+    _coerce_task_id(values)
     apply_values(row, values, user)
     bump(db, row)
 
@@ -461,6 +480,7 @@ def update_clay_material(db: Session, row: ClayMaterial, data: dict, user: Any) 
 
 def create_work_order(db: Session, data: dict, user: Any) -> WorkOrder:
     values = _validate(db, WORK_ORDER_FIELDS, data)
+    _coerce_task_id(values)
     no = _doc_no(db, values, "work_order_no", "work_order", WorkOrder, label="工单号")
     _check_asset_revision(db, values.get("asset_id") or "", values.get("asset_revision") or "")
     row = WorkOrder(work_order_no=no, status="pending")
@@ -474,6 +494,7 @@ def create_work_order(db: Session, data: dict, user: Any) -> WorkOrder:
 def update_work_order(db: Session, row: WorkOrder, data: dict, user: Any) -> None:
     values = _validate(db, WORK_ORDER_FIELDS, data, partial=True)
     values.pop("work_order_no", None)  # 单号不允许改
+    _coerce_task_id(values)
     _check_asset_revision(
         db,
         values.get("asset_id") or row.asset_id or "",
@@ -503,6 +524,7 @@ def guard_work_order_delete(db: Session, row: WorkOrder) -> None:
 
 def create_change_request(db: Session, data: dict, user: Any) -> ChangeRequest:
     values = _validate(db, CHANGE_REQUEST_FIELDS, data)
+    _coerce_task_id(values)
     no = _doc_no(db, values, "change_no", "change_request", ChangeRequest, label="变更单号")
     row = ChangeRequest(change_no=no, status="draft")
     apply_values(row, values, user, is_new=True)
@@ -514,6 +536,7 @@ def create_change_request(db: Session, data: dict, user: Any) -> ChangeRequest:
 def update_change_request(db: Session, row: ChangeRequest, data: dict, user: Any) -> None:
     values = _validate(db, CHANGE_REQUEST_FIELDS, data, partial=True)
     values.pop("change_no", None)  # 单号不允许改
+    _coerce_task_id(values)
     apply_values(row, values, user)
     bump(db, row)
 

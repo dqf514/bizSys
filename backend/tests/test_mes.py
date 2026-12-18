@@ -600,3 +600,114 @@ def test_static_paths_and_counts(client, admin_headers):
     # 未知字段直接拒
     r = client.post(f"{BASE}/kittings", headers=admin_headers, json={"nope": 1}).json()
     assert r["code"] == R.GENERIC_PARAM, r
+
+
+# ---------------- 0.62.0 制造域任务关联（FB202612170001 P1-1） ----------------
+
+
+@pytest.fixture(scope="module")
+def task_ids():
+    """一条进行中任务（可引用）+ 一条已停止任务（refs task_id 的 blocked 口径）。
+
+    任务编号提交审批才发放（草稿 task_no 为空），关联键是 task_task.id ——
+    这里直插模型造数，与 supplier_no fixture 同模式。
+    """
+    from app.modules.task.models import Task
+
+    db = SessionLocal()
+    try:
+        active = Task(task_name=f"关联用例任务_{SUF}", status="in_progress")
+        stopped = Task(task_name=f"已停止任务_{SUF}", status="stopped")
+        db.add_all([active, stopped])
+        db.commit()
+        return {"active": active.id, "stopped": stopped.id}
+    finally:
+        db.close()
+
+
+def test_work_order_task_link(client, admin_headers, task_ids):
+    project = _mk_project(client, admin_headers)
+
+    # 有效任务 → taskId 落库并回显（ref_select 产出的字符串 id 转 INT 写回）
+    wo = _create(
+        client,
+        admin_headers,
+        "/work-orders",
+        {
+            "projectNo": project["projectNo"],
+            "partNo": "",
+            "machineId": "M01",
+            "processStepNo": "10",
+            "taskId": str(task_ids["active"]),
+        },
+    )
+    assert wo["taskId"] == task_ids["active"], wo
+
+    # 不存在的任务 id → 硬引用错误
+    r = client.post(
+        f"{BASE}/work-orders",
+        headers=admin_headers,
+        json={"projectNo": project["projectNo"], "taskId": "999999999"},
+    ).json()
+    assert r["code"] == R.MES_REF_INVALID, r
+
+    # 已停止的任务不可被新单据引用
+    r = client.post(
+        f"{BASE}/work-orders",
+        headers=admin_headers,
+        json={"projectNo": project["projectNo"], "taskId": str(task_ids["stopped"])},
+    ).json()
+    assert r["code"] == R.MES_REF_INVALID, r
+
+    # 按 task_id 过滤（filter_cols 白名单内）
+    r = client.get(
+        f"{BASE}/work-orders?filters[task_id]={task_ids['active']}", headers=admin_headers
+    ).json()
+    assert r["code"] == 0 and r["data"]["total"] >= 1, r
+    assert all(row["taskId"] == task_ids["active"] for row in r["data"]["items"])
+
+    # 更新：提交空值 = 解除关联
+    r = client.put(
+        f"{BASE}/work-orders/{wo['id']}", headers=admin_headers, json={"taskId": ""}
+    ).json()
+    assert r["code"] == 0 and r["data"]["taskId"] is None, r
+
+
+def test_clay_batch_and_change_request_task_link(client, admin_headers, task_ids):
+    project = _mk_project(client, admin_headers)
+
+    batch = _create(
+        client,
+        admin_headers,
+        "/clay-batches",
+        {"projectNo": project["projectNo"], "taskId": str(task_ids["active"])},
+    )
+    assert batch["taskId"] == task_ids["active"], batch
+
+    ecr = _create(
+        client,
+        admin_headers,
+        "/change-requests",
+        {
+            "projectNo": project["projectNo"],
+            "changeSource": "customer",
+            "changeContent": "任务关联用例",
+            "scope": "bom",
+            "taskId": str(task_ids["active"]),
+        },
+    )
+    assert ecr["taskId"] == task_ids["active"], ecr
+
+    # 无效任务 id 在变更单上同样被拦
+    r = client.post(
+        f"{BASE}/change-requests",
+        headers=admin_headers,
+        json={
+            "projectNo": project["projectNo"],
+            "changeSource": "customer",
+            "changeContent": "任务关联用例",
+            "scope": "bom",
+            "taskId": "999999999",
+        },
+    ).json()
+    assert r["code"] == R.MES_REF_INVALID, r

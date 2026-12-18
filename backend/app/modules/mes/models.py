@@ -20,6 +20,8 @@ class ClayBatch(BaseModel):
 
     clay_batch_no: Mapped[str] = mapped_column(String(32), index=True, comment="批次单号 CB-…")
     project_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="所属项目编号")
+    # 0.62.0 制造域追溯链（FB202612170001 P1-1）：软引用 task_task.id，不建外键
+    task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联任务 id")
     core_material: Mapped[str] = mapped_column(String(16), default="", comment="wood/foam")
     oven_temp_curve: Mapped[str | None] = mapped_column(Text, nullable=True, comment="烘烤温度曲线")
     recycle_rate: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True, comment="回收率 %")
@@ -68,6 +70,8 @@ class WorkOrder(BaseModel):
 
     work_order_no: Mapped[str] = mapped_column(String(32), index=True, comment="工单号 WO-…")
     project_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="所属项目编号")
+    # 0.62.0 制造域追溯链（FB202612170001 P1-1）：软引用 task_task.id，不建外键
+    task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联任务 id")
     part_no: Mapped[str] = mapped_column(String(64), default="", index=True, comment="零件号（ast_item.code）")
     revision: Mapped[str] = mapped_column(String(32), default="", comment="版本号（锁定不漂移）")
     process_step_no: Mapped[str] = mapped_column(String(32), default="", comment="工序号（如 0410）")
@@ -104,6 +108,8 @@ class ChangeRequest(BaseModel):
 
     change_no: Mapped[str] = mapped_column(String(32), index=True, comment="变更单号 ECR-…")
     project_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="所属项目编号")
+    # 0.62.0 制造域追溯链（FB202612170001 P1-1）：软引用 task_task.id，不建外键
+    task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联任务 id")
     change_source: Mapped[str] = mapped_column(String(16), default="", comment="internal/customer/supplier")
     change_content: Mapped[str | None] = mapped_column(Text, nullable=True, comment="变更内容")
     scope: Mapped[str] = mapped_column(String(32), default="", comment="bom/process/fixture/inspection_std")

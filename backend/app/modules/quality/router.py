@@ -152,7 +152,9 @@ _INSPECTION_LEDGER = Ledger(
     update=svc.update_inspection,
     locked_states=("judged",),
     search_cols=("inspection_no", "project_no", "part_no", "source_no", "inspector"),
-    filter_cols=frozenset({"inspection_type", "project_no", "part_no", "source_type", "source_no", "result"}),
+    filter_cols=frozenset(
+        {"inspection_type", "project_no", "task_id", "part_no", "source_type", "source_no", "result"}
+    ),
     range_cols=frozenset({"inspect_date", "create_time"}),
     export_cols=(
         {"key": "inspectionNo", "label": "检验单号", "width": 18},

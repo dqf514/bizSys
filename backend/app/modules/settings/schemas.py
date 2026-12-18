@@ -110,11 +110,20 @@ class AutomationEventIn(CamelModel):
     enabled: bool = True
 
 
+class SlaIn(CamelModel):
+    """审批 SLA 配置（0.62.0，FB202612170001 §2.5）：超时提醒 / 升级阈值。"""
+
+    enabled: bool = True
+    reminder_hours: float = Field(default=48.0, gt=0, le=720)
+    escalation_hours: float = Field(default=96.0, gt=0, le=720)
+
+
 class AutomationIn(CamelModel):
-    """流程与事件开关保存体（F5）。"""
+    """流程与事件开关保存体（F5）。sla 未传 = 不动 SLA 配置。"""
 
     flows: list[AutomationFlowIn] | None = None
     events: list[AutomationEventIn] | None = None
+    sla: SlaIn | None = None
 
 
 class EmailLoginIn(CamelModel):

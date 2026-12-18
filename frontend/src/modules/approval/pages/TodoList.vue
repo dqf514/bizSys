@@ -8,7 +8,7 @@ import ListPage from '@/components/list/ListPage.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
-import ActionBar from '@/components/list/ActionBar.vue'
+import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
@@ -26,6 +26,7 @@ import {
   listApprovalTasks,
   listCcItems,
   markCcRead,
+  urgeInstance,
   type ApprovalTab,
 } from '@/api/approval'
 import { getOaInstance } from '@/api/oa'
@@ -172,6 +173,42 @@ function toggleUnreadOnly(v: boolean) {
   ccUnreadOnly.value = v
   list.query.page = 1
   list.refresh()
+}
+
+// --- 催办（0.62.0，FB202612170001 §2.5）：「我发起的」页签里审批中的实例可催办 ---
+
+const urgeLoading = ref(false)
+
+function rowActions(row: Row): ActionItem[] {
+  const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
+  // initiated 页签的 status 就是实例状态（running 才可催；服务端再校验发起人身份）
+  if (activeTab.value === 'initiated' && row.status === 'running') {
+    acts.push({
+      key: 'urge',
+      tip: 'approval.approval.urge',
+      icon: 'Bell',
+      confirm: 'approval.approval.urgeConfirm',
+      loading: urgeLoading.value,
+    })
+  }
+  return acts
+}
+
+function onActionBarSelect(key: string, row: Row) {
+  if (key === 'urge') void onUrge(row)
+  else void openDetail(row)
+}
+
+async function onUrge(row: Row) {
+  urgeLoading.value = true
+  try {
+    const data = await urgeInstance(Number(row.instanceId))
+    ElMessage.success(t('approval.approval.urgeSuccess', { count: data.urged }))
+  } catch {
+    /* http layer already notified */
+  } finally {
+    urgeLoading.value = false
+  }
 }
 
 // --- 实例详情抽屉 ---
@@ -445,13 +482,13 @@ onMounted(() => {
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">
             <template #default="{ row }">
-              <ActionBar :actions="[{ key: 'detail', tip: 'common.action.detail' }]" @select="openDetail(row)" />
+              <ActionBar :actions="rowActions(row)" @select="(k: string) => onActionBarSelect(k, row)" />
             </template>
           </el-table-column>
         </template>
         <!-- 移动端卡片降级：表格的「操作」列在卡片里没有对应位置，补到卡片底部 -->
         <template #cardFooter="{ row }">
-          <ActionBar :actions="[{ key: 'detail', tip: 'common.action.detail' }]" @select="openDetail(row)" />
+          <ActionBar :actions="rowActions(row)" @select="(k: string) => onActionBarSelect(k, row)" />
         </template>
       </ListTable>
     </template>

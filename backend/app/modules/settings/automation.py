@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.common.events import EVENT_CATALOG, registered_switches
 from app.core import response as R
 from app.core.exceptions import BizException
-from app.modules.approval import registry
+from app.modules.approval import registry, timeout
 from app.modules.settings import service as svc
 
 
@@ -46,7 +46,7 @@ def automation_out(db: Session) -> dict:
                 ],
             }
         )
-    return {"flows": flows, "events": events}
+    return {"flows": flows, "events": events, "sla": timeout.sla_settings(db)}
 
 
 def update_automation(db: Session, body, user_id: int) -> dict:
@@ -85,5 +85,17 @@ def update_automation(db: Session, body, user_id: int) -> dict:
             "1" if item.enabled else "0",
             user_id,
             "事件触发开关",
+        )
+    if body.sla is not None:
+        if body.sla.escalation_hours < body.sla.reminder_hours:
+            raise BizException(R.GENERIC_PARAM, "升级阈值不得小于提醒阈值")
+        svc.set_value(
+            db, timeout.KEY_ENABLED, "1" if body.sla.enabled else "0", user_id, "审批 SLA 超时扫描开关"
+        )
+        svc.set_value(
+            db, timeout.KEY_REMINDER_HOURS, str(body.sla.reminder_hours), user_id, "审批超时提醒阈值（小时）"
+        )
+        svc.set_value(
+            db, timeout.KEY_ESCALATION_HOURS, str(body.sla.escalation_hours), user_id, "审批超时升级阈值（小时）"
         )
     return automation_out(db)

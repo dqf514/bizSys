@@ -4778,3 +4778,52 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - **场所编码格式校验**：`POST/PUT /admin/depts` 的 `siteCode` 非空时须匹配
   `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`（非法 → 422→10001 信封）。
 - 无迁移（纯代码 + 种子规则/字典）；响应形状不变。
+
+## 制造域任务关联 / 审批 SLA / 观感修正（0.62.0 · FB202612170001 第三波）
+
+【提交源：线上反馈 FB202612170001 · 提交者：杜庆丰（信息化） · 时间：2026-12-17 17:48:27 · 链接：https://portal.hmvic.cn/feedback/35】
+
+- **制造域任务关联键（报告 §3.1 P1-1）**：`mes_work_order` / `mes_clay_batch` /
+  `mes_change_request` / `qms_inspection` 新增 `task_id`（BIGINT NULL，**软引用**
+  `task_task.id`，不建外键 —— 迁移 `d12b3c4d5e6`，存量不回填）。编号仅作展示、
+  **ID 为关联主键**（草稿任务不占号）。
+  - 字段规格：四个台账的字段规格新增 `task_id`（`ref_select`，ref=`task_id`）——
+    创建/编辑提交字符串 id（服务端转 INT；空值 = 解除关联），出参回显 `taskId`。
+  - refs 新 kind **`task_id`**（`modelcenter/refs.py::KINDS`）：key_col=`id`、
+    name_col=`task_name`、`blocked=("stopped",)`、`search_col="task_no"`（候选可按
+    编号搜索 —— `RefKind` 新增 `search_col` 字段，`options()` 的关键词匹配附加该列）。
+    引用不存在 / 已停止 → mes 侧 `69003`、quality 侧 `91003`（各自 ref_code）。
+  - 列表过滤：四个台账 `filter_cols` 放行 `task_id`（`?filters[task_id]=<id>`）。
+  - 前端：`components/ledger/refOptions.ts::REF_KINDS` 登记 `task_id`（台账表单
+    自动渲染远程下拉，走 `GET /modelcenter/ref-options?ref=task_id&q=`，仅登录）。
+- **审批催办（报告 §2.5 P1-5）**：`POST /approval/instances/{instance_id}/urge`
+  （**仅登录** + 服务端校验：发起人本人或超管，否则 403）。给当前全部 pending 待办
+  审批人各写一条站内通知（`biz_type="approval_urge"`、link=`/approval`），不改流程
+  状态。**同一实例每小时一次**：限流窗口 `sys_notify.create_time >= now() - 1h`
+  **两侧都用数据库时钟**（`func.now() - INTERVAL 1 HOUR`）—— 部署环境 MySQL(UTC) 与
+  应用(UTC+8) 差 8 小时，混比 Python 时钟窗口永不命中。重复催 → 10001；
+  非 running → 70005；无待办 → 70001。审计 `approval_urge`。
+  前端：流程中心「我发起的」页签 running 行的 ActionBar 催办按钮（Bell + 二次确认）。
+- **审批超时扫描与升级**：`approval/timeout.py::scan_overdue`（不 commit）+
+  `approval/scheduler.py`（每日 **08:20**，Redis 日锁 `approval:timeout:daily:{date}`
+  fail-closed、复用 `BACKUP_ALLOW_NO_LOCK`；失败释放锁 + critical + 独立 session 审计
+  `approval_timeout_scan_failed`；`main.py` lifespan 启停）。两级阶梯：
+  - 滞留 ≥ `reminder_hours`（默认 **48**）→ 提醒当前待办审批人
+    （`biz_type="approval_timeout"`）；
+  - 滞留 ≥ `escalation_hours`（默认 **96**，倒挂时按提醒阈值处理）→ 升级通知
+    （`biz_type="approval_escalation"`）给**审批人部门负责人**（主部门 `manager_id`
+    起沿 `parent_id` 向上最多 3 级、排除本人、只取启用账号）+ **发起人**（兜底）。
+  - 计时口径 = `approval_task.create_time`（依次签只建当前人的待办）；「现在」取
+    数据库时钟（同上口径）。总开关关闭 → 直接返回 `enabled=False` 不发通知。
+- **SLA 配置**：`GET/PUT /admin/automation` 响应新增 `sla` 块
+  `{enabled, reminderHours, escalationHours}`；PUT 可带 `sla`（未带 = 不动）。
+  落 `sys_config`：`approval.timeout.enabled|reminder_hours|escalation_hours`
+  （阈值 1~720，倒挂 → 10001）。权限沿用 `admin:automation:list/edit`。
+  前端「流程与事件开关」页新增「审批 SLA」卡片。
+- **回收站观感（报告 §四.10/§四.18）**：类型列按 `admin.recycle.resource.*` 翻译
+  （78 个资源码登记中英，未登记回落原文）；保留期文案明确全局口径。纯前端。
+- **表单占位符（报告 §四.13）**：合同 / 任务表单主要字段占位符上下文化（中英 i18n）。
+  纯前端。必填星号核实为已有（报告所见为生产旧版）。
+- 测试：`tests/test_approval_timeout.py`（阶梯 / 解析 / 开关 / 催办 / 面板）；
+  `test_mes.py` / `test_quality.py` 各加 task_id 用例；`tests/conftest.py` 补
+  四表 `task_id` 列与索引（`_ensure_columns` / `_ensure_indexes`）。

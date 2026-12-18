@@ -707,3 +707,46 @@ def test_due_soon_threshold_is_thirty_days(client, admin_headers):
     assert _due_hint(TODAY, soon="due_soon", overdue="overdue", ok="valid") == "due_soon"
     assert _due_hint(TODAY + timedelta(days=30), soon="due_soon", overdue="overdue", ok="valid") == "due_soon"
     assert _due_hint(TODAY + timedelta(days=31), soon="due_soon", overdue="overdue", ok="valid") == "valid"
+
+
+# ---------------- 0.62.0 制造域任务关联（FB202612170001 P1-1） ----------------
+
+
+def test_inspection_task_link(client, admin_headers, ctx):
+    """检验单 task_id 软引用（refs "task_id" kind）：有效可引用 / 无效拦截 / 按任务过滤。"""
+    from app.modules.task.models import Task
+
+    with _session(commit=True) as db:
+        active = Task(task_name=f"检验关联任务_{SUF}", status="in_progress")
+        stopped = Task(task_name=f"检验停用任务_{SUF}", status="stopped")
+        db.add_all([active, stopped])
+        db.flush()
+        active_id, stopped_id = active.id, stopped.id
+
+    insp = _mk_inspection(client, admin_headers, ctx, taskId=str(active_id))
+    assert insp["taskId"] == active_id, insp
+
+    # 不存在的任务 id → 硬引用错误（QMS 域错误码）
+    r = client.post(
+        f"{BASE}/inspections",
+        headers=admin_headers,
+        json={"inspectionType": "final", "partNo": ctx["partNo"], "taskId": "999999999"},
+    ).json()
+    assert r["code"] == R.QMS_REF_INVALID, r
+
+    # 已停止的任务不可被新单据引用
+    r = client.post(
+        f"{BASE}/inspections",
+        headers=admin_headers,
+        json={"inspectionType": "final", "partNo": ctx["partNo"], "taskId": str(stopped_id)},
+    ).json()
+    assert r["code"] == R.QMS_REF_INVALID, r
+
+    # 按 task_id 过滤
+    r = client.get(f"{BASE}/inspections?filters[task_id]={active_id}", headers=admin_headers).json()
+    assert r["code"] == 0 and r["data"]["total"] >= 1, r
+    assert all(row["taskId"] == active_id for row in r["data"]["items"])
+
+    # 更新：提交空值 = 解除关联
+    r = client.put(f"{BASE}/inspections/{insp['id']}", headers=admin_headers, json={"taskId": ""}).json()
+    assert r["code"] == 0 and r["data"]["taskId"] is None, r

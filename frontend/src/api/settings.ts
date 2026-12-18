@@ -153,14 +153,24 @@ export interface AutomationEvent {
   switches: AutomationEventSwitch[]
 }
 
+/** 审批 SLA（0.62.0）：超时提醒 / 升级阈值（小时） */
+export interface AutomationSla {
+  enabled: boolean
+  reminderHours: number
+  escalationHours: number
+}
+
 export interface AutomationPanel {
   flows: AutomationFlow[]
   events: AutomationEvent[]
+  sla: AutomationSla
 }
 
 export interface AutomationUpdate {
   flows?: { bizType: string; enabled: boolean }[]
   events?: { key: string; enabled: boolean }[]
+  /** 未传 = 不动 SLA 配置 */
+  sla?: { enabled: boolean; reminderHours: number; escalationHours: number }
 }
 
 export function testMessaging(channel: 'sms' | 'email', target: string) {

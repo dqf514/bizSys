@@ -35,6 +35,7 @@ export const REF_KINDS = new Set([
   'metrology_agency',
   'check_template',
   'crm_batch',
+  'task_id', // 按 id 引用任务（制造域工单/油泥批次/变更/检验单；0.62.0 与后端 refs.KINDS 同步登记）
 ])
 
 interface OptionItem {

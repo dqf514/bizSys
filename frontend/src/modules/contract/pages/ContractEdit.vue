@@ -506,7 +506,7 @@ function appendReviewToRemark() {
       <el-row :gutter="16">
         <el-col :span="12">
           <el-form-item :label="t('contract.contract.name')" prop="name" :rules="[{ required: true, message: t('common.form.required') }]">
-            <el-input v-model="form.name" />
+            <el-input v-model="form.name" :placeholder="t('contract.contract.namePlaceholder')" />
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -605,22 +605,27 @@ function appendReviewToRemark() {
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('contract.contract.paymentOrg')">
-            <SmartInput v-model="form.paymentOrg" field="contract.paymentOrg" :maxlength="128" />
+            <SmartInput
+              v-model="form.paymentOrg"
+              field="contract.paymentOrg"
+              :maxlength="128"
+              :placeholder="t('contract.contract.paymentOrgPlaceholder')"
+            />
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('contract.contract.contactPerson')">
-            <el-input v-model="form.contactPerson" :maxlength="64" />
+            <el-input v-model="form.contactPerson" :maxlength="64" :placeholder="t('contract.contract.contactPersonPlaceholder')" />
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('contract.contract.contactPhone')">
-            <el-input v-model="form.contactPhone" :maxlength="32" />
+            <el-input v-model="form.contactPhone" :maxlength="32" :placeholder="t('contract.contract.contactPhonePlaceholder')" />
           </el-form-item>
         </el-col>
         <el-col :span="24">
           <el-form-item :label="t('contract.contract.remark')">
-            <el-input v-model="form.remark" type="textarea" :rows="3" />
+            <el-input v-model="form.remark" type="textarea" :rows="3" :placeholder="t('contract.contract.remarkPlaceholder')" />
           </el-form-item>
         </el-col>
         <el-col :span="24">

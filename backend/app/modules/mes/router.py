@@ -62,7 +62,7 @@ _CHANGE_LEDGER = Ledger(
     update=svc.update_change_request,
     locked_states=("approving", "approved", "closed"),
     search_cols=("change_no", "project_no", "change_content", "fmea_ref"),
-    filter_cols=frozenset({"project_no", "change_source", "scope", "risk_level", "ctq_impact"}),
+    filter_cols=frozenset({"project_no", "task_id", "change_source", "scope", "risk_level", "ctq_impact"}),
     range_cols=frozenset({"create_time"}),
     export_cols=(
         {"key": "changeNo", "label": "变更单号", "width": 18},
@@ -141,7 +141,7 @@ _CLAY_BATCH_LEDGER = Ledger(
     update=svc.update_clay_batch,
     locked_states=("done", "frozen"),
     search_cols=("clay_batch_no", "project_no", "revision_snapshot"),
-    filter_cols=frozenset({"project_no", "core_material", "process_step", "capture_device"}),
+    filter_cols=frozenset({"project_no", "task_id", "core_material", "process_step", "capture_device"}),
     range_cols=frozenset({"create_time"}),
     export_cols=(
         {"key": "clayBatchNo", "label": "批次单号", "width": 18},
@@ -203,7 +203,16 @@ _WORK_ORDER_LEDGER = Ledger(
     locked_states=("done", "frozen"),
     search_cols=("work_order_no", "project_no", "part_no", "operator_id", "machine_id", "program_no"),
     filter_cols=frozenset(
-        {"project_no", "part_no", "operator_id", "machine_id", "anomaly_flag", "first_piece_result", "nc_checksum"}
+        {
+            "project_no",
+            "task_id",
+            "part_no",
+            "operator_id",
+            "machine_id",
+            "anomaly_flag",
+            "first_piece_result",
+            "nc_checksum",
+        }
     ),
     range_cols=frozenset({"create_time"}),
     export_cols=(

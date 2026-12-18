@@ -28,6 +28,7 @@ _TRACE_ID_RE = re.compile(r"[0-9a-f]{16,32}")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 启动时可做探活/预热；迁移与种子走 alembic / scripts
+    from app.modules.approval import scheduler as approval_scheduler
     from app.modules.asset import metrology_scheduler
     from app.modules.maintenance import scheduler as backup_scheduler
     from app.modules.modelcenter import scheduler as mc_scheduler
@@ -40,9 +41,12 @@ async def lifespan(app: FastAPI):
     metrology_scheduler.start()
     # 回收站超期自动清理（0.53.0）：只有过了保留期（30/90/180 天）的条目才会被移除
     recycle_scheduler.start()
+    # 审批 SLA 每日扫描（0.62.0）：超时提醒 + 升级通知（FB202612170001 §2.5）
+    approval_scheduler.start()
     try:
         yield
     finally:
+        approval_scheduler.shutdown()
         recycle_scheduler.shutdown()
         metrology_scheduler.shutdown()
         mc_scheduler.shutdown()
