@@ -2,8 +2,8 @@
 /**
  * 烘箱记录（`ehs_oven_record`）。
  *
- * 设备 / 项目 / 零件都是**硬引用**（必须真实存在）；单号自动取号（`OV`），也允许手填。
- * 确认后即成证据（锁定）。
+ * 设备 / 项目 / 零件都是**硬引用**（必须真实存在）；单号一律按编号规则自动发放（`OV`，
+ * 0.60.0 起不接受手填）。确认后即成证据（锁定）。
  */
 import { computed } from 'vue'
 import LedgerPage from '@/components/ledger/LedgerPage.vue'
@@ -48,5 +48,6 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['confirmed']"
     doc-no-prop="ovenRecordNo"
+    :system-fields="['oven_record_no']"
   />
 </template>

@@ -58,6 +58,7 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['approving', 'destroyed']"
     doc-no-prop="destroyNo"
+    :system-fields="['destroy_no']"
     :approval="{ bizType: 'mc_destroy_record', submitPerm: 'ehs:destroy:submit' }"
     :submit-fn="submitDestroyRecord"
   />

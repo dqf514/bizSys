@@ -286,8 +286,7 @@ def sync_items(db: Session, task: Task, items) -> None:
             row.report_status = row.report_status or "pending"
         if not body.need_report:
             row.report_status = ""
-        if body.report_no:
-            row.report_no = body.report_no
+        # 0.60.0：报告编号不接受客户端覆盖（原 `if body.report_no` 通道已移除）
         order += 1
     db.flush()
 

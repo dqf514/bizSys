@@ -195,7 +195,8 @@ def create_plan(
     current: User = Depends(require_perm("safety:inspection:create")),
     db: Session = Depends(get_db),
 ):
-    plan_no = (body.plan_no or "").strip() or svc.next_plan_no(db)
+    # 0.60.0：计划编号一律按编号规则自动发放（忽略客户端传号；更新亦不可改号）
+    plan_no = svc.next_plan_no(db)
     svc.ensure_no_available(db, SafetyInspectionPlan, "plan_no", plan_no, "计划编号")
     p = SafetyInspectionPlan(
         plan_no=plan_no,
@@ -230,10 +231,7 @@ def update_plan(
     db: Session = Depends(get_db),
 ):
     p = _load_plan(db, pid)
-    plan_no = (body.plan_no or "").strip()
-    if plan_no and plan_no != p.plan_no:
-        svc.ensure_no_available(db, SafetyInspectionPlan, "plan_no", plan_no, "计划编号")
-        p.plan_no = plan_no
+    # 0.60.0：编号不可人工改（原「更新可改号」通道已封死）
     p.name = body.name
     p.plan_type = body.plan_type
     p.target_area = body.target_area
@@ -336,7 +334,8 @@ def create_inspection(
     current: User = Depends(require_perm("safety:inspection:create")),
     db: Session = Depends(get_db),
 ):
-    record_no = (body.record_no or "").strip() or svc.next_record_no(db)
+    # 0.60.0：记录编号一律按编号规则自动发放（忽略客户端传号；更新亦不可改号）
+    record_no = svc.next_record_no(db)
     svc.ensure_no_available(db, SafetyInspection, "record_no", record_no, "记录编号")
     plan = db.get(SafetyInspectionPlan, body.plan_id) if body.plan_id else None
     if body.plan_id and (not plan or plan.deleted):
@@ -380,10 +379,7 @@ def update_inspection(
     r = _load_inspection(db, rid)
     if r.status != "draft":
         raise BizException(R.SAFETY_INVALID_STATE, "已提交的巡检记录不能修改")
-    record_no = (body.record_no or "").strip()
-    if record_no and record_no != r.record_no:
-        svc.ensure_no_available(db, SafetyInspection, "record_no", record_no, "记录编号")
-        r.record_no = record_no
+    # 0.60.0：编号不可人工改（原「更新可改号」通道已封死）
     r.plan_id = body.plan_id
     r.plan_name = body.plan_name
     r.area = body.area
@@ -515,7 +511,8 @@ def create_hazard(
     current: User = Depends(require_perm("safety:hazard:create")),
     db: Session = Depends(get_db),
 ):
-    hazard_no = (body.hazard_no or "").strip() or svc.next_hazard_no(db)
+    # 0.60.0：隐患编号一律按编号规则自动发放（忽略客户端传号；更新亦不可改号）
+    hazard_no = svc.next_hazard_no(db)
     svc.ensure_no_available(db, SafetyHazard, "hazard_no", hazard_no, "隐患编号")
     h = SafetyHazard(
         hazard_no=hazard_no,
@@ -554,10 +551,7 @@ def update_hazard(
     h = _load_hazard(db, hid)
     if h.status == "closed":
         raise BizException(R.SAFETY_INVALID_STATE, "已关闭的隐患不能修改")
-    hazard_no = (body.hazard_no or "").strip()
-    if hazard_no and hazard_no != h.hazard_no:
-        svc.ensure_no_available(db, SafetyHazard, "hazard_no", hazard_no, "隐患编号")
-        h.hazard_no = hazard_no
+    # 0.60.0：编号不可人工改（原「更新可改号」通道已封死）
     h.description = body.description
     h.level = body.level
     # P1-45②：编辑接口不得改状态（旧实现可把 open 隐患直接改 closed，绕过整改与验证）

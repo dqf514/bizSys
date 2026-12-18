@@ -27,9 +27,12 @@ def _dump_json(value: Any) -> str:
 
 
 class PlanIn(CamelModel):
-    """巡检计划维护。"""
+    """巡检计划维护。
 
-    plan_no: str = Field("", max_length=32, description="计划编号，留空由后端生成")
+    **`plan_no` 已移除**（0.60.0）：编号一律由后端按编号规则（JH）自动发放，
+    不接受客户端传号，更新亦不可改号。
+    """
+
     name: str = Field(..., min_length=1, max_length=128, description="计划名称")
     plan_type: str = Field("daily", pattern=PLAN_TYPES, description="daily/weekly/monthly/special")
     target_area: str = Field("", max_length=128, description="巡检区域 / 对象")
@@ -55,9 +58,10 @@ class InspectionIn(CamelModel):
     **`status` 已从入参移除**（P1-45②）：router/service 侧早已写死 `draft` ——
     否则可直接建 `submitted` / `closed` 的巡检记录，跳过 `submit`（异常项不会生成隐患），
     闭环闸门形同虚设。字段留着只会让调用方以为「传了就会生效」。
+
+    **`record_no` 已移除**（0.60.0）：编号一律由后端按编号规则（XJ）自动发放。
     """
 
-    record_no: str = Field("", max_length=32, description="记录编号，留空由后端生成")
     plan_id: int | None = None
     plan_name: str = Field("", max_length=128)
     area: str = Field("", max_length=128)
@@ -81,9 +85,11 @@ class HazardIn(CamelModel):
 
     **`status` 已从入参移除**（P1-45②）：状态只能由 `rectify` / `verify` 动作推进，
     初始值固定 `open`；让调用方直接传 `closed` 会绕过整改与验证两道闸门。
+
+    **`hazard_no` 已移除**（0.60.0）：编号一律由后端按编号规则（YH）自动发放；
+    `record_no` 是**关联巡检记录的引用字段**（非本单编号），保留。
     """
 
-    hazard_no: str = Field("", max_length=32, description="隐患编号，留空由后端取号")
     inspection_id: int | None = None
     record_no: str = Field("", max_length=32)
     source: str = Field("manual", pattern=HAZARD_SOURCES)

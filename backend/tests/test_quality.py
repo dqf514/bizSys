@@ -164,13 +164,14 @@ def test_inspection_numbering_and_validation(client, admin_headers, ctx):
     ).json()
     assert r["code"] == R.QMS_REF_INVALID, r
 
-    # 单号可手填，但撞号拒
+    # 0.60.0：单号一律自动发放 —— 客户端传的 inspectionNo 被忽略，另发新号
     r = client.post(
         f"{BASE}/inspections",
         headers=admin_headers,
         json={"inspectionType": "final", "inspectionNo": final["inspectionNo"]},
     ).json()
-    assert r["code"] == R.QMS_DUPLICATE, r
+    assert r["code"] == 0, r
+    assert r["data"]["inspectionNo"] != final["inspectionNo"], "客户端注入的编号不应生效"
 
 
 def test_inspection_judge_guard_and_ncr_linkage(client, admin_headers, ctx):

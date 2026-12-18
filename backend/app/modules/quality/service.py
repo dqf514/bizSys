@@ -203,8 +203,9 @@ def _validate(db: Session, fields: tuple[Field, ...], data: dict, *, partial: bo
 
 
 def _doc_no(db: Session, values: dict, key: str, biz_type: str, model: Any, *, label: str) -> str:
-    """取号：请求没带就按编号规则取；带了必须未被占用。"""
-    no = (values.pop(key, "") or "").strip() or next_unique_no(db, biz_type, model, key)
+    """取号：**一律按编号规则自动发放**（0.60.0 起忽略客户端传来的编号 —— 封死人工通道）。"""
+    values.pop(key, None)
+    no = next_unique_no(db, biz_type, model, key)
     assert_unique(db, model, key, no, code=R.QMS_DUPLICATE, label=label)
     return no
 
@@ -382,9 +383,9 @@ def create_inspection(db: Session, data: dict, user: Any) -> Inspection:
     values = _validate(db, INSPECTION_FIELDS, data)
     _check_report(db, values.get("report_id"))
     category = "iqc" if (values.get("inspection_type") or "") == "iqc" else None
-    no = (values.pop("inspection_no", "") or "").strip() or next_unique_no(
-        db, "qms_inspection", Inspection, "inspection_no", category=category
-    )
+    # 单号一律按编号规则自动发放（0.60.0：忽略客户端传来的编号）
+    values.pop("inspection_no", None)
+    no = next_unique_no(db, "qms_inspection", Inspection, "inspection_no", category=category)
     assert_unique(db, Inspection, "inspection_no", no, code=R.QMS_DUPLICATE, label="检验单号")
 
     row = Inspection(inspection_no=no, status="pending")

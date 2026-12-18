@@ -87,21 +87,31 @@ def test_plan_crud_and_auto_number(client, admin_headers):
     assert _code(client.get(f"{BASE}/plans/{plan['id']}", headers=admin_headers)) != 0
 
 
-def test_plan_number_not_reusable_after_soft_delete(client, admin_headers):
-    """软删的单据编号不可复用 —— 否则回收站恢复时会撞唯一键。"""
-    no = f"JH{UUID}"
-    plan = _mk_plan(client, admin_headers, planNo=no)
-    assert plan["planNo"] == no
+def test_plan_number_not_injectable(client, admin_headers):
+    """0.60.0：编号一律后端自动发放 —— 客户端传的 planNo 被忽略，更新亦不可改号。"""
+    fake = f"JH{UUID}"
+    plan = _mk_plan(client, admin_headers, planNo=fake)
+    assert plan["planNo"].startswith("JH")
+    assert plan["planNo"] != fake, "客户端注入的编号不应生效"
+
+    upd = _ok(
+        client.put(
+            f"{BASE}/plans/{plan['id']}",
+            headers=admin_headers,
+            json={"name": f"改名_{UUID}", "planNo": f"JH{UUID}x"},
+        )
+    )
+    assert upd["planNo"] == plan["planNo"], "更新不应改号"
     _ok(client.delete(f"{BASE}/plans/{plan['id']}", headers=admin_headers))
-    r = client.post(f"{BASE}/plans", headers=admin_headers, json={"name": f"复用_{UUID}", "planNo": no})
-    assert _code(r) != 0, "软删编号被复用了"
 
 
-def test_plan_duplicate_number_rejected(client, admin_headers):
-    no = f"JH{UUID}dup"
-    _mk_plan(client, admin_headers, planNo=no)
-    r = client.post(f"{BASE}/plans", headers=admin_headers, json={"name": f"重复_{UUID}", "planNo": no})
-    assert _code(r) != 0
+def test_plan_number_not_reused_after_soft_delete(client, admin_headers):
+    """自动发号在软删后不复用旧号（号池计数器不回退）—— 回收站恢复不会撞唯一键。"""
+    p1 = _mk_plan(client, admin_headers)
+    _ok(client.delete(f"{BASE}/plans/{p1['id']}", headers=admin_headers))
+    p2 = _mk_plan(client, admin_headers)
+    assert p2["planNo"] != p1["planNo"], "软删后编号被复用了"
+    _ok(client.delete(f"{BASE}/plans/{p2['id']}", headers=admin_headers))
 
 
 def test_plan_list_filters_and_counts(client, admin_headers):

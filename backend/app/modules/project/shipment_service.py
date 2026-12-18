@@ -108,9 +108,9 @@ def shipment_out(row: ProjectShipment) -> dict:
 
 def create_shipment(db: Session, data: dict, user: Any) -> ProjectShipment:
     values = _validate(db, data)
-    no = (values.pop("shipment_no", "") or "").strip() or next_unique_no(
-        db, "shipment", ProjectShipment, "shipment_no"
-    )
+    # 单号一律按编号规则自动发放（0.60.0：忽略客户端传来的编号）
+    values.pop("shipment_no", None)
+    no = next_unique_no(db, "shipment", ProjectShipment, "shipment_no")
     assert_unique(db, ProjectShipment, "shipment_no", no, code=R.PROJECT_SHIPMENT_DUPLICATE, label="发运单号")
     # ref_select 校验产出的是字符串 id —— 列是整型，写回前显式转换
     # （check_ref 已保证 id 存在，int() 不会炸）

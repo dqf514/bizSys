@@ -61,5 +61,6 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['disposed']"
     doc-no-prop="wasteNo"
+    :system-fields="['waste_no']"
   />
 </template>

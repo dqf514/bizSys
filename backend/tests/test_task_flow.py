@@ -85,6 +85,36 @@ def _approve_report(rid: int):
         db.close()
 
 
+def test_task_item_report_no_not_injectable(client, admin_headers):
+    """0.60.0：报告编号一律服务端发放（BG）—— 客户端传的 reportNo 被忽略。"""
+    headers = admin_headers
+    approved_id = _approved_contract(client, headers)
+    suf = uuid.uuid4().hex[:8]
+
+    r = client.post(
+        "/api/v1/task/tasks",
+        headers=headers,
+        json={
+            "task_name": f"任务_{suf}",
+            "task_type": "wind_tunnel",
+            "contract_id": approved_id,
+            "items": [{"name": "条目1", "need_report": 1, "reportNo": f"FAKE{suf}"}],
+        },
+    ).json()
+    assert r["code"] == 0, r
+    tid = r["data"]["id"]
+    # 草稿不占号，注入值也不生效
+    assert r["data"]["items"][0]["reportNo"] == "", r["data"]["items"]
+
+    # 提交 + 两级批准后报告编号自动发放（BG 前缀，而非注入值）
+    assert client.post(f"/api/v1/task/tasks/{tid}/submit", headers=headers).json()["code"] == 0
+    approve_instance("task", tid, times=2)
+    detail = client.get(f"/api/v1/task/tasks/{tid}", headers=headers).json()["data"]
+    rpt = detail["items"][0]["reportNo"]
+    assert rpt.startswith("BG"), rpt
+    assert rpt != f"FAKE{suf}"
+
+
 def test_task_state_machine_and_errors(client, admin_headers):
     headers = admin_headers
     approved_id = _approved_contract(client, headers)

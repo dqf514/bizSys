@@ -4743,3 +4743,23 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
   `DELETE/PUT /admin/dict/items/{id}` 违规 → **10001** + 明确文案（标签可改）。
 - `GET /hr/org/options` 的 `deptTypes` = 字典启用项；`dict_label_map` 请求内记忆化。
 - 无迁移（纯种子 + 校验逻辑）；端点路径 / 权限码不变。
+
+## 单据编号全面自动生成 + 编号规则目录字典化（0.60.0 · 会话内反馈）
+
+- **编号一律服务端按 `sys_number_rule` 自动发放，客户端传号被忽略**（不再报撞号错，
+  而是另发新号）：
+  - `_doc_no` 家族 22 处（EHS oven/waste/energy/destroy · MES clay_batch/work_order/
+    change/am/coat/kitting/outsourcing · 质量 inspection/ncr/capa/audit · 维护
+    maint_order/turntable_job · 计量 instrument/plan/agency/template/check/issue/
+    record · 合规 install/mod · 发运 shipment）。
+  - 安全三单：`PlanIn.plan_no` / `InspectionIn.record_no` / `HazardIn.hazard_no`
+    **入参已移除**（传了也被 Pydantic 忽略）；更新不可改号。`HazardIn.record_no`
+    是关联引用字段，保留。
+  - 任务条目：`ItemIn.report_no` 已移除，`sync_items` 不再接受客户端覆盖。
+- **保留人工的编号**（外部来源/设计例外）：`invoice_no`（税务发票号）· `cert_no`
+  （机构证书号）· 检测外部报告号 · `prj_quote.version_no` · 数模 `asset_id`
+  （0.36.0 设计：不传自动取 AF 号、编辑允许改）。
+- **字典 `numbering_biz_type`**（70 类，种子 `NUMBER_BIZ_LABELS` 与 NUMBER_RULES
+  同源）：编号规则页新建下拉与列表标签数据源。`NumberRuleIn.biz_type` 仍无白名单
+  （API 可建任意类型；UI 下拉为字典全量目录）。
+- 无迁移（纯代码 + 种子字典）；端点路径 / 权限码 / 响应形状不变。

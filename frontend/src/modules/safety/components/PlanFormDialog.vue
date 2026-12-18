@@ -21,7 +21,6 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 interface PlanFormModel {
-  plan_no: string
   name: string
   plan_type: string
   target_area: string
@@ -36,7 +35,6 @@ interface PlanFormModel {
 
 function emptyForm(): PlanFormModel {
   return {
-    plan_no: '',
     name: '',
     plan_type: 'daily',
     target_area: '',
@@ -60,7 +58,6 @@ watch(
     if (props.mode === 'edit' && props.target) {
       const row = props.target
       form.value = {
-        plan_no: row.planNo,
         name: row.name,
         plan_type: row.planType,
         target_area: row.targetArea,
@@ -97,7 +94,7 @@ async function submitPlan() {
     return
   }
   const payload = {
-    planNo: String(f.plan_no || '').trim(),
+    // 0.60.0：planNo 不再提交 —— 编号由后端按编号规则（JH）自动发放，更新不可改
     name: String(f.name).trim(),
     planType: f.plan_type,
     targetArea: String(f.target_area || ''),
@@ -137,11 +134,6 @@ async function submitPlan() {
   >
     <el-form label-position="top">
       <el-row :gutter="12">
-        <el-col :span="12">
-          <el-form-item :label="t('safety.plan.no')">
-            <el-input v-model="form.plan_no" :maxlength="32" />
-          </el-form-item>
-        </el-col>
         <el-col :span="12">
           <el-form-item :label="t('safety.plan.name')" required>
             <el-input

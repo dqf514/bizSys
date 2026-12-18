@@ -17,7 +17,8 @@ class ItemIn(CamelModel):
     qty: int = Field(1, ge=0)
     settle_type: str = Field("", max_length=32)
     need_report: int = 0
-    report_no: str = Field("", max_length=32)
+    # report_no 已从入参移除（0.60.0）：报告编号一律由服务端按编号规则（BG）发放，
+    # 不接受客户端传号（出参仍回显 row.report_no）。
     report_status: str = Field("", max_length=16)
 
 

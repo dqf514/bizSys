@@ -422,9 +422,9 @@ def create_install(db: Session, data: dict, user: Any) -> InstallRecord:
     values = _validate(db, INSTALL_FIELDS, data)
     resource_code = (values.pop("resource_code") or "").strip()
     resource = _resolve_resource(db, resource_code)
-    no = (values.pop("install_no", "") or "").strip() or next_unique_no(
-        db, "install_record", InstallRecord, "install_no"
-    )
+    # 单号一律按编号规则自动发放（0.60.0：忽略客户端传来的编号）
+    values.pop("install_no", None)
+    no = next_unique_no(db, "install_record", InstallRecord, "install_no")
     row = InstallRecord(
         install_no=no,
         resource_id=resource.id,
@@ -458,9 +458,9 @@ def create_modification(db: Session, data: dict, user: Any) -> ModificationOrder
     values = _validate(db, MODIFICATION_FIELDS, data)
     resource_code = (values.pop("resource_code") or "").strip()
     resource = _resolve_resource(db, resource_code)
-    no = (values.pop("mod_no", "") or "").strip() or next_unique_no(
-        db, "modification_order", ModificationOrder, "mod_no"
-    )
+    # 单号一律按编号规则自动发放（0.60.0：忽略客户端传来的编号）
+    values.pop("mod_no", None)
+    no = next_unique_no(db, "modification_order", ModificationOrder, "mod_no")
     row = ModificationOrder(
         mod_no=no,
         resource_id=resource.id,

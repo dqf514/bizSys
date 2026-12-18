@@ -180,11 +180,13 @@ def test_oven_record_numbering_and_refs(client, admin_headers, ctx):
     r = client.post(f"{BASE}/oven-records", headers=admin_headers, json={**body, "partNo": f"NOPART{SUF}"}).json()
     assert r["code"] == R.EHS_REF_INVALID, r
 
-    # 单号可手填，撞号拒
+    # 0.60.0：单号一律自动发放 —— 客户端传的 ovenRecordNo 被忽略，另发新号
     r = client.post(
         f"{BASE}/oven-records", headers=admin_headers, json={**body, "ovenRecordNo": row["ovenRecordNo"]}
     ).json()
-    assert r["code"] == R.EHS_DUPLICATE, r
+    assert r["code"] == 0, r
+    assert r["data"]["ovenRecordNo"] != row["ovenRecordNo"], "客户端注入的编号不应生效"
+    assert r["data"]["ovenRecordNo"].startswith("OV")
 
     # 状态不在字段规格里 —— 编辑接口改不了状态（堵住 PUT 绕过状态机）
     r = client.put(f"{BASE}/oven-records/{row['id']}", headers=admin_headers, json={"status": "confirmed"}).json()

@@ -13,13 +13,13 @@ import {
   previewNumberRule,
   resetNumberRule,
 } from '@/api/admin'
-import { useDict } from '@/composables/useDict'
+import { useDict, useDictOptions } from '@/composables/useDict'
 import type { NumberRule } from '@/api/types'
 
 defineOptions({ name: 'NumberRuleList' })
 
 const { t } = useI18n()
-const { options: dictOptions } = useDict()
+const { options: dictOptions, labelOf } = useDict()
 
 const items = ref<NumberRule[]>([])
 const loading = ref(false)
@@ -55,9 +55,13 @@ const BIZ_CATEGORY_DICT: Record<string, string> = {
   contract: 'contract_type',
   task: 'task_type',
 }
-const BIZ_TYPES = ['customer', 'contract', 'task', 'report', 'settlement', 'payment']
+/* 业务类型目录：字典驱动（0.60.0，numbering_biz_type 70 类，与 NUMBER_RULES 种子同源）。
+   原写死 6 类 —— 其余 70+ 类既无法从界面新建、列表又显示裸英文码。 */
+const bizTypeDict = useDictOptions('numbering_biz_type')
 
 function bizLabel(b: string) {
+  const item = bizTypeDict.items.value.find((x) => x.value === b)
+  if (item) return labelOf(item)
   const key = `admin.numbering.biz${b.charAt(0).toUpperCase()}${b.slice(1)}`
   const v = t(key)
   return v === key ? b : v
@@ -334,8 +338,8 @@ function onAction(key: string, row: NumberRule) {
       <el-row :gutter="16">
         <el-col :span="12">
           <el-form-item :label="t('admin.numbering.bizType')" prop="bizType" :rules="[{ required: true, message: t('common.form.required') }]">
-            <el-select v-model="form.bizType" style="width: 100%" :disabled="!!editingId">
-              <el-option v-for="b in BIZ_TYPES" :key="b" :label="bizLabel(b)" :value="b" />
+            <el-select v-model="form.bizType" style="width: 100%" :disabled="!!editingId" filterable>
+              <el-option v-for="o in bizTypeDict.opts.value" :key="o.value" :label="o.label" :value="o.value" />
             </el-select>
           </el-form-item>
         </el-col>

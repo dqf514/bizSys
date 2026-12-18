@@ -2564,6 +2564,83 @@ def _menu_type(children, comp: str, perm: str, path: str) -> str:
     return "menu"
 
 
+# 编号规则业务类型目录（0.60.0）：编号规则页「新建规则」下拉与列表中文标签的数据源。
+# 原 UI 写死 6 类（customer/contract/task/report/settlement/payment），其余 70+ 类
+# 只能显示裸英文码、也无法从界面新建。字典与 NUMBER_RULES 种子同源维护
+# （新增编号类型时：NUMBER_RULES 加规则 + 这里加标签）。
+NUMBER_BIZ_LABELS: dict[str, str] = {
+    "customer": "客户编号",
+    "contract": "合同编号",
+    "task": "任务编号",
+    "entrust": "在线委托编号",
+    "report": "报告编号",
+    "settlement": "结算单编号",
+    "payment": "回款编号",
+    "oa": "OA 单据编号",
+    "purchase_request": "采购申请编号",
+    "purchase_contract": "采购合同编号",
+    "stock_in": "入库单编号",
+    "stock_out": "出库单编号",
+    "tender": "招标项目编号",
+    "quotation": "销售报价编号",
+    "asset_purchase_order": "资产采购订单编号",
+    "asset_receipt": "到货验收单编号",
+    "asset_count": "库存盘点单编号",
+    "asset_prototype_loan": "样件借出单编号",
+    "asset_tool_loan": "工具领用单编号",
+    "asset_disposal": "资产处置单编号",
+    "asset_bom": "BOM 编号",
+    "instrument": "计量器具编号",
+    "calibration_plan": "校准计划编号",
+    "metrology_send": "送检单编号",
+    "metrology_agency": "计量机构编码",
+    "calibration_exemption": "校准豁免单编号",
+    "check_record": "期间核查记录编号",
+    "check_template": "核查模板编号",
+    "detection_task": "检测任务编号",
+    "impact_trace": "影响追溯编号",
+    "install_record": "安装验证单编号",
+    "modification_order": "改装单编号",
+    "uncertainty": "不确定度评定编号",
+    "crm_issue": "标准物质领用单编号",
+    "asset_resource": "资源编号",
+    "resource_check": "资源盘点单编号",
+    "visit": "来访单编号",
+    "visitor_credential": "访客凭证编号",
+    "visitor_handover": "样品交接单编号",
+    "visitor_nda": "保密协议编号",
+    "production_plan": "排程方案编号",
+    "production_schedule": "排程行编号",
+    "project": "项目编号",
+    "hr_authorization": "人员授权编号",
+    "hr_employment": "人事事务编号",
+    "equipment_alert": "设备预警编号",
+    "safety_plan": "巡检计划编号",
+    "safety_inspection": "巡检记录编号",
+    "safety_hazard": "隐患编号",
+    "feedback_post": "反馈单编号",
+    "asset_file": "数模资产编号",
+    "scan_check": "扫描比对编号",
+    "clay_batch": "泥模批次编号",
+    "work_order": "工单编号",
+    "qms_inspection": "检验单编号",
+    "change_request": "变更申请编号",
+    "am_job": "增材作业编号",
+    "coat_job": "喷涂作业编号",
+    "kitting": "齐套单编号",
+    "outsourcing": "外协单编号",
+    "maint_order": "保养工单编号",
+    "turntable_job": "转台作业编号",
+    "nonconformity": "不合格品单编号",
+    "capa": "纠正预防措施编号",
+    "internal_audit": "内审编号",
+    "shipment": "发运单编号",
+    "destroy_record": "销毁单编号",
+    "oven_record": "烘箱记录编号",
+    "waste_record": "废弃物记录编号",
+    "energy_record": "能耗记录编号",
+}
+
 DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
     # code: (name, [(label, label_en, value)...])
     "customer_type": (
@@ -2626,6 +2703,11 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
     "hr_education": (
         "学历",
         [(EDUCATION_CN[k], EDUCATION_EN[k], k) for k in EDUCATIONS],
+    ),
+    # 编号业务类型目录（0.60.0）：编号规则页下拉与列表标签数据源（NUMBER_BIZ_LABELS 同源）
+    "numbering_biz_type": (
+        "编号业务类型",
+        [(NUMBER_BIZ_LABELS[k], "", k) for k in NUMBER_BIZ_LABELS],
     ),
     "task_type": (
         "任务类型",

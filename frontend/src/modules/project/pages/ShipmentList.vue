@@ -49,5 +49,6 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['signed', 'void']"
     doc-no-prop="shipmentNo"
+    :system-fields="['shipment_no']"
   />
 </template>

@@ -123,7 +123,7 @@ def test_maint_order_numbering_and_validation(client, admin_headers, ctx):
     r = client.post(f"{BASE}/maint-orders", headers=admin_headers, json={"planDate": "2026/01/01"}).json()
     assert r["code"] == R.GENERIC_PARAM, r
 
-    # 单号撞号（0.58.1 起设备/类型/内容必填——撞号用例要带全必填字段才能走到查重）
+    # 0.60.0：单号一律自动发放 —— 客户端传的 orderNo 被忽略，另发新号
     r = client.post(
         f"{BASE}/maint-orders",
         headers=admin_headers,
@@ -131,10 +131,11 @@ def test_maint_order_numbering_and_validation(client, admin_headers, ctx):
             "orderNo": row["orderNo"],
             "equipmentNo": ctx["equipmentNo"],
             "orderType": "maintain",
-            "content": "撞号校验",
+            "content": "传号校验",
         },
     ).json()
-    assert r["code"] == R.ASSET_MAINT_DUPLICATE, r
+    assert r["code"] == 0, r
+    assert r["data"]["orderNo"] != row["orderNo"], "客户端注入的编号不应生效"
 
     # 必填缺失一次性汇总（FB202612160002：空表单曾可直接生成全空工单）
     r = client.post(f"{BASE}/maint-orders", headers=admin_headers, json={"remark": "空表单"}).json()

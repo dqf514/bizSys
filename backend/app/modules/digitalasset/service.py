@@ -306,7 +306,10 @@ def update_toolpath(db: Session, row: CamToolpath, data: dict, user: Any) -> Non
 
 def create_scan(db: Session, data: dict, user: Any) -> ScanCheck:
     values = validate_fields(db, SCAN_FIELDS, data, code=R.GENERIC_PARAM, ref_code=R.DIGITAL_ASSET_REF_INVALID)
-    scan_no = (values.pop("scan_no", "") or "").strip() or next_unique_no(db, "scan_check", ScanCheck, "scan_no")
+    # 单号一律按编号规则自动发放（0.60.0：忽略客户端传来的编号；数模 asset_id 的
+    # 「不传自动取 AF 号、编辑允许改」是 0.36.0 明示设计，不在此列）
+    values.pop("scan_no", None)
+    scan_no = next_unique_no(db, "scan_check", ScanCheck, "scan_no")
     assert_unique(db, ScanCheck, "scan_no", scan_no, code=R.DIGITAL_ASSET_DUPLICATE, label="扫描单号")
     _check_asset_revision(db, values["asset_id"], values.get("asset_revision") or "")
     check_relative_path(values.get("report_path") or "", code=R.DIGITAL_ASSET_FILE_INVALID, label="比对报告路径")

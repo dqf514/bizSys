@@ -398,8 +398,9 @@ def _check_asset_revision(db: Session, asset_id: str, revision: str) -> None:
 
 
 def _doc_no(db: Session, values: dict, key: str, biz_type: str, model: Any, *, label: str) -> str:
-    """取号：请求没带就按编号规则取；带了必须未被占用。"""
-    no = (values.pop(key, "") or "").strip() or next_unique_no(db, biz_type, model, key)
+    """取号：**一律按编号规则自动发放**（0.60.0 起忽略客户端传来的编号 —— 封死人工通道）。"""
+    values.pop(key, None)
+    no = next_unique_no(db, biz_type, model, key)
     assert_unique(db, model, key, no, code=R.MES_DUPLICATE, label=label)
     return no
 

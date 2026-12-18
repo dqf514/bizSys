@@ -31,7 +31,6 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 interface InspectionFormModel {
-  record_no: string
   plan_id: number | null
   area: string
   inspect_date: string
@@ -43,7 +42,6 @@ interface InspectionFormModel {
 
 function emptyForm(): InspectionFormModel {
   return {
-    record_no: '',
     plan_id: null,
     area: '',
     inspect_date: '',
@@ -56,7 +54,6 @@ function emptyForm(): InspectionFormModel {
 
 function formFromRow(row: SafetyInspection): InspectionFormModel {
   return {
-    record_no: row.recordNo,
     plan_id: row.planId,
     area: row.area,
     inspect_date: row.inspectDate,
@@ -110,7 +107,7 @@ function applyPlanItems(planId: number | null) {
 function inspectionPayload() {
   const f = form.value
   return {
-    recordNo: String(f.record_no || '').trim(),
+    // 0.60.0：recordNo 不再提交 —— 编号由后端按编号规则（XJ）自动发放，更新不可改
     planId: f.plan_id,
     planName:
       planOptions.value.find((p) => p.id === f.plan_id)?.name || props.target?.planName || '',
@@ -185,11 +182,6 @@ async function saveInspection(submit: boolean) {
             >
               <el-option v-for="p in planOptions" :key="p.id" :label="p.name" :value="p.id" />
             </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :span="12">
-          <el-form-item :label="t('safety.inspection.no')">
-            <el-input v-model="form.record_no" :maxlength="32" />
           </el-form-item>
         </el-col>
       </el-row>
