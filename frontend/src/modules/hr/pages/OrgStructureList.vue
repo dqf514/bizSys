@@ -14,17 +14,19 @@ defineOptions({ name: 'OrgStructureList' })
 
 const { t } = useI18n()
 
-const DEPT_TYPES = ['site', 'company', 'division', 'dept', 'lab', 'team']
+/* 部门类型：字典驱动（0.59.9，hr_dept_type；site 为系统保留值，字典管理里不可删/停）。
+   OBJECT_TYPES / CHANGE_TYPES 是变更轨迹的内部枚举（取值由代码产生，非用户维护的
+   主数据），属「内部数据源」，保持常量。 */
 const OBJECT_TYPES = ['dept', 'position', 'employee']
 const CHANGE_TYPES = ['create', 'update', 'move', 'disable', 'enable']
 
-const deptTypeOptions = computed(() =>
-  DEPT_TYPES.map((v) => ({ label: t(`hr.org.deptTypeType.${v}`), value: v })),
-)
+const deptTypeDict = useDictOptions('hr_dept_type')
+const deptTypeOptions = computed(() => deptTypeDict.opts.value)
 
 function deptTypeLabel(v: unknown) {
   const key = String(v ?? '')
-  return DEPT_TYPES.includes(key) ? t(`hr.org.deptTypeType.${key}`) : key || '-'
+  const item = deptTypeDict.items.value.find((x) => x.value === key)
+  return item ? labelOf(item) : key || '-'
 }
 
 /* 岗位类型 / 关键岗位标记：字典驱动显示（0.59.8），字典缺失回落后端下发的 *Text */

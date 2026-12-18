@@ -721,6 +721,22 @@ def create_dict_item(
     return _dict_item_out(item)
 
 
+# 保留字典值（0.59.9）：被系统逻辑**按字面值**引用，删除 / 停用 / 改名会破坏功能。
+# - hr_dept_type.site        场所识别（hr/org.py::site_of_dept / org_options 按
+#                            dept_type='site' or site_code 判定场所归属）
+# - hr_employ_type.part_time 兼职冲突校验（hr/employee.py::check_employee_conflicts /
+#                            employment.py 按 employ_type='part_time' 比对）
+# 新增保留值前请先确认引用方；标签（label/labelEn）不受限制，可随时改。
+RESERVED_DICT_VALUES: dict[str, set[str]] = {
+    "hr_dept_type": {"site"},
+    "hr_employ_type": {"part_time"},
+}
+
+
+def _is_reserved(dict_type_code: str, value: str) -> bool:
+    return value in RESERVED_DICT_VALUES.get(dict_type_code, set())
+
+
 @router.put("/dict/items/{did}")
 def update_dict_item(
     did: int,
@@ -731,6 +747,12 @@ def update_dict_item(
     item = db.get(DictItem, did)
     if not item or item.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    if _is_reserved(item.dict_type_code, item.value) and (
+        body.value != item.value or body.status != "enabled"
+    ):
+        raise BizException(
+            R.GENERIC_PARAM, f"字典值「{item.value}」被系统逻辑引用（保留值），不允许改名或停用"
+        )
     dup = db.scalar(
         select(DictItem.id).where(
             DictItem.dict_type_code == body.dict_type_code,
@@ -754,6 +776,10 @@ def delete_dict_item(
     db: Session = Depends(get_db),
 ):
     item = db.get(DictItem, did)
+    if item and _is_reserved(item.dict_type_code, item.value):
+        raise BizException(
+            R.GENERIC_PARAM, f"字典值「{item.value}」被系统逻辑引用（保留值），不允许删除"
+        )
     if item:
         recycle.soft_delete(
             db, DictItem, item, user=current, module="admin", resource="DictItem",
@@ -1209,12 +1235,13 @@ def export_depts(
     status_cn = {"enabled": "启用", "disabled": "停用"}
     member_counts, _ = hr_org.dept_counts(db)
     manager_names = hr_org.user_names(db, [d.manager_id for d in rows if d.manager_id])
+    type_labels = hr_org.dict_label_map(db, hr_org.DEPT_TYPE_DICT, hr_org.DEPT_TYPE_CN)
     items = [
         {
             "name": d.name,
             "code": d.code,
             "parentName": name_map.get(d.parent_id, "") if d.parent_id else "",
-            "deptTypeText": hr_org.DEPT_TYPE_CN.get(d.dept_type, d.dept_type),
+            "deptTypeText": type_labels.get(d.dept_type, d.dept_type),
             "siteCode": d.site_code,
             "managerName": manager_names.get(d.manager_id, "") if d.manager_id else "",
             "memberCount": member_counts.get(d.id, 0),
@@ -1233,6 +1260,16 @@ def export_depts(
     )
 
 
+def _assert_dept_type(db: Session, dept_type: str) -> None:
+    """部门类型按字典**启用值**校验（0.59.9 字典驱动；字典缺失回落内置常量）。
+
+    写入口仍是 `/admin/depts`（全站唯一部门写入口）；`site` 为保留值
+    （RESERVED_DICT_VALUES），场所识别逻辑依赖它。
+    """
+    if dept_type not in hr_org.dict_values(db, hr_org.DEPT_TYPE_DICT, hr_org.DEPT_TYPES):
+        raise BizException(R.HR_ORG_INVALID_STATE, "部门类型必须是字典「部门类型」中启用的取值之一")
+
+
 @router.post("/depts", status_code=201)
 def create_dept(
     body: S.DeptIn,
@@ -1243,6 +1280,7 @@ def create_dept(
     manager_id = data.pop("manager_id", None)
     if db.scalar(select(Dept.id).where(Dept.code == data.get("code", ""))):
         raise BizException(R.ADMIN_DEPT_CODE_EXISTS, "部门编码已存在")
+    _assert_dept_type(db, body.dept_type)
     d = Dept(**data, create_by=current.id)
     db.add(d)
     db.flush()
@@ -1289,6 +1327,8 @@ def update_dept(
         select(Dept.id).where(Dept.code == data["code"], Dept.id != did)
     ):
         raise BizException(R.ADMIN_DEPT_CODE_EXISTS, "部门编码已存在")
+    if "dept_type" in data:
+        _assert_dept_type(db, data["dept_type"])
     for k, v in data.items():
         setattr(d, k, v)
     # 只有显式传了 managerId 才动负责人；显式传 null 才表示「清空」

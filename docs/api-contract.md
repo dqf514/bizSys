@@ -4728,3 +4728,18 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - 出参 `positionTypeText` / `keyRoleText` 由字典派生（含停用项，存量值不退裸码）；
   `GET /hr/org/options` 的 `positionTypes` / `keyRoles` = 字典启用项 {value, label}。
 - 端点路径 / 权限码 / 响应形状不变；无迁移（纯种子 + 校验逻辑）。
+
+## 部门类型 / 雇佣类型 / 学历字典化 + 保留字典值（0.59.9 · 会话内反馈）
+
+- 新增字典 `hr_dept_type` / `hr_employ_type` / `hr_education`（种子值取自
+  `hr/constants.py`）；`GET /admin/dict/items?type=...` 即下拉数据源。
+- `POST/PUT /admin/depts`：`deptType` 按字典**启用值**校验（缺失回落常量），
+  字典外 → **63010**；`dept_out.deptTypeText` 与部门导出列由字典派生。
+- `POST/PUT /hr/employees`：`employ_type` / `education` 按字典启用值校验
+  （`employee_router::_assert_employee_enums`），字典外 → **10001**（沿用此前
+  Pydantic 白名单的信封）；`employ_status` 仍是 schema 状态机白名单，**不字典化**。
+- **保留字典值**（`admin/router.py::RESERVED_DICT_VALUES`）：`hr_dept_type.site`
+  （场所识别）与 `hr_employ_type.part_time`（兼职冲突校验）不允许删除/停用/改名，
+  `DELETE/PUT /admin/dict/items/{id}` 违规 → **10001** + 明确文案（标签可改）。
+- `GET /hr/org/options` 的 `deptTypes` = 字典启用项；`dict_label_map` 请求内记忆化。
+- 无迁移（纯种子 + 校验逻辑）；端点路径 / 权限码不变。

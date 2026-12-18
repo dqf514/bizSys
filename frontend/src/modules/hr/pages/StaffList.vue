@@ -10,6 +10,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useDict, useDictOptions } from '@/composables/useDict'
 import {
   createEmployee,
   createEmployeeControl,
@@ -35,18 +36,25 @@ defineOptions({ name: 'StaffList' })
 
 const { t } = useI18n()
 
-/* ---------------- 枚举 ---------------- */
+/* ---------------- 枚举 ----------------
+ * **字典驱动**（0.59.9）：雇佣类型 / 学历来自字典（hr_employ_type / hr_education），
+ * 选项与标签同后端写入校验（employee_router::_assert_employee_enums）一致。
+ * 其余保持常量，属「内部数据源」而非用户主数据：
+ * - EMPLOY_STATUSES：在职状态机（驱动离职清权等副作用，只由人事事务改）；
+ * - CONTROL_TYPES：黑白名单管控逻辑按字面值比对；
+ * - GENDERS / ID_TYPES：存量数据口径未统一（种子 gender 为中文「男/女」），待数据规范决策；
+ * - AUTH_TYPE_VALUES / DELEGATE_SCOPE_VALUES：授权引擎 / 代理范围逻辑绑定。 */
 
-const EMPLOY_TYPES = ['labor', 'engage', 'part_time', 'intern']
+const employTypeDict = useDictOptions('hr_employ_type')
+const educationDict = useDictOptions('hr_education')
+const { labelOf } = useDict()
+
 const EMPLOY_STATUSES = ['probation', 'regular', 'idle', 'resigned', 'retired']
 const CONTROL_TYPES = ['blacklist', 'whitelist']
 const GENDERS = ['male', 'female']
 const ID_TYPES = ['id_card', 'passport', 'other']
-const EDUCATIONS = ['college', 'bachelor', 'master', 'doctor', 'high_school', 'other']
 
-const employTypeOptions = computed(() =>
-  EMPLOY_TYPES.map((v) => ({ label: t(`hr.staff.employTypeType.${v}`), value: v })),
-)
+const employTypeOptions = computed(() => employTypeDict.opts.value)
 const employStatusOptions = computed(() =>
   EMPLOY_STATUSES.map((v) => ({ label: t(`hr.staff.employStatusType.${v}`), value: v })),
 )
@@ -55,13 +63,18 @@ const controlTypeOptions = computed(() =>
 )
 const genderOptions = computed(() => GENDERS.map((v) => ({ label: t(`hr.staff.genderType.${v}`), value: v })))
 const idTypeOptions = computed(() => ID_TYPES.map((v) => ({ label: t(`hr.staff.idTypeType.${v}`), value: v })))
-const educationOptions = computed(() =>
-  EDUCATIONS.map((v) => ({ label: t(`hr.staff.educationType.${v}`), value: v })),
-)
+const educationOptions = computed(() => educationDict.opts.value)
 
 function employTypeLabel(v: unknown) {
   const key = String(v ?? '')
-  return EMPLOY_TYPES.includes(key) ? t(`hr.staff.employTypeType.${key}`) : key || '-'
+  const item = employTypeDict.items.value.find((x) => x.value === key)
+  return item ? labelOf(item) : key || '-'
+}
+
+function educationLabel(v: unknown) {
+  const key = String(v ?? '')
+  const item = educationDict.items.value.find((x) => x.value === key)
+  return item ? labelOf(item) : key || '-'
 }
 
 function employStatusLabel(v: unknown) {
@@ -803,7 +816,7 @@ function timelineLabel(item: { kind: string; eventType: string }) {
             {{ genderLabel(detail.gender) }}
           </el-descriptions-item>
           <el-descriptions-item :label="t('hr.staff.education')">
-            {{ detail.education || '-' }}
+            {{ educationLabel(detail.education) }}
           </el-descriptions-item>
           <el-descriptions-item :label="t('hr.staff.mobile')">
             {{ detail.mobile || '-' }}

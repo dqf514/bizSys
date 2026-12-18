@@ -11,7 +11,6 @@ from app.modules.hr.constants import (
     CONTROL_TYPES,
     DELEGATE_SCOPES,
     EMPLOY_STATUSES,
-    EMPLOY_TYPES,
     EVENT_TYPES,
 )
 
@@ -122,6 +121,11 @@ class EmployeeIn(CamelModel):
     """员工主数据新建/编辑入参（B10-1）。
 
     `id_no` 明文入参，服务端加密落库（`enc:` 前缀）；出参一律掩码。
+
+    `employ_type` / `education` 的取值**字典驱动**（`hr_employ_type` / `hr_education`，
+    0.59.9 起）—— 校验由 `employee_router::_assert_employee_enums` 按字典启用值做
+    （Pydantic 拿不到 db；字典缺失回落内置常量）。`employ_status` 是**状态机枚举**
+    （驱动离职清权等副作用），仍在本 schema 白名单校验，**不要字典化**。
     """
 
     employee_no: str = Field(min_length=1, max_length=32)
@@ -148,13 +152,6 @@ class EmployeeIn(CamelModel):
     emergency_mobile: str = Field("", max_length=32)
     status: str = Field("enabled", max_length=16)
     remark: str = Field("", max_length=500)
-
-    @field_validator("employ_type")
-    @classmethod
-    def _employ_type(cls, v: str) -> str:
-        if v not in EMPLOY_TYPES:
-            raise ValueError(f"雇佣类型必须是 {', '.join(EMPLOY_TYPES)} 之一")
-        return v
 
     @field_validator("employ_status")
     @classmethod

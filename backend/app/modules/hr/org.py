@@ -34,8 +34,11 @@ __all__ = [
     "POSITION_TYPE_CN",
     "KEY_ROLES",
     "KEY_ROLE_CN",
+    "DEPT_TYPE_DICT",
     "POSITION_TYPE_DICT",
     "KEY_ROLE_DICT",
+    "EMPLOY_TYPE_DICT",
+    "EDUCATION_DICT",
     "dict_values",
     "dict_label_map",
     "dict_options",
@@ -50,11 +53,16 @@ __all__ = [
 ]
 
 
-# —— 字典数据源：岗位类型 / 关键岗位标记（0.59.8 起字典是真相源）——
+# —— 字典数据源（0.59.8/0.59.9 起字典是真相源）——
 # 下拉选项与出参标签一律读字典（管理员可在「字典管理」增改）；
 # 内置常量只用于 ① 种子初始值 ② 字典类型缺失/无启用项时的回落。
+# ⚠ `hr_dept_type.site` 与 `hr_employ_type.part_time` 是**保留值**
+# （admin/router.py::RESERVED_DICT_VALUES，被系统逻辑按字面值引用，不可删/停/改名）。
+DEPT_TYPE_DICT = "hr_dept_type"
 POSITION_TYPE_DICT = "hr_position_type"
 KEY_ROLE_DICT = "hr_position_key_role"
+EMPLOY_TYPE_DICT = "hr_employ_type"
+EDUCATION_DICT = "hr_education"
 
 
 def dict_values(db: Session, code: str, fallback: list[str]) -> set[str]:
@@ -71,11 +79,20 @@ def dict_values(db: Session, code: str, fallback: list[str]) -> set[str]:
 
 def dict_label_map(db: Session, code: str, fallback: dict[str, str]) -> dict[str, str]:
     """value → 中文标签（出参展示用；**含停用项** —— 存量数据可能仍挂着停用值，
-    展示不能因为字典停用就退回裸码）。字典缺失回落内置常量。"""
+    展示不能因为字典停用就退回裸码）。字典缺失回落内置常量。
+
+    **请求内记忆化**（`db.info`）：`dept_out` / `position_out` 逐行调用时只查一次库；
+    Session 每请求新建，不存在跨请求脏缓存。
+    """
+    memo: dict = db.info.setdefault("_dict_label_maps", {})
+    if code in memo:
+        return memo[code]
     rows = db.scalars(
         select(DictItem).where(DictItem.dict_type_code == code, DictItem.deleted == 0)
     ).all()
-    return {i.value: (i.label or i.value) for i in rows} if rows else dict(fallback)
+    result = {i.value: (i.label or i.value) for i in rows} if rows else dict(fallback)
+    memo[code] = result
+    return result
 
 
 def dict_options(db: Session, code: str, fallback_cn: dict[str, str]) -> list[dict]:
@@ -161,7 +178,7 @@ def dept_out(
         "sort": d.sort,
         "status": d.status,
         "deptType": d.dept_type,
-        "deptTypeText": DEPT_TYPE_CN.get(d.dept_type, d.dept_type),
+        "deptTypeText": dict_label_map(db, DEPT_TYPE_DICT, DEPT_TYPE_CN).get(d.dept_type, d.dept_type),
         "siteCode": d.site_code,
         "address": d.address,
         "managerId": d.manager_id,
@@ -325,8 +342,8 @@ def org_options(db: Session) -> dict:
             for p in positions
             if p.key_role
         ],
-        "deptTypes": [{"value": k, "label": v} for k, v in DEPT_TYPE_CN.items()],
-        # 岗位类型 / 关键岗位标记：字典启用项（0.59.8），字典缺失回落内置常量
+        # 部门类型 / 岗位类型 / 关键岗位标记：字典启用项（0.59.8/0.59.9），字典缺失回落内置常量
+        "deptTypes": dict_options(db, DEPT_TYPE_DICT, DEPT_TYPE_CN),
         "positionTypes": dict_options(db, POSITION_TYPE_DICT, POSITION_TYPE_CN),
         "keyRoles": dict_options(db, KEY_ROLE_DICT, KEY_ROLE_CN),
     }

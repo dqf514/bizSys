@@ -25,6 +25,15 @@ from app.modules.approval.graph import build_process_graph, dumps_graph
 from app.modules.approval.models import ApprovalDefinition, ApprovalNode
 from app.modules.auth.models import User
 from app.modules.hr.constants import (
+    DEPT_TYPE_CN,
+    DEPT_TYPE_EN,
+    DEPT_TYPES,
+    EDUCATION_CN,
+    EDUCATION_EN,
+    EDUCATIONS,
+    EMPLOY_TYPE_CN,
+    EMPLOY_TYPE_EN,
+    EMPLOY_TYPES,
     KEY_ROLE_CN,
     KEY_ROLE_EN,
     KEY_ROLES,
@@ -2602,6 +2611,21 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
     "hr_position_key_role": (
         "关键岗位标记",
         [(KEY_ROLE_CN[k], KEY_ROLE_EN[k], k) for k in KEY_ROLES],
+    ),
+    # 部门类型 / 雇佣类型 / 学历（0.59.9 会话反馈）：同「任何下拉都有字典或内部数据源」原则。
+    # ⚠ `hr_dept_type.site` 与 `hr_employ_type.part_time` 是**保留值**
+    # （admin/router.py::RESERVED_DICT_VALUES，系统逻辑按字面值引用，不可删/停/改名）。
+    "hr_dept_type": (
+        "部门类型",
+        [(DEPT_TYPE_CN[k], DEPT_TYPE_EN[k], k) for k in DEPT_TYPES],
+    ),
+    "hr_employ_type": (
+        "雇佣类型",
+        [(EMPLOY_TYPE_CN[k], EMPLOY_TYPE_EN[k], k) for k in EMPLOY_TYPES],
+    ),
+    "hr_education": (
+        "学历",
+        [(EDUCATION_CN[k], EDUCATION_EN[k], k) for k in EDUCATIONS],
     ),
     "task_type": (
         "任务类型",

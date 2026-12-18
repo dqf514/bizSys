@@ -19,7 +19,7 @@ from datetime import date, datetime
 from sqlalchemy import select
 
 from app.core.db import SessionLocal
-from app.modules.admin.models import AuditLog, Dept, UserDept
+from app.modules.admin.models import AuditLog, Dept, DictItem, UserDept
 from app.modules.auth.models import User
 from app.modules.hr.models import (
     HrAuthorization,
@@ -286,6 +286,158 @@ def test_position_type_dict_driven(client, admin_headers):
     finally:
         if pos:
             client.delete(f"/api/v1/hr/org/positions/{pos['id']}", headers=admin_headers)
+        client.delete(f"/api/v1/admin/dict/items/{item['id']}", headers=admin_headers)
+
+
+def _dict_item_id(dict_type_code: str, value: str) -> int:
+    db = SessionLocal()
+    try:
+        row = db.scalar(
+            select(DictItem.id).where(
+                DictItem.dict_type_code == dict_type_code,
+                DictItem.value == value,
+                DictItem.deleted == 0,
+            )
+        )
+        assert row, f"字典项不存在：{dict_type_code}/{value}"
+        return row
+    finally:
+        db.close()
+
+
+def test_dept_type_dict_driven(client, admin_headers):
+    """部门类型字典驱动（0.59.9）：自定义取值可建部门 + 字典外拒绝 + site 保留值保护。"""
+    types = _data(
+        client.get(
+            "/api/v1/admin/dict/items", params={"type": "hr_dept_type"}, headers=admin_headers
+        )
+    )
+    assert {"site", "company", "division", "dept", "lab", "team"} <= {x["value"] for x in types}
+
+    tag = _tag()
+    custom_value = f"branch_{tag}"
+    custom_label = f"分院{tag}"
+    item = _data(
+        client.post(
+            "/api/v1/admin/dict/items",
+            json={
+                "dictTypeCode": "hr_dept_type",
+                "label": custom_label,
+                "value": custom_value,
+                "status": "enabled",
+            },
+            headers=admin_headers,
+        )
+    )
+    try:
+        dept = _mk_dept(client, admin_headers, code=f"D{tag}", deptType=custom_value)
+        assert dept["deptType"] == custom_value
+        assert dept["deptTypeText"] == custom_label, "出参标签应来自字典而非裸码"
+
+        # 字典外取值 → 拒绝（HR_ORG_INVALID_STATE）
+        bad = client.post(
+            "/api/v1/admin/depts",
+            json={"name": "未知类型", "code": f"DX{tag}", "deptType": "no_such_type"},
+            headers=admin_headers,
+        )
+        assert _err(bad) == 63010
+    finally:
+        client.delete(f"/api/v1/admin/dict/items/{item['id']}", headers=admin_headers)
+
+    # 保留值 site：不允许删除 / 改名 / 停用（场所识别逻辑按字面值引用）
+    site_id = _dict_item_id("hr_dept_type", "site")
+    assert _err(client.delete(f"/api/v1/admin/dict/items/{site_id}", headers=admin_headers)) == 10001
+    assert (
+        _err(
+            client.put(
+                f"/api/v1/admin/dict/items/{site_id}",
+                json={
+                    "dictTypeCode": "hr_dept_type",
+                    "label": "场所改",
+                    "value": "site_renamed",
+                    "status": "enabled",
+                },
+                headers=admin_headers,
+            )
+        )
+        == 10001
+    )
+    assert (
+        _err(
+            client.put(
+                f"/api/v1/admin/dict/items/{site_id}",
+                json={
+                    "dictTypeCode": "hr_dept_type",
+                    "label": "场所",
+                    "value": "site",
+                    "status": "disabled",
+                },
+                headers=admin_headers,
+            )
+        )
+        == 10001
+    )
+
+
+def test_employ_type_and_education_dict_driven(client, admin_headers):
+    """雇佣类型 / 学历字典驱动（0.59.9）：自定义取值可建档 + 字典外拒绝 + part_time 保留。"""
+    types = _data(
+        client.get(
+            "/api/v1/admin/dict/items", params={"type": "hr_employ_type"}, headers=admin_headers
+        )
+    )
+    assert {"labor", "engage", "part_time", "intern"} <= {x["value"] for x in types}
+    edus = _data(
+        client.get("/api/v1/admin/dict/items", params={"type": "hr_education"}, headers=admin_headers)
+    )
+    assert {"college", "bachelor", "master", "doctor"} <= {x["value"] for x in edus}
+
+    tag = _tag()
+    # 注意 employ_type 列 max_length=16 —— 自定义取值别超长
+    custom_value = f"out_{tag}"
+    item = _data(
+        client.post(
+            "/api/v1/admin/dict/items",
+            json={
+                "dictTypeCode": "hr_employ_type",
+                "label": f"劳务外包{tag}",
+                "value": custom_value,
+                "status": "enabled",
+            },
+            headers=admin_headers,
+        )
+    )
+    emp = None
+    try:
+        emp = _mk_employee(
+            client,
+            admin_headers,
+            employeeNo=f"E{tag}",
+            employType=custom_value,
+            education="bachelor",
+        )
+        assert emp["employType"] == custom_value
+
+        # 字典外雇佣类型 / 学历 → 拒绝（GENERIC_PARAM，沿用此前 Pydantic 白名单的信封）
+        bad = client.post(
+            "/api/v1/hr/employees",
+            json={"employeeNo": f"EX{tag}", "name": "未知雇佣", "employType": "no_such_type"},
+            headers=admin_headers,
+        )
+        assert _err(bad) == 10001
+        bad_edu = client.post(
+            "/api/v1/hr/employees",
+            json={"employeeNo": f"EU{tag}", "name": "未知学历", "education": "no_such_edu"},
+            headers=admin_headers,
+        )
+        assert _err(bad_edu) == 10001
+
+        # 保留值 part_time：不允许删除（兼职冲突校验按字面值比对）
+        pt_id = _dict_item_id("hr_employ_type", "part_time")
+        assert _err(client.delete(f"/api/v1/admin/dict/items/{pt_id}", headers=admin_headers)) == 10001
+    finally:
+        if emp:
+            client.delete(f"/api/v1/hr/employees/{emp['id']}", headers=admin_headers)
         client.delete(f"/api/v1/admin/dict/items/{item['id']}", headers=admin_headers)
 
 

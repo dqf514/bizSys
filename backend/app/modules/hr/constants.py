@@ -5,6 +5,10 @@
 """
 
 # —— 组织架构（部门类型）——
+# 0.59.9 起**字典是真相源**（`hr_dept_type`）；本文件常量只用于种子初始值与字典缺失回落。
+# ⚠ `site` 是**保留值**（admin/router.py::RESERVED_DICT_VALUES）：场所识别
+# （`org.site_of_dept` / `org_options` 按 `dept_type='site' or site_code` 判定）依赖它，
+# 不允许删除 / 停用 / 改名。
 DEPT_TYPES = ["site", "company", "division", "dept", "lab", "team"]
 
 DEPT_TYPE_CN = {
@@ -14,6 +18,15 @@ DEPT_TYPE_CN = {
     "dept": "科室",
     "lab": "实验室",
     "team": "班组",
+}
+
+DEPT_TYPE_EN = {
+    "site": "Site",
+    "company": "Company",
+    "division": "Division",
+    "dept": "Department",
+    "lab": "Laboratory",
+    "team": "Team",
 }
 
 # —— 岗位类型 ——
@@ -64,6 +77,9 @@ KEY_ROLE_EN = {
 }
 
 # —— 员工雇佣类型 ——
+# 0.59.9 起字典 `hr_employ_type` 是真相源（常量仅种子 + 回落）。
+# ⚠ `part_time` 是**保留值**（RESERVED_DICT_VALUES）：兼职冲突校验
+# （`employee.check_employee_conflicts` / `employment.py`）按字面值比对，不可删/停/改名。
 EMPLOY_TYPES = ["labor", "engage", "part_time", "intern"]
 
 EMPLOY_TYPE_CN = {
@@ -71,6 +87,34 @@ EMPLOY_TYPE_CN = {
     "engage": "聘用",
     "part_time": "兼职",
     "intern": "实习",
+}
+
+EMPLOY_TYPE_EN = {
+    "labor": "Employment Contract",
+    "engage": "Engagement",
+    "part_time": "Part-time",
+    "intern": "Intern",
+}
+
+# —— 学历（0.59.9 起字典 `hr_education` 是真相源；纯展示主数据，无语义耦合）——
+EDUCATIONS = ["college", "bachelor", "master", "doctor", "high_school", "other"]
+
+EDUCATION_CN = {
+    "college": "大专",
+    "bachelor": "本科",
+    "master": "硕士",
+    "doctor": "博士",
+    "high_school": "高中",
+    "other": "其他",
+}
+
+EDUCATION_EN = {
+    "college": "College",
+    "bachelor": "Bachelor",
+    "master": "Master",
+    "doctor": "Doctor",
+    "high_school": "High School",
+    "other": "Other",
 }
 
 # —— 员工在职状态 ——

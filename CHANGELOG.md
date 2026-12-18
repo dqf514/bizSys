@@ -8,6 +8,51 @@
 
 ---
 
+## [0.59.9] - 2026-12-18
+
+> **会话内反馈（第二批）**：延续「任何下拉都有字典或内部数据源」原则 —— 部门类型 /
+> 雇佣类型 / 学历字典化；并新增**保留字典值保护**机制，解决字典化可能破坏系统逻辑的问题。
+
+### Added
+
+- **字典 `hr_dept_type`（部门类型）/ `hr_employ_type`（雇佣类型）/ `hr_education`（学历）**：
+  种子值取自 `hr/constants.py`（单一来源），管理员可在「字典管理」增改。
+  【提交源：会话内反馈（组织架构 / 员工档案页）】
+- **保留字典值保护**（`admin/router.py::RESERVED_DICT_VALUES`）：被系统逻辑**按字面值**
+  引用字典值的项，不允许删除 / 停用 / 改名（标签可改）——
+  `hr_dept_type.site`（场所识别：`org.site_of_dept` / `org_options` 按
+  `dept_type='site' or site_code` 判定）· `hr_employ_type.part_time`（兼职冲突校验：
+  `employee.check_employee_conflicts` / `employment.py`）。违规操作 → 10001 + 明确文案。
+
+### Changed
+
+- **部门类型 / 雇佣类型 / 学历字典驱动（会话内反馈）**：
+  - 部门：`POST/PUT /admin/depts` 的 `deptType` 按字典启用值校验（`admin/router.py::
+    _assert_dept_type`，字典缺失回落常量，字典外 → 63010）；`dept_out` 的 `deptTypeText`
+    与部门导出列由字典派生；`GET /hr/org/options` 的 `deptTypes` = 字典启用项。
+    部门写入口仍只有 `/admin/depts`（唯一写入口不变）。
+  - 员工：`EmployeeIn` 移除 `employ_type` Pydantic 白名单 → `employee_router::
+    _assert_employee_enums` 按字典启用值校验 `employ_type` / `education`（字典缺失回落
+    常量；字典外 → **10001**，沿用此前 Pydantic 白名单的信封）。`education` 此前无后端
+    校验，本次起字典驱动（空值仍允许）。
+  - 前端：`OrgStructureList`（部门类型下拉/标签）与 `StaffList`（雇佣类型 / 学历下拉 +
+    雇佣类型/学历标签，详情抽屉学历改显示字典标签而非裸码）改 `useDictOptions`。
+- **不字典化的边界（有意保留，属「内部数据源」）**：在职状态（状态机，驱动离职清权）·
+  人事事务类型 / 单据状态 · 名单管控类型（黑白名单逻辑）· 授权类型 / 代理范围（授权引擎
+  绑定）· 变更轨迹对象/类型（代码产生）· 资源维度 / 编号业务类型 / 班次 / 指标来源。
+  性别 / 证件类别暂缓（存量种子 gender 为中文「男/女」与前端 male/female 口径不一致，
+  待数据规范决策）；公开访客页的类型下拉需先决策「哪些字典对公开端点开放」。
+
+### Fixed
+
+- `dict_label_map` 增加**请求内记忆化**（`db.info`）：`dept_out` / `position_out` 逐行
+  调用时字典只查一次库（Session 每请求新建，无跨请求脏缓存）。
+- 测试：`test_b10_1_hr_l1.py` 新增 `test_dept_type_dict_driven`（自定义取值可建部门 /
+  字典外拒绝 / site 保留值不可删改停）与 `test_employ_type_and_education_dict_driven`
+  （自定义雇佣类型可建档 / 字典外雇佣类型与学历拒绝 / part_time 保留）。
+
+---
+
 ## [0.59.8] - 2026-12-18
 
 > **会话内反馈**：新建岗位时「岗位类型」下拉是写死的（前端常量 + 后端 Pydantic 白名单），

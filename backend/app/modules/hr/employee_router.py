@@ -35,7 +35,7 @@ from app.modules.auth.models import User
 from app.modules.hr import employee as emp_svc
 from app.modules.hr import org as org_svc
 from app.modules.hr import schemas as S
-from app.modules.hr.constants import EMPLOY_STATUSES
+from app.modules.hr.constants import EDUCATIONS, EMPLOY_STATUSES, EMPLOY_TYPES
 from app.modules.hr.models import (
     HrAuthorization,
     HrDelegate,
@@ -494,6 +494,19 @@ def employee_timeline(
 # ---------------- 维护 ----------------
 
 
+def _assert_employee_enums(db: Session, body: S.EmployeeIn) -> None:
+    """employ_type / education 按字典**启用值**校验（0.59.9 字典驱动；字典缺失回落内置常量）。
+
+    `employ_status` 是**状态机枚举**（驱动离职清权等副作用，`EMPLOY_STATUSES` 常量 +
+    schemas 白名单），**不字典化**；`part_time` 是保留值（RESERVED_DICT_VALUES）——
+    兼职冲突校验按字面值比对。错误码沿用 10001（此前 Pydantic ValueError 的同款信封）。
+    """
+    if body.employ_type not in org_svc.dict_values(db, org_svc.EMPLOY_TYPE_DICT, EMPLOY_TYPES):
+        raise BizException(R.GENERIC_PARAM, "雇佣类型必须是字典「雇佣类型」中启用的取值之一")
+    if body.education and body.education not in org_svc.dict_values(db, org_svc.EDUCATION_DICT, EDUCATIONS):
+        raise BizException(R.GENERIC_PARAM, "学历必须是字典「学历」中启用的取值之一")
+
+
 @router.post("/employees", status_code=201)
 def create_employee(
     body: S.EmployeeIn,
@@ -501,6 +514,7 @@ def create_employee(
     db: Session = Depends(get_db),
 ):
     """新建员工档案（可先建档、后开账号 —— `user_id` 为空）。"""
+    _assert_employee_enums(db, body)
     emp_svc.check_employee_conflicts(
         db,
         employee_no=body.employee_no,
@@ -559,6 +573,7 @@ def update_employee(
     db: Session = Depends(get_db),
 ):
     """编辑员工档案。证件号留空表示**不修改**（避免列表页回显掩码覆盖真实值）。"""
+    _assert_employee_enums(db, body)
     e = _load_employee(db, eid)
     before = _employee_out(db, e)
     emp_svc.check_employee_conflicts(
