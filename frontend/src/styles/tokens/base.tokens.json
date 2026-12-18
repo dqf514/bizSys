@@ -1,32 +1,32 @@
 {
   "color": {
     "semantic": {
-      "success": "#16a34a",
-      "successSoft": "#ecfdf3",
-      "warning": "#d97706",
-      "warningSoft": "#fffbeb",
-      "danger": "#dc2626",
-      "dangerSoft": "#fef2f2",
-      "info": "#2563eb",
-      "infoSoft": "#eff6ff"
+      "success": "#107e3e",
+      "successSoft": "#eaf5ee",
+      "warning": "#e9730c",
+      "warningSoft": "#fdf3e7",
+      "danger": "#bb0000",
+      "dangerSoft": "#fbecec",
+      "info": "#0a6ed1",
+      "infoSoft": "#edf4fb"
     },
     "accent": {
-      "blue": "#2563eb",
-      "green": "#16a34a",
+      "blue": "#0a6ed1",
+      "green": "#107e3e",
       "purple": "#7c3aed",
-      "orange": "#ea580c",
-      "cyan": "#0891b2",
-      "red": "#dc2626"
+      "orange": "#e9730c",
+      "cyan": "#0a9d9d",
+      "red": "#bb0000"
     },
     "chart": {
-      "1": "#2563eb",
-      "2": "#0891b2",
-      "3": "#16a34a",
-      "4": "#d97706",
-      "5": "#ea580c",
-      "6": "#dc2626",
-      "7": "#7c3aed",
-      "8": "#db2777"
+      "1": "#0a6ed1",
+      "2": "#22a7b0",
+      "3": "#107e3e",
+      "4": "#e9730c",
+      "5": "#bb0000",
+      "6": "#7c3aed",
+      "7": "#556f7d",
+      "8": "#d4a017"
     }
   },
   "typography": {
@@ -60,14 +60,14 @@
     "10": "40px"
   },
   "radius": {
-    "sm": "4px",
-    "md": "6px",
-    "lg": "10px",
+    "sm": "3px",
+    "md": "4px",
+    "lg": "8px",
     "full": "999px"
   },
   "shadow": {
-    "elevation1": "0 1px 2px rgba(15, 23, 42, 0.06)",
-    "elevation2": "0 2px 8px rgba(15, 23, 42, 0.08)",
+    "elevation1": "0 1px 2px rgba(15, 23, 42, 0.05)",
+    "elevation2": "0 2px 6px rgba(15, 23, 42, 0.08)",
     "elevation3": "0 8px 24px rgba(15, 23, 42, 0.12)",
     "elevation4": "0 16px 48px rgba(15, 23, 42, 0.16)"
   },
@@ -83,25 +83,25 @@
     "comfortable": {
       "controlHeight": "30px",
       "controlHeightSm": "22px",
-      "controlHeightLg": "36px",
-      "tableRowHeight": "36px",
-      "tableHeaderHeight": "36px",
-      "paddingY": "6px",
+      "controlHeightLg": "34px",
+      "tableRowHeight": "34px",
+      "tableHeaderHeight": "34px",
+      "paddingY": "5px",
       "paddingX": "10px",
       "fontSize": "14px",
-      "navItemHeight": "36px",
-      "cardPadding": "14px"
+      "navItemHeight": "34px",
+      "cardPadding": "12px"
     },
     "compact": {
       "controlHeight": "28px",
       "controlHeightSm": "22px",
-      "controlHeightLg": "34px",
-      "tableRowHeight": "32px",
-      "tableHeaderHeight": "32px",
-      "paddingY": "4px",
+      "controlHeightLg": "32px",
+      "tableRowHeight": "30px",
+      "tableHeaderHeight": "30px",
+      "paddingY": "3px",
       "paddingX": "8px",
       "fontSize": "13px",
-      "navItemHeight": "32px",
+      "navItemHeight": "30px",
       "cardPadding": "10px"
     }
   },

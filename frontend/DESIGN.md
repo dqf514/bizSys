@@ -1,0 +1,64 @@
+# bizSys 设计系统（DESIGN.md）
+
+> 本文件记录 bizSys 前端的视觉系统决策。产品真相见仓库根 `CLAUDE.md` / `docs/AGENTS.md`。
+> 令牌源文件：`src/styles/tokens/*.tokens.json` → `pnpm token:build` 生成 `tokens.css` + `element-vars.css`（**生成物，禁止手改**）。
+
+## 设计方向（0.63.0 起）
+
+**参照 SAP Fiori 的专业 ERP 设计语言**，在既有 `--bs-*` 令牌体系与 Element Plus 底座上重调视觉，
+让全站读起来像「专业 ERP」而非「通用后台模板」。用户决策（2026-12-19）：SAP Fiori 风 + 高密度 ERP 档 + 直接分期全站改。
+
+### 核心原则
+
+1. **信息密度优先**：ERP 用户长时间凝视表格。默认档位即高密度（表头/行高/内距收紧），一屏容纳更多数据。
+2. **中性灰为底、单一主色**：冷调中性灰（app/surface/inset/border/fill 一套 Quartz 式灰阶），主色只用一个 SAP Horizon 蓝；语义色**只标状态**，不做装饰。
+3. **精准细边框、克制投影**：Fiori 是「平而精」的——1px 细边框分区，投影仅用于真正浮起的层（弹窗/抽屉/悬浮卡）。
+4. **表格是签名表面**：发丝线行分隔（非斑马纹）、表头微底 + 中粗、行悬停高亮、**数字用等宽数字（tabular-nums）对齐**。
+5. **键盘与效率**：命令面板（Ctrl/Cmd+K）、侧栏搜索、状态页签、列个性化——ERP 用户靠键盘与筛选完成任务。
+6. **动效克制**：只用令牌时长/缓动，退场快于入场，`prefers-reduced-motion` 全局关闭非必要动画。
+
+### 调色板（SAP Fiori Horizon 参照）
+
+| 角色 | 取值 | 说明 |
+| --- | --- | --- |
+| 主色 primary | `#0a6ed1` | SAP Horizon 蓝 |
+| 主色 hover / active | `#0854a0` / `#064580` | 加深 |
+| 主色 soft | `#edf4fb` | 选中/信息底 |
+| 正文 fg.default | `#32363a` | Fiori 文本色 |
+| 次级 / 弱 fg | `#555b61` / `#6a6d71` | 均 ≥4.5:1 |
+| 应用底 bg.app | `#f4f5f6` | 冷调浅灰 |
+| 表面 bg.surface | `#ffffff` | |
+| 内凹 bg.inset | `#edeff1` | 只读区/ wells |
+| 边框 default / strong / subtle | `#d8dce1` / `#c2c8d0` / `#e8eaee` | 1px 细边框 |
+| 语义 success（positive） | `#107e3e` | soft `#eaf5ee` |
+| 语义 warning（critical） | `#e9730c` | soft `#fdf3e7` |
+| 语义 danger（negative） | `#bb0000` | soft `#fbecec` |
+| 语义 info（informational） | `#0a6ed1` | soft `#edf4fb` |
+
+> 深色主题（`default-dark`）与品牌主题（`brand-smvic`，SMVIC 青 `#0e7490`）保持各自调色板，
+> 后续批次再对齐 Fiori 深色。品牌主题是**品牌承诺**，不随默认主题改动。
+
+### 密度（ERP 档）
+
+- `comfortable`（默认）：表头/行高 34px、控件 30px、字号 14px、内距 5/10px —— ERP 标准密度。
+- `compact`：表头/行高 30px、控件 28px、字号 13px、内距 3/8px —— ERP 高密度。
+- 组件一律消费**活动变量** `--bs-density-*`（无后缀），由 `:root`（comfortable）与 `html[data-density="compact"]` 切换。
+
+### 圆角 / 投影
+
+- 圆角收紧（更「精密」）：sm 3px / md 4px / lg 8px；胶囊仅用于小控件。
+- 投影克制：elevation1/2 用于卡片与表头浮起，elevation3/4 仅用于弹层/抽屉/悬浮。
+
+## 分期路线
+
+- **Phase 1（本期）**：令牌重调（浅色默认）+ 密度 + 表格/列表核心表面 + 全局表单/按钮基线。
+- **Phase 2**：外壳精修（侧栏/顶栏/状态栏/标签工作区的 Fiori 化）、对象详情页范式（头部状态 + 锚点 + 关联页签）。
+- **Phase 3**：深色主题对齐、品牌主题校验、空/错/加载状态精修、可访问性复查。
+
+## 不变量（CI 守门，勿破）
+
+- 界面文案一律 `t('domain.key')`，中英键集一致（`scan:literal:strict` + `i18n:check`）。
+- 颜色一律 `var(--bs-*)`，禁止裸 hex（`scan:colors`，白名单除外）。
+- 动效时长/缓动只引用令牌；退场快于入场；`prefers-reduced-motion` 关闭非必要动画。
+- 页面骨架用 `.bs-page` 家族；抽屉/弹窗宽度只引用 9 个布局令牌。
+- `tokens.css` / `element-vars.css` 是生成物，改令牌改 JSON 源再 `pnpm token:build`。

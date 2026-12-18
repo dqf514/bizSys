@@ -114,8 +114,6 @@ function gotoPage(page: number) {
       :loading="props.loading"
       :row-key="props.rowKey || 'id'"
       :height="props.height || '100%'"
-      stripe
-      border
       size="small"
       class="table"
       @selection-change="(rows: T[]) => emit('selection-change', rows)"
@@ -341,20 +339,59 @@ function gotoPage(page: number) {
   }
 }
 
+/* ---- SAP Fiori 网格表格（0.63.0）：无斑马纹、发丝线行分隔、表头微底中粗、等宽数字 ---- */
 :deep(.el-table) {
   --el-table-row-hover-bg-color: var(--bs-color-fill-hover);
-  --el-table-header-bg-color: var(--bs-color-fill-lighter);
+  --el-table-header-bg-color: var(--bs-color-fill-light);
   --el-table-border-color: var(--bs-color-border-subtle);
+  --el-table-text-color: var(--bs-color-fg-default);
+  --el-table-header-text-color: var(--bs-color-fg-secondary);
   font-size: var(--bs-density-font-size);
+  /* 数字等宽对齐：ERP 数据列右向对齐不跳动 */
+  font-variant-numeric: tabular-nums;
 }
 
+/* 表头：微底 + 中粗 + 次级色 + 底部分隔线（比行分隔重一级，锚定列） */
 :deep(.el-table th.el-table__cell) {
   height: var(--bs-density-table-header-height);
   padding: 0;
+  background-color: var(--bs-color-fill-light);
+  border-bottom: 1px solid var(--bs-color-border-default);
+  font-weight: 600;
+  color: var(--bs-color-fg-secondary);
 }
 
+/* 行：发丝线分隔（无竖线、无斑马纹），密度令牌驱动行高 */
 :deep(.el-table td.el-table__cell) {
   height: var(--bs-density-table-row-height);
   padding: 0;
+  border-bottom: 1px solid var(--bs-color-border-subtle);
+}
+
+/* 去掉 el-table 的底部/外沿残留线（border 属性已不传，这里清掉默认伪元素线） */
+:deep(.el-table__inner-wrapper::before),
+:deep(.el-table::before) {
+  display: none;
+}
+
+/* 行悬停 + 选中：悬停用 fill-hover，选中/当前行用主色 soft 底 */
+:deep(.el-table__body tr:hover > td.el-table__cell) {
+  background-color: var(--bs-color-fill-hover);
+}
+
+:deep(.el-table__body tr.current-row > td.el-table__cell),
+:deep(.el-table__body tr.selected-row > td.el-table__cell) {
+  background-color: var(--bs-color-brand-primary-soft);
+}
+
+/* 固定列阴影收敛为细线（Fiori 平而精，不用重投影分隔固定列） */
+:deep(.el-table-fixed-column--left.is-first-column::before),
+:deep(.el-table-fixed-column--right.is-first-column::before) {
+  box-shadow: none;
+  border-right: 1px solid var(--bs-color-border-subtle);
+}
+:deep(.el-table-fixed-column--right.is-first-column::before) {
+  border-right: none;
+  border-left: 1px solid var(--bs-color-border-subtle);
 }
 </style>

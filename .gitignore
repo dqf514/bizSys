@@ -78,5 +78,8 @@ frontend/playwright-report/
 frontend/test-results/
 frontend/.playwright/
 
+# Impeccable 设计工具的工作产物（截图/规格/评审目录，不入库）
+.impeccable/
+
 # vue-tsc --noEmit -p tsconfig.node.json（composite:true）产出的增量缓存
 frontend/*.tsbuildinfo

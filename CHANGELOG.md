@@ -8,6 +8,33 @@
 
 ---
 
+## [0.63.0] - 2026-12-19
+
+> **全站 ERP 化改造 · 第一期（设计地基）**：参照 SAP Fiori 专业 ERP 设计语言，在既有
+> `--bs-*` 令牌体系与 Element Plus 底座上重调视觉，让全站读起来像「专业 ERP」。
+> 用户决策（2026-12-19）：SAP Fiori 风 + 高密度 ERP 档 + 直接分期全站改。
+> 第一期只动地基（令牌 + 密度 + 表格/列表核心表面）；外壳精修、对象详情页范式、
+> 深色主题对齐留待 Phase 2 / 3。
+> 【提交源：会话内反馈（全站 ERP 化改造）】
+
+### Changed
+
+- **设计令牌重调（默认浅色主题）**：主色改 SAP Horizon 蓝 `#0a6ed1`（hover/active/soft 同步）；
+  中性灰改冷调 Quartz 灰阶（app / surface / inset / border / fill 一套）；语义色对齐 Fiori
+  （positive `#107e3e` / critical `#e9730c` / negative `#bb0000` / informational `#0a6ed1`，soft 底同步）；
+  圆角收紧（sm 3 / md 4 / lg 8）更显精密；图表色板刷新为企业级 8 色。深色主题与
+  brand-smvic 品牌主题保持各自调色板（品牌承诺），后续批次再对齐。
+- **密度调为 ERP 档**：`comfortable`（默认）表头/行高 34px、控件 30px、内距 5/10px
+  （ERP 标准密度）；`compact` 表头/行高 30px、控件 28px、字号 13px、内距 3/8px（ERP 高密度）。
+  组件消费的 `--bs-density-*` 活动变量口径不变。
+- **表格（签名表面）Fiori 化**：`ResponsiveTable` 去斑马纹与竖边框、改发丝线行分隔；表头微底 +
+  中粗 + 次级色 + 底部分隔线；行悬停高亮、选中/当前行主色 soft 底；数字列等宽数字
+  （tabular-nums）右向对齐不跳动；固定列分隔收敛为细线。
+
+### Added
+
+- `frontend/DESIGN.md`：记录 SAP Fiori 设计方向、调色板、密度口径与分期路线。
+
 ## [0.62.0] - 2026-12-18
 
 > **线上反馈第三波**（全面测试报告剩余排期项）：制造域任务关联键、审批 SLA
