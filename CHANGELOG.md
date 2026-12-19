@@ -8,6 +8,26 @@
 
 ---
 
+## [0.66.0] - 2026-12-19
+
+> **全站 ERP 化改造 · 第四期（全局 Element Plus 表面 Fiori 化）**：补齐桌面端 EP 组件
+> 表面（详情页与浮层会用到的 descriptions / tabs / card / dialog / drawer / message /
+> popper / breadcrumb / pagination / collapse / form-label），以及文本选中色与光标色。
+> 只动颜色 / 边框 / 圆角 / 投影 / 字重，不动布局与滚动模型；全令牌引用，深色自动适配。
+> 【提交源：会话内反馈（全站 ERP 化改造）】
+
+### Added
+
+- **`src/styles/ep-fiori.css`**（全局 EP 表面精修，main.ts 在 page.css 之后引入）：
+  描述列表标签列微底 + 次级色中粗 + 数字等宽；页签次级色常规 / 激活主色加粗 + 主色下划线；
+  卡片细边框 + 统一圆角 + 头部中粗；弹窗 / 抽屉头尾分隔线；消息 / 通知 / 确认框圆角细边框；
+  下拉 / 日期 / 级联 popper 圆角细边框；面包屑前级次级 / 末级默认；分页激活主色 soft 底；
+  折叠面板头部分隔；表单标签次级色中粗；`::selection` 与 `caret-color` 用令牌。
+
+### Changed
+
+- `CLAUDE.md` 样式加载顺序记载补 `ep-fiori.css`（page.css 之后、motion.css 之前）。
+
 ## [0.65.0] - 2026-12-19
 
 > **全站 ERP 化改造 · 第三期（深色主题对齐 + 状态精修 + 可访问性复查）**。

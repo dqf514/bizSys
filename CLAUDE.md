@@ -1487,7 +1487,7 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
 
 ### 样式与动效
 
-`src/styles/` 加载顺序：`tokens.css` → `element-vars.css` → `reset.css` → `page.css` → `motion.css` → `mobile.css`（**`mobile.css` 必须最后**，它要在窄屏覆盖令牌）。
+`src/styles/` 加载顺序：`tokens.css` → `element-vars.css` → `reset.css` → `page.css` → `ep-fiori.css` → `motion.css` → `mobile.css`（**`mobile.css` 必须最后**，它要在窄屏覆盖令牌）。`ep-fiori.css` 是桌面端 Element Plus 表面的全局 Fiori 精修（descriptions / tabs / card / dialog / popper / breadcrumb / pagination / collapse / form-label + 选中/光标色），只动颜色/边框/圆角/投影，不动布局。
 
 `motion.css` 提供 `bs-fade-up` / `bs-fade-in` / `bs-stagger` / `page-anim` / `pop-enter-active` / `pop-leave-active` 等类，并在文件末尾用 `prefers-reduced-motion: reduce` 全局关闭非必要动画（**新动画必须走令牌 + 该 kill switch，不能只靠动效传达状态**）。`mobile.css` 是 <768px 的全局覆盖（近全屏弹层、44×44 触控热区、字号下限）。
 

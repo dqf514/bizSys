@@ -1,0 +1,164 @@
+/**
+ * Element Plus 表面 Fiori 化（0.66.0）—— 全局桌面端表面精修。
+ *
+ * 列表/表格表面在 ResponsiveTable（scoped）与 page.css（空/加载）已处理；本文件补齐
+ * 详情页与浮层会用到的 EP 表面：descriptions / tabs / card / dialog / drawer /
+ * message / popper / breadcrumb / pagination / collapse / form-label，以及文本选中与光标色。
+ *
+ * 原则（与 DESIGN.md 一致）：
+ * - 只动颜色 / 边框 / 圆角 / 投影 / 字重，**不动布局与滚动模型**；
+ * - 全部引用 `--bs-*` 令牌（禁裸 hex）；
+ * - 深色主题经令牌自动适配（语义/中性色令牌在 default-dark 已对齐）。
+ */
+
+/* ---------- 文本选中与光标（浏览器默认色不属于任何设计系统） ---------- */
+::selection {
+  background: var(--bs-color-brand-primary-soft);
+  color: var(--bs-color-fg-default);
+}
+
+input,
+textarea,
+[contenteditable='true'] {
+  caret-color: var(--bs-color-primary);
+}
+
+/* ---------- 描述列表（详情页键值表）：标签列微底 + 次级色中粗 ---------- */
+.el-descriptions.is-bordered .el-descriptions__label {
+  background: var(--bs-color-fill-lighter);
+  color: var(--bs-color-fg-secondary);
+  font-weight: 600;
+}
+
+.el-descriptions.is-bordered .el-descriptions__cell {
+  border-color: var(--bs-color-border-subtle);
+}
+
+.el-descriptions__label:not(.is-bordered-label) {
+  color: var(--bs-color-fg-secondary);
+}
+
+.el-descriptions__content {
+  color: var(--bs-color-fg-default);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 页签（详情 / 台账）：次级色常规、激活主色 + 主色下划线 ---------- */
+.el-tabs__item {
+  color: var(--bs-color-fg-secondary);
+  font-weight: 400;
+}
+
+.el-tabs__item:hover {
+  color: var(--bs-color-primary);
+}
+
+.el-tabs__item.is-active {
+  color: var(--bs-color-primary);
+  font-weight: 600;
+}
+
+.el-tabs__active-bar {
+  background-color: var(--bs-color-primary);
+}
+
+.el-tabs__nav-wrap::after {
+  background-color: var(--bs-color-border-subtle);
+  height: 1px;
+}
+
+/* ---------- 卡片：细边框 + 统一圆角，头部次级色分隔 ---------- */
+.el-card {
+  border-color: var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-md);
+}
+
+.el-card__header {
+  border-bottom-color: var(--bs-color-border-subtle);
+  color: var(--bs-color-fg-default);
+  font-weight: 600;
+}
+
+/* ---------- 弹窗 / 抽屉：头尾分隔线 + 圆角 ---------- */
+.el-dialog {
+  border-radius: var(--bs-radius-lg);
+}
+
+.el-dialog__header,
+.el-drawer__header {
+  border-bottom: 1px solid var(--bs-color-border-subtle);
+  color: var(--bs-color-fg-default);
+}
+
+.el-dialog__footer {
+  border-top: 1px solid var(--bs-color-border-subtle);
+}
+
+.el-dialog__title,
+.el-drawer__title {
+  color: var(--bs-color-fg-default);
+  font-weight: 600;
+}
+
+/* ---------- 消息 / 通知 / 确认框：圆角 + 细边框 + 浮起投影 ---------- */
+.el-message,
+.el-message-box,
+.el-notification {
+  border-radius: var(--bs-radius-md);
+  border-color: var(--bs-color-border-subtle);
+}
+
+/* ---------- 浮层（下拉 / 日期 / 级联 popper）：细边框 + 圆角 + 投影 ---------- */
+.el-select__popper.el-popper,
+.el-picker__popper.el-popper,
+.el-dropdown__popper.el-popper,
+.el-cascader__dropdown.el-popper {
+  border-radius: var(--bs-radius-md);
+}
+
+.el-popper.is-light {
+  border-color: var(--bs-color-border-subtle);
+}
+
+/* ---------- 面包屑：前级次级色、末级默认色 ---------- */
+.el-breadcrumb__inner {
+  color: var(--bs-color-fg-muted);
+}
+
+.el-breadcrumb__inner a:hover,
+.el-breadcrumb__inner.is-link:hover {
+  color: var(--bs-color-primary);
+}
+
+.el-breadcrumb__item:last-child .el-breadcrumb__inner {
+  color: var(--bs-color-fg-default);
+}
+
+/* ---------- 分页：激活页主色 soft 底 + 主色字 ---------- */
+.el-pager li.is-active {
+  background: var(--bs-color-brand-primary-soft);
+  color: var(--bs-color-primary);
+  font-weight: 600;
+}
+
+.el-pager li:hover,
+.el-pagination button:hover {
+  color: var(--bs-color-primary);
+}
+
+/* ---------- 折叠面板：头部分隔 + 次级色 ---------- */
+.el-collapse {
+  border-color: var(--bs-color-border-subtle);
+}
+
+.el-collapse-item__header {
+  border-bottom-color: var(--bs-color-border-subtle);
+  color: var(--bs-color-fg-default);
+  font-weight: 600;
+}
+
+/* ---------- 表单标签：次级色中粗（必填星号沿用 EP 的 danger 色） ---------- */
+.el-form-item__label {
+  color: var(--bs-color-fg-secondary);
+  font-weight: 600;
+}
