@@ -8,6 +8,22 @@
 
 ---
 
+## [0.81.0] - 2026-12-19
+
+> **列表查看统一 · 台账关联 resolver 第三批（EHS）**：能耗记录 → 用能设备。
+> 设备分组解析器抽为公共助手（保养工单 / 能耗记录共用）。
+> 【提交源：会话内反馈（全站列表 view 统一风格）】
+
+### Added
+
+- `ehs_energy_record` resolver（能耗记录 → 用能设备，`equipment_no` 软引用）+
+  `EnergyRecordList` 接线 `related-kind`；测试覆盖保养工单与能耗记录两条链路。
+
+### Changed
+
+- `resolve_maint_order` 重构为共用 `_resolve_equipment_group` 助手（DRY）。
+- `docs/api-contract.md` / `CLAUDE.md` / `DESIGN.md` 关联机制记载更新（已登记 10 类）。
+
 ## [0.80.0] - 2026-12-19
 
 > **列表查看统一 · 台账关联 resolver 第二批（质量 / 资产运维）**：0.78.0 的通用机制上

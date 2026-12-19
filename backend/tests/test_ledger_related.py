@@ -141,6 +141,48 @@ def test_related_quality_chain(client, admin_headers):
             db3.close()
 
 
+def test_related_equipment_group(client, admin_headers):
+    """第三批 resolver（0.81.0）：保养工单 / 能耗记录 → 用能设备（equipment_no 软引用）。"""
+    from app.modules.asset.equipment_models import Equipment
+    from app.modules.asset.maint_models import MaintOrder
+    from app.modules.ehs.models import EnergyRecord
+
+    suf = uuid.uuid4().hex[:8]
+    eq_no = f"EQ-TEST-{suf}"
+    db: Session = SessionLocal()
+    try:
+        eq = Equipment(equipment_no=eq_no, name=f"测试设备_{suf}", status="running")
+        db.add(eq)
+        db.flush()
+        mo = MaintOrder(order_no=f"MT-TEST-{suf}", equipment_no=eq_no, status="pending")
+        er = EnergyRecord(energy_no=f"ER-TEST-{suf}", equipment_no=eq_no, status="pending")
+        db.add_all([mo, er])
+        db.commit()
+        mo_id, er_id = mo.id, er.id
+    finally:
+        db.close()
+    try:
+        for kind, rid in (("ast_maint_order", mo_id), ("ehs_energy_record", er_id)):
+            r = client.get(
+                "/api/v1/modelcenter/related",
+                headers=admin_headers,
+                params={"kind": kind, "id": rid},
+            ).json()
+            assert r["code"] == 0, r
+            groups = {g["key"]: g for g in r["data"]["groups"]}
+            assert groups["equipment"]["items"][0]["title"] == eq_no
+            assert groups["equipment"]["items"][0]["status"] == "running"
+    finally:
+        db2: Session = SessionLocal()
+        try:
+            db2.execute(delete(EnergyRecord).where(EnergyRecord.energy_no == f"ER-TEST-{suf}"))
+            db2.execute(delete(MaintOrder).where(MaintOrder.order_no == f"MT-TEST-{suf}"))
+            db2.execute(delete(Equipment).where(Equipment.equipment_no == eq_no))
+            db2.commit()
+        finally:
+            db2.close()
+
+
 def test_related_plate_job_chain(client, admin_headers):
     """第二批 resolver（0.80.0）：转台作业 ↔ 平台台账双向（plate_no 软引用）。"""
     from app.modules.asset.maint_models import PlateLog, TurntableJob

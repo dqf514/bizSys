@@ -294,16 +294,17 @@ def resolve_inspection(db: Session, ref_id: int) -> list[dict]:
     return groups
 
 
-def resolve_maint_order(db: Session, ref_id: int) -> list[dict]:
-    """保养工单：维保设备（`equipment_no` 字符串软引用）。"""
-    from app.modules.asset.equipment_models import Equipment
-    from app.modules.asset.maint_models import MaintOrder
+def _resolve_equipment_group(db: Session, equipment_no: str) -> list[dict]:
+    """「维保/用能设备」分组（`equipment_no` 字符串软引用 → ast_equipment）。
 
-    row = db.get(MaintOrder, ref_id)
-    if not row or row.deleted or not row.equipment_no:
+    设备台账页是自定义抽屉页（无 `?id=` 深链），故只回显不带 link。
+    """
+    from app.modules.asset.equipment_models import Equipment
+
+    if not equipment_no:
         return []
     eq = db.scalars(
-        select(Equipment).where(Equipment.equipment_no == row.equipment_no, Equipment.deleted == 0)
+        select(Equipment).where(Equipment.equipment_no == equipment_no, Equipment.deleted == 0)
     ).first()
     if not eq:
         return []
@@ -320,6 +321,26 @@ def resolve_maint_order(db: Session, ref_id: int) -> list[dict]:
             ],
         }
     ]
+
+
+def resolve_maint_order(db: Session, ref_id: int) -> list[dict]:
+    """保养工单：维保设备（`equipment_no` 字符串软引用）。"""
+    from app.modules.asset.maint_models import MaintOrder
+
+    row = db.get(MaintOrder, ref_id)
+    if not row or row.deleted:
+        return []
+    return _resolve_equipment_group(db, row.equipment_no)
+
+
+def resolve_energy_record(db: Session, ref_id: int) -> list[dict]:
+    """能耗记录：用能设备（`equipment_no` 字符串软引用，0.81.0）。"""
+    from app.modules.ehs.models import EnergyRecord
+
+    row = db.get(EnergyRecord, ref_id)
+    if not row or row.deleted:
+        return []
+    return _resolve_equipment_group(db, row.equipment_no)
 
 
 def resolve_turntable_job(db: Session, ref_id: int) -> list[dict]:
@@ -398,3 +419,5 @@ def register_default_resolvers() -> None:
     register_related("ast_maint_order", "asset:maintOrder:list", resolve_maint_order)
     register_related("ast_turntable_job", "asset:turntableJob:list", resolve_turntable_job)
     register_related("ast_plate_log", "asset:plateLog:list", resolve_plate_log)
+    # 0.81.0 第三批：EHS（能耗记录 → 用能设备）
+    register_related("ehs_energy_record", "ehs:energy:list", resolve_energy_record)
