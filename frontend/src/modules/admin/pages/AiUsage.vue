@@ -397,7 +397,7 @@ function statusTagType(s: string) {
 
 .stat-value {
   margin-top: var(--bs-space-2);
-  font-size: 24px;
+  font-size: var(--bs-typography-font-size-xxl);
   font-weight: 600;
   color: var(--bs-color-fg-default);
 }

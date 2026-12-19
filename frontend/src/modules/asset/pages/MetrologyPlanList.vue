@@ -602,7 +602,7 @@ onMounted(() => {
 .mt-calendar-summary {
   margin-left: auto;
   color: var(--bs-color-fg-secondary);
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
 }
 .mt-calendar-grid {
   display: grid;
@@ -611,7 +611,7 @@ onMounted(() => {
 }
 .mt-calendar-week {
   text-align: center;
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-secondary);
   padding: 4px 0;
 }
@@ -621,7 +621,7 @@ onMounted(() => {
   border-radius: var(--bs-radius-md);
   padding: 4px 6px;
   background: var(--bs-color-bg-surface);
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
   overflow: hidden;
 }
 .mt-calendar-cell.empty {

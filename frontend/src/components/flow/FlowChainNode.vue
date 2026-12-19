@@ -125,7 +125,7 @@ const summary = computed(() => {
   /* 不用裸 rgba（scan-colors 只匹配 hex 看不见）—— 用 color-mix 基于反色前景派生 */
   color: color-mix(in srgb, var(--bs-color-fg-inverse) 85%, transparent);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
 }
 
 .card-del:hover {

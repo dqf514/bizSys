@@ -97,7 +97,7 @@ const isActive = (to: string) =>
 }
 
 .portal-dock-icon {
-  font-size: 20px;
+  font-size: var(--bs-typography-font-size-xl);
 }
 
 .portal-dock-label {

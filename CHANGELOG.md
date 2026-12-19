@@ -8,6 +8,25 @@
 
 ---
 
+## [0.70.0] - 2026-12-19
+
+> **全站 ERP 化改造 · 第八期（共享表面终审 + 排版字号全令牌化）**：LedgerPage /
+> TransitionBar / ApprovalActionbar / StatusTabs 经终审均令牌驱动、无需改动；
+> 全站清扫 30 处刻度内硬编码字号（12/13/14/16/20/24px → `--bs-typography-font-size-*`），
+> 移动端触控可读下限（sm 抬到 14px）对令牌化字号自动生效。
+> 【提交源：会话内反馈（全站 ERP 化改造）】
+
+### Changed
+
+- **排版字号令牌化**：19 个文件 30 处 `font-size` 硬编码替换为刻度令牌
+  （xs/sm/md/lg/xl/xxl，取值不变、视觉零变化）；覆盖布局（ShortcutBar）、流程链
+  （FlowChainNode/Connector）、资产计量五页 + ResourceConsole + WarehouseList + ToolList、
+  工作台 QuickLinks、AI 用量、发票提示、产能看板、KpiTile、8D 面板、LifeBar、
+  门户 Dock / 布局。微标（10/11px）、展示数字（18–64px）与白名单页（登录 / 打印）
+  刻意保留裸 px。
+- `DESIGN.md` 增补「排版」章节（字号刻度 + 令牌化策略 + 保留裸 px 的三类例外），
+  分期路线补记 Phase 4–8 完成状态。
+
 ## [0.69.0] - 2026-12-19
 
 > **全站 ERP 化改造 · 第七期（对象页范式扩展落地）**：`ObjectPageHeader` 迁移到反馈 /

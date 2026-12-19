@@ -744,11 +744,11 @@ onMounted(() => {
 }
 .mt-stat-label {
   display: block;
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-secondary);
 }
 .mt-stat-value {
-  font-size: 20px;
+  font-size: var(--bs-typography-font-size-xl);
   font-weight: 600;
 }
 .mt-stat-value.ok {
@@ -766,7 +766,7 @@ onMounted(() => {
   gap: 6px;
 }
 .mt-due-date {
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-secondary);
 }
 </style>

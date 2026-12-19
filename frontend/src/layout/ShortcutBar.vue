@@ -229,7 +229,7 @@ onUnmounted(() => {
   border-radius: var(--bs-radius-full);
   background: transparent;
   color: var(--bs-color-fg-muted);
-  font-size: 14px;
+  font-size: var(--bs-typography-font-size-md);
   line-height: 1;
   cursor: pointer;
 }

@@ -350,7 +350,7 @@ async function doApply() {
       <el-form-item :label="t('finance.invoice.selectSettlement')" required>
         <RemoteSelect v-model="applySettlementId" :fetch="fetchPendingSettlements" />
       </el-form-item>
-      <p style="margin: 0; font-size: 12px; color: var(--bs-color-fg-muted)">{{ t('finance.invoice.applyHint') }}</p>
+      <p style="margin: 0; font-size: var(--bs-typography-font-size-xs); color: var(--bs-color-fg-muted)">{{ t('finance.invoice.applyHint') }}</p>
     </el-form>
     <template #footer>
       <el-button @click="applyVisible = false">{{ t('common.action.cancel') }}</el-button>

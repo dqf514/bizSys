@@ -72,7 +72,7 @@ function pick(type: FlowNodeType, close: () => void) {
   border: 1px solid var(--bs-color-border-strong);
   background: var(--bs-color-bg-surface);
   color: var(--bs-color-fg-secondary);
-  font-size: 16px;
+  font-size: var(--bs-typography-font-size-lg);
   line-height: 1;
   cursor: pointer;
   box-shadow: var(--bs-shadow-elevation1, 0 1px 4px rgba(15, 23, 42, 0.08));

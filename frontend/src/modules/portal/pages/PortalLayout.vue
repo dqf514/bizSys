@@ -290,7 +290,7 @@ watch(
 }
 
 .portal-caret {
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
 }
 
 .lang-switch {

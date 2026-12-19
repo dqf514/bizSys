@@ -525,7 +525,7 @@ onMounted(() => {
   display: flex;
   gap: 18px;
   color: var(--bs-color-fg-secondary);
-  font-size: 13px;
+  font-size: var(--bs-typography-font-size-sm);
 }
 .trace-tag {
   margin-right: 6px;
@@ -539,11 +539,11 @@ onMounted(() => {
   gap: 2px;
 }
 .chain-type {
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-secondary);
 }
 .chain-sub {
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-muted);
 }
 .chain-missing {
@@ -553,6 +553,6 @@ onMounted(() => {
 .chain-warnings {
   margin-top: 8px;
   color: var(--bs-color-semantic-warning);
-  font-size: 13px;
+  font-size: var(--bs-typography-font-size-sm);
 }
 </style>

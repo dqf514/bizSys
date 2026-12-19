@@ -92,7 +92,7 @@ const items = computed(() =>
 }
 
 .capa-8d-label {
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-muted);
 }
 

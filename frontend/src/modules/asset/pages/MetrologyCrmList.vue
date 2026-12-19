@@ -547,11 +547,11 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-secondary);
 }
 .crm-stat strong {
-  font-size: 20px;
+  font-size: var(--bs-typography-font-size-xl);
   color: var(--bs-color-fg-default);
 }
 .crm-stat strong.warn {

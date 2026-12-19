@@ -113,7 +113,7 @@ const links = computed(() => {
 }
 
 .link-icon {
-  font-size: 20px;
+  font-size: var(--bs-typography-font-size-xl);
   color: var(--bs-color-primary);
 }
 
