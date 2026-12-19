@@ -9,8 +9,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import PageHeader from '@/components/common/PageHeader.vue'
-import BackButton from '@/components/common/BackButton.vue'
+import ObjectPageHeader from '@/components/common/ObjectPageHeader.vue'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { useAuthStore } from '@/stores/auth'
 import { useDangerDelete } from '@/composables/useDangerDelete'
@@ -220,7 +219,33 @@ const tagList = computed(() =>
 
 <template>
   <div class="bs-page bs-page--scroll" v-loading="loading">
-    <PageHeader :title="detail ? detail.caseNo : t('feedback.detail.title')">
+    <ObjectPageHeader
+      :title="detail?.title || t('feedback.detail.title')"
+      back-to="/feedback"
+    >
+      <template #status>
+        <el-tag v-if="detail" size="small" effect="light" round :type="statusTagType(detail.status)">
+          {{ statusLabel(detail.status) }}
+        </el-tag>
+      </template>
+      <template #meta>
+        <span v-if="detail" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('feedback.list.caseNo') }}</span>
+          <span class="obj-meta-value">{{ detail.caseNo }}</span>
+        </span>
+        <span v-if="detail?.reporterName" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('feedback.detail.reporter') }}</span>
+          <span class="obj-meta-value">{{ detail.reporterName }}</span>
+        </span>
+        <span v-if="detail?.reporterDept" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('feedback.detail.dept') }}</span>
+          <span class="obj-meta-value">{{ detail.reporterDept }}</span>
+        </span>
+        <span v-if="detail?.createTime" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('feedback.list.createTime') }}</span>
+          <span class="obj-meta-value">{{ detail.createTime }}</span>
+        </span>
+      </template>
       <template #actions>
         <el-button v-if="detail" :type="detail.voted ? 'primary' : 'default'" plain @click="onVote">
           {{ detail.voted ? t('feedback.detail.voted') : t('feedback.detail.vote') }}
@@ -240,9 +265,8 @@ const tagList = computed(() =>
         <el-button v-if="canDelete" type="danger" plain @click="onDelete">
           {{ t('feedback.detail.delete') }}
         </el-button>
-        <BackButton to="/feedback" />
       </template>
-    </PageHeader>
+    </ObjectPageHeader>
 
     <el-empty v-if="notFound" :description="t('feedback.detail.notFound')" />
 
@@ -250,27 +274,16 @@ const tagList = computed(() =>
       <!-- 左：内容 + 处理轨迹 -->
       <div class="fb-detail-main">
         <el-card shadow="never">
-          <div class="fb-head">
-            <h2 class="fb-title">{{ detail.title }}</h2>
-            <div class="fb-badges">
-              <el-tag size="small" :type="categoryTagType(detail.category)">
-                {{ categoryLabel(detail.category) }}
-              </el-tag>
-              <el-tag size="small" :type="statusTagType(detail.status)">
-                {{ statusLabel(detail.status) }}
-              </el-tag>
-              <el-tag v-if="detail.severity" size="small" :type="severityTagType(detail.severity)">
-                {{ severityLabel(detail.severity) }}
-              </el-tag>
-              <el-tag v-if="!detail.isPublic" size="small" type="info">{{ t('feedback.list.private') }}</el-tag>
-              <el-tag v-for="tag in tagList" :key="tag" size="small" type="info" effect="plain">{{ tag }}</el-tag>
-            </div>
-          </div>
-
-          <div class="fb-meta-line">
-            <span>{{ t('feedback.detail.reporter') }}: {{ detail.reporterName || '-' }}</span>
-            <span v-if="detail.reporterDept">{{ t('feedback.detail.dept') }}: {{ detail.reporterDept }}</span>
-            <span>{{ detail.createTime }}</span>
+          <!-- 标题 / 状态 / 关键事实已上移至对象页头；卡片内只留分类与标签徽标 -->
+          <div class="fb-badges">
+            <el-tag size="small" :type="categoryTagType(detail.category)">
+              {{ categoryLabel(detail.category) }}
+            </el-tag>
+            <el-tag v-if="detail.severity" size="small" :type="severityTagType(detail.severity)">
+              {{ severityLabel(detail.severity) }}
+            </el-tag>
+            <el-tag v-if="!detail.isPublic" size="small" type="info">{{ t('feedback.list.private') }}</el-tag>
+            <el-tag v-for="tag in tagList" :key="tag" size="small" type="info" effect="plain">{{ tag }}</el-tag>
           </div>
 
           <div class="fb-content">{{ detail.content }}</div>
@@ -481,32 +494,10 @@ const tagList = computed(() =>
   flex: 1 1 auto;
 }
 
-.fb-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-2);
-}
-
-.fb-title {
-  margin: 0;
-  font-size: var(--bs-typography-font-size-xl);
-  font-weight: 600;
-  line-height: 1.4;
-}
-
 .fb-badges {
   display: flex;
   flex-wrap: wrap;
   gap: var(--bs-space-1);
-}
-
-.fb-meta-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--bs-space-3);
-  margin-top: var(--bs-space-2);
-  font-size: var(--bs-typography-font-size-xs);
-  color: var(--bs-color-fg-muted);
 }
 
 .fb-content {

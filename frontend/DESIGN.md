@@ -61,8 +61,11 @@
 - meta chips 用 `.obj-meta-item / .obj-meta-label / .obj-meta-value` 类名（样式由
   ObjectPageHeader 的 `:deep()` 提供，页面直接写类名即可）。
 
-已落地：`ContractDetail`（合同号/客户/起止日期 meta）、`TaskDetail`（任务编号/客户 meta）。
-其余详情页按此范式渐进迁移。
+已落地：`ContractDetail`（合同号/客户/起止日期 meta）、`TaskDetail`（任务编号/客户 meta）、
+`FeedbackDetail`（标题/状态/单号/提交人 meta，卡片去重）、`QuoteDetail`（项目名/状态/版本/总额 meta）、
+`ReviewDetail`（轮次/版本/日期/结论 meta）、`ClosureDetail`（结项日期/最终版本/归档人 meta）。
+对象页头带可选 `status` 插槽（0.69.0）：状态色口径自定义的页面（feedback/review/closure）
+自行渲染，不传则回落 StatusTag。其余详情页按此范式渐进迁移。
 
 ## 分期路线
 

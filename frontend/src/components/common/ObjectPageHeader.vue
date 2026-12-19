@@ -32,7 +32,11 @@ defineProps<{
       <div class="obj-head-left">
         <BackButton v-if="backTo" :to="backTo" />
         <h1 class="obj-title">{{ title }}</h1>
-        <StatusTag v-if="status" :status="status" :i18n-prefix="statusPrefix" />
+        <!-- status 插槽：状态色/文案有自定义口径的页面（如 feedback / review / closure）
+             自行渲染；不传则回落 StatusTag（status + i18n 前缀） -->
+        <slot name="status">
+          <StatusTag v-if="status" :status="status" :i18n-prefix="statusPrefix" />
+        </slot>
       </div>
       <div v-if="$slots.actions" class="obj-head-actions">
         <slot name="actions" />

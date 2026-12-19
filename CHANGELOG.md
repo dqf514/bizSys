@@ -8,6 +8,28 @@
 
 ---
 
+## [0.69.0] - 2026-12-19
+
+> **全站 ERP 化改造 · 第七期（对象页范式扩展落地）**：`ObjectPageHeader` 迁移到反馈 /
+> 报价 / 评审 / 结项四个详情页；对象页头新增可选 `status` 插槽（状态色/文案有自定义
+> 口径的页面自行渲染，不传回落 StatusTag）。
+> 【提交源：会话内反馈（全站 ERP 化改造）】
+
+### Added
+
+- **`ObjectPageHeader` 新增 `status` 插槽**：自定义状态渲染（feedback 走
+  `useFeedbackLabels`、review/closure 走各自状态色口径）；未传插槽时行为不变
+  （`status` + `statusPrefix` 回落 StatusTag）。
+
+### Changed
+
+- **`FeedbackDetail`**：标题（反馈标题）/ 状态 / 单号 / 提交人 / 部门 / 提交时间
+  上移对象页头；卡片内只留分类与标签徽标，移除重复的标题与元信息行。
+- **`QuoteDetail`**：标题改项目名，状态（StatusTag，`project.quote.status.*`）+
+  项目编号 / 版本号 / 总额 / 编制人入页头 meta。
+- **`ReviewDetail`**：状态（closed=success 口径保留）+ 版本 / 评审日期 / 结论入页头。
+- **`ClosureDetail`**：状态（本地状态色口径保留）+ 结项日期 / 最终版本 / 归档人入页头。
+
 ## [0.68.0] - 2026-12-19
 
 > **全站 ERP 化改造 · 第六期（工作台首屏精修 + 全站收官验证）**。工作台 / 门户 / 各业务域

@@ -12,8 +12,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import PageHeader from '@/components/common/PageHeader.vue'
-import BackButton from '@/components/common/BackButton.vue'
+import ObjectPageHeader from '@/components/common/ObjectPageHeader.vue'
 import DangerZone from '@/components/common/DangerZone.vue'
 import TransitionBar from '@/components/flow/TransitionBar.vue'
 import { useFlowCapability } from '@/composables/useFlowCapability'
@@ -92,11 +91,31 @@ async function onSubmit() {
 
 <template>
   <div v-loading="loading" class="bs-page bs-page--scroll">
-    <PageHeader :title="quote ? `${quote.projectNo} · ${quote.versionNo}` : t('project.quote.detail')">
-      <template #actions>
-        <BackButton to="/project/quotes" />
+    <ObjectPageHeader
+      :title="quote?.projectName || t('project.quote.detail')"
+      :status="quote?.status"
+      status-prefix="project.quote.status"
+      back-to="/project/quotes"
+    >
+      <template #meta>
+        <span v-if="quote" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('project.projectNo') }}</span>
+          <span class="obj-meta-value">{{ quote.projectNo || '-' }}</span>
+        </span>
+        <span v-if="quote" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('project.quote.versionNo') }}</span>
+          <span class="obj-meta-value">{{ quote.versionNo }}</span>
+        </span>
+        <span v-if="quote" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('project.quote.totalAmount') }}</span>
+          <span class="obj-meta-value">{{ quote.totalAmount }}</span>
+        </span>
+        <span v-if="quote?.createByName" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('project.quote.createByName') }}</span>
+          <span class="obj-meta-value">{{ quote.createByName }}</span>
+        </span>
       </template>
-    </PageHeader>
+    </ObjectPageHeader>
 
     <div v-if="quote" class="bs-page-card quote-card">
       <el-descriptions :column="3" border size="small">

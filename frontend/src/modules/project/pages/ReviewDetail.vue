@@ -11,8 +11,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import PageHeader from '@/components/common/PageHeader.vue'
-import BackButton from '@/components/common/BackButton.vue'
+import ObjectPageHeader from '@/components/common/ObjectPageHeader.vue'
 import DangerZone from '@/components/common/DangerZone.vue'
 import TransitionBar from '@/components/flow/TransitionBar.vue'
 import ReviewItemTable from '../components/ReviewItemTable.vue'
@@ -86,17 +85,34 @@ async function onTransition(action: string, values: Record<string, unknown>) {
 
 <template>
   <div v-loading="loading" class="bs-page bs-page--scroll">
-    <PageHeader
+    <ObjectPageHeader
       :title="
         review
           ? `${review.projectNo} · ${t('project.review.roundNo')} ${review.roundNo}`
           : t('project.review.detail')
       "
+      back-to="/project/reviews"
     >
-      <template #actions>
-        <BackButton to="/project/reviews" />
+      <template #status>
+        <el-tag v-if="review" size="small" effect="light" round :type="review.status === 'closed' ? 'success' : 'info'">
+          {{ review.statusText || review.status }}
+        </el-tag>
       </template>
-    </PageHeader>
+      <template #meta>
+        <span v-if="review?.revision" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('project.review.revision') }}</span>
+          <span class="obj-meta-value">{{ review.revision }}</span>
+        </span>
+        <span v-if="review?.reviewDate" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('project.review.reviewDate') }}</span>
+          <span class="obj-meta-value">{{ review.reviewDate }}</span>
+        </span>
+        <span v-if="review" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('project.review.conclusion') }}</span>
+          <span class="obj-meta-value">{{ conclusionLabel(String(review.conclusion)) }}</span>
+        </span>
+      </template>
+    </ObjectPageHeader>
 
     <div v-if="review" class="bs-page-card review-card">
       <el-descriptions :column="3" border size="small">

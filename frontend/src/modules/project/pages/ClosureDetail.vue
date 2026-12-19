@@ -11,8 +11,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import PageHeader from '@/components/common/PageHeader.vue'
-import BackButton from '@/components/common/BackButton.vue'
+import ObjectPageHeader from '@/components/common/ObjectPageHeader.vue'
 import DangerZone from '@/components/common/DangerZone.vue'
 import { useFlowCapability } from '@/composables/useFlowCapability'
 import { deleteClosure, getClosure, submitClosure } from '@/api/project'
@@ -94,13 +93,30 @@ async function onSubmit() {
 
 <template>
   <div v-loading="loading" class="bs-page bs-page--scroll">
-    <PageHeader
+    <ObjectPageHeader
       :title="closure ? `${closure.projectNo} · ${t('project.closure.detail')}` : t('project.closure.detail')"
+      back-to="/project/closures"
     >
-      <template #actions>
-        <BackButton to="/project/closures" />
+      <template #status>
+        <el-tag v-if="closure" size="small" effect="light" round :type="statusTag(String(closure.status))">
+          {{ closure.statusText || closure.status }}
+        </el-tag>
       </template>
-    </PageHeader>
+      <template #meta>
+        <span v-if="closure?.closeDate" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('project.closure.closeDate') }}</span>
+          <span class="obj-meta-value">{{ closure.closeDate }}</span>
+        </span>
+        <span v-if="closure?.finalRevision" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('project.closure.finalRevision') }}</span>
+          <span class="obj-meta-value">{{ closure.finalRevision }}</span>
+        </span>
+        <span v-if="closure?.archivedByName" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('project.closure.archivedByName') }}</span>
+          <span class="obj-meta-value">{{ closure.archivedByName }}</span>
+        </span>
+      </template>
+    </ObjectPageHeader>
 
     <div v-if="closure" class="bs-page-card closure-card">
       <el-descriptions :column="3" border size="small">
