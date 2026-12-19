@@ -162,3 +162,19 @@ textarea,
   color: var(--bs-color-fg-secondary);
   font-weight: 600;
 }
+
+/* ---------- 数据表格全局调色统一（嵌套/详情表） ---------- */
+/* 主表（ResponsiveTable）已发丝线/无斑马；抽屉 / 弹窗 / 页签里的裸 el-table 走 EP
+   默认灰会与主题脱节。这里把表头 / 悬停 / 正文 / 数字统一到令牌（斑马与边框色经
+   element-vars.css 已映射 --bs-*，无需重复）。只动颜色 / 字重，不动结构。 */
+.el-table {
+  --el-table-header-bg-color: var(--bs-color-fill-light);
+  --el-table-header-text-color: var(--bs-color-fg-secondary);
+  --el-table-row-hover-bg-color: var(--bs-color-fill-hover);
+  --el-table-text-color: var(--bs-color-fg-default);
+  font-variant-numeric: tabular-nums;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 600;
+}

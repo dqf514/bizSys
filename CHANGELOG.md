@@ -8,6 +8,18 @@
 
 ---
 
+## [0.67.0] - 2026-12-19
+
+> **全站 ERP 化改造 · 第五期（嵌套/详情表格调色统一）**：抽屉 / 弹窗 / 页签里的裸
+> `el-table` 此前走 EP 默认灰、与主题脱节；统一到令牌（表头 / 悬停 / 正文 / 等宽数字）。
+> 只动颜色 / 字重，不动结构（斑马与边框色经 element-vars 已令牌化）。
+> 【提交源：会话内反馈（全站 ERP 化改造）】
+
+### Changed
+
+- `ep-fiori.css` 增补全局 `.el-table` 调色：表头 fill-light 底 + 次级色中粗、悬停 fill-hover、
+  正文 fg-default、数字等宽（tabular-nums）——覆盖所有未走 ResponsiveTable 的嵌套表。
+
 ## [0.66.0] - 2026-12-19
 
 > **全站 ERP 化改造 · 第四期（全局 Element Plus 表面 Fiori 化）**：补齐桌面端 EP 组件
