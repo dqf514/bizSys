@@ -43,5 +43,6 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['released', 'void']"
     doc-no-prop="toolpathNo"
+    related-kind="das_cam_toolpath"
   />
 </template>

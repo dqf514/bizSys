@@ -326,7 +326,8 @@
     "relGroup_checks": "期间核查",
     "relGroup_uncertainty": "不确定度评定",
     "relGroup_instruments": "所属器具",
-    "relGroup_issues": "领用记录"
+    "relGroup_issues": "领用记录",
+    "relGroup_assetFiles": "所属数模"
   },
   "guide": {
     "title": "系统指南",

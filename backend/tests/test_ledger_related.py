@@ -11,7 +11,7 @@
 import uuid
 from datetime import date
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal
@@ -311,6 +311,55 @@ def test_related_crm_batch(client, admin_headers):
             db2.commit()
         finally:
             db2.close()
+
+
+def test_related_digital_asset_chain(client, admin_headers):
+    """第五批 resolver（0.83.0）：刀路 / 扫描比对 → 所属数模资产（asset_id 资产码）。"""
+    from app.modules.digitalasset.models import AssetFile, CamToolpath, ScanCheck
+
+    suf = uuid.uuid4().hex[:8]
+    asset_code = f"AF-CHAIN-{suf}"
+    tp_no = f"TP-CHAIN-{suf}"
+    scan_no = f"SM-CHAIN-{suf}"
+    db: Session = SessionLocal()
+    try:
+        af = AssetFile(asset_id=asset_code, revision_no="R1", project_no="PJ-TEST")
+        db.add(af)
+        db.flush()
+        db.add(CamToolpath(toolpath_no=tp_no, asset_id=asset_code, asset_revision="R1"))
+        db.add(ScanCheck(scan_no=scan_no, asset_id=asset_code, asset_revision="R1"))
+        db.commit()
+        af_id = af.id
+    finally:
+        db.close()
+    try:
+        for kind, no in (("das_cam_toolpath", tp_no), ("das_scan_check", scan_no)):
+            # 先找到行 id（按单号查不了端点，用种子时的自增序不可靠 → 直接查库）
+            db2: Session = SessionLocal()
+            try:
+                model = CamToolpath if kind == "das_cam_toolpath" else ScanCheck
+                col = CamToolpath.toolpath_no if kind == "das_cam_toolpath" else ScanCheck.scan_no
+                rid = db2.scalars(select(model).where(col == no)).first().id
+            finally:
+                db2.close()
+            r = client.get(
+                "/api/v1/modelcenter/related",
+                headers=admin_headers,
+                params={"kind": kind, "id": rid},
+            ).json()
+            assert r["code"] == 0, r
+            groups = {g["key"]: g for g in r["data"]["groups"]}
+            assert groups["assetFiles"]["items"][0]["title"] == asset_code
+            assert groups["assetFiles"]["items"][0]["link"] == f"/modelcenter/asset-files?id={af_id}"
+    finally:
+        db3: Session = SessionLocal()
+        try:
+            db3.execute(delete(ScanCheck).where(ScanCheck.scan_no == scan_no))
+            db3.execute(delete(CamToolpath).where(CamToolpath.toolpath_no == tp_no))
+            db3.execute(delete(AssetFile).where(AssetFile.asset_id == asset_code))
+            db3.commit()
+        finally:
+            db3.close()
 
 
 def test_related_plate_job_chain(client, admin_headers):

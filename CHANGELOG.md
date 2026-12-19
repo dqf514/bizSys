@@ -8,6 +8,23 @@
 
 ---
 
+## [0.83.0] - 2026-12-20
+
+> **列表查看统一 · 台账关联 resolver 第五批（数模关联）**：CAM 刀路与扫描比对
+> 关联「所属数模资产」（`asset_id` 资产码软引用，深链到最新版本行）。
+> 【提交源：会话内反馈（全站列表 view 统一风格）】
+
+### Added
+
+- `das_cam_toolpath` / `das_scan_check` resolver（→所属数模，`_resolve_source_asset_group`
+  公共助手；`das_asset_file` 无 is_latest 列，按 id 倒序取最新版本 —— revision_no 是字符串，
+  R10 会排错序，不用它排）；CamToolpathList / ScanCheckList 接线 `related-kind`。
+- i18n `common.ledger.relGroup_assetFiles`（中英）；测试增数模链路用例（共 9 用例）。
+
+### Changed
+
+- `docs/api-contract.md` / `CLAUDE.md` / `DESIGN.md` 关联机制记载更新（已登记 16 类）。
+
 ## [0.82.0] - 2026-12-20
 
 > **列表查看统一 · 计量五页补齐「首列即入口」+ 关联记录机制第四批（计量）**。

@@ -46,6 +46,7 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['done']"
     doc-no-prop="scanNo"
+    related-kind="das_scan_check"
     :system-fields="['scan_no']"
   />
 </template>

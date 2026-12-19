@@ -326,7 +326,8 @@
     "relGroup_checks": "Interim Checks",
     "relGroup_uncertainty": "Uncertainty Records",
     "relGroup_instruments": "Instrument",
-    "relGroup_issues": "Issue Records"
+    "relGroup_issues": "Issue Records",
+    "relGroup_assetFiles": "Source Asset"
   },
   "guide": {
     "title": "System Guide",

@@ -607,6 +607,62 @@ def resolve_crm_batch(db: Session, ref_id: int) -> list[dict]:
     ]
 
 
+# ---------------- 第五批 resolver（0.83.0：数模关联） ----------------
+
+
+def _resolve_source_asset_group(db: Session, asset_id: str) -> list[dict]:
+    """刀路 / 扫描比对 → 所属数模资产（`asset_id` 资产码软引用，深链到最新版本行）。
+
+    `das_asset_file` 无 is_latest 列（版本链靠 revision_no + parent_revision），
+    按 id 倒序取最新（插入序 ≈ 版本序；revision_no 是字符串，R10 会排错序，不用它排）。
+    """
+    from app.modules.digitalasset.models import AssetFile
+
+    if not asset_id:
+        return []
+    row = db.scalars(
+        select(AssetFile)
+        .where(AssetFile.asset_id == asset_id, AssetFile.deleted == 0)
+        .order_by(AssetFile.id.desc())
+    ).first()
+    if not row:
+        return []
+    return [
+        {
+            "key": "assetFiles",
+            "items": [
+                {
+                    "title": row.asset_id,
+                    "subtitle": row.revision_no or "",
+                    "status": row.status,
+                    "statusPrefix": "digitalasset.assetFile.status",
+                    "link": f"/modelcenter/asset-files?id={row.id}",
+                }
+            ],
+        }
+    ]
+
+
+def resolve_cam_toolpath(db: Session, ref_id: int) -> list[dict]:
+    """CAM 刀路：所属数模资产。"""
+    from app.modules.digitalasset.models import CamToolpath
+
+    row = db.get(CamToolpath, ref_id)
+    if not row or row.deleted:
+        return []
+    return _resolve_source_asset_group(db, row.asset_id)
+
+
+def resolve_scan_check(db: Session, ref_id: int) -> list[dict]:
+    """扫描比对：所属数模资产。"""
+    from app.modules.digitalasset.models import ScanCheck
+
+    row = db.get(ScanCheck, ref_id)
+    if not row or row.deleted:
+        return []
+    return _resolve_source_asset_group(db, row.asset_id)
+
+
 def register_default_resolvers() -> None:
     """各批 resolver 登记（由 `modelcenter/wiring.py::install()` 显式调用，幂等）。
 
@@ -632,3 +688,6 @@ def register_default_resolvers() -> None:
     register_related("ast_calibration_plan", "asset:metrologyPlan:list", resolve_calibration_plan)
     register_related("ast_calibration_cert", "asset:calibration:list", resolve_calibration_cert)
     register_related("ast_crm_batch", "asset:metrologyCrm:list", resolve_crm_batch)
+    # 0.83.0 第五批：数模关联（刀路 / 扫描比对 → 所属数模资产）
+    register_related("das_cam_toolpath", "digitalasset:toolpath:list", resolve_cam_toolpath)
+    register_related("das_scan_check", "digitalasset:scan:list", resolve_scan_check)

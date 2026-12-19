@@ -3834,7 +3834,8 @@ GET /portal/mc/shipments?projectId=         发运单（排除 void）
 | `GET /modelcenter/qc/scan-log` | `modelcenter:qc:view` | `{items, total, page, size}`，走 `apply_list_filters` |
 | `POST /modelcenter/qc/scan` | `modelcenter:qc:scan` | `{scanDate, kinds, created, skipped, notified, byKind, items}`，**写审计 `mc_scan_run`** |
 | `GET /modelcenter/related?kind=&id=` | 按登记（0.78.0） | `{registered, groups}` —— 台账关联记录通用端点；各域经 `modelcenter/related.py::register_related(kind, perm, resolver)` 登记，**未登记的 kind 返回 `registered=false`**（前端不渲染关联区）；resolver 失败降级为空。已登记（0.80.0）：`das_asset_file`（版本链/刀路/扫描）、`mes_work_order` / `mes_change_request`（关联任务）、`qms_capa` / `qms_nonconformity`（CAPA↔NCR 双向）、`qms_inspection`（任务+报告）、`ast_maint_order`（维保设备）、`ast_turntable_job` / `ast_plate_log`（转台↔平台双向）、`ehs_energy_record`（用能设备，0.81.0）、
-`ast_metrology_instrument`（证书/计划/豁免/核查/不确定度五组）/ `ast_calibration_plan` / `ast_calibration_cert`（→所属器具）/ `ast_crm_batch`（→领用记录，0.82.0） |
+`ast_metrology_instrument`（证书/计划/豁免/核查/不确定度五组）/ `ast_calibration_plan` / `ast_calibration_cert`（→所属器具）/ `ast_crm_batch`（→领用记录，0.82.0）、
+`das_cam_toolpath` / `das_scan_check`（→所属数模，0.83.0） |
 
 口径：
 
