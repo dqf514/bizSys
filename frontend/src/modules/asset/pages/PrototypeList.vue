@@ -254,9 +254,13 @@ function actionLabel(row: SampleMovement) {
   return t(`common.sampleMovement.action_${row.action}`)
 }
 
+/** 当前 Tab（0.77.0 列表查看统一：相关内容平铺陈列） */
+const detailTab = ref('basic')
+
 async function openDetail(id: number) {
   detailVisible.value = true
   detailLoading.value = true
+  detailTab.value = 'basic'
   movements.value = []
   movementsLoading.value = true
   try {
@@ -442,54 +446,69 @@ watch(
     </template>
     <div v-loading="detailLoading" class="drawer-body">
       <template v-if="detail">
-        <el-descriptions :column="2" border size="small">
-          <el-descriptions-item :label="t('asset.prototype.name')">{{ detail.name }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.prototype.kind')">{{ detail.kindText || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.prototype.model')">{{ detail.model || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.prototype.vin')">{{ detail.vin || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.prototype.dept')">{{ detail.deptName || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.prototype.location')">{{ detail.locationName || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.prototype.purchaseDate')">{{ detail.purchaseDate || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.prototype.value')">{{ detail.value ?? '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.prototype.remark')" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
-        </el-descriptions>
+        <el-tabs v-model="detailTab">
+          <el-tab-pane name="basic">
+            <template #label>{{ t('asset.prototype.basicInfo') }}</template>
+            <el-descriptions :column="2" border size="small">
+              <el-descriptions-item :label="t('asset.prototype.name')">{{ detail.name }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.prototype.kind')">{{ detail.kindText || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.prototype.model')">{{ detail.model || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.prototype.vin')">{{ detail.vin || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.prototype.dept')">{{ detail.deptName || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.prototype.location')">{{ detail.locationName || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.prototype.purchaseDate')">{{ detail.purchaseDate || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.prototype.value')">{{ detail.value ?? '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.prototype.remark')" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
+            </el-descriptions>
+          </el-tab-pane>
 
-        <div class="section-title">{{ t('asset.prototype.loanTitle') }}</div>
-        <el-table :data="detail.loans ?? []" border stripe size="small">
-          <el-table-column :label="t('asset.prototypeLoan.loanNo')" prop="loanNo" min-width="140" />
-          <el-table-column :label="t('asset.prototypeLoan.borrower')" prop="borrowerName" width="110" />
-          <el-table-column :label="t('asset.prototypeLoan.loanDate')" prop="loanDate" width="110" />
-          <el-table-column :label="t('asset.prototypeLoan.dueDate')" prop="dueDate" width="110" />
-          <el-table-column :label="t('asset.prototypeLoan.returnDate')" prop="returnDate" width="110" />
-          <el-table-column :label="t('common.form.status')" width="100">
-            <template #default="{ row }">
-              <StatusTag :status="String(row.status)" i18n-prefix="asset.status" />
+          <el-tab-pane name="loans">
+            <template #label>
+              {{ t('asset.prototype.loanTitle') }}
+              <span v-if="detail.loans?.length" class="bs-tab-count">({{ detail.loans.length }})</span>
             </template>
-          </el-table-column>
-        </el-table>
+            <el-table :data="detail.loans ?? []" border stripe size="small">
+              <el-table-column :label="t('asset.prototypeLoan.loanNo')" prop="loanNo" min-width="140" />
+              <el-table-column :label="t('asset.prototypeLoan.borrower')" prop="borrowerName" width="110" />
+              <el-table-column :label="t('asset.prototypeLoan.loanDate')" prop="loanDate" width="110" />
+              <el-table-column :label="t('asset.prototypeLoan.dueDate')" prop="dueDate" width="110" />
+              <el-table-column :label="t('asset.prototypeLoan.returnDate')" prop="returnDate" width="110" />
+              <el-table-column :label="t('common.form.status')" width="100">
+                <template #default="{ row }">
+                  <StatusTag :status="String(row.status)" i18n-prefix="asset.status" />
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-tab-pane>
 
-        <div class="section-title">{{ t('asset.prototype.movements') }}</div>
-        <el-table
-          v-loading="movementsLoading"
-          :data="movements"
-          :empty-text="t('common.sampleMovement.empty')"
-          border
-          stripe
-          size="small"
-        >
-          <el-table-column :label="t('common.sampleMovement.at')" prop="at" width="160" />
-          <el-table-column :label="t('common.sampleMovement.source')" width="110">
-            <template #default="{ row }">{{ sourceLabel(row) }}</template>
-          </el-table-column>
-          <el-table-column :label="t('common.sampleMovement.action')" width="100">
-            <template #default="{ row }">{{ actionLabel(row) }}</template>
-          </el-table-column>
-          <el-table-column :label="t('common.sampleMovement.refNo')" prop="refNo" min-width="140" />
-          <el-table-column :label="t('common.sampleMovement.sampleNo')" prop="sampleNo" min-width="140" />
-          <el-table-column :label="t('common.sampleMovement.operator')" prop="operatorName" width="110" />
-          <el-table-column :label="t('common.sampleMovement.counterparty')" prop="counterparty" width="110" />
-          <el-table-column :label="t('common.sampleMovement.remark')" prop="remark" min-width="160" />
-        </el-table>
+          <el-tab-pane name="movements">
+            <template #label>
+              {{ t('asset.prototype.movements') }}
+              <span v-if="movements.length" class="bs-tab-count">({{ movements.length }})</span>
+            </template>
+            <el-table
+              v-loading="movementsLoading"
+              :data="movements"
+              :empty-text="t('common.sampleMovement.empty')"
+              border
+              stripe
+              size="small"
+            >
+              <el-table-column :label="t('common.sampleMovement.at')" prop="at" width="160" />
+              <el-table-column :label="t('common.sampleMovement.source')" width="110">
+                <template #default="{ row }">{{ sourceLabel(row) }}</template>
+              </el-table-column>
+              <el-table-column :label="t('common.sampleMovement.action')" width="100">
+                <template #default="{ row }">{{ actionLabel(row) }}</template>
+              </el-table-column>
+              <el-table-column :label="t('common.sampleMovement.refNo')" prop="refNo" min-width="140" />
+              <el-table-column :label="t('common.sampleMovement.sampleNo')" prop="sampleNo" min-width="140" />
+              <el-table-column :label="t('common.sampleMovement.operator')" prop="operatorName" width="110" />
+              <el-table-column :label="t('common.sampleMovement.counterparty')" prop="counterparty" width="110" />
+              <el-table-column :label="t('common.sampleMovement.remark')" prop="remark" min-width="160" />
+            </el-table>
+          </el-tab-pane>
+        </el-tabs>
       </template>
     </div>
     <template #footer>

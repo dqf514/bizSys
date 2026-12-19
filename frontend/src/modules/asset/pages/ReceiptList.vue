@@ -348,10 +348,13 @@ async function remove(row: AssetReceipt) {
 const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detail = ref<AssetReceipt | null>(null)
+/** 当前 Tab（0.77.0 列表查看统一：相关内容平铺陈列） */
+const detailTab = ref('basic')
 
 async function openDetail(id: number) {
   detailVisible.value = true
   detailLoading.value = true
+  detailTab.value = 'basic'
   try {
     detail.value = await getReceipt(id)
   } catch {
@@ -564,24 +567,34 @@ watch(
     </template>
     <div v-loading="detailLoading" class="drawer-body">
       <template v-if="detail">
-        <el-descriptions :column="2" border size="small">
-          <el-descriptions-item :label="t('asset.receipt.order')">{{ detail.orderNo || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.receipt.supplier')">{{ detail.supplierName || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.receipt.warehouse')">{{ detail.warehouseName || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.receipt.arriveDate')">{{ detail.arriveDate || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.receipt.totalQty')">{{ detail.totalQty }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.receipt.qualifiedQty')">{{ detail.qualifiedQty }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.receipt.inspector')">{{ detail.inspectorName || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('asset.receipt.remark')" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
-        </el-descriptions>
+        <el-tabs v-model="detailTab">
+          <el-tab-pane name="basic">
+            <template #label>{{ t('asset.receipt.basicInfo') }}</template>
+            <el-descriptions :column="2" border size="small">
+              <el-descriptions-item :label="t('asset.receipt.order')">{{ detail.orderNo || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.receipt.supplier')">{{ detail.supplierName || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.receipt.warehouse')">{{ detail.warehouseName || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.receipt.arriveDate')">{{ detail.arriveDate || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.receipt.totalQty')">{{ detail.totalQty }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.receipt.qualifiedQty')">{{ detail.qualifiedQty }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.receipt.inspector')">{{ detail.inspectorName || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('asset.receipt.remark')" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
+            </el-descriptions>
+          </el-tab-pane>
 
-        <div class="section-title">{{ t('asset.receipt.items') }}</div>
-        <el-table :data="detail.items" border stripe size="small">
-          <el-table-column :label="t('asset.receipt.itemName')" prop="itemName" min-width="140" />
-          <el-table-column :label="t('asset.receipt.arrivalQty')" prop="quantity" width="100" align="right" />
-          <el-table-column :label="t('asset.receipt.qualified')" prop="qualifiedQty" width="100" align="right" />
-          <el-table-column :label="t('asset.receipt.location')" prop="locationCode" width="120" />
-        </el-table>
+          <el-tab-pane name="items">
+            <template #label>
+              {{ t('asset.receipt.items') }}
+              <span v-if="detail.items?.length" class="bs-tab-count">({{ detail.items.length }})</span>
+            </template>
+            <el-table :data="detail.items" border stripe size="small">
+              <el-table-column :label="t('asset.receipt.itemName')" prop="itemName" min-width="140" />
+              <el-table-column :label="t('asset.receipt.arrivalQty')" prop="quantity" width="100" align="right" />
+              <el-table-column :label="t('asset.receipt.qualified')" prop="qualifiedQty" width="100" align="right" />
+              <el-table-column :label="t('asset.receipt.location')" prop="locationCode" width="120" />
+            </el-table>
+          </el-tab-pane>
+        </el-tabs>
       </template>
     </div>
     <template #footer>

@@ -368,10 +368,13 @@ async function remove(row: PurchaseRequest) {
 const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detail = ref<PurchaseRequestDetail | null>(null)
+/** 当前 Tab（0.77.0 列表查看统一：相关内容平铺陈列） */
+const detailTab = ref('basic')
 
 async function openDetail(id: number) {
   detailVisible.value = true
   detailLoading.value = true
+  detailTab.value = 'basic'
   try {
     detail.value = await getPurchaseRequest(id)
   } catch {
@@ -671,52 +674,69 @@ function fmtAmount(v: unknown) {
     </template>
     <div v-loading="detailLoading" class="drawer-body">
       <template v-if="detail">
-        <el-descriptions :column="2" border size="small">
-          <el-descriptions-item :label="t('procurement.request.requestNo')">{{ detail.requestNo || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('procurement.request.purchaseMethod')">{{ methodLabel(detail.purchaseMethod) }}</el-descriptions-item>
-          <el-descriptions-item :label="t('procurement.request.task')">
-            {{ detail.taskNo ? `${detail.taskNo} ${detail.taskName}` : '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('procurement.request.expectDate')">{{ detail.expectDate || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('procurement.request.budgetAmount')">{{ fmtAmount(detail.budgetAmount) }}</el-descriptions-item>
-          <el-descriptions-item :label="t('procurement.request.createTime')">{{ detail.createTime }}</el-descriptions-item>
-          <el-descriptions-item :label="t('procurement.request.reason')" :span="2">{{ detail.reason || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('procurement.request.remark')" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
-        </el-descriptions>
+        <el-tabs v-model="detailTab">
+          <el-tab-pane name="basic">
+            <template #label>{{ t('procurement.request.basicInfo') }}</template>
+            <el-descriptions :column="2" border size="small">
+              <el-descriptions-item :label="t('procurement.request.requestNo')">{{ detail.requestNo || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('procurement.request.purchaseMethod')">{{ methodLabel(detail.purchaseMethod) }}</el-descriptions-item>
+              <el-descriptions-item :label="t('procurement.request.task')">
+                {{ detail.taskNo ? `${detail.taskNo} ${detail.taskName}` : '-' }}
+              </el-descriptions-item>
+              <el-descriptions-item :label="t('procurement.request.expectDate')">{{ detail.expectDate || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('procurement.request.budgetAmount')">{{ fmtAmount(detail.budgetAmount) }}</el-descriptions-item>
+              <el-descriptions-item :label="t('procurement.request.createTime')">{{ detail.createTime }}</el-descriptions-item>
+              <el-descriptions-item :label="t('procurement.request.reason')" :span="2">{{ detail.reason || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('procurement.request.remark')" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
+            </el-descriptions>
+          </el-tab-pane>
 
-        <div class="section-title">{{ t('procurement.request.items') }}</div>
-        <el-table :data="detail.items" border stripe size="small">
-          <el-table-column :label="t('procurement.item.itemName')" prop="itemName" min-width="140" />
-          <el-table-column :label="t('procurement.item.spec')" prop="spec" width="120" />
-          <el-table-column :label="t('procurement.item.unit')" prop="unit" width="70" />
-          <el-table-column :label="t('procurement.item.quantity')" prop="quantity" width="90" align="right" />
-          <el-table-column :label="t('procurement.item.estimatePrice')" width="110" align="right">
-            <template #default="{ row }">{{ fmtAmount(row.estimatePrice) }}</template>
-          </el-table-column>
-        </el-table>
+          <el-tab-pane name="items">
+            <template #label>
+              {{ t('procurement.request.items') }}
+              <span v-if="detail.items?.length" class="bs-tab-count">({{ detail.items.length }})</span>
+            </template>
+            <el-table :data="detail.items" border stripe size="small">
+              <el-table-column :label="t('procurement.item.itemName')" prop="itemName" min-width="140" />
+              <el-table-column :label="t('procurement.item.spec')" prop="spec" width="120" />
+              <el-table-column :label="t('procurement.item.unit')" prop="unit" width="70" />
+              <el-table-column :label="t('procurement.item.quantity')" prop="quantity" width="90" align="right" />
+              <el-table-column :label="t('procurement.item.estimatePrice')" width="110" align="right">
+                <template #default="{ row }">{{ fmtAmount(row.estimatePrice) }}</template>
+              </el-table-column>
+            </el-table>
+          </el-tab-pane>
 
-        <div class="section-title">{{ t('procurement.request.linkedContract') }}</div>
-        <div v-if="detail.contractId" class="link-row">
-          <el-button link type="primary" @click="openLinkedContract">
-            {{ detail.contractNo || `#${detail.contractId}` }}
-          </el-button>
-          <StatusTag :status="detail.contractStatus || ''" i18n-prefix="common.status" />
-        </div>
-        <div v-else class="link-row">
-          <span class="muted">{{ t('procurement.request.noContract') }}</span>
-          <el-button
-            v-if="detail.status === 'approved'"
-            v-permission="'procurement:contract:create'"
-            type="primary"
-            size="small"
-            @click="openGenerate(detail)"
-          >
-            {{ t('procurement.request.generateContract') }}
-          </el-button>
-        </div>
+          <el-tab-pane name="contract">
+            <template #label>{{ t('procurement.request.linkedContract') }}</template>
+            <div v-if="detail.contractId" class="link-row">
+              <el-button link type="primary" @click="openLinkedContract">
+                {{ detail.contractNo || `#${detail.contractId}` }}
+              </el-button>
+              <StatusTag :status="detail.contractStatus || ''" i18n-prefix="common.status" />
+            </div>
+            <div v-else class="link-row">
+              <span class="muted">{{ t('procurement.request.noContract') }}</span>
+              <el-button
+                v-if="detail.status === 'approved'"
+                v-permission="'procurement:contract:create'"
+                type="primary"
+                size="small"
+                @click="openGenerate(detail)"
+              >
+                {{ t('procurement.request.generateContract') }}
+              </el-button>
+            </div>
+          </el-tab-pane>
 
-        <div class="section-title">{{ t('procurement.request.timeline') }}</div>
-        <ApprovalTimeline :records="detail.timeline ?? []" />
+          <el-tab-pane name="timeline">
+            <template #label>
+              {{ t('procurement.request.timeline') }}
+              <span v-if="detail.timeline?.length" class="bs-tab-count">({{ detail.timeline.length }})</span>
+            </template>
+            <ApprovalTimeline :records="detail.timeline ?? []" />
+          </el-tab-pane>
+        </el-tabs>
       </template>
     </div>
     <template #footer>

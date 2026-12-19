@@ -161,6 +161,7 @@
     "create": "New Receipt",
     "edit": "Edit Receipt",
     "receiptNo": "Receipt No",
+    "basicInfo": "Basic Info",
     "order": "Source Order",
     "warehouse": "Warehouse",
     "supplier": "Supplier",
@@ -231,6 +232,7 @@
   },
   "prototype": {
     "title": "Prototype Register",
+    "basicInfo": "Basic Info",
     "create": "New Prototype",
     "edit": "Edit Prototype",
     "code": "Prototype Code",

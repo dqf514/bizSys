@@ -8,6 +8,26 @@
 
 ---
 
+## [0.77.0] - 2026-12-19
+
+> **列表查看统一 · 后续改造③：采购 / 验收 / 样件抽屉补关联 Tab**。
+> 五个列表页的详情抽屉此前把相关内容 Inline 平铺（区块标题 + 表格），现统一为
+> Tab 陈列（带计数徽标），与往来单位抽屉同一范式。数据均随详情一次下发，无后端改动。
+> 【提交源：会话内反馈（全站列表 view 统一风格）】
+
+### Changed
+
+- **`PurchaseRequestList`**：基本信息 / 明细（计数）/ 关联合同（含「生成合同」动作）/ 时间线（计数）四 Tab。
+- **`PurchaseContractList`**：基本信息 / 关联申请 / 出入库单（计数）/ 时间线（计数）四 Tab。
+- **`StockOrderList`**：基本信息 / 明细（计数）两 Tab。
+- **`ReceiptList`**（到货验收）：基本信息 / 明细（计数）两 Tab。
+- **`PrototypeList`**（样车样件）：基本信息 / 借出记录（计数）/ 流转轨迹（计数，跨域只读
+  `prototypeMovements`）三 Tab。
+- 五个抽屉打开时均重置到「基本信息」Tab。
+- i18n：`procurement.{request,contract,stock}.basicInfo` + `asset.{prototype,receipt}.basicInfo`（中英）。
+- `DESIGN.md` 列表查看范式「现状」更新（五页达标；访客登记待补——NDA/通行记录/凭证
+  需先补按访客单聚合的后端端点）。
+
 ## [0.76.0] - 2026-12-19
 
 > **列表查看统一 · 后续改造②：设备 / 结算单 / 报告详情抽屉补关联 Tab**。
