@@ -1,9 +1,11 @@
 import { request, download, toQuery } from './http'
 import type {
+  InvoiceDetail,
   InvoiceListItem,
   ListQuery,
   PageResult,
   Payment,
+  PaymentDetail,
   Settlement,
   SettlementDetail,
   SettlementTaskOption,
@@ -111,6 +113,11 @@ export function invoiceCounts() {
   return request<Record<string, number>>({ url: '/finance/invoices/counts', method: 'get' })
 }
 
+/** 发票详情（0.75.0 列表查看统一）：行数据 + 关联结算单摘要 */
+export function getInvoice(id: number) {
+  return request<InvoiceDetail>({ url: `/finance/invoices/${id}`, method: 'get' })
+}
+
 export function exportInvoices(params: ListQuery) {
   return download(
     {
@@ -136,6 +143,11 @@ export function createPayment(data: CreatePaymentPayload) {
 
 export function paymentCounts() {
   return request<Record<string, number>>({ url: '/finance/payments/counts', method: 'get' })
+}
+
+/** 到账详情（0.75.0 列表查看统一）：行数据 + 关联结算单摘要 */
+export function getPayment(id: number) {
+  return request<PaymentDetail>({ url: `/finance/payments/${id}`, method: 'get' })
 }
 
 /** 提交回款复核（F5）：复核通过后才计入结算单已到账金额 */

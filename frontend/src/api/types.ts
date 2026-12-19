@@ -1646,6 +1646,29 @@ export interface Payment {
   createTime: string
 }
 
+/** 关联结算单摘要（0.75.0 发票 / 到账详情抽屉） */
+export interface SettlementBrief {
+  id: number
+  settlementNo: string
+  status: string
+  amount: number | null
+  customerName: string
+  taskNo: string
+  contractNo: string
+  contractId?: number | null
+  customerId?: number | null
+}
+
+export interface InvoiceDetail extends InvoiceListItem {
+  settlement: SettlementBrief | null
+}
+
+export interface PaymentDetail extends Payment {
+  customerName: string
+  taskNo: string
+  settlement: SettlementBrief | null
+}
+
 export interface SettlementDetail extends Settlement {
   invoices: Invoice[]
   payments: Payment[]

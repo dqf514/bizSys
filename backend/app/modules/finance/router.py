@@ -774,6 +774,23 @@ def _settlement_brief_map(db: Session, ids: list[int]) -> dict[int, Settlement]:
     return {s.id: s for s in db.scalars(select(Settlement).where(Settlement.id.in_(ids)))}
 
 
+def _settlement_brief(s: Settlement | None) -> dict | None:
+    """结算单摘要（0.75.0：发票 / 到账详情的「关联结算单」Tab 用；软删按无结算单处理）。"""
+    if not s or s.deleted:
+        return None
+    return {
+        "id": s.id,
+        "settlementNo": s.settlement_no,
+        "status": s.status,
+        "amount": _money(s.amount),
+        "customerName": s.customer_name,
+        "taskNo": s.task_no,
+        "contractNo": s.contract_no,
+        "contractId": s.contract_id,
+        "customerId": s.customer_id,
+    }
+
+
 def _invoice_list_out(i: Invoice, smap: dict[int, Settlement], users: dict[int, str]) -> dict:
     s = smap.get(i.settlement_id)
     data = _invoice_out(i, s, users)
@@ -846,6 +863,27 @@ def export_invoices(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{now_filename('invoices')}"},
     )
+
+
+@router.get("/invoices/{iid}")
+def get_invoice(
+    iid: int,
+    user: User = Depends(require_perm("finance:invoice:list")),
+    db: Session = Depends(get_db),
+):
+    """发票详情（0.75.0 列表查看统一）：行数据 + 关联结算单摘要。
+
+    查看权限 = 列表权限（不另设权限点）；结算单被软删时 `settlement` 为 null，
+    发票本身仍可见（证据链不因上游单据删除而断）。
+    """
+    i = db.get(Invoice, iid)
+    if not i or i.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    s = db.get(Settlement, i.settlement_id) if i.settlement_id else None
+    users = _user_names(db, {i.create_by} if i.create_by else set())
+    data = _invoice_list_out(i, {s.id: s} if s and not s.deleted else {}, users)
+    data["settlement"] = _settlement_brief(s)
+    return data
 
 
 @router.post("/invoices/{iid}/ai-ocr")
@@ -1053,3 +1091,27 @@ def export_payments(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{now_filename('payments')}"},
     )
+
+
+# ⚠️ 路径参数路由必须声明在全部静态路径（/payments、/payments/counts、/payments/export）之后，
+# 否则 "export" 会被当成 pid 吞掉（FastAPI 按声明顺序匹配）。
+@router.get("/payments/{pid}")
+def get_payment(
+    pid: int,
+    user: User = Depends(require_perm("finance:payment:list")),
+    db: Session = Depends(get_db),
+):
+    """到账详情（0.75.0 列表查看统一）：行数据 + 关联结算单摘要。
+
+    查看权限 = 列表权限；结算单软删时 `settlement` 为 null，到账记录仍可见。
+    """
+    p = db.get(Payment, pid)
+    if not p or p.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    s = db.get(Settlement, p.settlement_id) if p.settlement_id else None
+    users = _user_names(db, {p.create_by} if p.create_by else set())
+    data = _payment_out(p, s if s and not s.deleted else None, users)
+    data["customerName"] = s.customer_name if s and not s.deleted else ""
+    data["taskNo"] = s.task_no if s and not s.deleted else ""
+    data["settlement"] = _settlement_brief(s)
+    return data

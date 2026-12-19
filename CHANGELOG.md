@@ -8,6 +8,30 @@
 
 ---
 
+## [0.75.0] - 2026-12-19
+
+> **列表查看统一 · 后续改造①：开票申请 / 到账信息补齐条目查看**（此前是真缺口：
+> 无详情端点、无查看入口）。按 0.73.0 固化的范式落地：首列即入口 + 右侧抽屉 + 关联 Tab。
+> 【提交源：会话内反馈（全站列表 view 统一风格）】
+
+### Added
+
+- **后端详情端点**（查看权限 = 列表权限，不另设权限点）：
+  - `GET /finance/invoices/{id}` → 列表行字段 + `settlement` 摘要
+    （`_settlement_brief`：单号/状态/金额/客户/任务/合同）；结算单软删时 `settlement=null`
+    （发票仍可见，证据链不因上游删除而断）。
+  - `GET /finance/payments/{id}` → 列表行字段 + `customerName`/`taskNo`（结算单冗余）+ `settlement` 摘要。
+  - ⚠️ 路径参数路由声明在全部静态路径之后（`/payments/export` 曾被 `{pid}` 吞掉，测试抓到）。
+- **前端详情抽屉**：`InvoiceDetailDrawer` / `PaymentDetailDrawer`（drawer-md，两 Tab：
+  基本信息 + 关联结算单；结算 Tab 可一键打开既有 `SettlementDetailDrawer`）。
+- i18n `finance.detail.*`（基本信息/关联结算单/打开结算单详情/结算单不存在）+
+  `finance.invoice.detail` / `finance.payment.detail` / `finance.payment.createTime`（中英）。
+
+### Changed
+
+- `InvoiceList` / `PaymentList` 首列（发票号 / 到账记录号）改为链接 → 打开详情抽屉。
+- `docs/api-contract.md` 财务章节补两个详情端点；`test_finance_flow.py` 补详情断言（含 404）。
+
 ## [0.74.0] - 2026-12-19
 
 > **系统管理 mega menu**：侧边栏左下角「系统管理」弹层从手风琴（一次只展开一组）改为

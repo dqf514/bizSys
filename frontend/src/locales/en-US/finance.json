@@ -102,7 +102,8 @@
     },
     "taxRate": "Tax Rate %",
     "buyerName": "Buyer",
-    "sellerName": "Seller"
+    "sellerName": "Seller",
+    "detail": "Invoice Detail"
   },
   "payment": {
     "title": "Payments",
@@ -115,6 +116,7 @@
     "bank": "Bank",
     "paidAt": "Paid At",
     "createBy": "Created By",
+    "createTime": "Created At",
     "remark": "Remark",
     "searchQ": "Keyword",
     "placeholderQ": "Payment no. / payer name / settlement no.",
@@ -127,6 +129,13 @@
       "approving": "Reviewing",
       "confirmed": "Confirmed",
       "rejected": "Rejected"
-    }
+    },
+    "detail": "Payment Detail"
+  },
+  "detail": {
+    "basicInfo": "Basic Info",
+    "relatedSettlement": "Related Settlement",
+    "openSettlement": "Open Settlement",
+    "noSettlement": "Related settlement not found or deleted"
   }
 }

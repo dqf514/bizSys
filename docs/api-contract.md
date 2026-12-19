@@ -871,8 +871,15 @@
   （settlementNo/taskNo/customerName 关联 fin_settlement 带出；status ∈ `approving 审批中 / issued 已开票`）
   检索：`q`（invoiceNo/settlementNo/customerName）、`status` 页签
 - `GET /finance/invoices/counts`（沿用 finance:invoice:list）→ `{approving,issued,all}`（状态页签计数）
+- `GET /finance/invoices/{id}`（沿用 finance:invoice:list，0.75.0 列表查看统一）→ 发票详情：
+  列表行字段 + `settlement` 摘要 `{id,settlementNo,status,amount,customerName,taskNo,contractNo,contractId,customerId}`；
+  结算单被软删时 `settlement` 为 null（发票仍可见，证据链不因上游单据删除而断）。
+  ⚠️ 路径参数路由声明在 `/invoices/counts`、`/invoices/export` 之后
 - `GET /finance/payments` 分页：
   `{id,paymentNo,settlementId,settlementNo,payType,payerName,payerAccount,amount,bank,paidAt,remark,createBy,createTime}`
+- `GET /finance/payments/{id}`（沿用 finance:payment:list，0.75.0）→ 到账详情：列表行字段 +
+  `customerName`/`taskNo`（结算单冗余带出）+ `settlement` 摘要（同发票详情；结算单软删为 null）。
+  ⚠️ 声明在全部静态路径（`/payments`、`/payments/counts`、`/payments/export`）之后
 - `POST /finance/payments` `{settlementId,payType,payerName,payerAccount?,amount,bank?,paidAt,remark?}` → 201；
   仅 invoiced 状态结算单可登记；`paymentNo` 走 DZ 编号规则；累计到账 ≥ 结算金额 → 结算单 paid
 - `GET /finance/settlements/export` · `GET /finance/invoices/export` · `GET /finance/payments/export`

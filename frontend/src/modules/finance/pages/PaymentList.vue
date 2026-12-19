@@ -10,6 +10,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import PaymentCreateDialog from '../components/PaymentCreateDialog.vue'
+import PaymentDetailDrawer from '../components/PaymentDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useDictOptions } from '@/composables/useDict'
 import { listPayments, exportPayments, paymentCounts, submitPayment } from '@/api/finance'
@@ -110,6 +111,15 @@ async function doSubmit(row: Payment) {
 const payTypeOpts = useDictOptions('pay_type')
 
 const createVisible = ref(false)
+
+/* ---------- 详情抽屉（0.75.0 列表查看统一：首列点击 = 查看） ---------- */
+const detailVisible = ref(false)
+const detailId = ref<number | null>(null)
+
+function openDetail(row: Payment) {
+  detailId.value = row.id
+  detailVisible.value = true
+}
 </script>
 
 <template>
@@ -151,6 +161,9 @@ const createVisible = ref(false)
         @update:size="list.setSize"
         @sort-change="list.onSortChange"
       >
+        <template #paymentNo="{ row }">
+          <el-button link type="primary" @click="openDetail(row)">{{ row.paymentNo || '-' }}</el-button>
+        </template>
         <template #payType="{ row }">
           {{ payTypeOpts.opts.value.find((x) => x.value === row.payType)?.label || row.payType || '-' }}
         </template>
@@ -171,4 +184,5 @@ const createVisible = ref(false)
   </ListPage>
 
   <PaymentCreateDialog v-model="createVisible" @saved="list.refresh()" />
+  <PaymentDetailDrawer v-model="detailVisible" :payment-id="detailId" />
 </template>

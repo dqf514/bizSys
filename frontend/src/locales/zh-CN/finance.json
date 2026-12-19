@@ -102,7 +102,8 @@
     },
     "taxRate": "税率 %",
     "buyerName": "购买方",
-    "sellerName": "销售方"
+    "sellerName": "销售方",
+    "detail": "发票详情"
   },
   "payment": {
     "title": "到账信息",
@@ -115,6 +116,7 @@
     "bank": "开户行",
     "paidAt": "到账日期",
     "createBy": "登记人",
+    "createTime": "登记时间",
     "remark": "备注",
     "searchQ": "关键词",
     "placeholderQ": "请输入到账号/对方名称/结算单号",
@@ -127,6 +129,13 @@
       "approving": "复核中",
       "confirmed": "已确认",
       "rejected": "已驳回"
-    }
+    },
+    "detail": "到账详情"
+  },
+  "detail": {
+    "basicInfo": "基本信息",
+    "relatedSettlement": "关联结算单",
+    "openSettlement": "打开结算单详情",
+    "noSettlement": "关联结算单不存在或已删除"
   }
 }

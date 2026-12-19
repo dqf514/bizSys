@@ -10,6 +10,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
+import InvoiceDetailDrawer from '../components/InvoiceDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
@@ -76,6 +77,15 @@ function fmtAmount(row: InvoiceListItem, prop: string) {
   const raw = (row as unknown as Record<string, unknown>)[prop]
   const n = Number(raw ?? 0)
   return Number.isFinite(n) ? n.toLocaleString() : String(raw ?? '-')
+}
+
+/* ---------- 详情抽屉（0.75.0 列表查看统一：首列点击 = 查看） ---------- */
+const detailVisible = ref(false)
+const detailId = ref<number | null>(null)
+
+function openDetail(row: InvoiceListItem) {
+  detailId.value = row.id
+  detailVisible.value = true
 }
 
 const columns: ListColumn[] = [
@@ -271,7 +281,9 @@ async function doApply() {
         @update:size="list.setSize"
         @sort-change="list.onSortChange"
       >
-        <template #invoiceNo="{ row }">{{ row.invoiceNo || '-' }}</template>
+        <template #invoiceNo="{ row }">
+          <el-button link type="primary" @click="openDetail(row)">{{ row.invoiceNo || '-' }}</el-button>
+        </template>
         <template #amount="{ row }">{{ fmtAmount(row, 'amount') }}</template>
         <template #invoiceDate="{ row }">{{ row.invoiceDate || '-' }}</template>
         <template #status="{ row }">
@@ -365,4 +377,6 @@ async function doApply() {
       </el-button>
     </template>
   </el-dialog>
+
+  <InvoiceDetailDrawer v-model="detailVisible" :invoice-id="detailId" />
 </template>

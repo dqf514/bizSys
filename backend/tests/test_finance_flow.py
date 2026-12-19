@@ -198,6 +198,13 @@ def test_finance_full_flow(client, admin_headers, manager_headers, leader_header
     ).json()
     assert r["code"] == 0 and r["data"]["invoiceNo"] == f"INV-{UUID}", r
 
+    # 0.75.0 发票详情端点：行数据 + 关联结算单摘要（查看权限 = 列表权限）
+    d = client.get(f"/api/v1/finance/invoices/{inv['id']}", headers=headers).json()["data"]
+    assert d["invoiceNo"] == f"INV-{UUID}" and d["status"] == "issued"
+    assert d["settlement"]["id"] == sid and d["settlement"]["settlementNo"] == s["settlementNo"]
+    assert d["settlement"]["contractNo"] and d["settlement"]["customerName"]
+    assert client.get("/api/v1/finance/invoices/999999", headers=headers).json()["code"] != 0
+
     # 到账登记两笔（DZ 编号；登记只是草稿，复核通过后才计入已到账 → 累计达到金额 → paid）
     r = client.post(
         "/api/v1/finance/payments",
@@ -216,6 +223,13 @@ def test_finance_full_flow(client, admin_headers, manager_headers, leader_header
     assert r["data"]["settlementNo"] == s["settlementNo"]
     assert r["data"]["status"] == "draft"  # 未复核的登记不计入已到账
     pid = r["data"]["id"]
+
+    # 0.75.0 到账详情端点：行数据 + 客户/任务冗余 + 关联结算单摘要
+    pd = client.get(f"/api/v1/finance/payments/{pid}", headers=headers).json()["data"]
+    assert pd["paymentNo"].startswith("DZ") and pd["payType"] == "bank_transfer"
+    assert pd["settlement"]["id"] == sid and pd["settlement"]["settlementNo"] == s["settlementNo"]
+    assert pd["customerName"] and pd["taskNo"]
+    assert client.get("/api/v1/finance/payments/999999", headers=headers).json()["code"] != 0
     s = client.get(f"/api/v1/finance/settlements/{sid}", headers=headers).json()["data"]
     assert s["status"] == "invoiced" and s["paidAmount"] == 0.0
 
