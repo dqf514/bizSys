@@ -8,6 +8,23 @@
 
 ---
 
+## [0.65.0] - 2026-12-19
+
+> **全站 ERP 化改造 · 第三期（深色主题对齐 + 状态精修 + 可访问性复查）**。
+> 可访问性核查结论：`reset.css` 已有完整 `:focus-visible` 令牌描边（按钮 / 链接 / 菜单 /
+> 页签 / 分页 + el-input wrapper 的 focus-within），自定义导航项均为真 `<button>` 自动覆盖，
+> 本期无需新增；语义色对中性底的对比度均 ≥4.5:1。
+> 【提交源：会话内反馈（全站 ERP 化改造）】
+
+### Changed
+
+- **深色主题对齐 Fiori 深色**：冷蓝灰中性阶（app / surface / inset / border / fill）、主色提亮
+  为 `#4f9cee`（hover / active / soft 同步）、语义色对深底提亮（positive `#3fb96f` /
+  critical `#f0872d` / negative `#e05252` / informational `#6cb2f5`，soft 底同步）；浅色与
+  brand-smvic 主题不变。
+- **空 / 加载状态精修**：空态图标收敛（宽度 + 透明度）、说明文字次级色与统一留白；加载遮罩
+  文字次级色、遮罩底改 surface 半透明（`color-mix`），去掉 EP 默认过亮遮罩。
+
 ## [0.64.0] - 2026-12-19
 
 > **全站 ERP 化改造 · 第二期（对象页范式）**：业务对象详情页统一 Fiori Object Page 头部。

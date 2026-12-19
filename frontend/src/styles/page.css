@@ -81,3 +81,34 @@
 .bs-page-card--flush {
   padding: 0;
 }
+
+/* ---------- 空 / 加载状态（Fiori 精修，0.65.0） ---------- */
+/* 空态：图标收敛、说明文字次级色、留白统一 */
+.el-empty {
+  padding: var(--bs-space-6) var(--bs-space-4);
+}
+
+.el-empty__image {
+  width: 96px;
+  opacity: 0.75;
+}
+
+.el-empty__description {
+  margin-top: var(--bs-space-2);
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-sm);
+}
+
+.el-empty__description p {
+  color: inherit;
+}
+
+/* 加载遮罩文字：次级色 + 常规字号，避免 EP 默认过亮 */
+.el-loading-text {
+  color: var(--bs-color-fg-secondary);
+  font-size: var(--bs-typography-font-size-sm);
+}
+
+.el-loading-mask {
+  background-color: color-mix(in srgb, var(--bs-color-bg-surface) 70%, transparent);
+}

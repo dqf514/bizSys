@@ -154,38 +154,38 @@
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bs-color-bg-app: #111318;
-  --bs-color-bg-surface: #1a1d23;
-  --bs-color-bg-elevated: #22262e;
-  --bs-color-bg-inset: #15181d;
+  --bs-color-bg-app: #14171c;
+  --bs-color-bg-surface: #1c2026;
+  --bs-color-bg-elevated: #242931;
+  --bs-color-bg-inset: #181c21;
   --bs-color-bg-overlay: rgba(0, 0, 0, 0.55);
-  --bs-color-fg-default: #e8eaed;
-  --bs-color-fg-secondary: #a8b0ba;
-  --bs-color-fg-muted: #8b95a3;
-  --bs-color-fg-inverse: #111318;
-  --bs-color-fg-link: #6ea8fe;
-  --bs-color-brand-primary: #3b82f6;
-  --bs-color-brand-primary-hover: #60a5fa;
-  --bs-color-brand-primary-active: #2563eb;
-  --bs-color-brand-primary-soft: rgba(59, 130, 246, 0.16);
+  --bs-color-fg-default: #e6e8eb;
+  --bs-color-fg-secondary: #a6adb3;
+  --bs-color-fg-muted: #8f949b;
+  --bs-color-fg-inverse: #14171c;
+  --bs-color-fg-link: #6cb2f5;
+  --bs-color-brand-primary: #4f9cee;
+  --bs-color-brand-primary-hover: #6fb4f2;
+  --bs-color-brand-primary-active: #3d87d6;
+  --bs-color-brand-primary-soft: rgba(79, 156, 238, 0.16);
   --bs-color-brand-on-primary: #ffffff;
-  --bs-color-border-default: #2c313a;
-  --bs-color-border-strong: #3c434e;
-  --bs-color-border-subtle: #23272e;
-  --bs-color-fill-light: #22262e;
-  --bs-color-fill-lighter: #1c2026;
-  --bs-color-fill-dark: #2c313a;
-  --bs-color-fill-darker: #3c434e;
-  --bs-color-fill-hover: #2a2f38;
-  --bs-color-fill-active: #323842;
-  --bs-color-semantic-success: #34d399;
-  --bs-color-semantic-success-soft: rgba(52, 211, 153, 0.14);
-  --bs-color-semantic-warning: #fbbf24;
-  --bs-color-semantic-warning-soft: rgba(251, 191, 36, 0.14);
-  --bs-color-semantic-danger: #f87171;
-  --bs-color-semantic-danger-soft: rgba(248, 113, 113, 0.14);
-  --bs-color-semantic-info: #60a5fa;
-  --bs-color-semantic-info-soft: rgba(96, 165, 250, 0.14);
+  --bs-color-border-default: #2b3138;
+  --bs-color-border-strong: #3a424b;
+  --bs-color-border-subtle: #23282e;
+  --bs-color-fill-light: #242931;
+  --bs-color-fill-lighter: #1e2329;
+  --bs-color-fill-dark: #2b3138;
+  --bs-color-fill-darker: #3a424b;
+  --bs-color-fill-hover: #262c34;
+  --bs-color-fill-active: #2e353d;
+  --bs-color-semantic-success: #3fb96f;
+  --bs-color-semantic-success-soft: rgba(63, 185, 111, 0.14);
+  --bs-color-semantic-warning: #f0872d;
+  --bs-color-semantic-warning-soft: rgba(240, 135, 45, 0.14);
+  --bs-color-semantic-danger: #e05252;
+  --bs-color-semantic-danger-soft: rgba(224, 82, 82, 0.14);
+  --bs-color-semantic-info: #6cb2f5;
+  --bs-color-semantic-info-soft: rgba(108, 178, 245, 0.14);
 }
 
 html[data-theme="brand-smvic"] {
