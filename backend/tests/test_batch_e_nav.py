@@ -92,17 +92,26 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     top_names = [n["name"] for n in tree]
     assert top_names == TOP_NAMES, top_names
 
-    # 业务中心：客户/合同/任务/报告/项目/财务；0.59.4 起并入原销售中心三页
-    # （报价/报价模板/营收分析）与原生产资源的排程甘特/采购管理
-    # 模型中心（0.34.0）在「项目」之后追加 项目报价 / 费率卡 / 工艺模板 三个叶子
-    # 模型中心（0.35.0）再追加 项目评审 / 成本归集 / 项目结项 三个叶子
-    # （Projects 是 leaf 菜单、`SideNavItem` 只渲染 dir 的子项，故与它平级而非挂在它下面）
+    # 业务中心：0.72.0 起按业务流程分组（客户与交易 / 项目管控 / 生产交付）+ 财务管理 + 采购管理；
+    # 分组目录是纯导航容器（子菜单 name/path/权限码全部未动，menu_tree_for_user 自动补齐祖先目录）。
+    # 历史：0.34.0 并入项目报价/费率卡/工艺模板，0.35.0 并入评审/成本归集/结项，
+    # 0.59.4 并入原销售中心三页（报价/报价模板/营收分析）与原生产资源的排程甘特/采购管理。
     biz = _find(tree, "BizSystem")
     assert _children(biz) == [
+        "BizDeals",
+        "BizProjects",
+        "BizDelivery",
+        "Finance",
+        "Procurement",
+    ]
+    assert _children(_find(tree, "BizDeals")) == [
         "Customers",
+        "Quotations",
+        "QuoteTemplates",
         "Contracts",
-        "Tasks",
-        "Reports",
+        "SalesRevenue",
+    ]
+    assert _children(_find(tree, "BizProjects")) == [
         "Projects",
         "ProjectQuotes",
         "RateCards",
@@ -110,13 +119,8 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "ProjectReviews",
         "CostLedger",
         "ProjectClosures",
-        "Finance",
-        "Quotations",
-        "QuoteTemplates",
-        "SalesRevenue",
-        "ProductionSchedules",
-        "Procurement",
     ]
+    assert _children(_find(tree, "BizDelivery")) == ["Tasks", "Reports", "ProductionSchedules"]
     finance = _find(tree, "Finance")
     assert _children(finance) == ["FinanceSettlements", "FinanceInvoices", "FinancePayments"]
 

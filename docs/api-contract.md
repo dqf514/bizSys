@@ -1076,10 +1076,14 @@
   「销售中心（SalesSystem）」两个目录迁空后下线（登记 `REMOVED_MENUS` + `RETIRE_ONLY_IF_EMPTY`，
   存量库跑 `scripts/migrate_nav_zones.py` 归一）。菜单 `name` / `path` / 权限码全部未动，
   角色授权与深链不受影响。
-- 业务中心（BizSystem）：往来单位 Customers / 合同管理 Contracts / 任务管理 Tasks / 报告管理 Reports /
-  项目管理 Projects / 财务管理 Finance（开票申请 → 结算信息 → 到账信息）/
-  **报价管理 Quotations · 报价模板 QuoteTemplates · 营收分析 SalesRevenue（原销售中心）** /
-  **排程甘特 ProductionSchedules · 采购管理 Procurement（原生产资源）**。
+- 业务中心（BizSystem，0.72.0 起分组收纳）：**客户与交易 BizDeals**（往来单位 Customers →
+  报价管理 Quotations → 报价模板 QuoteTemplates → 合同管理 Contracts → 营收分析 SalesRevenue）/
+  **项目管控 BizProjects**（项目管理 Projects / 项目报价 ProjectQuotes / 费率卡 RateCards /
+  工艺模板 ProcessTemplates / 项目评审 ProjectReviews / 成本归集 CostLedger / 项目结项 ProjectClosures）/
+  **生产交付 BizDelivery**（任务管理 Tasks / 报告管理 Reports / 排程甘特 ProductionSchedules）/
+  **财务管理 Finance**（结算 → 开票 → 回款）/ **采购管理 Procurement**。
+  分组目录是纯导航容器（`permission=""`，`menu_tree_for_user` 自动补齐祖先目录，角色无需重新授权）；
+  子菜单 `name` / `path` / 权限码全部未动，存量库跑 `scripts/migrate_nav_zones.py` 归一。
 - 库存与资产（StockAsset）：资源总控 ResourceConsole / 资源盘点 ResourceChecks /
   进出库管理 StockManagement（采购订单 PurchaseOrders → 验收单 Receipts →
   仓库 Warehouses → 库存物料 InventoryItems → 库存流水 StockLedger → 库存盘点 StockCounts →

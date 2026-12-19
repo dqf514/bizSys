@@ -8,6 +8,27 @@
 
 ---
 
+## [0.72.0] - 2026-12-19
+
+> **业务中心导航分组整理**：17 个直属子项收进 3 个分组目录（纯导航容器），
+> 按业务流程排序。子菜单 `name` / `path` / 权限码全部未动 —— 角色授权与深链零影响；
+> `menu_tree_for_user` 自动补齐祖先目录，**角色无需重新授权**。
+> 存量库跑 `scripts/migrate_nav_zones.py` 归一（本批已跑：15 项 reparent、零连坐）。
+> 【提交源：会话内反馈（业务中心导航整理）】
+
+### Added
+
+- **三个分组目录**（i18n `menu.bizDeals` / `menu.bizProjects` / `menu.bizDelivery`，中英双语）：
+  - **客户与交易 BizDeals**（icon Sell）：往来单位 → 报价管理 → 报价模板 → 合同管理 → 营收分析；
+  - **项目管控 BizProjects**（icon Files）：项目 → 项目报价 → 费率卡 → 工艺模板 → 项目评审 → 成本归集 → 项目结项；
+  - **生产交付 BizDelivery**（icon Box）：任务管理 → 报告管理 → 排程甘特。
+  财务管理（结算→开票→回款）与采购管理保持原结构，排在分组之后。
+
+### Changed
+
+- `test_batch_a.py::test_menu_tree_biz_group` / `test_batch_e_nav.py` 断言更新为分组结构。
+- 文档同步：`guide.md` 业务中心章节、`docs/api-contract.md` 导航结构、`CLAUDE.md` 导航分区。
+
 ## [0.71.0] - 2026-12-19
 
 > **导航板块合并**：「行政人事」并入「流程与办公」，合并后分区更名「流程与人事」，

@@ -97,11 +97,13 @@ def manager_headers(client):
 
 
 def test_menu_tree_biz_group(client, admin_headers):
-    """业务中心含客户/合同/任务/报告/项目/财务/销售/排程/采购。
+    """业务中心按业务流程分组（0.72.0 起）：客户与交易 / 项目管控 / 生产交付 + 财务 + 采购。
 
     0.59.4 导航调整（FB202612160015/0016）：「生产资源」与「销售中心」分区拆空下线 ——
     排程甘特/采购管理 + 报价/报价模板/营收分析并入业务中心；设备/样品物料/资产运维/
     计量/产能并入库存与资产。
+    0.72.0 导航整理：17 个直属子项收进 3 个分组目录（纯导航容器，子菜单 name/path/
+    权限码不变，menu_tree_for_user 自动补齐祖先目录）。
 
     测试库跨运行复用、种子不回写 parent_id/sort，先执行导航分区迁移脚本（幂等）再断言目标结构。
     """
@@ -122,14 +124,11 @@ def test_menu_tree_biz_group(client, admin_headers):
     biz = find(tree, "BizSystem")
     assert biz and biz["menuType"] == "dir", biz
     child_names = [c["name"] for c in biz["children"]]
-    # 模型中心（0.34.0）：项目报价 / 费率卡 / 工艺模板 与「项目」平级（Projects 是 leaf 菜单）
-    # 模型中心（0.35.0）：项目评审 / 成本归集 / 项目结项同样与「项目」平级
-    # 0.59.4：原销售中心三页 + 原生产资源的排程甘特/采购管理并入
-    expected = [
-        "Customers",
-        "Contracts",
-        "Tasks",
-        "Reports",
+    assert child_names == ["BizDeals", "BizProjects", "BizDelivery", "Finance", "Procurement"], child_names
+    deals = [c["name"] for c in find(tree, "BizDeals")["children"]]
+    assert deals == ["Customers", "Quotations", "QuoteTemplates", "Contracts", "SalesRevenue"], deals
+    projects = [c["name"] for c in find(tree, "BizProjects")["children"]]
+    assert projects == [
         "Projects",
         "ProjectQuotes",
         "RateCards",
@@ -137,14 +136,9 @@ def test_menu_tree_biz_group(client, admin_headers):
         "ProjectReviews",
         "CostLedger",
         "ProjectClosures",
-        "Finance",
-        "Quotations",
-        "QuoteTemplates",
-        "SalesRevenue",
-        "ProductionSchedules",
-        "Procurement",
-    ]
-    assert child_names == expected, child_names
+    ], projects
+    delivery = [c["name"] for c in find(tree, "BizDelivery")["children"]]
+    assert delivery == ["Tasks", "Reports", "ProductionSchedules"], delivery
     finance = find(tree, "Finance")
     fin_names = [c["name"] for c in finance["children"]]
     assert fin_names == ["FinanceSettlements", "FinanceInvoices", "FinancePayments"], fin_names
