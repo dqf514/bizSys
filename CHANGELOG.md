@@ -8,6 +8,27 @@
 
 ---
 
+## [0.73.0] - 2026-12-19
+
+> **全站列表查看统一（第一期）**：台账九件套 `LedgerPage` 的居中弹窗改为**右侧抽屉** ——
+> 35 个台账页（模型中心 / MES / 质量 / EHS / 资产运维 / 计量 / 盘点）的条目查看形式
+> 与全站统一（参照往来单位抽屉）。同时把「首列即入口 + 右侧抽屉 + 关联 Tab」固化为
+> **新增功能的基本要求**（DESIGN.md / CLAUDE.md / AGENTS.md 三处登记）。
+> 【提交源：会话内反馈（全站列表 view 统一风格）】
+
+### Changed
+
+- **`LedgerPage.vue`**：`el-dialog`（居中，`--bs-layout-dialog-lg`）→ `el-drawer`
+  （右侧弹出，`--bs-layout-drawer-lg`，`destroy-on-close`）。表单 / 校验 / 流转
+  （TransitionBar）/ 提交审批 / DangerZone 页脚行为不变；窄屏经 `mobile.css` 自动近全屏。
+
+### Added
+
+- **设计原则固化**：`frontend/DESIGN.md` 新增「列表查看统一范式」章节（首列即入口 /
+  右侧抽屉 / 关联内容 Tab + 计数徽标 + 懒加载 + 权限隐藏 / DangerZone 页脚；
+  弹窗只留给轻量确认与小表单；复杂编排页例外走 ObjectPageHeader 详情路由）；
+  `CLAUDE.md` 与 `docs/AGENTS.md` 的 UI 一致性规则同步登记为强制条目。
+
 ## [0.72.0] - 2026-12-19
 
 > **业务中心导航分组整理**：17 个直属子项收进 3 个分组目录（纯导航容器），

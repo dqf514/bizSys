@@ -634,11 +634,12 @@ defineExpose({
     </template>
   </ListPage>
 
-  <el-dialog
+  <!-- 0.73.0 起统一为右侧抽屉（全站数据列表 view 的统一形式，参照往来单位抽屉；
+       居中弹窗会让 35 个台账页与全站风格脱节）。表单 / 流转 / 危险区行为不变。 -->
+  <el-drawer
     v-model="dialog.visible"
     :title="dialogTitle"
-    width="var(--bs-layout-dialog-lg)"
-    append-to-body
+    size="var(--bs-layout-drawer-lg)"
     destroy-on-close
   >
     <el-alert
@@ -779,7 +780,7 @@ defineExpose({
         </div>
       </div>
     </template>
-  </el-dialog>
+  </el-drawer>
 </template>
 
 <style scoped>
