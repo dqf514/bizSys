@@ -30,6 +30,7 @@
     "downloadRaw": "下载原件",
     "downloadPdf": "下载PDF",
     "detail": "报告详情",
+    "basicInfo": "基本信息",
     "pdfReady": "PDF 已生成",
     "pdfFallback": "PDF 为原件（未转换）",
     "timeline": "签批时间线",

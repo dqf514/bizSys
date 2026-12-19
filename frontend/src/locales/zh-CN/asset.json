@@ -544,6 +544,7 @@
       "registerTitle": "登记设备预警"
     },
     "detail": {
+      "basicInfo": "基本信息",
       "metrics": "最近 30 天能耗记录",
       "alerts": "未关闭预警",
       "emptyMetrics": "暂无能耗记录",

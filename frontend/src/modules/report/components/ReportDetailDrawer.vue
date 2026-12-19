@@ -37,6 +37,8 @@ const visible = computed({
 
 const loading = ref(false)
 const detail = ref<ReportDetail | null>(null)
+/** 当前 Tab（0.76.0 列表查看统一：相关内容平铺陈列 —— 基本信息 / 签批时间线） */
+const activeTab = ref('basic')
 
 async function load(id: number) {
   loading.value = true
@@ -53,6 +55,7 @@ watch(
   [() => props.modelValue, () => props.reportId],
   ([v, id]) => {
     detail.value = null
+    activeTab.value = 'basic'
     if (v && id) void load(id)
   },
   { immediate: true },
@@ -186,43 +189,53 @@ async function adoptConclusion() {
             {{ t('ai.reportAssist.completeness') }}
           </el-button>
         </div>
-        <el-descriptions :column="2" border>
-          <el-descriptions-item :label="t('report.report.reportNo')">{{ detail.reportNo }}</el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.taskNo')">
-            <el-link v-if="detail.taskId" type="primary" @click="go(`/task/tasks/${detail.taskId}`)">
-              {{ detail.taskNo }}
-            </el-link>
-            <span v-else>{{ detail.taskNo || '-' }}</span>
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.contractNo')">
-            <el-link v-if="detail.contractId" type="primary" @click="go(`/contract/contracts/${detail.contractId}`)">
-              {{ detail.contractNo }}
-            </el-link>
-            <span v-else>{{ detail.contractNo || '-' }}</span>
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.itemName')">{{ detail.itemName }}</el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.customerName')">
-            <el-link v-if="detail.customerId" type="primary" @click="go(`/crm/customers?detail=${detail.customerId}`)">
-              {{ detail.customerName }}
-            </el-link>
-            <span v-else>{{ detail.customerName || '-' }}</span>
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.fileName')">{{ detail.fileName }}</el-descriptions-item>
-          <el-descriptions-item :label="t('common.form.status')">
-            <StatusTag :status="detail.status" i18n-prefix="report.report.status" />
-          </el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.createBy')">{{ detail.createBy || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.createTime')">{{ detail.createTime || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.sealBy')">{{ detail.sealBy || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.sealTime')">{{ detail.sealTime || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.remark')" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
-          <el-descriptions-item :label="t('report.report.conclusion')" :span="2">
-            {{ detail.conclusion || '-' }}
-          </el-descriptions-item>
-        </el-descriptions>
+        <el-tabs v-model="activeTab">
+          <el-tab-pane name="basic">
+            <template #label>{{ t('report.report.basicInfo') }}</template>
+            <el-descriptions :column="2" border>
+              <el-descriptions-item :label="t('report.report.reportNo')">{{ detail.reportNo }}</el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.taskNo')">
+                <el-link v-if="detail.taskId" type="primary" @click="go(`/task/tasks/${detail.taskId}`)">
+                  {{ detail.taskNo }}
+                </el-link>
+                <span v-else>{{ detail.taskNo || '-' }}</span>
+              </el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.contractNo')">
+                <el-link v-if="detail.contractId" type="primary" @click="go(`/contract/contracts/${detail.contractId}`)">
+                  {{ detail.contractNo }}
+                </el-link>
+                <span v-else>{{ detail.contractNo || '-' }}</span>
+              </el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.itemName')">{{ detail.itemName }}</el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.customerName')">
+                <el-link v-if="detail.customerId" type="primary" @click="go(`/crm/customers?detail=${detail.customerId}`)">
+                  {{ detail.customerName }}
+                </el-link>
+                <span v-else>{{ detail.customerName || '-' }}</span>
+              </el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.fileName')">{{ detail.fileName }}</el-descriptions-item>
+              <el-descriptions-item :label="t('common.form.status')">
+                <StatusTag :status="detail.status" i18n-prefix="report.report.status" />
+              </el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.createBy')">{{ detail.createBy || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.createTime')">{{ detail.createTime || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.sealBy')">{{ detail.sealBy || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.sealTime')">{{ detail.sealTime || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.remark')" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('report.report.conclusion')" :span="2">
+                {{ detail.conclusion || '-' }}
+              </el-descriptions-item>
+            </el-descriptions>
+          </el-tab-pane>
 
-        <div class="section-title">{{ t('report.report.timeline') }}</div>
-        <ApprovalTimeline :records="detail.timeline ?? []" />
+          <el-tab-pane name="timeline">
+            <template #label>
+              {{ t('report.report.timeline') }}
+              <span v-if="detail.timeline?.length" class="bs-tab-count">({{ detail.timeline.length }})</span>
+            </template>
+            <ApprovalTimeline :records="detail.timeline ?? []" />
+          </el-tab-pane>
+        </el-tabs>
       </template>
     </div>
 
@@ -333,11 +346,6 @@ async function adoptConclusion() {
   display: flex;
   flex-direction: column;
   gap: var(--bs-space-3);
-}
-
-.section-title {
-  font-weight: 600;
-  color: var(--bs-color-fg-default);
 }
 
 .drawer-actions {

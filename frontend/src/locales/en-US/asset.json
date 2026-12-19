@@ -544,6 +544,7 @@
       "registerTitle": "Register Equipment Alert"
     },
     "detail": {
+      "basicInfo": "Basic Info",
       "metrics": "Energy Records of Last 30 Days",
       "alerts": "Unclosed Alerts",
       "emptyMetrics": "No energy records",

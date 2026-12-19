@@ -30,6 +30,7 @@
     "downloadRaw": "Download Original",
     "downloadPdf": "Download PDF",
     "detail": "Report Detail",
+    "basicInfo": "Basic Info",
     "pdfReady": "PDF generated",
     "pdfFallback": "PDF falls back to original file",
     "timeline": "Sign-off Timeline",
