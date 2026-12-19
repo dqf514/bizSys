@@ -403,8 +403,212 @@ def resolve_plate_log(db: Session, ref_id: int) -> list[dict]:
     ]
 
 
+# ---------------- 第四批 resolver（0.82.0：计量） ----------------
+
+
+def resolve_metrology_instrument(db: Session, ref_id: int) -> list[dict]:
+    """计量器具：证书 / 计划 / 豁免 / 期间核查 / 不确定度（均 `instrument_id` 软引用）。
+
+    证书 / 计划 / 核查页是自定义抽屉页（无 `?id=` 深链），故只回显不带 link。
+    """
+    from app.modules.asset.metrology_b1b_models import CheckRecord, UncertaintyRecord
+    from app.modules.asset.metrology_models import (
+        CalibrationCert,
+        CalibrationExemption,
+        CalibrationPlan,
+        MetrologyInstrument,
+    )
+
+    row = db.get(MetrologyInstrument, ref_id)
+    if not row or row.deleted:
+        return []
+    groups: list[dict] = []
+
+    certs = db.scalars(
+        select(CalibrationCert)
+        .where(CalibrationCert.instrument_id == ref_id, CalibrationCert.deleted == 0)
+        .order_by(CalibrationCert.id.desc())
+    ).all()
+    if certs:
+        groups.append(
+            {
+                "key": "certs",
+                "items": [
+                    {
+                        "title": f"{c.cert_no} · R{c.cert_version}" if c.cert_no else f"#{c.id}",
+                        "subtitle": str(c.issue_date or ""),
+                        "status": c.status,
+                        "statusPrefix": "asset.calibration.status",
+                    }
+                    for c in certs
+                ],
+            }
+        )
+
+    plans = db.scalars(
+        select(CalibrationPlan)
+        .where(CalibrationPlan.instrument_id == ref_id, CalibrationPlan.deleted == 0)
+        .order_by(CalibrationPlan.id.desc())
+    ).all()
+    if plans:
+        groups.append(
+            {
+                "key": "plans",
+                "items": [
+                    {
+                        "title": p.plan_no or f"#{p.id}",
+                        "subtitle": str(p.plan_date or ""),
+                        "status": p.status,
+                        "statusPrefix": "asset.metrologyPlan.status",
+                    }
+                    for p in plans
+                ],
+            }
+        )
+
+    exemptions = db.scalars(
+        select(CalibrationExemption)
+        .where(CalibrationExemption.instrument_id == ref_id, CalibrationExemption.deleted == 0)
+        .order_by(CalibrationExemption.id.desc())
+    ).all()
+    if exemptions:
+        groups.append(
+            {
+                "key": "exemptions",
+                "items": [
+                    {
+                        "title": e.exemption_no or f"#{e.id}",
+                        "subtitle": f"{e.valid_from or ''} ~ {e.valid_to or ''}".strip(" ~"),
+                    }
+                    for e in exemptions
+                ],
+            }
+        )
+
+    checks = db.scalars(
+        select(CheckRecord)
+        .where(CheckRecord.instrument_id == ref_id, CheckRecord.deleted == 0)
+        .order_by(CheckRecord.id.desc())
+    ).all()
+    if checks:
+        groups.append(
+            {
+                "key": "checks",
+                "items": [
+                    {
+                        "title": ck.check_no or f"#{ck.id}",
+                        "subtitle": str(ck.check_date or ""),
+                        "status": ck.status,
+                        "statusPrefix": "asset.metrologyCheck.status",
+                    }
+                    for ck in checks
+                ],
+            }
+        )
+
+    uncertainties = db.scalars(
+        select(UncertaintyRecord)
+        .where(UncertaintyRecord.instrument_id == ref_id, UncertaintyRecord.deleted == 0)
+        .order_by(UncertaintyRecord.id.desc())
+    ).all()
+    if uncertainties:
+        groups.append(
+            {
+                "key": "uncertainty",
+                "items": [
+                    {
+                        "title": u.record_no or f"#{u.id}",
+                        "subtitle": u.parameter or "",
+                        "status": u.status,
+                        "statusPrefix": "asset.metrologyUncertainty.status",
+                    }
+                    for u in uncertainties
+                ],
+            }
+        )
+    return groups
+
+
+def resolve_calibration_plan(db: Session, ref_id: int) -> list[dict]:
+    """检定 / 校准计划：被校准器具（`instrument_id` 软引用）。"""
+    from app.modules.asset.metrology_models import CalibrationPlan, MetrologyInstrument
+
+    row = db.get(CalibrationPlan, ref_id)
+    if not row or row.deleted or not row.instrument_id:
+        return []
+    inst = db.get(MetrologyInstrument, row.instrument_id)
+    if not inst or inst.deleted:
+        return []
+    return [
+        {
+            "key": "instruments",
+            "items": [
+                {
+                    "title": inst.instrument_no or f"#{inst.id}",
+                    "subtitle": inst.instrument_name or "",
+                    "status": inst.status,
+                    "statusPrefix": "asset.metrologyInstrument.status",
+                }
+            ],
+        }
+    ]
+
+
+def resolve_calibration_cert(db: Session, ref_id: int) -> list[dict]:
+    """证书：所属器具（`instrument_id` 软引用，0.82.0）。"""
+    from app.modules.asset.metrology_models import CalibrationCert, MetrologyInstrument
+
+    row = db.get(CalibrationCert, ref_id)
+    if not row or row.deleted or not row.instrument_id:
+        return []
+    inst = db.get(MetrologyInstrument, row.instrument_id)
+    if not inst or inst.deleted:
+        return []
+    return [
+        {
+            "key": "instruments",
+            "items": [
+                {
+                    "title": inst.instrument_no or f"#{inst.id}",
+                    "subtitle": inst.instrument_name or "",
+                    "status": inst.status,
+                    "statusPrefix": "asset.metrologyInstrument.status",
+                }
+            ],
+        }
+    ]
+
+
+def resolve_crm_batch(db: Session, ref_id: int) -> list[dict]:
+    """标准物质批次：领用记录（`batch_id` 软引用）。"""
+    from app.modules.asset.metrology_b1b_models import CrmBatch, CrmIssue
+
+    row = db.get(CrmBatch, ref_id)
+    if not row or row.deleted:
+        return []
+    issues = db.scalars(
+        select(CrmIssue)
+        .where(CrmIssue.batch_id == ref_id, CrmIssue.deleted == 0)
+        .order_by(CrmIssue.id.desc())
+    ).all()
+    if not issues:
+        return []
+    return [
+        {
+            "key": "issues",
+            "items": [
+                {
+                    "title": i.issue_no or f"#{i.id}",
+                    "subtitle": f"{i.qty}{i.unit} · {i.used_by}".strip(" ·"),
+                }
+                for i in issues
+            ],
+        }
+    ]
+
+
 def register_default_resolvers() -> None:
-    """首批 + 第二批 resolver 登记（由 `modelcenter/wiring.py::install()` 显式调用，幂等）。
+    """各批 resolver 登记（由 `modelcenter/wiring.py::install()` 显式调用，幂等）。
 
     权限点 = 各域 list 权限（查看关联记录不需要额外权限）；后续批次按域继续登记
     （EHS / 计量 / 交付…），**未登记的台账页不显示关联区**。
@@ -421,3 +625,10 @@ def register_default_resolvers() -> None:
     register_related("ast_plate_log", "asset:plateLog:list", resolve_plate_log)
     # 0.81.0 第三批：EHS（能耗记录 → 用能设备）
     register_related("ehs_energy_record", "ehs:energy:list", resolve_energy_record)
+    # 0.82.0 第四批：计量（器具五组关联 / 计划→器具 / 批次→领用）
+    register_related(
+        "ast_metrology_instrument", "asset:metrologyInstrument:list", resolve_metrology_instrument
+    )
+    register_related("ast_calibration_plan", "asset:metrologyPlan:list", resolve_calibration_plan)
+    register_related("ast_calibration_cert", "asset:calibration:list", resolve_calibration_cert)
+    register_related("ast_crm_batch", "asset:metrologyCrm:list", resolve_crm_batch)

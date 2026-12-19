@@ -319,7 +319,14 @@
     "relGroup_reports": "Related Reports",
     "relGroup_equipment": "Maintained Equipment",
     "relGroup_plates": "Platform Used",
-    "relGroup_jobs": "Platform Jobs"
+    "relGroup_jobs": "Platform Jobs",
+    "relGroup_certs": "Certificates",
+    "relGroup_plans": "Calibration Plans",
+    "relGroup_exemptions": "Exemptions",
+    "relGroup_checks": "Interim Checks",
+    "relGroup_uncertainty": "Uncertainty Records",
+    "relGroup_instruments": "Instrument",
+    "relGroup_issues": "Issue Records"
   },
   "guide": {
     "title": "System Guide",

@@ -19,6 +19,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import RemoteSelect from '@/components/form/RemoteSelect.vue'
 import CalibDueBadge from '@/modules/asset/components/CalibDueBadge.vue'
+import RowDetailDrawer from '@/components/ledger/RowDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useIsMobile } from '@/composables/useIsMobile'
 import {
@@ -345,6 +346,15 @@ async function save() {
 
 /* ---------------- 行动作 ---------------- */
 
+/* 行详情抽屉（0.82.0 列表查看统一：首列点击 = 查看；关联区走通用端点） */
+const viewVisible = ref(false)
+const viewRow = ref<MetrologyInstrumentRow | null>(null)
+
+function openView(row: MetrologyInstrumentRow) {
+  viewRow.value = row
+  viewVisible.value = true
+}
+
 const certDrawer = reactive({ visible: false, loading: false, rows: [] as MetrologyCertRow[], title: '' })
 
 const initiateDialog = reactive({ visible: false, saving: false, planDate: '', ownerName: '', planType: 'calibrate' })
@@ -516,6 +526,9 @@ onMounted(() => {
         @selection-change="onSelectionChange"
         @sort-change="list.onSortChange"
       >
+        <template #instrumentNo="{ row }">
+          <el-button link type="primary" @click="openView(row)">{{ row.instrumentNo || '-' }}</el-button>
+        </template>
         <template #nextDate="{ row }">
           <div class="mt-due">
             <CalibDueBadge :hint="dueHint(String(row.expireState || ''))" :ns="NS" />
@@ -544,6 +557,14 @@ onMounted(() => {
       </ListTable>
     </template>
   </ListPage>
+
+  <RowDetailDrawer
+    v-model="viewVisible"
+    :row="viewRow"
+    :columns="columns"
+    status-prefix="asset.metrologyInstrument.status"
+    related-kind="ast_metrology_instrument"
+  />
 
   <el-dialog
     v-model="dialog.visible"

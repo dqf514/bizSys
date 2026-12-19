@@ -8,6 +8,31 @@
 
 ---
 
+## [0.82.0] - 2026-12-20
+
+> **列表查看统一 · 计量五页补齐「首列即入口」+ 关联记录机制第四批（计量）**。
+> 计量器具 / 计划 / 证书 / CRM 批次 / 检测任务五个自定义列表页此前只有编辑弹窗、
+> 没有查看入口 —— 本期经共享 `RowDetailDrawer` 补齐，器具页关联区陈列证书/计划/豁免/
+> 核查/不确定度五组。【提交源：会话内反馈（全站列表 view 统一风格）】
+
+### Added
+
+- **共享组件**：`RelatedRecords.vue`（关联记录区，从 LedgerPage 抽出，LedgerPage 同步改用）
+  + `RowDetailDrawer.vue`（通用行详情抽屉：基本信息按页面列定义生成、status 列走 StatusTag、
+  关联区走通用端点；行数据即列表行，不需要后端详情端点）。
+- **第四批 resolver（计量 4 类）**：`ast_metrology_instrument`（证书/计划/豁免/期间核查/
+  不确定度五组，均 `instrument_id` 软引用）、`ast_calibration_plan` / `ast_calibration_cert`
+  （→所属器具）、`ast_crm_batch`（→领用记录）。
+- 计量五页接线：首列（器具编号/计划号/证书号/批次号/任务号）改链接 → `RowDetailDrawer`；
+  器具/计划/证书/CRM 四页带 `relatedKind`（检测任务暂无 resolver，关联区自动不渲染）。
+- i18n `common.ledger.relGroup_{certs,plans,exemptions,checks,uncertainty,instruments,issues}`（中英）。
+- 测试：`test_ledger_related.py` 增计量器具五组 + 计划反向 + CRM 领用用例（共 8 用例）。
+
+### Changed
+
+- `LedgerPage` 关联区渲染抽到 `RelatedRecords`（行为不变；跳转时经 `goto` 事件关抽屉）。
+- `docs/api-contract.md` / `CLAUDE.md` / `DESIGN.md` 关联机制记载更新（已登记 14 类）。
+
 ## [0.81.0] - 2026-12-19
 
 > **列表查看统一 · 台账关联 resolver 第三批（EHS）**：能耗记录 → 用能设备。

@@ -13,6 +13,7 @@ import ListTable from '@/components/list/ListTable.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import RemoteSelect from '@/components/form/RemoteSelect.vue'
+import RowDetailDrawer from '@/components/ledger/RowDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { crmBatchApi, crmIssueApi, getCrmBatchOptions, getCrmSummary, reviewCrmIssue } from '@/api/metrology'
@@ -20,6 +21,15 @@ import type { ListColumn } from '@/components/list/types'
 import type { CrmBatchRow, CrmIssueRow } from '@/api/types'
 
 defineOptions({ name: 'MetrologyCrmList' })
+
+/* 行详情抽屉（0.82.0 列表查看统一：批次首列点击 = 查看；关联区 = 领用记录） */
+const viewVisible = ref(false)
+const viewRow = ref<CrmBatchRow | null>(null)
+
+function openView(row: CrmBatchRow) {
+  viewRow.value = row
+  viewVisible.value = true
+}
 
 const NS = 'asset.metrologyCrm'
 const { t } = useI18n()
@@ -407,6 +417,9 @@ onMounted(() => {
               @update:page="batches.setPage"
               @update:size="batches.setSize"
             >
+              <template #batchNo="{ row }">
+                <el-button link type="primary" @click="openView(row)">{{ row.batchNo || '-' }}</el-button>
+              </template>
               <template #expiryLevel="{ row }">
                 <el-tag size="small" :type="['expired', 'disabled', 'critical'].includes(row.expiryLevel) ? 'danger' : ['warn', 'notice'].includes(row.expiryLevel) ? 'warning' : 'success'">
                   {{ t(`${NS}.expiryLevel.${row.expiryLevel}`) }}
@@ -481,6 +494,14 @@ onMounted(() => {
       </el-tab-pane>
     </el-tabs>
   </div>
+
+  <RowDetailDrawer
+    v-model="viewVisible"
+    :row="viewRow"
+    :columns="batchColumns"
+    status-prefix="asset.metrologyCrm.status"
+    related-kind="ast_crm_batch"
+  />
 
   <el-dialog v-model="batchDialog.visible" :title="batchDialog.id ? t(`${NS}.editBatch`) : t(`${NS}.createBatch`)" width="var(--bs-layout-dialog-md)" append-to-body>
     <el-form :label-position="isMobile ? 'top' : 'right'" :label-width="isMobile ? undefined : '110px'">

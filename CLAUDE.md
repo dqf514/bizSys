@@ -805,7 +805,8 @@ current: User = Depends(get_current_user)              # 仅登录
   `das_asset_file`（版本链/刀路/扫描比对）、`mes_work_order` / `mes_change_request`（关联任务）、
   `qms_capa` / `qms_nonconformity`（CAPA↔NCR 双向）、`qms_inspection`（任务+报告）、
   `ast_maint_order`（维保设备）、`ast_turntable_job` / `ast_plate_log`（转台↔平台双向）、
-  `ehs_energy_record`（用能设备，0.81.0）。
+  `ehs_energy_record`（用能设备，0.81.0）、`ast_metrology_instrument`（证书/计划/豁免/核查/不确定度）、
+  `ast_calibration_plan` / `ast_calibration_cert`（→所属器具）、`ast_crm_batch`（→领用记录，0.82.0）。
   **后续批次按域继续登记**（EHS / 计量 / 交付…），登记函数在 `wiring.install()` 显式调用（幂等）。
 - **BI 不新造口径**：成本逐项目一律调 `project/service.py::cost_summary`（基线 `source_type='quote'`），成本**永不**与 `fin_settlement` 合并；
   口径文案由服务端下发（`caliber` / `caliberEn`），**前端不写死**。**重算只补齐、不覆盖**：

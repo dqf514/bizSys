@@ -17,7 +17,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import ListPage from '@/components/list/ListPage.vue'
 import ListTable from '@/components/list/ListTable.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
@@ -25,9 +25,9 @@ import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import DangerZone from '@/components/common/DangerZone.vue'
-import StatusTag from '@/components/common/StatusTag.vue'
 import TransitionBar from '@/components/flow/TransitionBar.vue'
 import RemoteSelect from '@/components/form/RemoteSelect.vue'
+import RelatedRecords from './RelatedRecords.vue'
 import { fetchRefOptions, hasRefOptions } from './refOptions'
 import { fetchRelated, type RelatedGroup } from './related'
 import { statusTag, toCamel, toSnake } from './util'
@@ -94,7 +94,6 @@ const props = withDefaults(
 
 const { t, te } = useI18n()
 const route = useRoute()
-const router = useRouter()
 const auth = useAuthStore()
 const { isMobile } = useIsMobile()
 const { flowEnabled, submitFrom } = useFlowCapability()
@@ -281,23 +280,12 @@ const form = reactive<Record<string, unknown>>({})
 const original = ref<Record<string, unknown>>({})
 const transitions = ref<TransitionItem[]>([])
 
-/* ---------------- 关联记录（0.78.0，列表查看统一 · 后续改造④） ---------------- */
+/* ---------------- 关联记录（0.78.0，列表查看统一 · 后续改造④；0.82.0 渲染抽到 RelatedRecords） ---------------- */
 
 const relatedGroups = ref<RelatedGroup[]>([])
 
 async function loadRelated(id: number) {
   relatedGroups.value = await fetchRelated(props.relatedKind, id)
-}
-
-/** 分组标题：`common.ledger.relGroup_<key>`，缺键回落 key 本身 */
-function groupLabel(key: string): string {
-  const k = `common.ledger.relGroup_${key}`
-  return te(k) ? t(k) : key
-}
-
-function gotoRelated(link: string) {
-  dialog.visible = false
-  void router.push(link)
 }
 
 const visibleFields = computed(() =>
@@ -771,24 +759,12 @@ defineExpose({
       />
     </div>
 
-    <!-- 关联记录（0.78.0，列表查看统一）：仅详情态；后端登记了 resolver 且有数据才渲染 -->
-    <div v-if="dialog.mode === 'view' && relatedGroups.length" class="ledger-related">
-      <div class="ledger-related-title">{{ t('common.ledger.related') }}</div>
-      <div v-for="g in relatedGroups" :key="g.key" class="related-group">
-        <div class="related-group-title">
-          {{ groupLabel(g.key) }}
-          <span class="bs-tab-count">({{ g.items.length }})</span>
-        </div>
-        <div v-for="(item, idx) in g.items" :key="idx" class="related-item">
-          <el-button v-if="item.link" link type="primary" @click="gotoRelated(item.link as string)">
-            {{ item.title }}
-          </el-button>
-          <span v-else class="related-item-title">{{ item.title }}</span>
-          <span v-if="item.subtitle" class="related-item-sub">{{ item.subtitle }}</span>
-          <StatusTag v-if="item.status" :status="item.status" :i18n-prefix="item.statusPrefix || 'common.status'" />
-        </div>
-      </div>
-    </div>
+    <!-- 关联记录（0.78.0 机制 / 0.82.0 共享组件）：仅详情态；组件有数据才渲染 -->
+    <RelatedRecords
+      v-if="dialog.mode === 'view'"
+      :groups="relatedGroups"
+      @goto="dialog.visible = false"
+    />
 
     <template #footer>
       <div class="ledger-footer">
@@ -871,52 +847,5 @@ defineExpose({
 .ledger-transitions-title {
   font-weight: 600;
   color: var(--bs-color-fg-default);
-}
-
-/* ---------- 关联记录区（0.78.0）：与流转区同一视觉语言 ---------- */
-.ledger-related {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-1);
-  margin-top: var(--bs-space-2);
-  padding: var(--bs-space-2) var(--bs-space-3);
-  border: 1px solid var(--bs-color-border-subtle);
-  border-radius: var(--bs-radius-md);
-  background: var(--bs-color-bg-surface);
-}
-
-.ledger-related-title {
-  font-weight: 600;
-  color: var(--bs-color-fg-default);
-}
-
-.related-group + .related-group {
-  margin-top: var(--bs-space-1);
-  padding-top: var(--bs-space-1);
-  border-top: 1px solid var(--bs-color-border-subtle);
-}
-
-.related-group-title {
-  font-size: var(--bs-typography-font-size-xs);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--bs-color-fg-muted);
-}
-
-.related-item {
-  display: flex;
-  align-items: center;
-  gap: var(--bs-space-2);
-  padding: 2px 0;
-}
-
-.related-item-title {
-  color: var(--bs-color-fg-default);
-  font-weight: 600;
-}
-
-.related-item-sub {
-  color: var(--bs-color-fg-muted);
-  font-size: var(--bs-typography-font-size-xs);
 }
 </style>

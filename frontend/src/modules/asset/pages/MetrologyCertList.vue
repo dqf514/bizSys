@@ -14,6 +14,7 @@ import ListTable from '@/components/list/ListTable.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import RemoteSelect from '@/components/form/RemoteSelect.vue'
+import RowDetailDrawer from '@/components/ledger/RowDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useIsMobile } from '@/composables/useIsMobile'
 import {
@@ -38,6 +39,15 @@ const { t } = useI18n()
 const { isMobile } = useIsMobile()
 
 const latestOnly = ref(true)
+
+/* 行详情抽屉（0.82.0 列表查看统一：首列点击 = 查看；关联区走通用端点） */
+const viewVisible = ref(false)
+const viewRow = ref<MetrologyCertRow | null>(null)
+
+function openView(row: MetrologyCertRow) {
+  viewRow.value = row
+  viewVisible.value = true
+}
 
 const columns: ListColumn[] = [
   // FB202612150010 #10①：本页是自定义 ListTable（不走 LedgerPage 的 field.* 自动派生），
@@ -367,6 +377,9 @@ async function onRowAction(key: string, row: MetrologyCertRow) {
           </el-tooltip>
           <el-tag v-else size="small" :type="reviewTagType(row.status)">{{ t(`${NS}.status.${row.status}`) }}</el-tag>
         </template>
+        <template #certNo="{ row }">
+          <el-button link type="primary" @click="openView(row)">{{ row.certNo || '-' }}</el-button>
+        </template>
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right">
             <template #default="{ row }">
@@ -380,6 +393,14 @@ async function onRowAction(key: string, row: MetrologyCertRow) {
       </ListTable>
     </template>
   </ListPage>
+
+  <RowDetailDrawer
+    v-model="viewVisible"
+    :row="viewRow"
+    :columns="columns"
+    status-prefix="asset.calibration.status"
+    related-kind="ast_calibration_cert"
+  />
 
   <input ref="uploadInput" type="file" class="hidden-input" accept=".pdf,.png,.jpg,.jpeg,.webp" @change="onUploadFile" />
 

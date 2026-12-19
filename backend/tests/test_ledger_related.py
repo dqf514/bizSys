@@ -9,6 +9,7 @@
 """
 
 import uuid
+from datetime import date
 
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
@@ -178,6 +179,135 @@ def test_related_equipment_group(client, admin_headers):
             db2.execute(delete(EnergyRecord).where(EnergyRecord.energy_no == f"ER-TEST-{suf}"))
             db2.execute(delete(MaintOrder).where(MaintOrder.order_no == f"MT-TEST-{suf}"))
             db2.execute(delete(Equipment).where(Equipment.equipment_no == eq_no))
+            db2.commit()
+        finally:
+            db2.close()
+
+
+def test_related_metrology_instrument(client, admin_headers):
+    """第四批 resolver（0.82.0）：计量器具五组关联 + 计划→器具反向。"""
+    from app.modules.asset.metrology_b1b_models import CheckRecord
+    from app.modules.asset.metrology_models import (
+        CalibrationCert,
+        CalibrationPlan,
+        MetrologyInstrument,
+    )
+
+    suf = uuid.uuid4().hex[:8]
+    inst_no = f"JL-TEST-{suf}"
+    cert_no = f"CERT-TEST-{suf}"
+    plan_no = f"JD-TEST-{suf}"
+    check_no = f"HC-TEST-{suf}"
+    db: Session = SessionLocal()
+    try:
+        inst = MetrologyInstrument(instrument_no=inst_no, instrument_name="测试器具", status="qualified")
+        db.add(inst)
+        db.flush()
+        db.add(
+            CalibrationCert(
+                cert_no=cert_no,
+                instrument_id=inst.id,
+                instrument_no=inst_no,
+                issue_date=date.today(),
+                status="effective",
+            )
+        )
+        plan = CalibrationPlan(
+            plan_no=plan_no,
+            instrument_id=inst.id,
+            instrument_no=inst_no,
+            plan_date=date.today(),
+            status="done",
+        )
+        db.add(plan)
+        db.add(
+            CheckRecord(
+                check_no=check_no,
+                instrument_id=inst.id,
+                instrument_no=inst_no,
+                check_date=date.today(),
+                status="closed",
+            )
+        )
+        db.commit()
+        inst_id, plan_id = inst.id, plan.id
+    finally:
+        db.close()
+    try:
+        r = client.get(
+            "/api/v1/modelcenter/related",
+            headers=admin_headers,
+            params={"kind": "ast_metrology_instrument", "id": inst_id},
+        ).json()
+        assert r["code"] == 0
+        groups = {g["key"]: g for g in r["data"]["groups"]}
+        assert groups["certs"]["items"][0]["title"].startswith(cert_no)
+        assert groups["plans"]["items"][0]["title"] == plan_no
+        assert groups["checks"]["items"][0]["title"] == check_no
+        # 未种子的组不出现（空组不渲染）
+        assert "exemptions" not in groups and "uncertainty" not in groups
+
+        # 计划 → 器具（反向）
+        r2 = client.get(
+            "/api/v1/modelcenter/related",
+            headers=admin_headers,
+            params={"kind": "ast_calibration_plan", "id": plan_id},
+        ).json()
+        groups2 = {g["key"]: g for g in r2["data"]["groups"]}
+        assert groups2["instruments"]["items"][0]["title"] == inst_no
+    finally:
+        db2: Session = SessionLocal()
+        try:
+            db2.execute(delete(CheckRecord).where(CheckRecord.check_no == check_no))
+            db2.execute(delete(CalibrationCert).where(CalibrationCert.cert_no == cert_no))
+            db2.execute(delete(CalibrationPlan).where(CalibrationPlan.plan_no == plan_no))
+            db2.execute(delete(MetrologyInstrument).where(MetrologyInstrument.instrument_no == inst_no))
+            db2.commit()
+        finally:
+            db2.close()
+
+
+def test_related_crm_batch(client, admin_headers):
+    """第四批 resolver（0.82.0）：标准物质批次 → 领用记录。"""
+    from app.modules.asset.metrology_b1b_models import CrmBatch, CrmIssue
+
+    suf = uuid.uuid4().hex[:8]
+    batch_no = f"CRM-TEST-{suf}"
+    issue_no = f"CQ-TEST-{suf}"
+    db: Session = SessionLocal()
+    try:
+        batch = CrmBatch(batch_no=batch_no, material_name="测试标准物质", status="active")
+        db.add(batch)
+        db.flush()
+        db.add(
+            CrmIssue(
+                issue_no=issue_no,
+                batch_id=batch.id,
+                batch_no=batch_no,
+                qty=2,
+                unit="g",
+                used_by="检验员",
+                status="approved",
+            )
+        )
+        db.commit()
+        batch_id = batch.id
+    finally:
+        db.close()
+    try:
+        r = client.get(
+            "/api/v1/modelcenter/related",
+            headers=admin_headers,
+            params={"kind": "ast_crm_batch", "id": batch_id},
+        ).json()
+        assert r["code"] == 0
+        groups = {g["key"]: g for g in r["data"]["groups"]}
+        assert groups["issues"]["items"][0]["title"] == issue_no
+    finally:
+        db2: Session = SessionLocal()
+        try:
+            db2.execute(delete(CrmIssue).where(CrmIssue.issue_no == issue_no))
+            db2.execute(delete(CrmBatch).where(CrmBatch.batch_no == batch_no))
             db2.commit()
         finally:
             db2.close()

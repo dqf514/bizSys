@@ -15,6 +15,7 @@ import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import RemoteSelect from '@/components/form/RemoteSelect.vue'
+import RowDetailDrawer from '@/components/ledger/RowDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useIsMobile } from '@/composables/useIsMobile'
 import {
@@ -33,6 +34,15 @@ defineOptions({ name: 'MetrologyDetectionList' })
 const NS = 'asset.metrologyDetection'
 const { t } = useI18n()
 const { isMobile } = useIsMobile()
+
+/* 行详情抽屉（0.82.0 列表查看统一：首列点击 = 查看） */
+const viewVisible = ref(false)
+const viewRow = ref<DetectionTaskRow | null>(null)
+
+function openView(row: DetectionTaskRow) {
+  viewRow.value = row
+  viewVisible.value = true
+}
 
 const columns: ListColumn[] = [
   { prop: 'taskNo', minWidth: 150, showOverflowTooltip: true },
@@ -226,6 +236,9 @@ async function onRowAction(key: string, row: DetectionTaskRow) {
         <template #blockReason="{ row }">
           <span :class="{ 'mt-danger': row.status === 'blocked' }">{{ row.blockReason || '-' }}</span>
         </template>
+        <template #taskNo="{ row }">
+          <el-button link type="primary" @click="openView(row)">{{ row.taskNo || '-' }}</el-button>
+        </template>
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="110" fixed="right">
             <template #default="{ row }">
@@ -239,6 +252,13 @@ async function onRowAction(key: string, row: DetectionTaskRow) {
       </ListTable>
     </template>
   </ListPage>
+
+  <RowDetailDrawer
+    v-model="viewVisible"
+    :row="viewRow"
+    :columns="columns"
+    status-prefix="asset.metrologyDetection.status"
+  />
 
   <el-dialog v-model="createDialog.visible" :title="t(`${NS}.create`)" width="var(--bs-layout-dialog-md)" append-to-body>
     <el-alert :title="t(`${NS}.tip`)" type="info" :closable="false" class="mb8" />

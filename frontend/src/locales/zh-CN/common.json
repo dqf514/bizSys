@@ -319,7 +319,14 @@
     "relGroup_reports": "关联报告",
     "relGroup_equipment": "维保设备",
     "relGroup_plates": "所用平台",
-    "relGroup_jobs": "平台作业记录"
+    "relGroup_jobs": "平台作业记录",
+    "relGroup_certs": "校准证书",
+    "relGroup_plans": "检定计划",
+    "relGroup_exemptions": "豁免单",
+    "relGroup_checks": "期间核查",
+    "relGroup_uncertainty": "不确定度评定",
+    "relGroup_instruments": "所属器具",
+    "relGroup_issues": "领用记录"
   },
   "guide": {
     "title": "系统指南",

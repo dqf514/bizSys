@@ -17,6 +17,7 @@ import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import RemoteSelect from '@/components/form/RemoteSelect.vue'
+import RowDetailDrawer from '@/components/ledger/RowDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
 import {
   assignPlan,
@@ -43,6 +44,15 @@ const planTypeOptions = computed(() => [
   { value: 'calibrate', label: t(`${NS}.option.plan_type.calibrate`) },
   { value: 'check', label: t(`${NS}.option.plan_type.check`) },
 ])
+
+/* 行详情抽屉（0.82.0 列表查看统一：首列点击 = 查看；关联区走通用端点） */
+const viewVisible = ref(false)
+const viewRow = ref<MetrologyPlanRow | null>(null)
+
+function openView(row: MetrologyPlanRow) {
+  viewRow.value = row
+  viewVisible.value = true
+}
 
 const columns: ListColumn[] = [
   { prop: 'planNo', minWidth: 150, showOverflowTooltip: true, sortable: 'plan_no' },
@@ -448,6 +458,9 @@ onMounted(() => {
             {{ t(`${NS}.status.${row.status}`) }}
           </el-tag>
         </template>
+        <template #planNo="{ row }">
+          <el-button link type="primary" @click="openView(row)">{{ row.planNo || '-' }}</el-button>
+        </template>
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="130" fixed="right">
             <template #default="{ row }">
@@ -483,6 +496,14 @@ onMounted(() => {
       </div>
     </template>
   </ListPage>
+
+  <RowDetailDrawer
+    v-model="viewVisible"
+    :row="viewRow"
+    :columns="columns"
+    status-prefix="asset.metrologyPlan.status"
+    related-kind="ast_calibration_plan"
+  />
 
   <el-dialog v-model="createDialog.visible" :title="t(`${NS}.create`)" width="var(--bs-layout-dialog-sm)" append-to-body>
     <el-form label-position="top">
