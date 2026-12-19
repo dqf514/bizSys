@@ -3811,7 +3811,7 @@ GET /portal/mc/shipments?projectId=         发运单（排除 void）
 4. **失败必须告警**：`logger.critical` + 独立 session 写一条 `sys_audit_log`（`mc_daily_scan_failed`，扫描事务回滚不影响告警留痕）；
 5. 手动触发 `POST /modelcenter/qc/scan` **不抢日锁**（日锁语义是「当天已自动跑过」），靠唯一键保证不写两行。
 
-### 4. 13 个端点（`modelcenter/router.py`，prefix `/modelcenter`）
+### 4. 端点清单（`modelcenter/router.py`，prefix `/modelcenter`；0.39.0 十三端点，0.78.0 增 `/related`）
 
 **本 router 没有任何 `/{id}` 路径参数**，不存在「静态路径被路径参数吃掉」的顺序坑。
 
@@ -3830,6 +3830,7 @@ GET /portal/mc/shipments?projectId=         发运单（排除 void）
 | `GET /modelcenter/qc/duplicates?code=&limit=` | `modelcenter:qc:view` | `{total, groups}`，**只读诊断** |
 | `GET /modelcenter/qc/scan-log` | `modelcenter:qc:view` | `{items, total, page, size}`，走 `apply_list_filters` |
 | `POST /modelcenter/qc/scan` | `modelcenter:qc:scan` | `{scanDate, kinds, created, skipped, notified, byKind, items}`，**写审计 `mc_scan_run`** |
+| `GET /modelcenter/related?kind=&id=` | 按登记（0.78.0） | `{registered, groups}` —— 台账关联记录通用端点；各域经 `modelcenter/related.py::register_related(kind, perm, resolver)` 登记，**未登记的 kind 返回 `registered=false`**（前端不渲染关联区）；resolver 失败降级为空。首批：`das_asset_file`（版本链/刀路/扫描）、`mes_work_order` / `mes_change_request`（关联任务） |
 
 口径：
 

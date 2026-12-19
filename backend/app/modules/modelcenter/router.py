@@ -36,12 +36,14 @@ from sqlalchemy.orm import Session
 from app.common.audit import record as audit
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
+from app.core import response as R
 from app.core.client_ip import client_ip
 from app.core.db import get_db
-from app.core.deps import get_current_user, require_perm
+from app.core.deps import SUPER_ROLE, get_current_user, require_perm, user_perms, user_roles
+from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
-from app.modules.modelcenter import bi, qc, refs, scan, service
+from app.modules.modelcenter import bi, qc, refs, related, scan, service
 from app.modules.modelcenter import schemas as S
 from app.modules.modelcenter.models import ScanLog
 
@@ -61,6 +63,27 @@ def ref_options(
     按引用类型自身 `blocked` / `where` 过滤，保证「能选到的都能写进去」。
     """
     return {"items": refs.options(db, ref, q)}
+
+
+@router.get("/related")
+def get_related(
+    kind: str = Query("", max_length=64, description="台账资源码（related.register_related 登记的 kind）"),
+    id: int = Query(0, ge=1, description="台账行 id"),
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """台账关联记录（0.78.0，列表查看统一 · 后续改造④）。
+
+    各域经 `related.register_related(kind, perm, resolver)` 登记；**未登记的 kind 返回
+    `registered=false`**（前端不渲染关联区）。权限按登记校验（通常 = 该域 list 权限，
+    超管绕过）；resolver 失败降级为空列表，不拖垮主详情。
+    """
+    perm = related.related_perm(kind)
+    if perm is None or not id:
+        return {"registered": False, "groups": []}
+    if SUPER_ROLE not in user_roles(current, db) and perm not in user_perms(current, db):
+        raise BizException(R.AUTH_FORBIDDEN, f"缺少权限：{perm}", http_status=403)
+    return {"registered": True, "groups": related.resolve_related(db, kind, id)}
 
 
 @router.get("/ping")

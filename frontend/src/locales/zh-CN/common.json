@@ -308,7 +308,12 @@
     "noChanges": "没有需要保存的改动",
     "transitions": "状态流转",
     "locked": "当前状态不允许删除",
-    "autoNoHint": "保存后自动生成单号，无需手填"
+    "autoNoHint": "保存后自动生成单号，无需手填",
+    "related": "关联记录",
+    "relGroup_versions": "版本链",
+    "relGroup_toolpaths": "关联刀路",
+    "relGroup_scans": "扫描比对",
+    "relGroup_tasks": "关联任务"
   },
   "guide": {
     "title": "系统指南",

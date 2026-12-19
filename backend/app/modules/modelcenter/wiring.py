@@ -1089,6 +1089,12 @@ def install() -> None:
     register_builder("work_order", exists=mes_autodocs.work_order_exists, build=mes_autodocs.build_work_order)
     register_builder("inspection", exists=quality_autodocs.inspection_exists, build=quality_autodocs.build_inspection)
 
+    # 台账关联记录（0.78.0，列表查看统一 · 后续改造④）：首批 resolver 在此显式登记
+    # （幂等）；后续批次按域继续登记 —— 未登记的台账页不显示关联区。
+    from app.modules.modelcenter import related as related_reg
+
+    related_reg.register_default_resolvers()
+
     for fn, biz_type, to_status, critical in SUBSCRIPTIONS:
         subscribe(
             DocumentStatusChanged,

@@ -51,6 +51,7 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['approving', 'approved', 'closed']"
     doc-no-prop="changeNo"
+    related-kind="mes_change_request"
     :system-fields="['change_no']"
     :approval="{ bizType: 'mc_change_request', submitPerm: 'mes:changeRequest:submit' }"
     :submit-fn="submitChangeRequest"

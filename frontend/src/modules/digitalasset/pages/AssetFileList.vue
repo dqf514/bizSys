@@ -95,6 +95,7 @@ function onUploaded() {
     :search-fields="searchFields"
     :locked-states="['frozen', 'void']"
     doc-no-prop="assetId"
+    related-kind="das_asset_file"
     :system-fields="['file_path', 'file_name', 'file_size_mb', 'checksum_sha256']"
     :extra-row-actions="extraRowActions"
     :extra-action-handler="onExtraAction"

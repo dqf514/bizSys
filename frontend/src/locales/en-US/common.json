@@ -308,7 +308,12 @@
     "noChanges": "No changes to save",
     "transitions": "Transitions",
     "locked": "Deletion is not allowed in the current state",
-    "autoNoHint": "The document number will be generated automatically after saving"
+    "autoNoHint": "The document number will be generated automatically after saving",
+    "related": "Related Records",
+    "relGroup_versions": "Version Chain",
+    "relGroup_toolpaths": "Toolpaths",
+    "relGroup_scans": "Scan Checks",
+    "relGroup_tasks": "Linked Tasks"
   },
   "guide": {
     "title": "System Guide",

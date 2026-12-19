@@ -8,6 +8,33 @@
 
 ---
 
+## [0.78.0] - 2026-12-19
+
+> **列表查看统一 · 后续改造④：台账关联记录通用机制（第一批）**。台账九件套的详情抽屉
+> 此前只有表单与流转，没有「本数据的所有相关内容」。本期建立**通用机制**：各域登记
+> resolver，`LedgerPage` 详情态自动渲染「关联记录」区；未登记的台账页行为不变。
+> 【提交源：会话内反馈（全站列表 view 统一风格）】
+
+### Added
+
+- **后端**：`modelcenter/related.py` 注册表（`register_related(kind, perm, resolver)`，幂等）+
+  通用端点 `GET /modelcenter/related?kind=&id=`（按登记校验权限，超管绕过；未登记 kind →
+  `registered=false`；resolver 失败降级为空，不拖垮主详情）。`wiring.install()` 显式装配首批：
+  - `das_asset_file`：版本链（同资产码其它版本）+ 关联刀路 + 扫描比对（深链回台账页 `?id=`）；
+  - `mes_work_order` / `mes_change_request`：关联任务（0.62.0 软引用 `task_id`）。
+- **前端**：`LedgerPage` 新增 `relatedKind` prop —— 详情态拉取并渲染「关联记录」区
+  （分组标题 `common.ledger.relGroup_<key>` + 计数 + 状态标签 + 深链跳转）；
+  `components/ledger/related.ts` 客户端（静默降级）。首批接线：数模资产 / 工单 / 工程变更三页。
+- i18n `common.ledger.related` + 4 个分组键（中英）；`tests/test_ledger_related.py` 4 用例
+  （未登记 / 行不存在降级 / 数模三组 + 深链 / 未登录）。
+
+### Changed
+
+- `docs/api-contract.md` 模型中心端点表补 `/related`；`CLAUDE.md` 0.39.0 章节补机制记载；
+  `DESIGN.md` 列表查看范式「现状」更新。
+- **后续批次**：质量 / EHS / 资产运维 / 计量等台账域按域登记 resolver（机制已就位，
+  登记即生效，前端零改动）。
+
 ## [0.77.0] - 2026-12-19
 
 > **列表查看统一 · 后续改造③：采购 / 验收 / 样件抽屉补关联 Tab**。
