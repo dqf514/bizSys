@@ -263,30 +263,20 @@ const systemGroups = computed(() =>
   (systemZone.value?.children ?? []).filter((c) => c.visible !== 0 && c.menuType === 'dir'),
 )
 
-/** 展开中的分组 id（null = 全部收起） */
-const sysOpenGroupId = ref<number | null>(null)
-
-/** 点击分组头：展开该分组并收起先前展开的；再点已展开的则整体收起 */
-function toggleSystemGroup(id: number) {
-  sysOpenGroupId.value = sysOpenGroupId.value === id ? null : id
-}
+/** mega menu 宽度：每组约 205px（4 组 ≈ 820px）；窄屏由 popper.js preventOverflow 兜底 */
+const megaWidth = computed(() =>
+  Math.min(860, Math.max(240, (systemGroups.value.length || 1) * 205)),
+)
 
 /** 分组下的可见叶子菜单 */
 function systemItems(group: MenuNode): MenuNode[] {
   return (group.children ?? []).filter((c) => c.visible !== 0 && c.menuType === 'menu')
 }
 
-/** 分组是否包含当前路由（用于打开弹层时定位） */
+/** 分组是否包含当前路由（mega menu 里给当前分组列加主色标题） */
 function systemGroupActive(group: MenuNode) {
   return zoneHasPath(group, route.path)
 }
-
-// 打开弹层时自动展开当前路由所在分组（没有则保持上次状态）
-watch(sysVisible, (v) => {
-  if (!v) return
-  const hit = systemGroups.value.find((g) => systemGroupActive(g))
-  if (hit) sysOpenGroupId.value = hit.id
-})
 </script>
 
 <template>
@@ -523,7 +513,7 @@ watch(sysVisible, (v) => {
         v-model:visible="sysVisible"
         trigger="click"
         :placement="props.collapsed ? 'right-start' : 'top-start'"
-        :width="300"
+        :width="megaWidth"
         popper-class="nav-system-pop"
         role="menu"
       >
@@ -540,37 +530,26 @@ watch(sysVisible, (v) => {
           </button>
         </template>
 
-        <div class="system-panel" role="menu" :aria-label="menuTitle(systemZone)">
+        <!-- Mega menu（0.74.0）：分组平铺成列、全部条目一屏可见（替代一次只展开一组的手风琴） -->
+        <div class="system-mega" role="menu" :aria-label="menuTitle(systemZone)">
           <div
             v-for="group in systemGroups"
             :key="group.id"
-            class="system-group"
-            :class="{ open: sysOpenGroupId === group.id }"
+            class="mega-col"
+            :class="{ current: systemGroupActive(group) }"
           >
+            <div class="mega-col-title">{{ menuTitle(group) }}</div>
             <button
+              v-for="item in systemItems(group)"
+              :key="item.id"
               type="button"
-              class="system-group-title"
-              :aria-expanded="sysOpenGroupId === group.id"
-              :aria-label="`${menuTitle(group)} - ${sysOpenGroupId === group.id ? t('common.nav.collapseZone') : t('common.nav.expandZone')}`"
-              @click="toggleSystemGroup(group.id)"
+              role="menuitem"
+              class="panel-item"
+              :class="{ active: isActivePath(item) }"
+              @click="gotoSystemItem(item)"
             >
-              <ElIcon class="system-group-caret"><ArrowRight /></ElIcon>
-              <span class="system-group-name">{{ menuTitle(group) }}</span>
-              <span class="system-group-count">{{ countZoneItems(group) }}</span>
+              <span>{{ menuTitle(item) }}</span>
             </button>
-            <div v-show="sysOpenGroupId === group.id" class="system-group-body">
-              <button
-                v-for="item in systemItems(group)"
-                :key="item.id"
-                type="button"
-                role="menuitem"
-                class="panel-item"
-                :class="{ active: isActivePath(item) }"
-                @click="gotoSystemItem(item)"
-              >
-                <span>{{ menuTitle(item) }}</span>
-              </button>
-            </div>
           </div>
         </div>
       </ElPopover>
@@ -1026,64 +1005,37 @@ watch(sysVisible, (v) => {
   color: var(--bs-color-primary);
 }
 
-.system-panel {
-  display: flex;
-  flex-direction: column;
-  max-height: 60vh;
+/* ---------- 系统管理 mega menu（0.74.0）：分组平铺成列，一屏铺开 ---------- */
+.system-mega {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(172px, 1fr));
+  gap: var(--bs-space-3) var(--bs-space-4);
+  max-height: 68vh;
   overflow-y: auto;
 }
 
-.system-group + .system-group {
-  margin-top: var(--bs-space-1);
-  padding-top: var(--bs-space-1);
-  border-top: 1px solid var(--bs-color-border-subtle);
+.mega-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
-.system-group-title {
-  display: flex;
-  align-items: center;
-  gap: var(--bs-space-1);
-  width: 100%;
+.mega-col-title {
   padding: var(--bs-space-1) var(--bs-space-2);
-  border: none;
-  border-radius: var(--bs-radius-sm);
-  background: transparent;
   font-size: var(--bs-typography-font-size-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--bs-color-fg-muted);
-  cursor: pointer;
-  text-align: left;
   user-select: none;
-}
-
-.system-group-title:hover {
-  background: var(--bs-color-fill-light);
-  color: var(--bs-color-fg-default);
-}
-
-.system-group-caret {
-  transition: transform var(--bs-motion-fast) var(--bs-motion-curve);
-}
-
-.system-group.open .system-group-caret {
-  transform: rotate(90deg);
-}
-
-.system-group-name {
-  flex: 1;
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.system-group-count {
-  flex: none;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--bs-color-fg-muted);
-  opacity: 0.8;
+/* 当前路由所在分组：标题主色（其余分组保持弱色，不喧宾夺主） */
+.mega-col.current .mega-col-title {
+  color: var(--bs-color-primary);
 }
 
 .panel-item {

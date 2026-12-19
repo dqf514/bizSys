@@ -8,6 +8,22 @@
 
 ---
 
+## [0.74.0] - 2026-12-19
+
+> **系统管理 mega menu**：侧边栏左下角「系统管理」弹层从手风琴（一次只展开一组）改为
+> **mega menu** —— 分组平铺成列、全部条目一屏铺开的大型菜单。
+> 【提交源：会话内反馈（系统管理改 mega menu）】
+
+### Changed
+
+- **`SideNav.vue` 系统管理弹层**：手风琴 → mega menu。`grid auto-fit minmax(172px, 1fr)`
+  多列平铺（4 组 ≈ 820px 宽，宽度按分组数自适应 ≈ 每组 205px）；分组标题弱色、
+  **当前路由所在分组标题显主色**；条目样式沿用 `panel-item`（悬停/激活态不变）；
+  `max-height: 68vh` 内部滚动。移除手风琴状态（`sysOpenGroupId` / `toggleSystemGroup` /
+  打开时自动展开 watch）。`usePopoverA11y`（Esc / 方向键循环 / 焦点归还）与
+  折叠态 `right-start` 弹出均保持不变；移动端抽屉渲染不受影响。
+- `CLAUDE.md` / `docs/AGENTS.md` 导航条目同步 mega menu 描述。
+
 ## [0.73.0] - 2026-12-19
 
 > **全站列表查看统一（第一期）**：台账九件套 `LedgerPage` 的居中弹窗改为**右侧抽屉** ——
