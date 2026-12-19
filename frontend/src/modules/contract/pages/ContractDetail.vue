@@ -5,7 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import StatusTag from '@/components/common/StatusTag.vue'
 import CountUp from '@/components/common/CountUp.vue'
-import BackButton from '@/components/common/BackButton.vue'
+import ObjectPageHeader from '@/components/common/ObjectPageHeader.vue'
 import DangerZone from '@/components/common/DangerZone.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
 import SettlementDetailDrawer from '@/modules/finance/components/SettlementDetailDrawer.vue'
@@ -320,12 +320,31 @@ async function doVoid() {
 
 <template>
   <div class="bs-page bs-page--scroll" v-loading="loading">
-    <div class="bs-page-header">
-      <h2 class="detail-title">
-        {{ detail?.name || t('contract.contract.detail') }}
-        <StatusTag v-if="detail" :status="detail.status" i18n-prefix="contract.contract.status" />
-      </h2>
-      <div class="bs-page-actions">
+    <ObjectPageHeader
+      :title="detail?.name || t('contract.contract.detail')"
+      :status="detail?.status"
+      status-prefix="contract.contract.status"
+      back-to="/contract/contracts"
+    >
+      <template #meta>
+        <span v-if="detail" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('contract.contract.contractNo') }}</span>
+          <span class="obj-meta-value">{{ detail.contractNo }}</span>
+        </span>
+        <span v-if="detail" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('contract.contract.customer') }}</span>
+          <span class="obj-meta-value">{{ customerDetail?.name || detail.customerName }}</span>
+        </span>
+        <span v-if="detail?.startDate" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('contract.contract.startDate') }}</span>
+          <span class="obj-meta-value">{{ detail.startDate }}</span>
+        </span>
+        <span v-if="detail?.endDate" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('contract.contract.endDate') }}</span>
+          <span class="obj-meta-value">{{ detail.endDate }}</span>
+        </span>
+      </template>
+      <template #actions>
         <el-button
           v-if="detail && ['draft', 'rejected', 'approved'].includes(detail.status)"
           v-permission="'contract:edit'"
@@ -335,9 +354,8 @@ async function doVoid() {
         >
           {{ t('contract.contract.void') }}
         </el-button>
-        <BackButton to="/contract/contracts" />
-      </div>
-    </div>
+      </template>
+    </ObjectPageHeader>
 
     <div v-if="financeSummary" class="finance-strip bs-stagger">
       <div class="stat-card">
@@ -530,15 +548,6 @@ async function doVoid() {
 <style scoped>
 .danger-card {
   margin-top: var(--bs-space-3);
-}
-
-.detail-title {
-  display: flex;
-  align-items: center;
-  gap: var(--bs-space-2);
-  margin: 0;
-  font-size: var(--bs-typography-font-size-lg);
-  font-weight: 600;
 }
 
 .file-list {

@@ -8,6 +8,25 @@
 
 ---
 
+## [0.64.0] - 2026-12-19
+
+> **全站 ERP 化改造 · 第二期（对象页范式）**：业务对象详情页统一 Fiori Object Page 头部。
+> 外壳经审计已成熟（分区手风琴 / 搜索 / 收藏轨 / 命令面板均令牌驱动），本期仅做必要微调。
+> 【提交源：会话内反馈（全站 ERP 化改造）】
+
+### Added
+
+- **`ObjectPageHeader.vue`**（Fiori 对象页头）：返回 + 标题 + 状态标签（左）/ 操作区（右）；
+  可选 `meta` 插槽放关键事实 chips（编号 / 客户 / 日期 / 金额，标签灰 + 值加粗等宽数字）。
+  与列表页轻页头 `PageHeader` 区分；非 sticky（不改详情页自滚模型）。
+  meta chips 类名 `.obj-meta-item / .obj-meta-label / .obj-meta-value` 由组件 `:deep()` 提供。
+
+### Changed
+
+- **对象详情页落地**：`ContractDetail`（合同号 / 客户 / 起止日期 meta + 作废操作入头部）、
+  `TaskDetail`（任务编号 / 客户 meta + 状态入头部）改用 ObjectPageHeader，移除各自手拼页头。
+- `DESIGN.md` 增补「对象页范式」章节与分期进展。
+
 ## [0.63.0] - 2026-12-19
 
 > **全站 ERP 化改造 · 第一期（设计地基）**：参照 SAP Fiori 专业 ERP 设计语言，在既有

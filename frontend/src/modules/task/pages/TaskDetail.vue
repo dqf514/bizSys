@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import TaskDetailPanel from '../components/TaskDetailPanel.vue'
-import BackButton from '@/components/common/BackButton.vue'
+import ObjectPageHeader from '@/components/common/ObjectPageHeader.vue'
 import type { Task } from '@/api/types'
 
 defineOptions({ name: 'TaskDetail' })
@@ -22,23 +22,25 @@ function onRemoved() {
 
 <template>
   <div class="bs-page bs-page--scroll">
-    <div class="bs-page-header">
-      <h2 class="detail-title">{{ loaded?.taskName || t('task.task.detail') }}</h2>
-      <BackButton to="/task/tasks" />
-    </div>
+    <ObjectPageHeader
+      :title="loaded?.taskName || t('task.task.detail')"
+      :status="loaded?.status"
+      status-prefix="task.task.status"
+      back-to="/task/tasks"
+    >
+      <template #meta>
+        <span v-if="loaded?.taskNo" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('task.task.taskNo') }}</span>
+          <span class="obj-meta-value">{{ loaded.taskNo }}</span>
+        </span>
+        <span v-if="loaded?.customerName" class="obj-meta-item">
+          <span class="obj-meta-label">{{ t('task.task.customerName') }}</span>
+          <span class="obj-meta-value">{{ loaded.customerName }}</span>
+        </span>
+      </template>
+    </ObjectPageHeader>
     <div class="bs-page-card">
       <TaskDetailPanel :task-id="taskId" @loaded="loaded = $event" @removed="onRemoved" />
     </div>
   </div>
 </template>
-
-<style scoped>
-.detail-title {
-  display: flex;
-  align-items: center;
-  gap: var(--bs-space-2);
-  margin: 0;
-  font-size: var(--bs-typography-font-size-lg);
-  font-weight: 600;
-}
-</style>
