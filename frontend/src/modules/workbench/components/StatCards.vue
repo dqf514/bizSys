@@ -135,6 +135,14 @@ onActivated(() => {
   background: var(--bs-color-bg-app);
   cursor: pointer;
   text-align: left;
+  transition:
+    background-color var(--bs-duration) var(--bs-ease),
+    border-color var(--bs-duration) var(--bs-ease);
+}
+
+.stat-card:hover {
+  background: var(--bs-color-fill-hover);
+  border-color: var(--bs-color-border-default);
 }
 
 .stat-label {
@@ -149,6 +157,8 @@ onActivated(() => {
   font-size: var(--bs-typography-font-size-xxl);
   font-weight: 700;
   line-height: 1.2;
+  /* 数字等宽：CountUp 动画与多卡片对齐不跳动 */
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-failed {
