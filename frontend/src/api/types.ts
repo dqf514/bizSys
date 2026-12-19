@@ -3894,6 +3894,41 @@ export interface VisitorVisit {
     receiveUserName: string
     handoverAt: string
   }[]
+  /** 0.79.0 列表查看统一：详情抽屉 Tab 陈列的四组关联数据（凭证不下发 code 载荷） */
+  ndas?: {
+    id: number
+    ndaNo: string
+    title: string
+    visitorName: string
+    signedAt: string
+    status: string
+  }[]
+  credentials?: {
+    id: number
+    credentialNo: string
+    credentialType: string
+    credentialTypeText: string
+    validFrom: string
+    validTo: string
+    usedCount: number
+    status: string
+  }[]
+  accessLogs?: {
+    id: number
+    eventType: string
+    zoneName: string
+    result: string
+    happenedAt: string
+  }[]
+  alerts?: {
+    id: number
+    alertType: string
+    alertTypeText: string
+    level: string
+    message: string
+    occurredAt: string
+    status: string
+  }[]
 }
 
 export interface VisitorVisitInput {

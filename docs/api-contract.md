@@ -385,7 +385,10 @@
 - `GET /visitor/visits`（`visitor:visit:list`）分页，`q`（姓名/单位/单号/手机号）、`status` 页签、
   `filters[visitor_type|source|zone_id]`；`GET /visitor/visits/counts` → 各状态计数
 - `GET /visitor/visits/stats` → `{visiting,pending,approved,todayCheckins,openAlerts}`（在访/待审批/今日签入/未处置预警）
-- `GET /visitor/visits/{vid}` → 详情（含审批时间线 `approvals` 与样品交接 `handovers`）
+- `GET /visitor/visits/{vid}` → 详情（含审批时间线 `approvals` 与样品交接 `handovers`；
+  **0.79.0 列表查看统一**：另含四组关联数据供抽屉 Tab 陈列 —— `ndas`（NDA 签署）/
+  `credentials`（通行凭证，**不下发 `code` 载荷**，只出编号）/ `accessLogs`（通行记录，
+  只追加表取最近 20 条）/ `alerts`（预警，含 `alertTypeText`））
 - `POST /visitor/visits`（`visitor:visit:create`）登记来访，签入/签离前自动取号 `VT`（biz_type `visit`）
 - `POST /visitor/visits/{vid}/approve`（`visitor:visit:review`，`{action:approve|reject, comment, level}`）
   —— 驳回意见必填；`POST /visitor/visits/{vid}/cancel` · `POST /visitor/visits/export`（`visitor:visit:export`）

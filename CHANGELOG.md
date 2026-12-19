@@ -8,6 +8,28 @@
 
 ---
 
+## [0.79.0] - 2026-12-19
+
+> **列表查看统一 · 后续改造①：访客登记抽屉补关联 Tab**（上一轮遗留的最后一块业务抽屉）。
+> 详情端点补齐四组关联数据，抽屉从「基本信息 + 两个内联区块」升级为 **7 Tab 陈列**
+> （对齐往来单位抽屉范式）。【提交源：会话内反馈（全站列表 view 统一风格）】
+
+### Added
+
+- **后端**：`GET /visitor/visits/{vid}` 详情新增四组关联数据 —— `ndas`（NDA 签署）/
+  `credentials`（通行凭证，**不下发 `code` 载荷**，只出编号 —— 与列表出参同口径）/
+  `accessLogs`（通行记录，只追加合规表取最近 20 条）/ `alerts`（预警，含 `alertTypeText`）。
+- **前端**：`VisitList` 详情抽屉改 **7 Tab**（基本信息 / 审批记录 / 样品交接 / NDA /
+  通行凭证 / 通行记录 / 预警），Tab 带计数徽标、空组显示空态；抽屉加宽 md → lg；
+  通行事件类型复用合规审计页的 `visitor.audit.event<Camel>` 键。
+- i18n `visitor.visit.basicInfo` / `visitor.audit.accessRecords`（中英）。
+- 测试：`test_b3_visitor.py::test_visit_detail_related_groups`（业务流程产生凭证与通行
+  记录 + 种子 NDA/预警；断言凭证 `code` 不出参）。
+
+### Changed
+
+- `docs/api-contract.md` 访客详情出参、`DESIGN.md` 列表查看范式「现状」（访客登记达标）。
+
 ## [0.78.0] - 2026-12-19
 
 > **列表查看统一 · 后续改造④：台账关联记录通用机制（第一批）**。台账九件套的详情抽屉

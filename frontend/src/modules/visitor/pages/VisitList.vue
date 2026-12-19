@@ -166,14 +166,27 @@ async function submitRow(row: VisitorVisit) {
 /* ---------------- 详情 ---------------- */
 const detailVisible = ref(false)
 const detail = ref<VisitorVisit | null>(null)
+/** 当前 Tab（0.79.0 列表查看统一：相关内容 Tab 陈列，对齐往来单位抽屉范式） */
+const detailTab = ref('basic')
 
 async function openDetail(row: VisitorVisit) {
   try {
     detail.value = await getVisitorVisit(row.id)
+    detailTab.value = 'basic'
     detailVisible.value = true
   } catch {
     /* http notifies */
   }
+}
+
+/** 通行事件类型 → 文案（与合规审计页同一套键：visitor.audit.event<Camel>，缺键回落原码） */
+function eventText(type: string) {
+  const key = `visitor.audit.event${type
+    .split('_')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join('')}`
+  const label = t(key)
+  return label === key ? type : label
 }
 
 /* ---------------- 审批 ---------------- */
@@ -485,74 +498,180 @@ async function copyInvite() {
     </template>
   </ListPage>
 
-  <el-drawer v-model="detailVisible" :size="'var(--bs-layout-drawer-md)'" :title="t('visitor.visit.detail')">
-    <el-descriptions v-if="detail" :column="2" border>
-      <el-descriptions-item :label="t('visitor.visit.no')">{{ detail.visitNo }}</el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.status')">
-        <StatusTag :status="detail.status" i18n-prefix="visitor.visit.status" />
-      </el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.visitorName')">
-        {{ detail.visitorName }}
-      </el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.visitorCompany')">
-        {{ detail.visitorCompany || '-' }}
-      </el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.visitorType')">
-        {{ detail.visitorTypeText || detail.visitorType }}
-      </el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.idNo')">{{ detail.idNo || '-' }}</el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.phone')">{{ detail.phone || '-' }}</el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.plateNo')">{{ detail.plateNo || '-' }}</el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.hostName')">{{ detail.hostName || '-' }}</el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.hostDeptName')">
-        {{ detail.hostDeptName || '-' }}
-      </el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.source')">
-        {{ detail.sourceText || detail.source }}
-      </el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.zoneNames')">
-        {{ detail.zoneNames || '-' }}
-      </el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.escortNames')">
-        {{ detail.escortNames || '-' }}
-      </el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.planStart')">{{ detail.planStart || '-' }}</el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.planEnd')">{{ detail.planEnd || '-' }}</el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.checkinAt')">{{ detail.checkinAt || '-' }}</el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.checkoutAt')">{{ detail.checkoutAt || '-' }}</el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.credentialNo')">
-        {{ detail.credentialNo || '-' }}
-      </el-descriptions-item>
-      <el-descriptions-item :label="t('visitor.visit.purpose')" :span="2">
-        {{ detail.purpose || '-' }}
-      </el-descriptions-item>
-    </el-descriptions>
+  <!-- 0.79.0 列表查看统一：详情抽屉改 Tab 陈列（对齐往来单位抽屉范式）——
+       基本信息 / 审批记录 / 样品交接 / NDA / 通行凭证 / 通行记录 / 预警，Tab 带计数徽标 -->
+  <el-drawer v-model="detailVisible" :size="'var(--bs-layout-drawer-lg)'" :title="t('visitor.visit.detail')">
+    <div v-if="detail" class="drawer-tabs">
+      <el-tabs v-model="detailTab">
+        <el-tab-pane name="basic">
+          <template #label>{{ t('visitor.visit.basicInfo') }}</template>
+          <el-descriptions :column="2" border>
+            <el-descriptions-item :label="t('visitor.visit.no')">{{ detail.visitNo }}</el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.status')">
+              <StatusTag :status="detail.status" i18n-prefix="visitor.visit.status" />
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.visitorName')">
+              {{ detail.visitorName }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.visitorCompany')">
+              {{ detail.visitorCompany || '-' }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.visitorType')">
+              {{ detail.visitorTypeText || detail.visitorType }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.idNo')">{{ detail.idNo || '-' }}</el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.phone')">{{ detail.phone || '-' }}</el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.plateNo')">{{ detail.plateNo || '-' }}</el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.hostName')">{{ detail.hostName || '-' }}</el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.hostDeptName')">
+              {{ detail.hostDeptName || '-' }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.source')">
+              {{ detail.sourceText || detail.source }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.zoneNames')">
+              {{ detail.zoneNames || '-' }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.escortNames')">
+              {{ detail.escortNames || '-' }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.planStart')">{{ detail.planStart || '-' }}</el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.planEnd')">{{ detail.planEnd || '-' }}</el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.checkinAt')">{{ detail.checkinAt || '-' }}</el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.checkoutAt')">{{ detail.checkoutAt || '-' }}</el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.credentialNo')">
+              {{ detail.credentialNo || '-' }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.visit.purpose')" :span="2">
+              {{ detail.purpose || '-' }}
+            </el-descriptions-item>
+          </el-descriptions>
+        </el-tab-pane>
 
-    <template v-if="detail?.approvals?.length">
-      <h4 class="drawer-section">{{ t('visitor.visit.approvals') }}</h4>
-      <el-timeline>
-        <el-timeline-item
-          v-for="a in detail.approvals"
-          :key="a.id"
-          :timestamp="a.decidedAt"
-          :type="a.action === 'approve' ? 'success' : 'danger'"
-        >
-          {{ levelText(a.level) }} · {{ a.approverName }}
-          <div class="drawer-muted">{{ a.comment }}</div>
-        </el-timeline-item>
-      </el-timeline>
-    </template>
+        <el-tab-pane name="approvals">
+          <template #label>
+            {{ t('visitor.visit.approvals') }}
+            <span v-if="detail.approvals?.length" class="bs-tab-count">({{ detail.approvals.length }})</span>
+          </template>
+          <el-timeline v-if="detail.approvals?.length">
+            <el-timeline-item
+              v-for="a in detail.approvals"
+              :key="a.id"
+              :timestamp="a.decidedAt"
+              :type="a.action === 'approve' ? 'success' : 'danger'"
+            >
+              {{ levelText(a.level) }} · {{ a.approverName }}
+              <div class="drawer-muted">{{ a.comment }}</div>
+            </el-timeline-item>
+          </el-timeline>
+          <el-empty v-else :description="t('common.table.empty')" :image-size="60" />
+        </el-tab-pane>
 
-    <template v-if="detail?.handovers?.length">
-      <h4 class="drawer-section">{{ t('visitor.visit.handovers') }}</h4>
-      <el-table :data="detail.handovers" size="small" border>
-        <el-table-column prop="handoverNo" :label="t('visitor.handover.handoverNo')" />
-        <el-table-column prop="sampleNo" :label="t('visitor.handover.sampleNo')" />
-        <el-table-column prop="handoverUserName" :label="t('visitor.handover.handoverUserName')" />
-        <el-table-column prop="receiveUserName" :label="t('visitor.handover.receiveUserName')" />
-        <el-table-column prop="handoverAt" :label="t('visitor.handover.handoverAt')" />
-      </el-table>
-    </template>
+        <el-tab-pane name="handovers">
+          <template #label>
+            {{ t('visitor.visit.handovers') }}
+            <span v-if="detail.handovers?.length" class="bs-tab-count">({{ detail.handovers.length }})</span>
+          </template>
+          <el-table v-if="detail.handovers?.length" :data="detail.handovers" size="small" border>
+            <el-table-column prop="handoverNo" :label="t('visitor.handover.handoverNo')" />
+            <el-table-column prop="sampleNo" :label="t('visitor.handover.sampleNo')" />
+            <el-table-column prop="handoverUserName" :label="t('visitor.handover.handoverUserName')" />
+            <el-table-column prop="receiveUserName" :label="t('visitor.handover.receiveUserName')" />
+            <el-table-column prop="handoverAt" :label="t('visitor.handover.handoverAt')" />
+          </el-table>
+          <el-empty v-else :description="t('common.table.empty')" :image-size="60" />
+        </el-tab-pane>
+
+        <el-tab-pane name="ndas">
+          <template #label>
+            {{ t('visitor.nda.title') }}
+            <span v-if="detail.ndas?.length" class="bs-tab-count">({{ detail.ndas.length }})</span>
+          </template>
+          <el-table v-if="detail.ndas?.length" :data="detail.ndas" size="small" border>
+            <el-table-column prop="ndaNo" :label="t('visitor.nda.ndaNo')" min-width="130" />
+            <el-table-column prop="title" :label="t('visitor.nda.title2')" min-width="120" />
+            <el-table-column prop="visitorName" :label="t('visitor.nda.visitorName')" width="100" />
+            <el-table-column prop="signedAt" :label="t('visitor.nda.signedAt')" width="150" />
+            <el-table-column :label="t('common.form.status')" width="100">
+              <template #default="{ row }">
+                <StatusTag :status="String(row.status)" i18n-prefix="visitor.nda.status" />
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty v-else :description="t('common.table.empty')" :image-size="60" />
+        </el-tab-pane>
+
+        <el-tab-pane name="credentials">
+          <template #label>
+            {{ t('visitor.credential.title') }}
+            <span v-if="detail.credentials?.length" class="bs-tab-count">({{ detail.credentials.length }})</span>
+          </template>
+          <el-table v-if="detail.credentials?.length" :data="detail.credentials" size="small" border>
+            <el-table-column prop="credentialNo" :label="t('visitor.credential.credentialNo')" min-width="120" />
+            <el-table-column prop="credentialTypeText" :label="t('visitor.credential.credentialType')" width="100" />
+            <el-table-column prop="validFrom" :label="t('visitor.credential.validFrom')" width="150" />
+            <el-table-column prop="validTo" :label="t('visitor.credential.validTo')" width="150" />
+            <el-table-column prop="usedCount" :label="t('visitor.credential.usedCount')" width="90" align="right" />
+            <el-table-column :label="t('common.form.status')" width="100">
+              <template #default="{ row }">
+                <StatusTag :status="String(row.status)" i18n-prefix="visitor.credential.status" />
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty v-else :description="t('common.table.empty')" :image-size="60" />
+        </el-tab-pane>
+
+        <el-tab-pane name="accessLogs">
+          <template #label>
+            {{ t('visitor.audit.accessRecords') }}
+            <span v-if="detail.accessLogs?.length" class="bs-tab-count">({{ detail.accessLogs.length }})</span>
+          </template>
+          <el-table v-if="detail.accessLogs?.length" :data="detail.accessLogs" size="small" border>
+            <el-table-column :label="t('visitor.audit.eventType')" width="110">
+              <template #default="{ row }">{{ eventText(String(row.eventType)) }}</template>
+            </el-table-column>
+            <el-table-column prop="zoneName" :label="t('visitor.audit.zoneName')" min-width="110" />
+            <el-table-column :label="t('visitor.audit.result')" width="90">
+              <template #default="{ row }">
+                <el-tag
+                  size="small"
+                  effect="light"
+                  round
+                  :type="row.result === 'pass' ? 'success' : 'danger'"
+                >
+                  {{ row.result === 'pass' ? t('visitor.audit.resultPass') : t('visitor.audit.resultDeny') }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="happenedAt" :label="t('visitor.audit.happenedAt')" width="160" />
+          </el-table>
+          <el-empty v-else :description="t('common.table.empty')" :image-size="60" />
+        </el-tab-pane>
+
+        <el-tab-pane name="alerts">
+          <template #label>
+            {{ t('visitor.alert.title') }}
+            <span v-if="detail.alerts?.length" class="bs-tab-count">({{ detail.alerts.length }})</span>
+          </template>
+          <el-table v-if="detail.alerts?.length" :data="detail.alerts" size="small" border>
+            <el-table-column prop="alertTypeText" :label="t('visitor.alert.alertType')" width="110" />
+            <el-table-column :label="t('visitor.alert.level')" width="80">
+              <template #default="{ row }">
+                {{ t(`visitor.alert.level${String(row.level || '').replace(/^./, (c) => c.toUpperCase())}`) }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="message" :label="t('visitor.alert.message')" min-width="160" />
+            <el-table-column prop="occurredAt" :label="t('visitor.alert.occurredAt')" width="160" />
+            <el-table-column :label="t('common.form.status')" width="100">
+              <template #default="{ row }">
+                <StatusTag :status="String(row.status)" i18n-prefix="visitor.alert.status" />
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty v-else :description="t('common.table.empty')" :image-size="60" />
+        </el-tab-pane>
+      </el-tabs>
+    </div>
   </el-drawer>
 
   <el-dialog v-model="reviewVisible" :width="'var(--bs-layout-dialog-sm)'" :title="t('visitor.visit.approvalTitle')">
@@ -726,11 +845,6 @@ async function copyInvite() {
 </template>
 
 <style scoped>
-.drawer-section {
-  margin: var(--bs-space-4) 0 var(--bs-space-2);
-  font-size: var(--bs-typography-font-size-lg);
-}
-
 .drawer-muted {
   color: var(--bs-color-fg-muted);
   font-size: var(--bs-typography-font-size-sm);

@@ -482,6 +482,76 @@ def get_visit(
         }
         for h in handover
     ]
+    # 0.79.0 列表查看统一：补齐详情抽屉 Tab 陈列的四组关联数据。
+    # ⚠️ 凭证**不下发 `code`**（凭证载荷是敏感项，只出编号 —— 与列表出参同口径）。
+    ndas = db.scalars(
+        select(VisitorNda)
+        .where(VisitorNda.visit_id == vid, VisitorNda.deleted == 0)
+        .order_by(VisitorNda.id.desc())
+    ).all()
+    data["ndas"] = [
+        {
+            "id": n.id,
+            "ndaNo": n.nda_no,
+            "title": n.title,
+            "visitorName": n.visitor_name,
+            "signedAt": _t(n.signed_at),
+            "status": n.status,
+        }
+        for n in ndas
+    ]
+    creds = db.scalars(
+        select(VisitorCredential)
+        .where(VisitorCredential.visit_id == vid, VisitorCredential.deleted == 0)
+        .order_by(VisitorCredential.id.desc())
+    ).all()
+    data["credentials"] = [
+        {
+            "id": c.id,
+            "credentialNo": c.credential_no,
+            "credentialType": c.credential_type,
+            "credentialTypeText": svc.CREDENTIAL_TYPE_CN.get(c.credential_type, c.credential_type),
+            "validFrom": _t(c.valid_from),
+            "validTo": _t(c.valid_to),
+            "usedCount": c.used_count,
+            "status": c.status,
+        }
+        for c in creds
+    ]
+    # 通行记录是只追加合规表（无 deleted 列），取最近 20 条
+    logs = db.scalars(
+        select(VisitorAccessLog)
+        .where(VisitorAccessLog.visit_id == vid)
+        .order_by(VisitorAccessLog.happened_at.desc(), VisitorAccessLog.id.desc())
+        .limit(20)
+    ).all()
+    data["accessLogs"] = [
+        {
+            "id": lg.id,
+            "eventType": lg.event_type,
+            "zoneName": lg.zone_name,
+            "result": lg.result,
+            "happenedAt": _t(lg.happened_at),
+        }
+        for lg in logs
+    ]
+    alerts = db.scalars(
+        select(VisitorAlert)
+        .where(VisitorAlert.visit_id == vid, VisitorAlert.deleted == 0)
+        .order_by(VisitorAlert.id.desc())
+    ).all()
+    data["alerts"] = [
+        {
+            "id": a.id,
+            "alertType": a.alert_type,
+            "alertTypeText": svc.ALERT_TYPE_CN.get(a.alert_type, a.alert_type),
+            "level": a.level,
+            "message": a.message,
+            "occurredAt": _t(a.occurred_at),
+            "status": a.status,
+        }
+        for a in alerts
+    ]
     return data
 
 

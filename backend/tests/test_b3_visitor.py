@@ -11,6 +11,9 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from app.core.db import SessionLocal
+from app.modules.visitor.models import VisitorAlert, VisitorNda
+
 UUID = uuid.uuid4().hex[:8]
 
 
@@ -172,6 +175,70 @@ def test_visit_create_approve_checkin_checkout(client, admin_headers):
     assert detail["code"] == 0
     assert len(detail["data"]["approvals"]) == 1
     assert detail["data"]["zoneNames"] == zone["name"]
+
+
+def test_visit_detail_related_groups(client, admin_headers):
+    """0.79.0 列表查看统一：访客单详情含四组关联数据（凭证 / 通行记录 / NDA / 预警）。
+
+    凭证与通行记录由业务流程产生（审批下发凭证、签入签出写审计）；NDA 与预警直接种
+    （走业务流程太重）。⚠️ 凭证载荷 `code` 不得出参（敏感项，只出编号）。
+    """
+    zone = _mk_zone(client, admin_headers)
+    visit = _mk_visit(client, admin_headers, zone_ids=str(zone["id"]))
+    client.post(
+        f"/api/v1/visitor/visits/{visit['id']}/approve",
+        headers=admin_headers,
+        json={"level": "host", "action": "approve", "comment": "同意来访"},
+    )
+    client.post(
+        f"/api/v1/visitor/visits/{visit['id']}/checkin",
+        headers=admin_headers,
+        json={"method": "qrcode", "device_id": "GATE-01"},
+    )
+    client.post(
+        f"/api/v1/visitor/visits/{visit['id']}/checkout",
+        headers=admin_headers,
+        json={"method": "qrcode", "device_id": "GATE-01"},
+    )
+
+    suf = uuid.uuid4().hex[:8]
+    db = SessionLocal()
+    try:
+        db.add(
+            VisitorNda(
+                nda_no=f"NDA-{suf}",
+                title="访客保密协议",
+                visitor_name=f"访客_{suf}",
+                signed_at=datetime.now(),
+                status="signed",
+                visit_id=visit["id"],
+            )
+        )
+        db.add(
+            VisitorAlert(
+                visit_id=visit["id"],
+                alert_type="overstay",
+                level="medium",
+                message=f"测试预警_{suf}",
+                status="open",
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    data = client.get(f"/api/v1/visitor/visits/{visit['id']}", headers=admin_headers).json()["data"]
+    # 凭证组：审批下发；载荷 code 不得出参
+    assert len(data["credentials"]) >= 1
+    cred = data["credentials"][0]
+    assert cred["credentialNo"].startswith("VC")
+    assert "code" not in cred
+    # 通行记录组：签入 + 签出至少两条
+    assert len(data["accessLogs"]) >= 2
+    assert {"checkin", "checkout"} <= {log["eventType"] for log in data["accessLogs"]}
+    # NDA / 预警：种子数据可见
+    assert len(data["ndas"]) == 1 and data["ndas"][0]["ndaNo"] == f"NDA-{suf}"
+    assert len(data["alerts"]) == 1 and data["alerts"][0]["alertTypeText"]
 
 
 def test_visit_extra_approval_level_required(client, admin_headers):

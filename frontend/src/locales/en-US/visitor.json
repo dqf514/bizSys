@@ -46,6 +46,7 @@
     "levelZone": "Sensitive Zone Approval",
     "approvals": "Approval Trail",
     "handovers": "Sample Handovers",
+    "basicInfo": "Basic Info",
     "requester": "Registrant",
     "selectZones": "Select Accessible Zones",
     "zoneEmpty": "No zone authorized",
@@ -199,6 +200,7 @@
     "reportTitle": "Access Emergency Report",
     "reportDays": "Days",
     "reportTotal": "Access Events",
+    "accessRecords": "Access Records",
     "reportDenied": "Denied",
     "reportByDay": "By Day",
     "reportByEvent": "By Event"
