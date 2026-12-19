@@ -91,3 +91,97 @@ def test_related_asset_file_groups(client, admin_headers):
 def test_related_requires_login(client):
     r = client.get("/api/v1/modelcenter/related", params={"kind": "das_asset_file", "id": 1})
     assert r.status_code == 401 or r.json()["code"] != 0
+
+
+def test_related_quality_chain(client, admin_headers):
+    """第二批 resolver（0.80.0）：CAPA ↔ NCR 双向关联（ncr_no 软引用）。"""
+    from app.modules.quality.models import Capa, Nonconformity
+
+    suf = uuid.uuid4().hex[:8]
+    ncr_no = f"NCR-TEST-{suf}"
+    capa_no = f"CAPA-TEST-{suf}"
+    db: Session = SessionLocal()
+    try:
+        ncr = Nonconformity(ncr_no=ncr_no, severity="major", status="open")
+        db.add(ncr)
+        db.flush()
+        capa = Capa(capa_no=capa_no, ncr_no=ncr_no, status="open")
+        db.add(capa)
+        db.commit()
+        ncr_id, capa_id = ncr.id, capa.id
+    finally:
+        db.close()
+    try:
+        r = client.get(
+            "/api/v1/modelcenter/related",
+            headers=admin_headers,
+            params={"kind": "qms_capa", "id": capa_id},
+        ).json()
+        assert r["code"] == 0
+        groups = {g["key"]: g for g in r["data"]["groups"]}
+        assert groups["ncrs"]["items"][0]["title"] == ncr_no
+        assert groups["ncrs"]["items"][0]["link"] == f"/modelcenter/nonconformities?id={ncr_id}"
+
+        r2 = client.get(
+            "/api/v1/modelcenter/related",
+            headers=admin_headers,
+            params={"kind": "qms_nonconformity", "id": ncr_id},
+        ).json()
+        assert r2["code"] == 0
+        groups2 = {g["key"]: g for g in r2["data"]["groups"]}
+        assert groups2["capas"]["items"][0]["title"] == capa_no
+        assert groups2["capas"]["items"][0]["link"].startswith("/modelcenter/capas?id=")
+    finally:
+        db3: Session = SessionLocal()
+        try:
+            db3.execute(delete(Nonconformity).where(Nonconformity.ncr_no == ncr_no))
+            db3.execute(delete(Capa).where(Capa.ncr_no == ncr_no))
+            db3.commit()
+        finally:
+            db3.close()
+
+
+def test_related_plate_job_chain(client, admin_headers):
+    """第二批 resolver（0.80.0）：转台作业 ↔ 平台台账双向（plate_no 软引用）。"""
+    from app.modules.asset.maint_models import PlateLog, TurntableJob
+
+    suf = uuid.uuid4().hex[:8]
+    plate_no = f"PL-TEST-{suf}"
+    job_no = f"TT-TEST-{suf}"
+    db: Session = SessionLocal()
+    try:
+        plate = PlateLog(plate_no=plate_no, plate_name="测试平台", status="in_use")
+        db.add(plate)
+        db.flush()
+        job = TurntableJob(job_no=job_no, plate_no=plate_no, status="pending")
+        db.add(job)
+        db.commit()
+        plate_id, job_id = plate.id, job.id
+    finally:
+        db.close()
+    try:
+        r = client.get(
+            "/api/v1/modelcenter/related",
+            headers=admin_headers,
+            params={"kind": "ast_turntable_job", "id": job_id},
+        ).json()
+        groups = {g["key"]: g for g in r["data"]["groups"]}
+        assert groups["plates"]["items"][0]["title"] == plate_no
+        assert groups["plates"]["items"][0]["link"] == f"/asset-maint/plate-logs?id={plate_id}"
+
+        r2 = client.get(
+            "/api/v1/modelcenter/related",
+            headers=admin_headers,
+            params={"kind": "ast_plate_log", "id": plate_id},
+        ).json()
+        groups2 = {g["key"]: g for g in r2["data"]["groups"]}
+        assert groups2["jobs"]["items"][0]["title"] == job_no
+        assert groups2["jobs"]["items"][0]["link"].startswith("/asset-maint/turntable-jobs?id=")
+    finally:
+        db2: Session = SessionLocal()
+        try:
+            db2.execute(delete(TurntableJob).where(TurntableJob.job_no == job_no))
+            db2.execute(delete(PlateLog).where(PlateLog.plate_no == plate_no))
+            db2.commit()
+        finally:
+            db2.close()

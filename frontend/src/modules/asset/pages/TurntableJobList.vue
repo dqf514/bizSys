@@ -43,6 +43,7 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['done']"
     doc-no-prop="jobNo"
+    related-kind="ast_turntable_job"
     :system-fields="['job_no']"
   />
 </template>

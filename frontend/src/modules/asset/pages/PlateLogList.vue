@@ -41,5 +41,6 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['disabled']"
     doc-no-prop="plateNo"
+    related-kind="ast_plate_log"
   />
 </template>

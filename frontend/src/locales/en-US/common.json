@@ -313,7 +313,13 @@
     "relGroup_versions": "Version Chain",
     "relGroup_toolpaths": "Toolpaths",
     "relGroup_scans": "Scan Checks",
-    "relGroup_tasks": "Linked Tasks"
+    "relGroup_tasks": "Linked Tasks",
+    "relGroup_ncrs": "Related NCRs",
+    "relGroup_capas": "Related CAPAs",
+    "relGroup_reports": "Related Reports",
+    "relGroup_equipment": "Maintained Equipment",
+    "relGroup_plates": "Platform Used",
+    "relGroup_jobs": "Platform Jobs"
   },
   "guide": {
     "title": "System Guide",

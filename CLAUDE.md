@@ -801,9 +801,11 @@ current: User = Depends(get_current_user)              # 仅登录
 - **台账关联记录机制（0.78.0，列表查看统一 · 后续改造④）**：`GET /modelcenter/related?kind=&id=` +
   `modelcenter/related.py::register_related(kind, perm, resolver)` —— 各域登记「某类台账的关联记录」，
   **未登记的 kind 返回 `registered=false`**（`LedgerPage` 的 `relatedKind` prop 接入，未登记不渲染关联区）；
-  resolver 失败只降级为空（增强面不拖垮主详情）。首批：`das_asset_file`（版本链/刀路/扫描比对）+
-  `mes_work_order` / `mes_change_request`（关联任务，0.62.0 软引用）。**后续批次按域继续登记**
-  （质量 / EHS / 资产运维 / 计量…），登记函数在 `wiring.install()` 显式调用（幂等）。
+  resolver 失败只降级为空（增强面不拖垮主详情）。已登记（0.78.0 首批 + 0.80.0 第二批）：
+  `das_asset_file`（版本链/刀路/扫描比对）、`mes_work_order` / `mes_change_request`（关联任务）、
+  `qms_capa` / `qms_nonconformity`（CAPA↔NCR 双向）、`qms_inspection`（任务+报告）、
+  `ast_maint_order`（维保设备）、`ast_turntable_job` / `ast_plate_log`（转台↔平台双向）。
+  **后续批次按域继续登记**（EHS / 计量 / 交付…），登记函数在 `wiring.install()` 显式调用（幂等）。
 - **BI 不新造口径**：成本逐项目一律调 `project/service.py::cost_summary`（基线 `source_type='quote'`），成本**永不**与 `fin_settlement` 合并；
   口径文案由服务端下发（`caliber` / `caliberEn`），**前端不写死**。**重算只补齐、不覆盖**：
   工单完工行金额 0 是占位、人工核过价的行不许被改回 0；外协验收行以单据 `price` 为权威、就地更新；报价基线只补缺失。

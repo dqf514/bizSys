@@ -59,6 +59,7 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['closed']"
     doc-no-prop="ncrNo"
+    related-kind="qms_nonconformity"
     :system-fields="['ncr_no']"
   >
     <template #disposition="{ row }">

@@ -50,6 +50,7 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['done']"
     doc-no-prop="orderNo"
+    related-kind="ast_maint_order"
     :system-fields="['order_no']"
   />
 </template>

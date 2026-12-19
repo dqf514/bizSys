@@ -207,12 +207,194 @@ def resolve_change_request(db: Session, ref_id: int) -> list[dict]:
     return _resolve_task_link(db, row.task_id)
 
 
+# ---------------- 第二批 resolver（0.80.0：质量 / 资产运维） ----------------
+
+
+def resolve_capa(db: Session, ref_id: int) -> list[dict]:
+    """CAPA：关联 NCR（`ncr_no` 双向，深链回 NCR 台账）。"""
+    from app.modules.quality.models import Capa, Nonconformity
+
+    row = db.get(Capa, ref_id)
+    if not row or row.deleted or not row.ncr_no:
+        return []
+    ncrs = db.scalars(
+        select(Nonconformity).where(Nonconformity.ncr_no == row.ncr_no, Nonconformity.deleted == 0)
+    ).all()
+    if not ncrs:
+        return []
+    return [
+        {
+            "key": "ncrs",
+            "items": [
+                {
+                    "title": n.ncr_no,
+                    "subtitle": n.severity or "",
+                    "status": n.status,
+                    "statusPrefix": "quality.ncr.status",
+                    "link": f"/modelcenter/nonconformities?id={n.id}",
+                }
+                for n in ncrs
+            ],
+        }
+    ]
+
+
+def resolve_nonconformity(db: Session, ref_id: int) -> list[dict]:
+    """NCR：关联 CAPA（`ncr_no` 双向，深链回 CAPA 台账）。"""
+    from app.modules.quality.models import Capa, Nonconformity
+
+    row = db.get(Nonconformity, ref_id)
+    if not row or row.deleted or not row.ncr_no:
+        return []
+    capas = db.scalars(
+        select(Capa).where(Capa.ncr_no == row.ncr_no, Capa.deleted == 0).order_by(Capa.id.desc())
+    ).all()
+    if not capas:
+        return []
+    return [
+        {
+            "key": "capas",
+            "items": [
+                {
+                    "title": c.capa_no,
+                    "status": c.status,
+                    "statusPrefix": "quality.capa.status",
+                    "link": f"/modelcenter/capas?id={c.id}",
+                }
+                for c in capas
+            ],
+        }
+    ]
+
+
+def resolve_inspection(db: Session, ref_id: int) -> list[dict]:
+    """检验单：关联任务（0.62.0 软引用）+ 关联报告（report_id 软引用）。"""
+    from app.modules.quality.models import Inspection
+    from app.modules.report.models import Report
+
+    row = db.get(Inspection, ref_id)
+    if not row or row.deleted:
+        return []
+    groups = _resolve_task_link(db, row.task_id)
+    if row.report_id:
+        report = db.get(Report, row.report_id)
+        if report and not report.deleted:
+            groups.append(
+                {
+                    "key": "reports",
+                    "items": [
+                        {
+                            "title": report.report_no or f"#{report.id}",
+                            "status": report.status,
+                            "statusPrefix": "report.report.status",
+                        }
+                    ],
+                }
+            )
+    return groups
+
+
+def resolve_maint_order(db: Session, ref_id: int) -> list[dict]:
+    """保养工单：维保设备（`equipment_no` 字符串软引用）。"""
+    from app.modules.asset.equipment_models import Equipment
+    from app.modules.asset.maint_models import MaintOrder
+
+    row = db.get(MaintOrder, ref_id)
+    if not row or row.deleted or not row.equipment_no:
+        return []
+    eq = db.scalars(
+        select(Equipment).where(Equipment.equipment_no == row.equipment_no, Equipment.deleted == 0)
+    ).first()
+    if not eq:
+        return []
+    return [
+        {
+            "key": "equipment",
+            "items": [
+                {
+                    "title": eq.equipment_no,
+                    "subtitle": eq.name or "",
+                    "status": eq.status,
+                    "statusPrefix": "asset.equipment.statusOptions",
+                }
+            ],
+        }
+    ]
+
+
+def resolve_turntable_job(db: Session, ref_id: int) -> list[dict]:
+    """转台作业：所用平台（`plate_no` 软引用，深链回平台台账）。"""
+    from app.modules.asset.maint_models import PlateLog, TurntableJob
+
+    row = db.get(TurntableJob, ref_id)
+    if not row or row.deleted or not row.plate_no:
+        return []
+    plate = db.scalars(
+        select(PlateLog).where(PlateLog.plate_no == row.plate_no, PlateLog.deleted == 0)
+    ).first()
+    if not plate:
+        return []
+    return [
+        {
+            "key": "plates",
+            "items": [
+                {
+                    "title": plate.plate_no,
+                    "subtitle": plate.plate_name or "",
+                    "status": plate.status,
+                    "statusPrefix": "asset.plateLog.status",
+                    "link": f"/asset-maint/plate-logs?id={plate.id}",
+                }
+            ],
+        }
+    ]
+
+
+def resolve_plate_log(db: Session, ref_id: int) -> list[dict]:
+    """平台台账：作业记录（反查 TurntableJob，最近 20 条）。"""
+    from app.modules.asset.maint_models import PlateLog, TurntableJob
+
+    row = db.get(PlateLog, ref_id)
+    if not row or row.deleted or not row.plate_no:
+        return []
+    jobs = db.scalars(
+        select(TurntableJob)
+        .where(TurntableJob.plate_no == row.plate_no, TurntableJob.deleted == 0)
+        .order_by(TurntableJob.id.desc())
+        .limit(20)
+    ).all()
+    if not jobs:
+        return []
+    return [
+        {
+            "key": "jobs",
+            "items": [
+                {
+                    "title": j.job_no,
+                    "subtitle": str(j.job_date or ""),
+                    "status": j.status,
+                    "statusPrefix": "asset.turntableJob.status",
+                    "link": f"/asset-maint/turntable-jobs?id={j.id}",
+                }
+                for j in jobs
+            ],
+        }
+    ]
+
+
 def register_default_resolvers() -> None:
-    """首批 resolver 登记（由 `modelcenter/wiring.py::install()` 显式调用，幂等）。
+    """首批 + 第二批 resolver 登记（由 `modelcenter/wiring.py::install()` 显式调用，幂等）。
 
     权限点 = 各域 list 权限（查看关联记录不需要额外权限）；后续批次按域继续登记
-    （质量 / EHS / 资产运维 / 计量…），**未登记的台账页不显示关联区**。
+    （EHS / 计量 / 交付…），**未登记的台账页不显示关联区**。
     """
     register_related("das_asset_file", "digitalasset:assetFile:list", resolve_asset_file)
     register_related("mes_work_order", "mes:workOrder:list", resolve_work_order)
     register_related("mes_change_request", "mes:changeRequest:list", resolve_change_request)
+    # 0.80.0 第二批：质量 / 资产运维
+    register_related("qms_capa", "quality:capa:list", resolve_capa)
+    register_related("qms_nonconformity", "quality:ncr:list", resolve_nonconformity)
+    register_related("qms_inspection", "quality:inspection:list", resolve_inspection)
+    register_related("ast_maint_order", "asset:maintOrder:list", resolve_maint_order)
+    register_related("ast_turntable_job", "asset:turntableJob:list", resolve_turntable_job)
+    register_related("ast_plate_log", "asset:plateLog:list", resolve_plate_log)

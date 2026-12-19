@@ -8,6 +8,29 @@
 
 ---
 
+## [0.80.0] - 2026-12-19
+
+> **列表查看统一 · 台账关联 resolver 第二批（质量 / 资产运维）**：0.78.0 的通用机制上
+> 再登记 6 类台账的关联记录解析器，6 个台账页接线 `relatedKind`。全部基于真实软引用关系
+> （写入时校验的编码/id 引用），未登记的台账页行为不变。
+> 【提交源：会话内反馈（全站列表 view 统一风格）】
+
+### Added
+
+- **6 个 resolver**（`modelcenter/related.py`，`wiring.install()` 显式登记）：
+  - `qms_capa` ↔ `qms_nonconformity`：**CAPA ↔ NCR 双向**（`ncr_no` 软引用，深链回对方台账 `?id=`）；
+  - `qms_inspection`：关联任务（`task_id`）+ 关联报告（`report_id`，报告页无深链故只回显）；
+  - `ast_maint_order`：维保设备（`equipment_no` 软引用，设备页为自定义抽屉故只回显）；
+  - `ast_turntable_job` ↔ `ast_plate_log`：**转台作业 ↔ 平台台账双向**（`plate_no` 软引用，双向深链）。
+- 页面接线：CapaList / NonconformityList / InspectionList / MaintOrderList / TurntableJobList /
+  PlateLogList 各加 `related-kind`。
+- i18n `common.ledger.relGroup_{ncrs,capas,reports,equipment,plates,jobs}`（中英）。
+- 测试：`test_ledger_related.py` 增 CAPA↔NCR 与 转台↔平台 双向链用例（种子带 uuid 后缀、用完即删）。
+
+### Changed
+
+- `docs/api-contract.md` / `CLAUDE.md` / `DESIGN.md` 的关联机制记载更新为已登记 9 类。
+
 ## [0.79.0] - 2026-12-19
 
 > **列表查看统一 · 后续改造①：访客登记抽屉补关联 Tab**（上一轮遗留的最后一块业务抽屉）。

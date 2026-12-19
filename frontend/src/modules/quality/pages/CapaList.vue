@@ -52,6 +52,7 @@ const searchFields = computed<SearchField[]>(() => [
     :search-fields="searchFields"
     :locked-states="['closed']"
     doc-no-prop="capaNo"
+    related-kind="qms_capa"
     :system-fields="['capa_no']"
   >
     <template #formExtra="{ row, mode }">

@@ -313,7 +313,13 @@
     "relGroup_versions": "版本链",
     "relGroup_toolpaths": "关联刀路",
     "relGroup_scans": "扫描比对",
-    "relGroup_tasks": "关联任务"
+    "relGroup_tasks": "关联任务",
+    "relGroup_ncrs": "关联 NCR",
+    "relGroup_capas": "关联 CAPA",
+    "relGroup_reports": "关联报告",
+    "relGroup_equipment": "维保设备",
+    "relGroup_plates": "所用平台",
+    "relGroup_jobs": "平台作业记录"
   },
   "guide": {
     "title": "系统指南",
