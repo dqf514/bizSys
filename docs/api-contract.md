@@ -1067,8 +1067,9 @@
 
 ## 导航结构（0.59.4 起：工作台 + 业务分区 + 底部系统管理；「生产资源」「销售中心」已拆空下线）
 - 顶层（顺序即侧栏顺序）：工作台（Workbench）→ 业务中心（BizSystem）→
-  库存与资产（StockAsset）→ 模型中心（ModelCenter）→ 经营与协同（Collaboration）→ 行政人事（HrSystem）→
-  流程与办公（OaSystem）→ 访客与安全（VisitorSafety）→ 系统管理（System，固定在侧栏底部）。
+  库存与资产（StockAsset）→ 模型中心（ModelCenter）→ 经营与协同（Collaboration）→
+  流程与人事（OaSystem，0.71.0 起与原行政人事 HrSystem 合并）→ 访客与安全（VisitorSafety）→
+  系统管理（System，固定在侧栏底部）。
   前端侧栏把顶级目录渲染为「区」（工作台钉顶部，各区带标题，无权限的区整区隐藏）；
   流程中心（ApprovalCenter）已解除隐藏，作为 OaSystem 子项（`/approval` 仍可深链）。
 - **0.59.4 导航调整（FB202612160015 / FB202612160016）**：「生产资源（Resources）」与
@@ -1090,10 +1091,15 @@
   **「客户自助 PortalHome / 在线委托 PortalOrders」是外部门户入口，已在内网导航隐藏**
   （`HIDDEN_MENUS` 强制 visible=0，权限点仍由菜单承载）—— 门户是独立认证的第二套外壳，
   内网人员点进去只会跳到门户登录页；门户用户仍可直接访问 `/portal`。
-- 行政人事（HrSystem）：工时填报 TimesheetFill / 工时统计 TimesheetStats / 人员档案 Staff。
-- 流程与办公（OaSystem）：新申请 OaApply / 我的申请 OaMy / 作业申请 WorkApply / 流程中心 ApprovalCenter /
-  消息中心 Messages（相关申请 OaRelated、申请统计 OaStats 已下线：前者并入流程中心 `?bizType=oa` 筛选，
-  后者并入系统管理「OA 流程统计」`/admin/oa/stats`）。
+- **流程与人事（OaSystem，0.71.0 合并）**：原「流程与办公」与「行政人事（HrSystem）」两区合并 ——
+  HrSystem 目录迁空下线（登记 `REMOVED_MENUS` + `RETIRE_ONLY_IF_EMPTY`，存量库跑
+  `scripts/migrate_nav_zones.py` 归一），7 个子项并入 OaSystem；子菜单 `name` / `path` /
+  权限码全部未动，角色授权与深链不受影响。分区标题键 `menu.workflowHr`（流程与人事 / Workflow & HR）。
+  子项排序：流程待办 ApprovalCenter（居首）→ 新申请 OaApply → 我的申请 OaMy →
+  作业申请 WorkApply → 消息中心 Messages → 工时填报 TimesheetFill → 工时统计 TimesheetStats →
+  人员档案 Staff → 人事事务 HrEmployment → 组织架构 HrOrg → 岗位 HrPosition → 人员授权 Authorizations。
+  （相关申请 OaRelated、申请统计 OaStats 已下线：前者并入流程中心 `?bizType=oa` 筛选，
+  后者并入系统管理「OA 流程统计」`/admin/oa/stats`。）
 - 访客与安全（VisitorSafety）：访客登记 Visits / 区域与权限 VisitorZones / 保密协议 VisitorNda / 安全巡检 SafetyInspections。
 - 系统管理（System，0.42.0 起 4 组）：组织与权限 SysOrg（用户 / 角色 / 部门 / 菜单管理）/ 平台配置 SysData
   （字典 / 编号规则 / 流程定义 / 流程包 / 系统设置 / 流程与事件开关 / 邮箱验证码登录 / 知识中心设置）/

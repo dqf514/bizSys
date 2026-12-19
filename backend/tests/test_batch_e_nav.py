@@ -5,7 +5,7 @@
   （0.59.4 起「生产资源」「销售中心」拆空下线：子项并入 业务中心 / 库存与资产）；
 - 各分区子项 parent/sort 归一（业务中心 报告→项目→…→财务→销售→排程→采购；
   库存与资产 资源总控→盘点→进出库→资产财务→设备→样品物料→资产运维→计量→产能；
-  流程与办公 流程待办与消息中心）；
+  流程与人事 流程待办居首，0.71.0 起原行政人事 HrSystem 子项并入）；
 - 同名重复目录去重、异名同 path 残留归位；
 - 连续执行两次结果一致。
 """
@@ -26,7 +26,6 @@ TOP_NAMES = [
     "BizSystem",
     "StockAsset",
     "Collaboration",
-    "HrSystem",
     "OaSystem",
     "VisitorSafety",
     "ModelCenter",
@@ -179,7 +178,7 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     ]
     assert _children(_find(tree, "AssetFinance")) == ["FixedAssets", "Disposals", "ToolLoans"]
 
-    # 经营与协同 / 行政人事
+    # 经营与协同 / 流程与人事（0.71.0 合并）
     # 0.38.0：门户「我的项目 / 项目进度 / 里程碑 / 发运」四个菜单行在 HIDDEN_MENUS
     # （visible=0，只承载权限点；门户权限走 partner_user.perm_scope）
     assert _children(_find(tree, "Collaboration")) == [
@@ -200,28 +199,28 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "KnowledgeDocuments",
         "KnowledgeLinks",
     ]
-    # B9-C3：新增「人员授权」台账菜单；B10-1：新增组织架构 / 岗位 / 人事事务
-    assert _children(_find(tree, "HrSystem")) == [
-        "TimesheetFill",
-        "TimesheetStats",
-        "HrOrg",
-        "HrPosition",
-        "Staff",
-        "HrEmployment",
-        "Authorizations",
-    ]
-
-    # 流程与办公：流程待办已解除隐藏并挂到本区，消息中心为正式入口
+    # 流程与人事（0.71.0）：原「行政人事 HrSystem」目录迁空下线，7 个子项并入 OaSystem。
+    # 排序：待办优先 → 申请链（发起 → 跟踪 → 专项）→ 消息；人事段：工时 → 档案与事务 → 组织主数据 → 合规。
+    # B9-C3：人员授权台账；B10-1：组织架构 / 岗位 / 人事事务。
     oa = _find(tree, "OaSystem")
     assert _children(oa) == [
+        "ApprovalCenter",
         "OaApply",
         "OaMy",
         "WorkApply",
-        "ApprovalCenter",
         "Messages",
+        "TimesheetFill",
+        "TimesheetStats",
+        "Staff",
+        "HrEmployment",
+        "HrOrg",
+        "HrPosition",
+        "Authorizations",
     ]
     approval = _find(tree, "ApprovalCenter")
     assert approval["visible"] == 1 and approval["parentId"] == oa["id"]
+    # HrSystem 目录已下线（不再出现在顶层结构里）
+    assert _find(tree, "HrSystem") is None
 
     # 访客与安全 / 系统管理
     assert _children(_find(tree, "VisitorSafety")) == [

@@ -86,6 +86,8 @@ HIDDEN_MENUS = {
 # SysAudit（审计日志·回收站·数据维护·变更日志·OA 流程统计与处理）。**目录必须先迁空再下线**
 # （见 RETIRE_ONLY_IF_EMPTY 与 scripts/migrate_nav_zones.py），否则子页面会被连坐软删、
 # 角色授权被物理删除。
+# HrSystem（行政人事）：0.71.0 与「流程与办公」（OaSystem）合并为「流程与人事」——
+# 7 个子项并入 OaSystem 后目录迁空下线（同样先迁空再下线）。
 REMOVED_MENUS = {
     "Resources",
     "SalesSystem",
@@ -98,12 +100,13 @@ REMOVED_MENUS = {
     "PartnerAccounts",
     "SysOps",
     "OaAdmin",
+    "HrSystem",
 }
 
 #: 这些菜单**必须先迁空子页面**才能下线 —— 还有非按钮子菜单时直接跳过（只打印警告），
 #: 绝不连坐软删页面 / 物理删除角色授权。存量库必须先跑 `scripts/migrate_nav_zones.py`
 #: （种子 → reparent → 再种子），单跑 `init_data` 只会跳过、不会破坏。
-RETIRE_ONLY_IF_EMPTY = {"SysOps", "OaAdmin", "Resources", "SalesSystem", "McDigitalAsset"}
+RETIRE_ONLY_IF_EMPTY = {"SysOps", "OaAdmin", "Resources", "SalesSystem", "McDigitalAsset", "HrSystem"}
 
 MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashboard", "Odometer", "workbench:view", []),
     # 业务中心：往来单位/合同/任务/报告/项目/财务（财务分组按业务顺序：结算→开票→到账）
@@ -1259,14 +1262,34 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
             ),
         ],
     ),
+    # 流程与人事（0.71.0 合并）：原「流程与办公」（OaSystem）与「行政人事」（HrSystem）两区合并。
+    # HrSystem 目录迁空后下线（REMOVED_MENUS + RETIRE_ONLY_IF_EMPTY）；子菜单 name / path /
+    # 权限码全部未动，角色授权与深链不受影响。目录 name 保留 OaSystem（S1 会议虚拟菜单按
+    # name 注入本区，角色导航预设 openZone 也按 name 匹配）。
+    # 子项排序：待办优先 → 申请链（发起 → 跟踪 → 专项作业）→ 消息接收；
+    # 人事段：员工日常（工时填报 → 统计）→ 档案与事务 → 组织主数据（架构 → 岗位）→ 合规（授权）。
     (
-        "menu.hrCenter",
-        "HrSystem",
+        "menu.workflowHr",
+        "OaSystem",
         "",
         "",
-        "Avatar",
+        "Stamp",
         "",
         [
+            # 流程待办：原顶层隐藏菜单，解除隐藏并迁入本区
+            ("menu.approval", "ApprovalCenter", "/approval", "approval/TodoList", "Stamp", "approval:view", [
+                # 跨实例查看：详情可见性不再复用 approval:view（biz_user 默认持有 → 越权），
+                # 只有显式授予本权限点的角色（安保/合规、流程管理员）能看全部审批单。
+                (None, "approval-view-all", "", "", "", "approval:view:all", []),
+            ]),
+            ("menu.oaApply", "OaApply", "/oa/apply", "oa/ApplyForm", "Promotion", "oa:apply", []),
+            ("menu.oaMy", "OaMy", "/oa/my", "oa/MyInstances", "Document", "oa:my", []),
+            # 作业申请（叉车/吊装/高处/动火）：权限码独立，避免与新申请的 oa:apply 撞车
+            ("menu.workApply", "WorkApply", "/oa/work-apply", "oa/WorkApplyList", "Tools", "oa:workapply:list", [
+                (None, "workapply-create", "", "", "", "oa:workapply:create", []),
+            ]),
+            ("menu.messages", "Messages", "/messages", "message/MessageCenter", "Bell", "message:center:view", []),
+            # —— 以下为原「行政人事」（HrSystem）子项，0.71.0 并入 ——
             (
                 "menu.timesheetFill",
                 "TimesheetFill",
@@ -1289,31 +1312,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 "hr:timesheet:stats",
                 [
                     (None, "timesheet-stats-export", "", "", "", "hr:timesheet:stats:export", []),
-                ],
-            ),
-            (
-                # 组织架构（B10-1 / HR L1）：场所 → 部门树 + 岗位清单 + 变更轨迹。
-                # 部门的**写入口仍是** /admin/depts（sys_dept 是全站唯一部门表），
-                # 本菜单只承载 `hr:org:list` 权限点与前端入口。
-                "menu.hrOrg",
-                "HrOrg",
-                "/hr/org",
-                "hr/OrgStructureList",
-                "OfficeBuilding",
-                "hr:org:list",
-                [],
-            ),
-            (
-                # 岗位与说明书（B10-1）：岗位职责 / 任职要求 / 关键岗位标记 / A、B 角
-                "menu.hrPosition",
-                "HrPosition",
-                "/hr/positions",
-                "hr/PositionList",
-                "Position",
-                "hr:position:list",
-                [
-                    (None, "hr-position-create", "", "", "", "hr:position:create", []),
-                    (None, "hr-position-edit", "", "", "", "hr:position:edit", []),
                 ],
             ),
             (
@@ -1349,6 +1347,31 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 ],
             ),
             (
+                # 组织架构（B10-1 / HR L1）：场所 → 部门树 + 岗位清单 + 变更轨迹。
+                # 部门的**写入口仍是** /admin/depts（sys_dept 是全站唯一部门表），
+                # 本菜单只承载 `hr:org:list` 权限点与前端入口。
+                "menu.hrOrg",
+                "HrOrg",
+                "/hr/org",
+                "hr/OrgStructureList",
+                "OfficeBuilding",
+                "hr:org:list",
+                [],
+            ),
+            (
+                # 岗位与说明书（B10-1）：岗位职责 / 任职要求 / 关键岗位标记 / A、B 角
+                "menu.hrPosition",
+                "HrPosition",
+                "/hr/positions",
+                "hr/PositionList",
+                "Position",
+                "hr:position:list",
+                [
+                    (None, "hr-position-create", "", "", "", "hr:position:create", []),
+                    (None, "hr-position-edit", "", "", "", "hr:position:edit", []),
+                ],
+            ),
+            (
                 # 人员授权台账（B9-C3 / HR L2 授权管理）：合规 3.1「人员能力」的控制点
                 "menu.authorization",
                 "Authorizations",
@@ -1366,29 +1389,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                     (None, "authorization-export", "", "", "", "hr:authorization:export", []),
                 ],
             ),
-        ],
-    ),
-    (
-        "menu.workflowOffice",
-        "OaSystem",
-        "",
-        "",
-        "Stamp",
-        "",
-        [
-            ("menu.oaApply", "OaApply", "/oa/apply", "oa/ApplyForm", "Promotion", "oa:apply", []),
-            ("menu.oaMy", "OaMy", "/oa/my", "oa/MyInstances", "Document", "oa:my", []),
-            # 作业申请（叉车/吊装/高处/动火）：权限码独立，避免与新申请的 oa:apply 撞车
-            ("menu.workApply", "WorkApply", "/oa/work-apply", "oa/WorkApplyList", "Tools", "oa:workapply:list", [
-                (None, "workapply-create", "", "", "", "oa:workapply:create", []),
-            ]),
-            # 流程待办：原顶层隐藏菜单，解除隐藏并迁入「流程与办公」
-            ("menu.approval", "ApprovalCenter", "/approval", "approval/TodoList", "Stamp", "approval:view", [
-                # 跨实例查看：详情可见性不再复用 approval:view（biz_user 默认持有 → 越权），
-                # 只有显式授予本权限点的角色（安保/合规、流程管理员）能看全部审批单。
-                (None, "approval-view-all", "", "", "", "approval:view:all", []),
-            ]),
-            ("menu.messages", "Messages", "/messages", "message/MessageCenter", "Bell", "message:center:view", []),
         ],
     ),
     # 访客与安全：访客登记/区域权限/保密协议/安全巡检

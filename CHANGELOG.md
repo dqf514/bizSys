@@ -8,6 +8,31 @@
 
 ---
 
+## [0.71.0] - 2026-12-19
+
+> **导航板块合并**：「行政人事」并入「流程与办公」，合并后分区更名「流程与人事」，
+> 下属导航按业务逻辑重排。子菜单 `name` / `path` / 权限码全部未动 ——
+> 角色授权与深链不受影响；存量库跑 `scripts/migrate_nav_zones.py` 归一（本批已跑，
+> `RETIRE_ONLY_IF_EMPTY` 保证 HrSystem 先迁空再下线、零连坐）。
+> 【提交源：会话内反馈（导航板块合并）】
+
+### Changed
+
+- **分区合并**：`HrSystem`（行政人事）7 个子项并入 `OaSystem`，目录迁空后下线
+  （登记 `REMOVED_MENUS` + `RETIRE_ONLY_IF_EMPTY`）；分区标题键改 `menu.workflowHr`
+  （流程与人事 / Workflow & HR，旧键 `menu.workflowOffice` / `menu.hrCenter` 保留）。
+  目录 `name` 保留 `OaSystem`（S1 会议虚拟菜单按 name 注入、角色导航预设 openZone 按 name 匹配）。
+- **子项逻辑重排**：流程待办居首（待办优先）→ 新申请 → 我的申请 → 作业申请（申请链：
+  发起 → 跟踪 → 专项）→ 消息中心（接收）；人事段：工时填报 → 工时统计（员工日常）→
+  人员档案 → 人事事务（档案与事务）→ 组织架构 → 岗位（组织主数据）→ 人员授权（合规）。
+- 文档同步：`guide.md`（分区表 + 会议系统/待办入口）、`docs/api-contract.md` 导航结构、
+  `docs/AGENTS.md`、`CLAUDE.md` 导航分区（7 区 → 6 区）。
+
+### Added
+
+- i18n `menu.workflowHr`（中英）；`test_batch_e_nav.py` 断言更新（顶层无 HrSystem、
+  OaSystem 12 子项新顺序）。
+
 ## [0.70.0] - 2026-12-19
 
 > **全站 ERP 化改造 · 第八期（共享表面终审 + 排版字号全令牌化）**：LedgerPage /
