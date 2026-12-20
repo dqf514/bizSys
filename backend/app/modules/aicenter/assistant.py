@@ -37,8 +37,12 @@ def _flatten_menus(tree: list[dict]) -> list[dict]:
     return out
 
 
-def _candidates(db: Session, user: User, client_menus: list[dict]) -> list[dict]:
-    """服务端权限菜单 ∩ 前端传入的本地化标题；path 以服务端为准。"""
+def _candidates(db: Session, user: User, client_menus: list[dict], limit: int = 80) -> list[dict]:
+    """服务端权限菜单 ∩ 前端传入的本地化标题；path 以服务端为准。
+
+    limit>0 时按服务端菜单顺序截断（限制 AI 提示词候选数）；确定性降级路由传 limit=0，
+    避免菜单数量增长后靠后的菜单（如 /hr/timesheets）被截断导致「菜单关键词命中」失效。
+    """
     server = _flatten_menus(admin_svc.menu_tree_for_user(db, user))
     titles = {}
     for m in client_menus[:100]:
@@ -52,7 +56,7 @@ def _candidates(db: Session, user: User, client_menus: list[dict]) -> list[dict]
     for p, t in titles.items():
         if p not in known and p in STATIC_PATHS:
             out.append({"path": p, "title": t})
-    return out[:80]
+    return out[:limit] if limit and limit > 0 else out
 
 
 def _navigate_reply(path: str, title: str) -> dict:
@@ -99,10 +103,11 @@ def chat(db: Session, user: User, message: str, client_menus: list[dict]) -> dic
     message = message.strip()
     if not message:
         raise BizException(R.GENERIC_PARAM, "请输入内容")
-    cands = _candidates(db, user, client_menus)
+    all_cands = _candidates(db, user, client_menus, limit=0)
+    cands = all_cands[:80]
 
     if not ai_svc.feature_enabled(db, "assistant"):
-        return _fallback_route(db, user, message, cands)
+        return _fallback_route(db, user, message, all_cands)
 
     menu_lines = "\n".join(f"- {c['title']}：{c['path']}" for c in cands) or "（无）"
     messages = [
@@ -119,7 +124,7 @@ def chat(db: Session, user: User, message: str, client_menus: list[dict]) -> dic
         if not isinstance(parsed, dict):
             raise ValueError("not a dict")
     except ai_svc.AiUnavailable:
-        return _fallback_route(db, user, message, cands)
+        return _fallback_route(db, user, message, all_cands)
     except ValueError as exc:
         raise BizException(R.AI_PARSE_FAILED, "AI 输出无法解析，请换个说法试试") from exc
 

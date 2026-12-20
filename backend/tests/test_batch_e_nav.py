@@ -234,6 +234,8 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "VisitorZones",
         "VisitorNda",
         "VisitorCredentials",
+        "VipPasses",
+        "FreightRegisters",
         "VisitorBlacklist",
         "VisitorAuditLogs",
         "VisitorHandovers",
