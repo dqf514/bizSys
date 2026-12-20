@@ -398,6 +398,19 @@ const router = createRouter({
           component: () => import('@/modules/visitpublic/pages/VisitQuery.vue'),
           meta: { tabless: true, public: true, titleKey: 'visitor.publicApply.query.title' },
         },
+        // 货运车辆登记（0.87.0）：双墩路大门，发货人扫码登记
+        {
+          path: 'freight',
+          name: 'FreightPublicRegister',
+          component: () => import('@/modules/visitpublic/pages/FreightRegister.vue'),
+          meta: { tabless: true, public: true, titleKey: 'visitor.publicFreight.register.title' },
+        },
+        {
+          path: 'freight/my',
+          name: 'FreightPublicMy',
+          component: () => import('@/modules/visitpublic/pages/FreightMy.vue'),
+          meta: { tabless: true, public: true, titleKey: 'visitor.publicFreight.my.title' },
+        },
       ],
     },
     // 公开通行证：已发出的二维码扫出来就是这一页（凭证码即持有凭证），不能被门户登录挡住

@@ -8,6 +8,29 @@
 
 ---
 
+## [0.87.0] - 2026-12-20
+
+> **访客管理逻辑三期 · 货运车辆登记**（公司场景 4，双墩路大门：发货人 H5 登记 → 司机证件/手机
+> 门卫留存（车辆不得直接入园）→ 收货人带车入园 → 离场）。【提交源：会话内反馈（公司访客管理逻辑）】
+
+### Added
+
+- 新表 `vis_freight`（迁移 `g12b3c4d5e6`）：发货单位/联系人/电话、运输物品、接收人（内部账号解析）、
+  货车车牌、司机、留存证件（三选一 + 证号 AES-GCM 密文域 `vis-freight-docno`）/手机、状态机
+  `registered → escorted → left`（registered 可 cancelled）；**接车前置闸门**：证件与手机都已留存。
+- 内网端点：列表/计数/代录/门岗留存/接车/离场/取消/删除（门岗动作复用 `visitor:visit:checkin`；
+  `visitor:freight:{list,create,edit,delete}` 入 `VISITOR_PERMS`）；留存/接车/离场事件写只追加审计日志。
+- 对外免登录（`/public/freight`）：登记（限流 IP 5 + 手机号 3）/ 单号+手机号换令牌（防枚举）/
+  令牌查状态（白名单出参）/ 自助取消；登记成功通知接收人「货运车辆待接车」。
+- 前端：内网 `visitor/FreightList`（菜单 `menu.freightRegisters`，首列入口 + 右侧抽屉 + 状态页签）；
+  对外 H5 `/v/freight` + `/v/freight/my`（入口在 `/v` 首页，令牌本机 `bs.freightTokens`）。
+- 编号规则 `freight`（HY）登记 `NUMBER_RULES` + `NUMBER_BIZ_LABELS`；表登记 `_PURGE_TABLES`；
+  `Van` 图标登记 `icons.ts`；测试 `test_visitor_freight.py` 5 用例。
+
+### Changed
+
+- 文档同步：`docs/api-contract.md`（货运章节）/ `CLAUDE.md` / `guide.md`（货运车辆小节）。
+
 ## [0.86.0] - 2026-12-20
 
 > **访客管理逻辑二期 · VIP 通行卡**（公司场景 3：办公室发放一定期限的权限卡、客户自持；

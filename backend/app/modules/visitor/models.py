@@ -344,6 +344,60 @@ class VisitorAlert(BaseModel):
     occurred_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), comment="发生时间")
     status: Mapped[str] = mapped_column(String(16), default="open", index=True, comment="open/handled/ignored")
     handled_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="处理人 id")
-    handled_by_name: Mapped[str] = mapped_column(String(64), default="", comment="处理人")
+    handled_by_name: Mapped[str] = mapped_column(String(64), default="", comment="处理人姓名")
     handled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="处理时间")
     handle_remark: Mapped[str] = mapped_column(Text, default="", comment="处理说明")
+
+
+class FreightDocNo(EncryptedIdNo):
+    """货运车辆司机证件号（域 `vis-freight-docno`）。"""
+
+    domain = "vis-freight-docno"
+
+
+class VisitorFreight(BaseModel):
+    """货运车辆登记（0.87.0，公司访客逻辑场景 4）。
+
+    双墩路大门流程：发货人 H5 提前登记（发货单位 / 运输物品 / 接收人 / 货车车牌）→
+    司机到达后证件（身份证 / 驾驶证 / 行驶证 三选一）与手机门卫留存，**车辆不得直接进入园区** →
+    收货人到双墩路门口带车辆进入园区 → 离场登记。
+
+    状态机：`registered`（已登记待接车）→ `escorted`（已接车入园）→ `left`（已离场）；
+    `registered` 可 `cancelled`（接车前取消）。
+    """
+
+    __tablename__ = "vis_freight"
+
+    freight_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="货运登记单号（HY 取号）")
+    shipper_company: Mapped[str] = mapped_column(String(128), default="", index=True, comment="发货单位")
+    shipper_name: Mapped[str] = mapped_column(String(64), default="", comment="发货人联系人")
+    shipper_phone: Mapped[str] = mapped_column(String(32), default="", index=True, comment="发货人联系电话")
+    goods_name: Mapped[str] = mapped_column(String(255), default="", comment="运输物品")
+    receiver_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="接收人 id（内部账号）")
+    receiver_name: Mapped[str] = mapped_column(String(64), default="", comment="接收人姓名")
+    plate_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="货车车牌")
+    driver_name: Mapped[str] = mapped_column(String(64), default="", comment="司机姓名")
+    driver_phone: Mapped[str] = mapped_column(String(32), default="", comment="司机电话")
+    doc_type: Mapped[str] = mapped_column(
+        String(16), default="", comment="留存证件类型 idcard/driver_license/vehicle_license"
+    )
+    doc_no: Mapped[str] = mapped_column(
+        FreightDocNo(), default="", comment="证件号（AES-GCM 密文，域 vis-freight-docno；出参掩码）"
+    )
+    doc_deposited: Mapped[int] = mapped_column(Integer, default=0, comment="证件是否门卫留存 0/1")
+    doc_deposited_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="证件留存时间")
+    phone_deposited: Mapped[int] = mapped_column(Integer, default=0, comment="手机是否门卫留存 0/1")
+    phone_deposited_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="手机留存时间")
+    status: Mapped[str] = mapped_column(
+        String(16), default="registered", index=True, comment="registered/escorted/left/cancelled"
+    )
+    escorted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="接车入园时间")
+    left_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="离场时间")
+    source: Mapped[str] = mapped_column(String(16), default="wechat", comment="来源 web/wechat/miniprogram")
+    public_token: Mapped[str] = mapped_column(
+        String(64),
+        default="",
+        index=True,
+        comment="发货人查询令牌（bearer 凭证，不进日志/列表出参；非唯一索引避免空串撞键）",
+    )
+    remark: Mapped[str] = mapped_column(Text, default="", comment="备注")

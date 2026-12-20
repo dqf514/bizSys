@@ -267,6 +267,7 @@ from app.modules.settings.router import router as settings_router  # noqa: E402
 from app.modules.task.entrust_router import router as task_entrust_router  # noqa: E402  在线任务委托（B2）
 from app.modules.task.process_router import router as task_process_router  # noqa: E402  工序/分配/追溯（B5）
 from app.modules.task.router import router as task_router  # noqa: E402
+from app.modules.visitor.freight_public_router import router as freight_public_router  # noqa: E402  免登录货运登记
 from app.modules.visitor.public_router import router as visitor_public_router  # noqa: E402  免登录自助预约
 from app.modules.visitor.router import router as visitor_router  # noqa: E402  访客与安全（B3）
 from app.modules.workbench.router import router as workbench_router  # noqa: E402  工作台「我今天要做的」（N4）
@@ -286,6 +287,7 @@ app.include_router(task_process_router, prefix="/api/v1")
 app.include_router(task_entrust_router, prefix="/api/v1")
 app.include_router(visitor_router, prefix="/api/v1")
 app.include_router(visitor_public_router, prefix="/api/v1")
+app.include_router(freight_public_router, prefix="/api/v1")
 app.include_router(finance_router, prefix="/api/v1")
 app.include_router(hr_router, prefix="/api/v1")
 app.include_router(hr_auth_router, prefix="/api/v1")

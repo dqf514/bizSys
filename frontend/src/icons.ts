@@ -19,7 +19,7 @@ import {
   Setting, ShoppingCart, Stamp, Star, StarFilled, Suitcase,
   Sunny, Switch, SwitchButton, Tickets, Tools, Top, TrendCharts, TurnOff,
   Upload, User, UserFilled, View, Wallet, Warning, VideoPlay,
-  Aim,
+  Aim, Van,
 } from '@element-plus/icons-vue'
 
 export const iconRegistry: Record<string, Component> = {
@@ -37,7 +37,7 @@ export const iconRegistry: Record<string, Component> = {
   Setting, ShoppingCart, Stamp, Star, StarFilled, Suitcase,
   Sunny, Switch, SwitchButton, Tickets, Tools, Top, TrendCharts, TurnOff,
   Upload, User, UserFilled, View, Wallet, Warning, VideoPlay,
-  Aim,
+  Aim, Van,
 }
 
 export const iconNames = Object.keys(iconRegistry).sort()

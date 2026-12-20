@@ -42,6 +42,9 @@ function clearRecent() {
       <el-button size="large" class="vp-hero-btn" @click="router.push('/v/query')">
         {{ t('visitor.publicApply.home.query') }}
       </el-button>
+      <el-button size="large" class="vp-hero-btn" @click="router.push('/v/freight')">
+        {{ t('visitor.publicFreight.homeEntry') }}
+      </el-button>
       <p class="vp-hero-tip">{{ t('visitor.publicApply.home.tip') }}</p>
     </section>
 

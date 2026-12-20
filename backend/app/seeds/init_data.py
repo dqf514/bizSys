@@ -2197,6 +2197,21 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 ],
             ),
             (
+                # 货运车辆登记（0.87.0）：双墩路大门，发货人 H5 扫码登记 → 门岗留存 → 收货人接车。
+                # 门岗动作（留存/接车/离场）复用 `visitor:visit:checkin`；纯门岗账号另授本列表权限。
+                "menu.freightRegisters",
+                "FreightRegisters",
+                "/visitor/freights",
+                "visitor/FreightList",
+                "Van",
+                "visitor:freight:list",
+                [
+                    (None, "freight-create", "", "", "", "visitor:freight:create", []),
+                    (None, "freight-edit", "", "", "", "visitor:freight:edit", []),
+                    (None, "freight-delete", "", "", "", "visitor:freight:delete", []),
+                ],
+            ),
+            (
                 # 黑名单（闯入 / 尾随 / 失信人员禁止入内）
                 "menu.visitorBlacklist",
                 "VisitorBlacklist",
@@ -2662,6 +2677,7 @@ NUMBER_BIZ_LABELS: dict[str, str] = {
     "visitor_credential": "访客凭证编号",
     "visitor_handover": "样品交接单编号",
     "visitor_vip": "VIP 通行卡编号",
+    "freight": "货运登记单编号",
     "visitor_nda": "保密协议编号",
     "production_plan": "排程方案编号",
     "production_schedule": "排程行编号",
@@ -3423,6 +3439,8 @@ NUMBER_RULES = [
     ("visitor_nda", "", "ND", 4, 2, 2, 4, 1, "", "daily", "ND202611210001"),
     # VIP 通行卡（0.86.0）：办公室发放的长期卡，编号仍按日取号
     ("visitor_vip", "", "VP", 4, 2, 2, 4, 1, "", "daily", "VP202612200001"),
+    # 货运车辆登记（0.87.0）：双墩路大门发货人扫码登记
+    ("freight", "", "HY", 4, 2, 2, 4, 1, "", "daily", "HY202612200001"),
     # 生产排程与项目域单号（B5）
     ("production_plan", "", "PL", 4, 2, 2, 4, 1, "", "daily", "PL202611210001"),
     ("production_schedule", "", "SC", 4, 2, 2, 4, 1, "", "daily", "SC202611210001"),
@@ -3613,6 +3631,11 @@ VISITOR_PERMS = [
     "visitor:vip:create",
     "visitor:vip:edit",
     "visitor:vip:delete",
+    # 货运车辆登记（0.87.0）：门岗动作复用 visitor:visit:checkin
+    "visitor:freight:list",
+    "visitor:freight:create",
+    "visitor:freight:edit",
+    "visitor:freight:delete",
     "visitor:blacklist:list",
     "visitor:blacklist:edit",
     "visitor:audit:list",

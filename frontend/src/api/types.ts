@@ -6262,6 +6262,66 @@ export interface VipPassInput {
   remark?: string
 }
 
+/** 货运车辆登记（0.87.0）：双墩路大门，发货人 H5 登记 → 门岗留存 → 收货人接车 → 离场 */
+export interface FreightRecord {
+  id: number
+  freightNo: string
+  shipperCompany: string
+  shipperName: string
+  shipperPhone: string
+  goodsName: string
+  receiverUserId: number | null
+  receiverName: string
+  plateNo: string
+  driverName: string
+  driverPhone: string
+  docType: string
+  docTypeText: string
+  docNo: string
+  docDeposited: boolean
+  docDepositedAt: string
+  phoneDeposited: boolean
+  phoneDepositedAt: string
+  status: string
+  statusText: string
+  escortedAt: string
+  leftAt: string
+  source: string
+  remark: string
+  createTime: string
+  updateTime: string
+}
+
+/** 对外货运登记状态（白名单出参，不含接收人 id / 证件 / 内部 id） */
+export interface PublicFreight {
+  freightNo: string
+  shipperCompany: string
+  shipperName: string
+  shipperPhone: string
+  goodsName: string
+  receiverName: string
+  plateNo: string
+  status: string
+  statusText: string
+  escortedAt: string
+  leftAt: string
+  createTime: string
+  canCancel: boolean
+}
+
+export interface PublicFreightInput {
+  shipperCompany: string
+  shipperName?: string
+  shipperPhone: string
+  goodsName: string
+  receiverName: string
+  receiverDept?: string
+  plateNo: string
+  driverName?: string
+  driverPhone?: string
+  remark?: string
+}
+
 /** 公开通行证（门岗 / 前台扫码看到的只读页） */
 export interface PublicVisitPass {
   visitNo: string

@@ -20,6 +20,7 @@ import type {
   GuardBoard,
   VipPass,
   VipPassInput,
+  FreightRecord,
 } from './types'
 
 /* ---------------- 区域 ---------------- */
@@ -159,6 +160,48 @@ export function verifyVipPass(identifier: string, deviceId = '') {
     method: 'post',
     data: { identifier, device_id: deviceId },
   })
+}
+
+/* ---------------- 货运车辆登记（0.87.0） ---------------- */
+
+export function listFreights(params: ListQuery) {
+  return request<{ items: FreightRecord[]; total: number; page: number; size: number }>({
+    url: '/visitor/freights',
+    method: 'get',
+    params: toQuery(params as Record<string, unknown>),
+  })
+}
+
+export function freightCounts() {
+  return request<Record<string, number>>({ url: '/visitor/freights/counts', method: 'get' })
+}
+
+export function createFreight(data: Record<string, unknown>) {
+  return request<FreightRecord>({ url: '/visitor/freights', method: 'post', data })
+}
+
+/** 门岗留存：司机证件（三选一）与手机；传了才动 */
+export function depositFreight(
+  id: number,
+  data: { docType?: string; docNo?: string; docDeposited?: boolean | null; phoneDeposited?: boolean | null },
+) {
+  return request<FreightRecord>({ url: `/visitor/freights/${id}/deposit`, method: 'post', data })
+}
+
+export function escortFreight(id: number) {
+  return request<FreightRecord>({ url: `/visitor/freights/${id}/escort`, method: 'post' })
+}
+
+export function leaveFreight(id: number) {
+  return request<FreightRecord>({ url: `/visitor/freights/${id}/leave`, method: 'post' })
+}
+
+export function cancelFreight(id: number, remark = '') {
+  return request<FreightRecord>({ url: `/visitor/freights/${id}/cancel`, method: 'post', data: { remark } })
+}
+
+export function deleteFreight(id: number) {
+  return request<{ id: number }>({ url: `/visitor/freights/${id}`, method: 'delete' })
 }
 
 export function cancelVisitorVisit(id: number) {

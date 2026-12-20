@@ -369,6 +369,22 @@ current: User = Depends(get_current_user)              # 仅登录
   表登记 `_PURGE_TABLES`；权限 `visitor:vip:{list,create,edit,delete}` 入 `VISITOR_PERMS`；
   菜单 `menu.vipPasses` → `visitor/VipPassList`（首列入口 + 右侧抽屉，0.73.0 范式）。
 
+### 货运车辆登记（0.87.0）
+
+> 公司访客逻辑三期（双墩路大门）：发货人 H5 登记 → 司机证件/手机门卫留存（车辆不得直接入园）→
+> 收货人带车入园 → 离场。**新表 `vis_freight`**（迁移 `g12b3c4d5e6`），业务逻辑在 `visitor/freight.py`
+> （内网 + 对外共用），对外路由 `visitor/freight_public_router.py`（前缀 `/public/freight`，main.py 挂载）。
+
+- 状态机 `registered → escorted → left`（registered 可 cancelled）；**接车前置闸门**：证件与手机都已留存
+  才允许 `escort`（`freight.escort` 硬校验，公司规则）。
+- 门岗动作（deposit/escort/leave）复用 `visitor:visit:checkin`；列表/代录/取消/删除走
+  `visitor:freight:{list,create,edit,delete}`（入 `VISITOR_PERMS`）；事件写 `vis_access_log`
+  （`credential_no` 位记货运单号）。
+- 司机证件号密文域 `vis-freight-docno`；接收人解析与访客被访人同口径（98016/98017，不做独立校验端点）；
+  登记成功通知接收人「货运车辆待接车」。
+- 对外 H5：`/v/freight`（登记）+ `/v/freight/my`（查询/取消），入口在 `/v` 首页；令牌本机
+  `bs.freightTokens`（`freightTokens.ts`）。`Van` 图标已登记 `icons.ts`。
+
 ### HR L1 组织与人事（B10-1）
 
 > 对应《人力资源管理模块功能说明》**L1 基础人事**。组织架构与员工主数据是其余所有域的地基 ——

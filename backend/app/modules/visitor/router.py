@@ -21,6 +21,7 @@ from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
 from app.modules.hr.employee import mask_id_no
+from app.modules.visitor import freight as fsvc
 from app.modules.visitor import schemas as S
 from app.modules.visitor import service as svc
 from app.modules.visitor.models import (
@@ -29,6 +30,7 @@ from app.modules.visitor.models import (
     VisitorApproval,
     VisitorBlacklist,
     VisitorCredential,
+    VisitorFreight,
     VisitorNda,
     VisitorSampleHandover,
     VisitorVipPass,
@@ -1047,6 +1049,180 @@ def delete_vip_pass(
     audit(db, user_id=current.id, module="visitor", action="vip_delete", biz_type="visitor_vip", biz_id=pid)
     db.commit()
     return {"id": pid}
+
+
+# ---------------- 货运车辆登记（0.87.0） ----------------
+# 公司访客逻辑场景 4：发货人 H5 登记 → 司机证件/手机门卫留存（车辆不得直接入园）→ 收货人带车入园 → 离场。
+# 门岗动作（留存/接车/离场）复用 `visitor:visit:checkin`；纯门岗账号另授 `visitor:freight:list` 看列表。
+# 静态路径（/counts）必须声明在 /{fid} 之前。
+
+
+def _load_freight(db: Session, fid: int) -> VisitorFreight:
+    row = db.get(VisitorFreight, fid)
+    if not row or row.deleted:
+        raise BizException(R.VISITOR_NOT_FOUND)
+    return row
+
+
+@router.get("/freights/counts")
+def freight_counts(
+    user: User = Depends(require_perm("visitor:freight:list")),
+    db: Session = Depends(get_db),
+):
+    rows = db.execute(
+        select(VisitorFreight.status, func.count())
+        .where(VisitorFreight.deleted == 0)
+        .group_by(VisitorFreight.status)
+    ).all()
+    counts = {s: 0 for s in fsvc.FREIGHT_STATUSES}
+    total = 0
+    for status, n in rows:
+        counts[status] = int(n)
+        total += int(n)
+    counts["all"] = total
+    return counts
+
+
+@router.get("/freights")
+def list_freights(
+    request: Request,
+    page: int = Query(1, ge=1, le=PAGE_MAX),
+    size: int = Query(20, ge=1, le=200),
+    user: User = Depends(require_perm("visitor:freight:list")),
+    db: Session = Depends(get_db),
+):
+    stmt, total = apply_list_filters(
+        select(VisitorFreight),
+        VisitorFreight,
+        request.query_params,
+        db,
+        PageParams(page=page, size=size),
+        search_cols=[
+            "freight_no",
+            "shipper_company",
+            "shipper_name",
+            "goods_name",
+            "plate_no",
+            "receiver_name",
+            "driver_name",
+        ],
+        filter_cols={"status"},
+        range_cols={"create_time", "escorted_at", "left_at"},
+        sort_cols={"id", "freight_no", "create_time", "status"},
+        default_sort=("id", "desc"),
+    )
+    rows = db.scalars(stmt).all()
+    return {"items": [fsvc.freight_out(db, r) for r in rows], "total": total, "page": page, "size": size}
+
+
+@router.post("/freights", status_code=201)
+def create_freight(
+    body: S.FreightIn,
+    current: User = Depends(require_perm("visitor:freight:create")),
+    db: Session = Depends(get_db),
+):
+    """内网录入货运登记（前台/办公室代录）。接收人给了 id 用 id，否则按姓名解析。"""
+    receiver = None
+    if body.receiver_user_id:
+        receiver = db.get(User, body.receiver_user_id)
+        if not receiver or receiver.deleted:
+            raise BizException(R.GENERIC_NOT_FOUND, "接收人不存在")
+    row = fsvc.register(db, body, source="web", receiver=receiver)
+    fsvc.notify_receiver(db, row)
+    audit(
+        db, user_id=current.id, module="visitor", action="freight_create",
+        biz_type="visitor_freight", biz_id=row.id,
+        detail={"freightNo": row.freight_no, "plate": row.plate_no},
+    )
+    db.commit()
+    return fsvc.freight_out(db, row)
+
+
+@router.post("/freights/{fid}/deposit")
+def freight_deposit(
+    fid: int,
+    body: S.FreightDepositIn,
+    current: User = Depends(require_perm("visitor:visit:checkin")),
+    db: Session = Depends(get_db),
+):
+    """门岗留存：司机证件（身份证/驾驶证/行驶证）与手机。事件留痕只追加。"""
+    row = _load_freight(db, fid)
+    fsvc.deposit(
+        db, row,
+        doc_type=body.doc_type,
+        doc_no=body.doc_no,
+        doc_deposited=body.doc_deposited,
+        phone_deposited=body.phone_deposited,
+        operator_name=current.name or current.username,
+    )
+    audit(
+        db, user_id=current.id, module="visitor", action="freight_deposit",
+        biz_type="visitor_freight", biz_id=fid,
+        detail={"docDeposited": body.doc_deposited, "phoneDeposited": body.phone_deposited},
+    )
+    db.commit()
+    return fsvc.freight_out(db, row)
+
+
+@router.post("/freights/{fid}/escort")
+def freight_escort(
+    fid: int,
+    current: User = Depends(require_perm("visitor:visit:checkin")),
+    db: Session = Depends(get_db),
+):
+    """收货人带车入园（前置：证件与手机均已留存）。"""
+    row = _load_freight(db, fid)
+    fsvc.escort(db, row, operator_name=current.name or current.username)
+    audit(
+        db, user_id=current.id, module="visitor", action="freight_escort",
+        biz_type="visitor_freight", biz_id=fid, detail={"plate": row.plate_no},
+    )
+    db.commit()
+    return fsvc.freight_out(db, row)
+
+
+@router.post("/freights/{fid}/leave")
+def freight_leave(
+    fid: int,
+    current: User = Depends(require_perm("visitor:visit:checkin")),
+    db: Session = Depends(get_db),
+):
+    """车辆离场（证件与手机自动登记取回）。"""
+    row = _load_freight(db, fid)
+    fsvc.leave(db, row, operator_name=current.name or current.username)
+    audit(
+        db, user_id=current.id, module="visitor", action="freight_leave",
+        biz_type="visitor_freight", biz_id=fid, detail={"plate": row.plate_no},
+    )
+    db.commit()
+    return fsvc.freight_out(db, row)
+
+
+@router.post("/freights/{fid}/cancel")
+def freight_cancel(
+    fid: int,
+    body: S.PublicFreightCancelIn,
+    current: User = Depends(require_perm("visitor:freight:edit")),
+    db: Session = Depends(get_db),
+):
+    row = _load_freight(db, fid)
+    fsvc.cancel(db, row, remark=body.remark)
+    audit(db, user_id=current.id, module="visitor", action="freight_cancel", biz_type="visitor_freight", biz_id=fid)
+    db.commit()
+    return fsvc.freight_out(db, row)
+
+
+@router.delete("/freights/{fid}")
+def delete_freight(
+    fid: int,
+    current: User = Depends(require_perm("visitor:freight:delete")),
+    db: Session = Depends(get_db),
+):
+    row = _load_freight(db, fid)
+    recycle.soft_delete(db, VisitorFreight, row, user=current, module="visitor", resource="Freight")
+    audit(db, user_id=current.id, module="visitor", action="freight_delete", biz_type="visitor_freight", biz_id=fid)
+    db.commit()
+    return {"id": fid}
 
 
 @router.post("/visits/{vid}/cancel")

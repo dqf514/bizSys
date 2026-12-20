@@ -527,6 +527,31 @@
 - 编号规则 `visitor_vip`（VP 前缀、按日）已登记 `NUMBER_RULES` + `NUMBER_BIZ_LABELS`；
   表已登记 `_PURGE_TABLES`（访客组）。菜单 `menu.vipPasses` → `/visitor/vip-passes` → `visitor/VipPassList`。
 
+### 货运车辆登记（内部 + 对外免登录，0.87.0）
+
+> 公司访客管理逻辑三期（场景 4，双墩路大门）：发货人 H5 提前登记 → 司机证件与手机门卫留存
+> （**车辆不得直接进入园区**）→ 收货人到门口带车辆进入园区 → 离场登记。新表 `vis_freight`（迁移 `g12b3c4d5e6`）。
+
+- 状态机：`registered`（已登记）→ `escorted`（已接车）→ `left`（已离场）；`registered` 可 `cancelled`。
+- **接车前置闸门**：证件与手机**都已留存**才允许 `escort`（公司规则硬编码在 `freight.escort`，98001）。
+- 内网端点（权限 `visitor:freight:{list,create,edit,delete}` 入 `VISITOR_PERMS`）：
+  - `GET /visitor/freights` / `/counts`（静态路径在 `/{fid}` 之前）
+  - `POST /visitor/freights`（代录；接收人给 id 用 id，否则按姓名解析）
+  - `POST /visitor/freights/{fid}/deposit`（**`visitor:visit:checkin`**，门岗留存：证件三选一
+    idcard/driver_license/vehicle_license + 证号（AES-GCM 密文域 `vis-freight-docno`，出参掩码）+ 手机）
+  - `POST /visitor/freights/{fid}/escort` / `/leave`（**`visitor:visit:checkin`**；离场自动登记证件/手机取回）
+  - `POST /visitor/freights/{fid}/cancel`（`visitor:freight:edit`）/ `DELETE`（回收站）
+- 对外免登录（`freight_public_router.py`，前缀 `/public/freight`，与访客自助预约同安全口径）：
+  `POST /register`（限流 IP 5 + 手机号 3 / 600s）· `POST /lookup`（单号+手机号换令牌，防枚举一律 98015）·
+  `GET /my?token=`（**白名单出参** `freight_public_out`：不回接收人 id / 司机证件 / 内部 id / token）·
+  `POST /cancel?token=`（仅接车前）。
+- **接收人解析**与访客被访人同口径（手填姓名 + 服务端解析，0 条 98016 / 重名 98017；
+  不做独立校验端点）；登记成功 → 给接收人发「货运车辆待接车」站内通知。
+- 留存 / 接车 / 离场事件写 `vis_access_log`（`credential_no` 位记货运单号，只追加）。
+- 前端：内网 `visitor/FreightList`（菜单 `menu.freightRegisters`，首列入口 + 右侧抽屉）；
+  对外 H5 `/v/freight`（登记）+ `/v/freight/my`（查询/取消），入口在 `/v` 首页；
+  令牌本机存储 `bs.freightTokens`（`freightTokens.ts`，与 `bs.visitTokens` 同套路）。
+
 ## 合同 /contract
 - 状态机：`draft 草稿 → approving 审批中 → approved 已通过 / rejected 已驳回（可改后重新提交）/ voided 已作废`；审批中禁止编辑。
 - `GET /contract/contracts` 分页：

@@ -228,3 +228,64 @@ class VipPassVerifyIn(CamelModel):
 
     identifier: str = Field(..., min_length=1, max_length=64)
     device_id: str = Field("", max_length=64)
+
+
+# ---------------- 货运车辆登记（0.87.0） ----------------
+
+FREIGHT_DOC_TYPE_PATTERN = "^(idcard|driver_license|vehicle_license|)$"
+
+
+class FreightIn(CamelModel):
+    """货运登记（内网录入入口；对外 H5 走 `PublicFreightIn`）。"""
+
+    shipper_company: str = Field(..., min_length=1, max_length=128)
+    shipper_name: str = Field("", max_length=64)
+    shipper_phone: str = Field("", max_length=32)
+    goods_name: str = Field(..., min_length=1, max_length=255)
+    receiver_user_id: int | None = None
+    receiver_name: str = Field("", max_length=64)
+    receiver_dept: str = Field("", max_length=128)
+    plate_no: str = Field(..., min_length=1, max_length=32)
+    driver_name: str = Field("", max_length=64)
+    driver_phone: str = Field("", max_length=32)
+    remark: str = Field("", max_length=500)
+
+
+class FreightDepositIn(CamelModel):
+    """门岗留存：司机证件（三选一）与手机。传了才动。"""
+
+    doc_type: str = Field("", pattern=FREIGHT_DOC_TYPE_PATTERN)
+    doc_no: str = Field("", max_length=64)
+    doc_deposited: bool | None = None
+    phone_deposited: bool | None = None
+
+
+class PublicFreightIn(CamelModel):
+    """对外免登录货运登记（发货人扫码填写）。
+
+    接收人手填姓名 + 服务端解析（与对外访客预约同口径，不做独立校验端点）。
+    """
+
+    shipper_company: str = Field(..., min_length=1, max_length=128)
+    shipper_name: str = Field("", max_length=64)
+    shipper_phone: str = Field(..., min_length=11, max_length=11)
+    goods_name: str = Field(..., min_length=1, max_length=255)
+    receiver_name: str = Field(..., min_length=1, max_length=64)
+    receiver_dept: str = Field("", max_length=128)
+    plate_no: str = Field(..., min_length=1, max_length=32)
+    driver_name: str = Field("", max_length=64)
+    driver_phone: str = Field("", max_length=32)
+    remark: str = Field("", max_length=500)
+
+
+class PublicFreightLookupIn(CamelModel):
+    """凭「货运单号 + 手机号」换查询令牌。"""
+
+    freight_no: str = Field(..., min_length=1, max_length=32)
+    phone: str = Field(..., min_length=11, max_length=11)
+
+
+class PublicFreightCancelIn(CamelModel):
+    """发货人自助取消（仅接车前）。"""
+
+    remark: str = Field("", max_length=200)
