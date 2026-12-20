@@ -24,11 +24,12 @@ SUF = uuid.uuid4().hex[:6]
 TOP_NAMES = [
     "Workbench",
     "BizSystem",
+    # 0.84.0：模型中心上移到业务中心下方（第二位）
+    "ModelCenter",
     "StockAsset",
     "Collaboration",
     "OaSystem",
     "VisitorSafety",
-    "ModelCenter",
     "System",
 ]
 
