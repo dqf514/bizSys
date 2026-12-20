@@ -2,11 +2,11 @@
 import { computed, h, ref, resolveComponent, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElDrawer, ElIcon } from 'element-plus'
-import { ArrowRight, ChatDotRound, Star } from '@element-plus/icons-vue'
+import { ElDrawer, ElIcon, ElPopover } from 'element-plus'
+import { ArrowRight, ChatDotRound, Grid } from '@element-plus/icons-vue'
 import { countZoneItems, useNavZones, zoneHasPath } from './useNavZones'
+import FuncNavPanel from './FuncNavPanel.vue'
 import { useBrandingStore } from '@/stores/branding'
-import { useShortcuts } from '@/composables/useShortcuts'
 import type { MenuNode } from '@/api/types'
 
 const visible = defineModel<boolean>({ required: true })
@@ -18,21 +18,9 @@ const branding = useBrandingStore()
 
 const { topMenus, zones, systemZone, menuTitle, toggleZone, isZoneOpen } = useNavZones()
 
-/** 我的常用（0.41.0）：与桌面侧栏 / ShortcutBar 同一份收藏夹 */
-const { shortcuts } = useShortcuts()
-
-/** 收藏夹折叠：与桌面侧栏**同一个键**（`bs.navFavCollapsed`，默认折叠），两边状态同步 */
-const FAV_COLLAPSED_KEY = 'bs.navFavCollapsed'
-const favCollapsed = ref(localStorage.getItem(FAV_COLLAPSED_KEY) !== '0')
-
-function toggleFavorites() {
-  favCollapsed.value = !favCollapsed.value
-  try {
-    localStorage.setItem(FAV_COLLAPSED_KEY, favCollapsed.value ? '1' : '0')
-  } catch {
-    /* localStorage 不可用时静默降级 */
-  }
-}
+/** 功能导航（0.88.0）：替代原「我的常用」—— 弹 mega 面板平铺全部非系统管理导航 */
+const funcNavVisible = ref(false)
+const funcNavPopWidth = Math.min(Math.round(window.innerWidth * 0.92), 1180)
 
 const brandText = computed(() => branding.siteName || t('common.app.short'))
 
@@ -46,17 +34,6 @@ function go(node: MenuNode) {
   if (!node.path) return
   visible.value = false
   router.push(node.path)
-}
-
-/** 收藏项跳转：与 `go` 同口径（先关抽屉），但收藏夹存的是路径不是菜单节点 */
-function goPath(path: string) {
-  if (!path) return
-  visible.value = false
-  router.push(path)
-}
-
-function isActivePath(path: string) {
-  return route.path === path || route.path.startsWith(`${path}/`)
 }
 
 function isActive(node: MenuNode) {
@@ -119,31 +96,24 @@ watch(visible, (v) => {
     </div>
 
     <div class="drawer-body">
-      <!-- 我的常用：与桌面侧栏同一份收藏夹（prefs.navShortcuts / 角色预设播种） -->
-      <div v-if="shortcuts.length" class="nav-group drawer-favorites">
-        <button
-          type="button"
-          class="nav-group-title nav-group-toggle"
-          :aria-expanded="!favCollapsed"
-          @click="toggleFavorites"
+      <!-- 功能导航（0.88.0）：替代原「我的常用」—— 与桌面侧栏同款 mega 面板 -->
+      <div class="nav-group drawer-funcnav">
+        <ElPopover
+          v-model:visible="funcNavVisible"
+          trigger="click"
+          placement="bottom-start"
+          :width="funcNavPopWidth"
+          popper-class="nav-funcnav-pop"
+          role="menu"
         >
-          <ElIcon class="nav-group-caret" :class="{ open: !favCollapsed }"><ArrowRight /></ElIcon>
-          <ElIcon><Star /></ElIcon>
-          <span class="nav-group-name">{{ t('common.nav.favorites') }}</span>
-          <span class="nav-group-count">{{ shortcuts.length }}</span>
-        </button>
-        <template v-if="!favCollapsed">
-          <button
-            v-for="fav in shortcuts"
-            :key="fav.path"
-            type="button"
-            class="nav-item nested"
-            :class="{ active: isActivePath(fav.path) }"
-            @click="goPath(fav.path)"
-          >
-            <span class="nav-text">{{ fav.title }}</span>
-          </button>
-        </template>
+          <template #reference>
+            <button type="button" class="nav-group-title" :aria-expanded="funcNavVisible">
+              <ElIcon><Grid /></ElIcon>
+              <span class="nav-group-name">{{ t('common.nav.funcNav') }}</span>
+            </button>
+          </template>
+          <FuncNavPanel @navigate="funcNavVisible = false" />
+        </ElPopover>
       </div>
 
       <button
@@ -388,17 +358,25 @@ watch(visible, (v) => {
   background: var(--bs-color-bg-surface);
 }
 
-/* 我的常用：抽屉第一段，不要顶部分隔线 */
-.drawer-favorites {
+/* 功能导航：抽屉第一段，不要顶部分隔线（0.88.0 替代原「我的常用」） */
+.drawer-funcnav {
   margin-top: 0;
   border-top: none;
   padding-top: 0;
 }
 
-.drawer-favorites .nav-group-title {
+.drawer-funcnav .nav-group-title {
   display: flex;
   align-items: center;
   gap: var(--bs-space-1);
+  width: 100%;
+  border: none;
+  border-radius: var(--bs-radius-sm);
+  background: var(--bs-color-fill-light);
+  font-weight: 700;
+  color: var(--bs-color-fg-default);
+  cursor: pointer;
+  text-align: left;
 }
 
 /* 层级：顶级分区色块 + 加粗（与桌面侧栏一致） */

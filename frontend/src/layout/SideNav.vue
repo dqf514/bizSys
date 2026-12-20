@@ -3,14 +3,14 @@ import { computed, h, onMounted, onUnmounted, ref, resolveComponent, watch } fro
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElIcon, ElMenu, ElPopover } from 'element-plus'
-import { ArrowRight, ChatDotRound, Expand, Fold, Notebook, Search, Setting, Star } from '@element-plus/icons-vue'
+import { ArrowRight, ChatDotRound, Expand, Fold, Grid, Notebook, Search, Setting } from '@element-plus/icons-vue'
 import SideNavItem from './SideNavItem.vue'
 import NavSortDialog from './NavSortDialog.vue'
+import FuncNavPanel from './FuncNavPanel.vue'
 import { countZoneItems, useNavZones, zoneHasPath } from './useNavZones'
 import { collectLeaves, useNavSearch } from './useNavSearch'
 import { usePopoverA11y } from '@/composables/usePopoverA11y'
 import { useCommandPalette } from '@/composables/useHotkeys'
-import { useShortcuts } from '@/composables/useShortcuts'
 import type { MenuNode } from '@/api/types'
 
 const props = defineProps<{ collapsed: boolean }>()
@@ -110,57 +110,17 @@ function onGlobalKeydown(e: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onGlobalKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
 
-/* ---------- 我的常用（0.41.0）：与标签栏上方 ShortcutBar 共用 prefs.navShortcuts ---------- */
+/* ---------- 功能导航（0.88.0）：替代原「我的常用」 ----------
+ * 点击后以系统管理 mega menu 同款方式平铺展示**全部非系统管理**导航（FuncNavPanel）。
+ * 收藏夹数据本身保留（菜单项 hover 星标 + 标签栏上方 ShortcutBar 仍是同一份 prefs.navShortcuts），
+ * 只是不再在侧栏 / 移动抽屉里占一段列表。 */
 
-/**
- * 收藏夹只此一份数据（`useShortcuts`），侧栏这里只是把同一批条目再渲染一遍 ——
- * 用户从未自定义过时由 `/auth/me` 的角色预设播种（见 `useShortcuts::seedFromPreset`）。
- */
-const { shortcuts, reorder } = useShortcuts()
+const funcNavVisible = ref(false)
+const funcNavBtnRef = ref<HTMLButtonElement>()
+usePopoverA11y(funcNavVisible, 'nav-funcnav-pop', funcNavBtnRef, { arrowNav: true })
 
-/** 收藏夹拖动排序（与标签栏 ShortcutBar 同一份数据、同一套拖拽口径） */
-const favDragIndex = ref(-1)
-
-function onFavDragStart(index: number) {
-  favDragIndex.value = index
-}
-
-function onFavDrop(index: number) {
-  if (favDragIndex.value >= 0 && favDragIndex.value !== index) {
-    reorder(favDragIndex.value, index)
-  }
-  favDragIndex.value = -1
-}
-
-/**
- * 收藏夹折叠开关（手动、与分区手风琴**互不排斥**）。
- *
- * 收藏夹最长 20 条，展开时最多占侧栏 30vh —— 默认**折叠**，只留一行标题，
- * 用户点开才渲染列表。状态只落本地（`bs.navFavCollapsed`），不进用户 prefs。
- */
-const FAV_COLLAPSED_KEY = 'bs.navFavCollapsed'
-const favCollapsed = ref(localStorage.getItem(FAV_COLLAPSED_KEY) !== '0')
-
-function toggleFavorites() {
-  favCollapsed.value = !favCollapsed.value
-  try {
-    localStorage.setItem(FAV_COLLAPSED_KEY, favCollapsed.value ? '1' : '0')
-  } catch {
-    /* localStorage 不可用时静默降级 */
-  }
-}
-
-function gotoFavorite(path: string) {
-  if (route.path !== path) void router.push(path)
-}
-
-/** 收藏项高亮：详情页按路径前缀命中 */
-function isFavoriteActive(path: string) {
-  return route.path === path || route.path.startsWith(`${path}/`)
-}
-
-/** 折叠态：收藏夹走浮层（与分区浮层同一套样式） */
-const favVisible = ref(false)
+/** mega 宽度：每分区约 205px（6 分区 ≈ 1230 → 封顶 1180）；窄屏由网格自动换行兜底 */
+const funcNavWidth = computed(() => Math.min(1180, Math.max(240, zones.value.length * 205)))
 
 /* ---------- 展开态：分区手风琴 ---------- */
 
@@ -313,37 +273,31 @@ function systemGroupActive(group: MenuNode) {
       </div>
 
       <template v-else>
-        <!-- 我的常用：与 ShortcutBar 同一份收藏夹，hover 菜单项的星标可增删 -->
-        <div v-if="shortcuts.length" class="nav-favorites" :class="{ collapsed: favCollapsed }">
-          <button
-            type="button"
-            class="nav-favorites-title"
-            :aria-expanded="!favCollapsed"
-            :aria-label="`${t('common.nav.favorites')} - ${favCollapsed ? t('common.nav.expandZone') : t('common.nav.collapseZone')}`"
-            @click="toggleFavorites"
+        <!-- 功能导航（0.88.0）：点击平铺展示全部非系统管理导航（与系统管理 mega menu 同款式） -->
+        <div class="nav-funcnav">
+          <ElPopover
+            v-model:visible="funcNavVisible"
+            trigger="click"
+            placement="bottom-start"
+            :width="funcNavWidth"
+            popper-class="nav-funcnav-pop"
+            role="menu"
           >
-            <ElIcon class="nav-fav-caret"><ArrowRight /></ElIcon>
-            <ElIcon><Star /></ElIcon>
-            <span class="nav-fav-label">{{ t('common.nav.favorites') }}</span>
-            <span class="nav-fav-count">{{ shortcuts.length }}</span>
-          </button>
-          <div v-show="!favCollapsed" class="nav-favorites-body">
-            <button
-              v-for="(fav, favIndex) in shortcuts"
-              :key="fav.path"
-              type="button"
-              class="zone-item nav-fav-item"
-              :class="{ active: isFavoriteActive(fav.path), dragging: favDragIndex === favIndex }"
-              draggable="true"
-              @click="gotoFavorite(fav.path)"
-              @dragstart="onFavDragStart(favIndex)"
-              @dragover.prevent
-              @drop="onFavDrop(favIndex)"
-              @dragend="favDragIndex = -1"
-            >
-              <span class="nav-fav-title">{{ fav.title }}</span>
-            </button>
-          </div>
+            <template #reference>
+              <button
+                ref="funcNavBtnRef"
+                type="button"
+                class="nav-funcnav-btn"
+                :title="t('common.nav.funcNav')"
+                :aria-label="t('common.nav.funcNav')"
+                :aria-expanded="funcNavVisible"
+              >
+                <ElIcon><Grid /></ElIcon>
+                <span class="nav-funcnav-label">{{ t('common.nav.funcNav') }}</span>
+              </button>
+            </template>
+            <FuncNavPanel @navigate="funcNavVisible = false" />
+          </ElPopover>
         </div>
 
         <ElMenu :default-active="active" class="nav-menu" router>
@@ -399,42 +353,29 @@ function systemGroupActive(group: MenuNode) {
         <component :is="renderIcon(node.icon)" v-if="node.icon" />
       </button>
 
-      <!-- 我的常用（折叠态走浮层，与分区浮层同一套样式） -->
+      <!-- 功能导航（0.88.0）：折叠态点击打开 mega 面板（与展开态同一组件/同一状态） -->
       <ElPopover
-        v-if="shortcuts.length"
-        v-model:visible="favVisible"
-        trigger="hover"
+        v-model:visible="funcNavVisible"
+        trigger="click"
         placement="right-start"
-        :width="220"
-        popper-class="nav-zone-flyout"
+        :width="funcNavWidth"
+        popper-class="nav-funcnav-pop"
+        role="menu"
       >
         <template #reference>
           <button
+            ref="funcNavBtnRef"
             type="button"
             class="rail-btn"
-            :class="{ active: favVisible }"
-            :title="t('common.nav.favorites')"
-            :aria-label="t('common.nav.favorites')"
-            :aria-expanded="favVisible"
+            :class="{ active: funcNavVisible }"
+            :title="t('common.nav.funcNav')"
+            :aria-label="t('common.nav.funcNav')"
+            :aria-expanded="funcNavVisible"
           >
-            <ElIcon><Star /></ElIcon>
+            <ElIcon><Grid /></ElIcon>
           </button>
         </template>
-
-        <div class="zone-panel" role="menu" :aria-label="t('common.nav.favorites')">
-          <div class="zone-panel-title">{{ t('common.nav.favorites') }}</div>
-          <button
-            v-for="fav in shortcuts"
-            :key="fav.path"
-            type="button"
-            role="menuitem"
-            class="zone-item"
-            :class="{ active: isFavoriteActive(fav.path) }"
-            @click="favVisible = false; gotoFavorite(fav.path)"
-          >
-            <span>{{ fav.title }}</span>
-          </button>
-        </div>
+        <FuncNavPanel @navigate="funcNavVisible = false" />
       </ElPopover>
 
       <ElPopover
@@ -656,20 +597,15 @@ function systemGroupActive(group: MenuNode) {
   color: var(--bs-color-fg-muted);
 }
 
-/* 我的常用：固定在搜索框下方、分区列表之上。
-   **默认折叠**（只留一行标题）；展开时列表自身滚动，最多占 30vh。 */
-.nav-favorites {
+/* 功能导航（0.88.0）：固定在搜索框下方、分区列表之上 ——
+   一行入口按钮，点击弹 mega 面板（与系统管理 mega menu 同款式） */
+.nav-funcnav {
   flex: none;
   padding: 0 var(--bs-space-1) var(--bs-space-1);
   border-bottom: 1px solid var(--bs-color-border-subtle);
 }
 
-.nav-favorites-body {
-  max-height: 30vh;
-  overflow-y: auto;
-}
-
-.nav-favorites-title {
+.nav-funcnav-btn {
   display: flex;
   align-items: center;
   gap: var(--bs-space-1);
@@ -687,44 +623,12 @@ function systemGroupActive(group: MenuNode) {
   user-select: none;
 }
 
-.nav-favorites-title:hover {
+.nav-funcnav-btn:hover {
   background: var(--bs-color-fill-light);
   color: var(--bs-color-fg-default);
 }
 
-.nav-fav-caret {
-  transition: transform var(--bs-motion-fast) var(--bs-motion-curve);
-}
-
-.nav-favorites:not(.collapsed) .nav-fav-caret {
-  transform: rotate(90deg);
-}
-
-.nav-fav-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nav-fav-count {
-  flex: none;
-  font-weight: 400;
-  letter-spacing: 0;
-  opacity: 0.8;
-}
-
-/* 两条类名压过 `.zone-item` 的默认内边距（单类名同权重、靠后定义会赢） */
-.nav-favorites .nav-fav-item {
-  padding: var(--bs-space-1) var(--bs-space-2);
-}
-
-.nav-fav-item.dragging {
-  opacity: 0.5;
-}
-
-.nav-fav-title {
+.nav-funcnav-label {
   flex: 1;
   min-width: 0;
   overflow: hidden;

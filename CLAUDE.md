@@ -1207,7 +1207,7 @@ current: User = Depends(get_current_user)              # 仅登录
 
 > 全站导航优化第 2 批。**收藏夹只有一份数据**（`prefs.navShortcuts`），侧栏「我的常用」/ 标签栏 `ShortcutBar` / 菜单项 hover 星标 / 移动端抽屉首段都渲染同一批条目；角色预设是**角色级配置、全员共享**，个人一旦自定义过就不再覆盖。
 
-- **单一数据源**：`frontend/src/composables/useShortcuts.ts`（`MAX_SHORTCUTS` **12 → 20**）。prefs key 仍是 `navShortcuts`、CSV `path:color`、`EMPTY_CSV = '-'` 表示「用户清空过」（与「从未自定义」的 `undefined` 区分 —— 预设播种只看后者）。**不要再建第二套收藏表 / 第二个 prefs key。**
+- **单一数据源**：`frontend/src/composables/useShortcuts.ts`（`MAX_SHORTCUTS` **12 → 20**）。prefs key 仍是 `navShortcuts`、CSV `path:color`、`EMPTY_CSV = '-'` 表示「用户清空过」（与「从未自定义」的 `undefined` 区分 —— 预设播种只看后者）。**不要再建第二套收藏表 / 第二个 prefs key。**（**0.88.0 起渲染方只剩标签栏 `ShortcutBar` 与菜单项星标** —— 侧栏 / 移动抽屉的收藏列表段已改为「功能导航」）。
 - **`sys_user_pref.pref_value` 是 `VARCHAR(1024)`**（迁移 `o2b3c4d5e6_nav_pref_widen`）：20 项 `path:color` 约 600 字符，255 必然溢出。**`upsert_prefs` 查同 `(user_id, pref_key)` 时不过滤 `deleted`**（唯一约束不含 `deleted`，命中软删行必须**复活**而不是再插一行撞键）；键 ≤ 32 / 值 ≤ 1024，超长 → `30013`（`ADMIN_PREF_INVALID`）。测试库用 `create_all` 不改既有列 → `tests/conftest.py` 里有一条 `_modify_column("sys_user_pref", "pref_value", ...)`，删掉就红。
 - **角色预设落 `sys_config` 键 `nav.preset.<role_code>`**（`admin/service.py::get_nav_preset` / `set_nav_preset` / `nav_preset_for_user`），**刻意不并进 `RoleIn`** —— `PUT /admin/roles/{rid}` 是 `setattr` 全量覆盖，前端漏传字段会被重置。新端点 `GET/PUT /admin/roles/{rid}/nav-preset`（`admin:role:edit` + 审计 `role_nav_preset`）。
 - **写入即校验**：页面路径必须 ∈ `all_menu_paths`、分区名必须 ∈ 顶层可见菜单 `name`、常用页**去重后** ≤ 20、配置键 ≤ 64（`sys_config.key` 是 `String(64)`）—— 任一不满足 → `30014`（`ADMIN_NAV_PRESET_INVALID`）。注意上限按**去重后**计数（重复项不占名额）。
@@ -1234,7 +1234,7 @@ current: User = Depends(get_current_user)              # 仅登录
   当前分区加主色竖条；分区内下级整体右移并加左侧引导线；二级目录加粗次级色、叶子常规字号。
   改样式时别把 `.nav-zone-title` 退回成「小号灰字」—— 那正是 0.50.0 之前层级分不清的原因。
 - **收藏夹默认折叠**：`bs.navFavCollapsed`（默认 `'1'` = 折叠），桌面侧栏与 `MobileNavDrawer` **共用同一个键**；
-  手动开关，与分区手风琴互不排斥。
+  手动开关，与分区手风琴互不排斥。（**0.88.0 起侧栏 / 抽屉的收藏段已改为「功能导航」**，此键不再使用；收藏夹仍在标签栏快捷条与星标）。
 - **右侧「相关操作」**：`layout/relatedActions.ts`（路由前缀 → 目标菜单路径，40 条规则）+
   `layout/RelatedPanel.vue`。**目标标题 / 图标 / 权限全部由菜单树派生**（无权限的目标自动不出现），
   当前页没有相关操作时**整个面板不渲染**（宽度 0，不影响既有布局）；折叠状态 `bs.relatedOpen`。
@@ -1245,6 +1245,20 @@ current: User = Depends(get_current_user)              # 仅登录
   **刻意不用 `v-html`**（行内标记解析成 token，由 `components/MdInline.vue` 渲染；ESLint `vue/no-v-html` 会拦）。
   **铁律：以后任何功能新增 / 下线 / 流程变化，都要同步更新 `guide.md`**（它是给用户看的说明书，
   不更新就等于系统没有说明书）；`markdown.test.ts` 会校验目录锚点唯一、章节标题不重复。
+
+### 功能导航（0.88.0）
+
+> 侧栏「我的常用」改为「**功能导航**」入口：点击后把**除系统管理外**的全部导航平铺成列
+> （`layout/FuncNavPanel.vue`，与系统管理 mega menu 0.74.0 同款式 —— 每分区一列、
+> 二级目录作列内分组小标题、当前路由所在分区标题主色）。
+
+- **数据完全同源**：`FuncNavPanel` 直接用 `useNavZones` 的 `zones`（已剔除系统管理、已按权限过滤）
+  + `collectLeaves` —— **不要在面板里另算一份可见性**。工作台是顶级独立菜单（始终钉在侧栏顶部），不进面板。
+- 入口两处：展开态侧栏顶部按钮（`bottom-start` 浮层）+ 折叠态图标轨按钮（`right-start`），
+  共用 `funcNavVisible` / `usePopoverA11y`（`popper-class="nav-funcnav-pop"`，方向键 / Esc / 焦点归还）。
+  移动抽屉 `MobileNavDrawer` 首段同替换（同一组件）。
+- **收藏夹数据本身保留**：`useShortcuts` / `prefs.navShortcuts` / 角色预设播种 / 菜单项 hover 星标 /
+  标签栏 `ShortcutBar` 全部不变；只是侧栏与移动抽屉不再渲染收藏列表段（`bs.navFavCollapsed` 不再使用）。
 
 ### 模型中心·项目中心与 WBS 工序流转（0.51.0）
 

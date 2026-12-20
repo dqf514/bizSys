@@ -8,6 +8,26 @@
 
 ---
 
+## [0.88.0] - 2026-12-21
+
+> **导航调整：侧栏「我的常用」改为「功能导航」** —— 点击后以系统管理 mega menu 同款方式
+> 平铺展示除系统管理外的全部导航。纯前端改动（无迁移、无后端接口变更）。
+> 【提交源：会话内反馈（导航调整）】
+
+### Changed
+
+- 新增共享组件 `layout/FuncNavPanel.vue`：每业务分区一列、二级目录作列内分组小标题、
+  当前路由所在分区标题主色（与 0.74.0 系统管理 mega menu 同款式）；数据完全同源
+  （`useNavZones.zones` + `collectLeaves`，已按权限过滤）。
+- 侧栏展开态顶部收藏列表段 → 「功能导航」按钮（`bottom-start` 浮层）；折叠态图标轨星标按钮 →
+  功能导航按钮（`right-start`）；移动抽屉首段同替换。均接 `usePopoverA11y`
+  （方向键 / Esc / 焦点归还，`popper-class="nav-funcnav-pop"`）。
+- **收藏夹数据本身保留**：`useShortcuts` / `prefs.navShortcuts` / 角色预设播种 / 菜单项 hover 星标 /
+  标签栏 `ShortcutBar` 不变；`bs.navFavCollapsed` 不再使用。
+- i18n `common.nav.funcNav`（中英）；guide.md「功能导航与收藏夹」小节同步；CLAUDE.md 记载。
+
+---
+
 ## [0.87.1] - 2026-12-21
 
 > 修复全局助手降级路由候选菜单截断导致的导航命中失效 + 同步访客新菜单导航断言。
