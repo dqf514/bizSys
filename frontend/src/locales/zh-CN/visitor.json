@@ -395,6 +395,24 @@
     "checkoutSuccess": "签离成功",
     "detail": "详情",
     "companions": "同行人",
-    "countAll": "全部"
+    "countAll": "全部",
+    "scanPlaceholder": "扫码或粘贴预约二维码",
+    "scanCheckin": "扫码签到",
+    "scanTip": "扫码枪扫描访客出示的二维码后自动签到",
+    "scanSuccess": "访客 {name} 签到成功",
+    "frontdesk": "门岗手续",
+    "frontdeskSaved": "门岗手续已保存",
+    "idDeposit": "身份证",
+    "idDepositHint": "访客身份证留存门卫，签离时取回",
+    "phoneDeposit": "手机寄存",
+    "phoneDepositHint": "访客手机存入保密套，签离时取回",
+    "cardNo": "访客卡",
+    "cardNoPlaceholder": "输入卡号后保存即发卡",
+    "cardOutHint": "已发卡 {no}，未回收",
+    "cardReturn": "回收卡",
+    "cardReturnPending": "保存后完成回收",
+    "cardNone": "未发卡",
+    "cardOut": "在借",
+    "cardReturned": "已回收"
   }
 }

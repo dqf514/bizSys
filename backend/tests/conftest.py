@@ -289,6 +289,26 @@ _ensure_indexes(
     {"ix_vis_visit_public_token": "CREATE INDEX ix_vis_visit_public_token ON vis_visit (public_token)"},
 )
 
+# 0.85.0 门岗手续（证件/手机寄存 + 访客卡）与角色预约资格
+_ensure_columns(
+    "vis_visit",
+    {
+        "id_deposit": "id_deposit INT NOT NULL DEFAULT 0 COMMENT '身份证是否留存门卫 0/1'",
+        "id_deposited_at": "id_deposited_at DATETIME NULL COMMENT '证件留存时间'",
+        "phone_deposit": "phone_deposit INT NOT NULL DEFAULT 0 COMMENT '手机是否存入保密套 0/1'",
+        "phone_deposited_at": "phone_deposited_at DATETIME NULL COMMENT '手机寄存时间'",
+        "card_no": "card_no VARCHAR(32) NOT NULL DEFAULT '' COMMENT '访客卡卡号'",
+        "card_issued_at": "card_issued_at DATETIME NULL COMMENT '发卡时间'",
+        "card_returned_at": "card_returned_at DATETIME NULL COMMENT '回收卡时间'",
+    },
+)
+_ensure_columns(
+    "sys_role",
+    {
+        "visit_book_scope": "visit_book_scope VARCHAR(16) NOT NULL DEFAULT 'all' COMMENT '访客预约资格'",
+    },
+)
+
 # B9 补充：审计证据链（字段级 + 哈希链）+ 只追加结构
 _ensure_columns(
     "sys_audit_log",

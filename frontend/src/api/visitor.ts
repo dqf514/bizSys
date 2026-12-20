@@ -107,6 +107,19 @@ export function checkOutVisitorVisit(id: number, data: { method?: string; device
   return request<VisitorVisit>({ url: `/visitor/visits/${id}/checkout`, method: 'post', data })
 }
 
+/** 门岗手续（0.85.0）：证件 / 手机寄存与访客卡发放回收；只提交本次真正要办的项 */
+export function frontdeskVisitorVisit(
+  id: number,
+  data: { idDeposit?: boolean | null; phoneDeposit?: boolean | null; cardNo?: string; cardReturn?: boolean },
+) {
+  return request<VisitorVisit>({ url: `/visitor/visits/${id}/frontdesk`, method: 'post', data })
+}
+
+/** 门岗扫码签到（0.85.0）：二维码内容（短链或裸凭证码）→ 解析 → 签到 */
+export function scanCheckinGuard(payload: string) {
+  return request<VisitorVisit>({ url: '/visitor/guard/scan-checkin', method: 'post', data: { payload } })
+}
+
 export function cancelVisitorVisit(id: number) {
   return request<VisitorVisit>({ url: `/visitor/visits/${id}/cancel`, method: 'post' })
 }

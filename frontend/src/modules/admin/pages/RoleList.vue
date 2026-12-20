@@ -38,10 +38,17 @@ const columns: ListColumn[] = [
   { prop: 'code', labelKey: 'admin.role.code', width: 140, sortable: 'code' },
   { prop: 'name', labelKey: 'admin.role.name', minWidth: 140, sortable: 'name' },
   { prop: 'dataScope', labelKey: 'admin.role.dataScope', width: 120 },
+  // 访客预约资格（0.85.0）：公司访客逻辑「商务人员不可作开车访客预约人」按角色识别
+  { prop: 'visitBookScope', labelKey: 'admin.role.visitBookScope', width: 130, slot: 'visitBookScope' },
   { prop: 'status', labelKey: 'common.form.status', width: 100, sortable: 'status' },
   { prop: 'remark', labelKey: 'admin.role.remark', minWidth: 160 },
   { prop: 'createTime', labelKey: 'common.form.createTime', width: 160, sortable: 'create_time' },
 ]
+
+function bookScopeLabel(scope: string): string {
+  const key = scope === 'no_vehicle' ? 'admin.role.bookScopeNoVehicle' : scope === 'none' ? 'admin.role.bookScopeNone' : 'admin.role.bookScopeAll'
+  return t(key)
+}
 
 function rowActions(row: Role): ActionItem[] {
   return [
@@ -76,7 +83,7 @@ const dialogTitle = ref('')
 const formRef = ref<FormInstance>()
 const saving = ref(false)
 const editingId = ref<number | null>(null)
-const form = reactive({ code: '', name: '', dataScope: 'all', status: 'enabled', remark: '' })
+const form = reactive({ code: '', name: '', dataScope: 'all', status: 'enabled', visitBookScope: 'all', remark: '' })
 
 const menuTreeData = ref<MenuNode[]>([])
 const checkedMenuIds = ref<number[]>([])
@@ -85,7 +92,7 @@ const grantRoleId = ref<number | null>(null)
 function openCreate() {
   editingId.value = null
   dialogTitle.value = t('admin.role.create')
-  Object.assign(form, { code: '', name: '', dataScope: 'all', status: 'enabled', remark: '' })
+  Object.assign(form, { code: '', name: '', dataScope: 'all', status: 'enabled', visitBookScope: 'all', remark: '' })
   dialogVisible.value = true
 }
 
@@ -97,6 +104,7 @@ function openEdit(row: Role) {
     name: row.name,
     dataScope: row.dataScope,
     status: row.status,
+    visitBookScope: row.visitBookScope || 'all',
     remark: row.remark ?? '',
   })
   dialogVisible.value = true
@@ -286,6 +294,9 @@ async function savePreset() {
             </template>
           </el-table-column>
         </template>
+        <template #visitBookScope="{ row }">
+          {{ bookScopeLabel(row.visitBookScope) }}
+        </template>
       </ListTable>
     </template>
   </ListPage>
@@ -304,6 +315,14 @@ async function savePreset() {
           <el-option :label="t('admin.role.scopeDept')" value="dept" />
           <el-option :label="t('admin.role.scopeSelf')" value="self" />
         </el-select>
+      </el-form-item>
+      <el-form-item :label="t('admin.role.visitBookScope')">
+        <el-select v-model="form.visitBookScope" style="width: 100%">
+          <el-option :label="t('admin.role.bookScopeAll')" value="all" />
+          <el-option :label="t('admin.role.bookScopeNoVehicle')" value="no_vehicle" />
+          <el-option :label="t('admin.role.bookScopeNone')" value="none" />
+        </el-select>
+        <div class="preset-empty">{{ t('admin.role.visitBookScopeTip') }}</div>
       </el-form-item>
       <el-form-item :label="t('common.form.status')">
         <el-radio-group v-model="form.status">

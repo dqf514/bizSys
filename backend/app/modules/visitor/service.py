@@ -97,6 +97,48 @@ CREDENTIAL_TYPE_CN = {
 MAX_CREDENTIAL_HOURS = 12
 TAILGATING_WINDOW_MINUTES = 5
 
+#: 门岗手续允许办理的状态（0.85.0）：证件/手机寄存与发卡发生在到场后、签离前
+FRONTDESK_DEPOSIT_STATUSES = ("approved", "visiting")
+#: 回收卡允许的状态（签离后补还也允许登记）
+FRONTDESK_RETURN_STATUSES = ("visiting", "overdue", "left")
+
+#: 角色预约资格口径（sys_role.visit_book_scope）：从严合并 —— 任一角色 none 即 none
+BOOK_SCOPE_RANK = {"all": 0, "no_vehicle": 1, "none": 2}
+BOOK_SCOPE_CN = {"all": "可预约", "no_vehicle": "仅非开车访客", "none": "不可预约"}
+
+
+def host_book_policy(db: Session, user) -> str:
+    """用户在访客预约上的资格口径：取所有启用角色中最严的一档。
+
+    - `all`（默认）：可作任何来访类型的预约人；
+    - `no_vehicle`：不可作**开车访客**（带车牌）的预约人；
+    - `none`：不可作任何访客的预约人。
+
+    无角色 / 角色已停用 → 回落 `all`（存量行为不变，收紧靠管理员显式配置）。
+    """
+    from app.modules.admin.models import Role, UserRole
+
+    rows = db.execute(
+        select(Role.visit_book_scope)
+        .join(UserRole, UserRole.role_id == Role.id)
+        .where(
+            UserRole.user_id == user.id,
+            Role.deleted == 0,
+            Role.status == "enabled",
+        )
+    ).all()
+    scopes = [r[0] or "all" for r in rows]
+    if not scopes:
+        return "all"
+    return max(scopes, key=lambda s: BOOK_SCOPE_RANK.get(s, 0))
+
+
+def assert_host_can_book(db: Session, host, has_vehicle: bool) -> None:
+    """预约人资格闸门（0.85.0）：三个建单入口（对外 H5 / 门户 / 内网）共用。"""
+    policy = host_book_policy(db, host)
+    if policy == "none" or (policy == "no_vehicle" and has_vehicle):
+        raise BizException(R.VISITOR_HOST_NOT_ELIGIBLE)
+
 
 def _now() -> datetime:
     return datetime.now()
@@ -393,6 +435,17 @@ def check_in(
         operator_name=operator_name,
         detail=f"凭证 {credential_no or visit.credential_no}",
     )
+    # 0.85.0：签入即通知预约人下楼接待（公司访客流程：访客到建筑大厅由预约人接待）
+    if visit.host_user_id:
+        notify(
+            db,
+            [visit.host_user_id],
+            title="访客已到提醒",
+            content=f"访客 {visit.visitor_name}（{visit.visit_no}）已在门岗完成签到，请到大厅接待。",
+            biz_type="visitor_visit",
+            biz_id=visit.id,
+            link="/visitor/visits",
+        )
     return visit
 
 
@@ -410,6 +463,12 @@ def check_out(
     visit.checkout_at = now
     visit.status = "left"
     revoke_credential(db, visit)
+    # 0.85.0：签离时访客卡未归还 → 低级别预警（不阻断签离，由安防跟进）。
+    # 证件 / 手机取回由门岗在「门岗手续」里登记，签离不强制（可能跨门岗）。
+    if visit.card_issued_at and not visit.card_returned_at:
+        raise_alert(
+            db, "overstay", f"访客 {visit.visitor_name}（{visit.visit_no}）签离时访客卡未归还", visit, level="low"
+        )
     _log_access(
         db,
         visit,
@@ -421,6 +480,99 @@ def check_out(
         detail="访客签离",
     )
     return visit
+
+
+# ---------------- 门岗手续（0.85.0） ----------------
+
+
+def frontdesk_action(
+    db: Session,
+    visit: VisitorVisit,
+    *,
+    id_deposit: bool | None = None,
+    phone_deposit: bool | None = None,
+    card_no: str = "",
+    card_return: bool = False,
+    operator_name: str = "",
+) -> VisitorVisit:
+    """门岗现场手续：身份证留存/取回、手机保密套寄存/取回、访客卡发放/回收。
+
+    - 状态存 `vis_visit`（当前值），事件留痕写 `vis_access_log`（只追加）；
+    - 发卡要求状态在 `FRONTDESK_DEPOSIT_STATUSES`（到场后），回收卡在签离前后都允许；
+    - 一张单同一时间只允许一张在借卡 —— 未回收前再发卡直接拒绝。
+    """
+    now = _now()
+    card_no = (card_no or "").strip()
+
+    if id_deposit is not None:
+        if visit.status not in FRONTDESK_DEPOSIT_STATUSES:
+            raise BizException(R.VISITOR_INVALID_STATE, f"当前状态不允许办理门岗手续：{visit.status}")
+        visit.id_deposit = 1 if id_deposit else 0
+        visit.id_deposited_at = now if id_deposit else None
+        _log_access(
+            db, visit,
+            event_type="deposit", method="manual", result="pass",
+            operator_name=operator_name,
+            detail="身份证留存门卫" if id_deposit else "身份证取回",
+        )
+
+    if phone_deposit is not None:
+        if visit.status not in FRONTDESK_DEPOSIT_STATUSES:
+            raise BizException(R.VISITOR_INVALID_STATE, f"当前状态不允许办理门岗手续：{visit.status}")
+        visit.phone_deposit = 1 if phone_deposit else 0
+        visit.phone_deposited_at = now if phone_deposit else None
+        _log_access(
+            db, visit,
+            event_type="deposit", method="manual", result="pass",
+            operator_name=operator_name,
+            detail="手机存入保密套" if phone_deposit else "手机取回",
+        )
+
+    if card_no:
+        if visit.status not in FRONTDESK_DEPOSIT_STATUSES:
+            raise BizException(R.VISITOR_INVALID_STATE, f"当前状态不允许发放访客卡：{visit.status}")
+        if visit.card_issued_at and not visit.card_returned_at:
+            raise BizException(R.VISITOR_INVALID_STATE, "该访客已有未归还的访客卡，请先回收")
+        visit.card_no = card_no
+        visit.card_issued_at = now
+        visit.card_returned_at = None
+        _log_access(
+            db, visit,
+            event_type="card_issue", method="manual", result="pass",
+            operator_name=operator_name,
+            detail=f"发放访客卡 {card_no}",
+        )
+
+    if card_return:
+        if visit.status not in FRONTDESK_RETURN_STATUSES:
+            raise BizException(R.VISITOR_INVALID_STATE, f"当前状态不允许回收访客卡：{visit.status}")
+        if not visit.card_issued_at:
+            raise BizException(R.VISITOR_INVALID_STATE, "该访客没有发放过访客卡")
+        if visit.card_returned_at:
+            raise BizException(R.VISITOR_INVALID_STATE, "访客卡已回收")
+        visit.card_returned_at = now
+        _log_access(
+            db, visit,
+            event_type="card_return", method="manual", result="pass",
+            operator_name=operator_name,
+            detail=f"回收访客卡 {visit.card_no}",
+        )
+
+    db.flush()
+    return visit
+
+
+def credential_code_from_payload(payload: str) -> str:
+    """从二维码内容解析凭证码。
+
+    二维码载荷是短链 `{base}/portal/visits/{id}/pass?code={凭证码}`（`qr.credential_payload`），
+    扫码枪键盘模拟会把整段 URL 打进输入框；也允许直接粘裸凭证码。
+    """
+    raw = (payload or "").strip()
+    if "code=" in raw:
+        tail = raw.split("code=", 1)[1]
+        return tail.split("&", 1)[0].split("#", 1)[0].strip()
+    return raw
 
 
 def _log_access(

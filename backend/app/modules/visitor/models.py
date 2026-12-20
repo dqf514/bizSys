@@ -135,6 +135,15 @@ class VisitorVisit(BaseModel):
         index=True,
         comment="对外自助查询令牌（bearer 凭证，不进日志/列表出参；非唯一索引避免空串撞键）",
     )
+    # --- 门岗手续（0.85.0）：证件 / 手机寄存与访客卡发放回收。
+    # 现场动作的「当前状态」存这里，事件留痕走 vis_access_log（deposit / card_issue / card_return）。
+    id_deposit: Mapped[int] = mapped_column(Integer, default=0, comment="身份证是否留存门卫 0/1")
+    id_deposited_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="证件留存时间")
+    phone_deposit: Mapped[int] = mapped_column(Integer, default=0, comment="手机是否存入保密套 0/1")
+    phone_deposited_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="手机寄存时间")
+    card_no: Mapped[str] = mapped_column(String(32), default="", comment="访客卡卡号（门卫发放时登记）")
+    card_issued_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="发卡时间")
+    card_returned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="回收卡时间")
     remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
 
 

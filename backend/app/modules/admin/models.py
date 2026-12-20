@@ -27,6 +27,9 @@ class Role(BaseModel):
     name: Mapped[str] = mapped_column(String(64), comment="角色名")
     data_scope: Mapped[str] = mapped_column(String(16), default="all", comment="all/dept/self")
     status: Mapped[str] = mapped_column(String(16), default="enabled")
+    # 访客预约资格（0.85.0）：all=可作预约人 / no_vehicle=不可作开车访客预约人 / none=不可作预约人。
+    # 默认 all —— 存量角色行为不变，管理员按需收紧（如商务岗设 no_vehicle）。
+    visit_book_scope: Mapped[str] = mapped_column(String(16), default="all", comment="all/no_vehicle/none")
     remark: Mapped[str] = mapped_column(String(255), default="")
 
     menus = relationship("Menu", secondary="sys_role_menu", viewonly=True, lazy="selectin")

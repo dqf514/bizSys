@@ -71,6 +71,24 @@ class VisitCheckIn(CamelModel):
     remark: str = Field("", max_length=500)
 
 
+class VisitFrontdeskIn(CamelModel):
+    """门岗手续（0.85.0）：证件 / 手机寄存与访客卡发放回收。
+
+    字段全部可选 —— 只提交本次真正要办的项；`None` = 不动该项。
+    """
+
+    id_deposit: bool | None = None
+    phone_deposit: bool | None = None
+    card_no: str = Field("", max_length=32, description="发放访客卡时登记卡号")
+    card_return: bool = False
+
+
+class GuardScanIn(CamelModel):
+    """门岗扫码签到（0.85.0）：扫码枪键盘模拟 / 手工粘贴二维码内容。"""
+
+    payload: str = Field(..., min_length=1, max_length=500)
+
+
 class CredentialVerifyIn(CamelModel):
     """凭证核验（门禁 / 闸机 / 梯控回传）。"""
 

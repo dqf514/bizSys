@@ -474,11 +474,35 @@
   签到 / 签离仍走 `POST /visitor/visits/{vid}/checkin|checkout`（`visitor:visit:checkin`）——
   **不新增第二个权限码**；纯门岗账号由管理员授权 `visitor:guard:view` + `visitor:visit:checkin` 两个码即可。
 
+### 门岗流程数字化（内部，0.85.0）
+
+> 公司访客管理逻辑落地一期：不开车 / 开车访客的现场手续（证件留存、手机保密套、发卡回收）
+> 与预约人资格（按角色）。**不新增权限码** —— 全部复用 `visitor:visit:checkin`。
+
+- `POST /visitor/visits/{vid}/frontdesk`（`visitor:visit:checkin`）`{idDeposit?, phoneDeposit?, cardNo?, cardReturn?}`
+  —— 门岗手续：身份证留存/取回、手机保密套寄存/取回、访客卡发放（登记卡号）/回收。
+  字段**传了才动**（`None` = 不动）；状态存 `vis_visit`（`id_deposit` / `phone_deposit` / `card_no` /
+  `card_issued_at` / `card_returned_at`），事件留痕写 `vis_access_log`（`deposit` / `card_issue` / `card_return`，只追加）。
+  发放/寄存要求状态 ∈ `approved|visiting`；回收卡在 `visiting|overdue|left` 都允许（签离后补还）；
+  **未回收前再发卡 → 98001**。签离时卡未归还 → 低级别预警（不阻断签离）。
+- `POST /visitor/guard/scan-checkin`（`visitor:visit:checkin`）`{payload}` —— 扫码签到：
+  二维码载荷是短链 `…/portal/visits/{id}/pass?code={凭证码}`（扫码枪键盘模拟会打进整段 URL），
+  解析 `code=` → 定位凭证 → 单据 → 走与手动签到**完全一致**的四道校验（黑名单/时间窗/凭证有效性）。
+  未识别 → 98006；兼容直接粘贴裸凭证码。
+- **签入即通知预约人**：`check_in` 成功后给 `host_user_id` 发站内通知「访客已到提醒」（下楼接待）。
+- **预约人资格（按角色）**：`sys_role.visit_book_scope` ∈ `all`（默认）/ `no_vehicle`（不可作开车访客预约人）/
+  `none`（不可预约）；用户多角色取**最严**，无角色回落 `all`（存量行为不变）。
+  三个建单入口统一校验（`visitor/service.py::assert_host_can_book`）：对外 H5 `apply` / 门户 `create_visit` /
+  内网 `POST /visitor/visits`（给了 `host_user_id` 才校验）；不满足 → **98019**。
+  角色管理页（`RoleList.vue`）维护该字段（`admin:role:edit`）。
+- 出参：`_out_visit` 与门岗看板 items 均增 `idDeposit` / `idDepositedAt` / `phoneDeposit` /
+  `phoneDepositedAt` / `cardNo` / `cardIssuedAt` / `cardReturnedAt`。
+
 ### 错误码（98xxx）
 98001 状态不允许该操作 · 98002 记录不存在 · 98003 区域不存在 · 98004 命中黑名单 · 98005 超出计划来访时间窗
 · 98006 凭证无效 · 98007 未签 NDA 不予放行 · 98008 重复登记
 · 98015 对外查询令牌无效 / 单号与手机号不匹配 · 98016 未找到该被访人 · 98017 存在同名被访人（需补部门）
-· 98018 邀请链接无效或已过期
+· 98018 邀请链接无效或已过期 · 98019 预约人不具备该来访类型的预约资格（0.85.0）
 
 ## 合同 /contract
 - 状态机：`draft 草稿 → approving 审批中 → approved 已通过 / rejected 已驳回（可改后重新提交）/ voided 已作废`；审批中禁止编辑。

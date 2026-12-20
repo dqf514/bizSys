@@ -111,6 +111,14 @@ def _out_visit(db: Session, v: VisitorVisit) -> dict:
         "ndaId": v.nda_id,
         "credentialId": v.credential_id,
         "credentialNo": v.credential_no,
+        # 门岗手续（0.85.0）：证件 / 手机寄存与访客卡
+        "idDeposit": bool(v.id_deposit),
+        "idDepositedAt": _t(v.id_deposited_at),
+        "phoneDeposit": bool(v.phone_deposit),
+        "phoneDepositedAt": _t(v.phone_deposited_at),
+        "cardNo": v.card_no,
+        "cardIssuedAt": _t(v.card_issued_at),
+        "cardReturnedAt": _t(v.card_returned_at),
         "staffId": v.staff_id,
         "customerId": v.customer_id,
         "customerName": v.customer_name,
@@ -563,6 +571,11 @@ def create_visit(
 ):
     """多渠道统一登记入口（网页 / 微信 / 小程序 / 员工邀请 / 前台现场）。"""
     levels = svc.required_levels(db, svc._split_ids(body.zone_ids))
+    # 0.85.0：预约人资格校验（给了 host_user_id 才校验；纯文本被访人无法判定资格，不拦）
+    if body.host_user_id:
+        host_u = db.get(User, body.host_user_id)
+        if host_u and not host_u.deleted:
+            svc.assert_host_can_book(db, host_u, bool(body.plate_no))
     v = VisitorVisit(
         visit_no="",
         visitor_name=body.visitor_name,
@@ -732,6 +745,72 @@ def check_out(
     audit(
         db, user_id=current.id, module="visitor", action="visit_checkout",
         biz_type="visitor_visit", biz_id=vid,
+    )
+    db.commit()
+    return _out_visit(db, v)
+
+
+@router.post("/visits/{vid}/frontdesk")
+def frontdesk(
+    vid: int,
+    body: S.VisitFrontdeskIn,
+    current: User = Depends(require_perm("visitor:visit:checkin")),
+    db: Session = Depends(get_db),
+):
+    """门岗手续（0.85.0）：身份证留存/取回、手机保密套寄存/取回、访客卡发放/回收。
+
+    复用门岗签到的权限码 `visitor:visit:checkin`（不新增权限码）；
+    当前状态存 `vis_visit`，事件留痕写 `vis_access_log`（只追加）。
+    """
+    v = _load_visit(db, vid)
+    svc.frontdesk_action(
+        db, v,
+        id_deposit=body.id_deposit,
+        phone_deposit=body.phone_deposit,
+        card_no=body.card_no,
+        card_return=body.card_return,
+        operator_name=current.name or current.username,
+    )
+    audit(
+        db, user_id=current.id, module="visitor", action="visit_frontdesk",
+        biz_type="visitor_visit", biz_id=vid,
+        detail={"idDeposit": body.id_deposit, "phoneDeposit": body.phone_deposit, "cardReturn": body.card_return},
+    )
+    db.commit()
+    return _out_visit(db, v)
+
+
+@router.post("/guard/scan-checkin")
+def guard_scan_checkin(
+    body: S.GuardScanIn,
+    current: User = Depends(require_perm("visitor:visit:checkin")),
+    db: Session = Depends(get_db),
+):
+    """门岗扫码签到（0.85.0）：扫访客出示的凭证二维码 → 解析凭证码 → 定位单据 → 签到。
+
+    二维码载荷是短链（`qr.credential_payload`），扫码枪键盘模拟会把整段打进输入框；
+    也兼容直接粘贴裸凭证码。校验口径与手动签到完全一致（黑名单 / 时间窗 / 凭证有效性）。
+    """
+    code = svc.credential_code_from_payload(body.payload)
+    if not code:
+        raise BizException(R.GENERIC_PARAM, "二维码内容为空，无法识别")
+    cred = db.scalar(
+        select(VisitorCredential).where(VisitorCredential.code == code, VisitorCredential.deleted == 0)
+    )
+    if not cred:
+        raise BizException(R.VISITOR_CREDENTIAL_INVALID, "未识别的通行二维码，请让访客刷新页面后重试")
+    v = _load_visit(db, cred.visit_id)
+    try:
+        svc.check_in(
+            db, v, "qrcode", "scan", cred.credential_no, current.name or current.username
+        )
+    except BizException:
+        # 拒绝放行也要留痕，先提交再抛错（与手动签到同口径）
+        db.commit()
+        raise
+    audit(
+        db, user_id=current.id, module="visitor", action="visit_checkin",
+        biz_type="visitor_visit", biz_id=v.id, detail={"method": "qrcode", "via": "scan"},
     )
     db.commit()
     return _out_visit(db, v)
@@ -1530,6 +1609,14 @@ def guard_board(
             "credentialNo": v.credential_no,
             "checkinAt": _t(v.checkin_at),
             "checkoutAt": _t(v.checkout_at),
+            # 门岗手续（0.85.0）
+            "idDeposit": bool(v.id_deposit),
+            "idDepositedAt": _t(v.id_deposited_at),
+            "phoneDeposit": bool(v.phone_deposit),
+            "phoneDepositedAt": _t(v.phone_deposited_at),
+            "cardNo": v.card_no,
+            "cardIssuedAt": _t(v.card_issued_at),
+            "cardReturnedAt": _t(v.card_returned_at),
         }
         for v in rows
     ]

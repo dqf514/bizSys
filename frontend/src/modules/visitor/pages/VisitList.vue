@@ -539,6 +539,27 @@ async function copyInvite() {
             <el-descriptions-item :label="t('visitor.visit.planEnd')">{{ detail.planEnd || '-' }}</el-descriptions-item>
             <el-descriptions-item :label="t('visitor.visit.checkinAt')">{{ detail.checkinAt || '-' }}</el-descriptions-item>
             <el-descriptions-item :label="t('visitor.visit.checkoutAt')">{{ detail.checkoutAt || '-' }}</el-descriptions-item>
+            <el-descriptions-item :label="t('visitor.guard.frontdesk')" :span="2">
+              <div class="visit-frontdesk">
+                <el-tag size="small" :type="detail.idDeposit ? 'success' : 'info'" effect="plain">
+                  {{ t('visitor.guard.idDeposit') }}{{ detail.idDepositedAt ? ` · ${detail.idDepositedAt}` : '' }}
+                </el-tag>
+                <el-tag size="small" :type="detail.phoneDeposit ? 'success' : 'info'" effect="plain">
+                  {{ t('visitor.guard.phoneDeposit') }}{{ detail.phoneDepositedAt ? ` · ${detail.phoneDepositedAt}` : '' }}
+                </el-tag>
+                <el-tag
+                  size="small"
+                  effect="plain"
+                  :type="detail.cardIssuedAt ? (detail.cardReturnedAt ? 'info' : 'warning') : 'info'"
+                >
+                  {{
+                    detail.cardIssuedAt
+                      ? `${t('visitor.guard.cardNo')}: ${detail.cardNo} · ${detail.cardReturnedAt ? t('visitor.guard.cardReturned') : t('visitor.guard.cardOut')}`
+                      : t('visitor.guard.cardNone')
+                  }}
+                </el-tag>
+              </div>
+            </el-descriptions-item>
             <el-descriptions-item :label="t('visitor.visit.credentialNo')">
               {{ detail.credentialNo || '-' }}
             </el-descriptions-item>
@@ -858,5 +879,11 @@ async function copyInvite() {
   margin-top: var(--bs-space-2);
   font-size: var(--bs-typography-font-size-sm);
   color: var(--bs-color-fg-muted);
+}
+
+.visit-frontdesk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bs-space-1);
 }
 </style>

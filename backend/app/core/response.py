@@ -235,6 +235,7 @@ VISITOR_PUBLIC_TOKEN_INVALID = 98015  # 对外查询令牌无效 / 单号与手�
 VISITOR_HOST_NOT_FOUND = 98016  # 未找到该被访人（手填姓名 + 服务端校验）
 VISITOR_HOST_AMBIGUOUS = 98017  # 存在同名被访人，需补充部门消歧
 VISITOR_INVITE_INVALID = 98018  # 员工邀请链接无效或已过期
+VISITOR_HOST_NOT_ELIGIBLE = 98019  # 预约人不具备该来访类型的预约资格（0.85.0 角色资格）
 # 安全巡检管理（B8 CSV 24）
 SAFETY_NOT_FOUND = 98020
 SAFETY_INVALID_STATE = 98021
@@ -522,6 +523,7 @@ DEFAULT_MESSAGES: dict[int, str] = {
     VISITOR_HOST_NOT_FOUND: "未找到该被访人，请确认姓名",
     VISITOR_HOST_AMBIGUOUS: "存在同名被访人，请补充被访人部门",
     VISITOR_INVITE_INVALID: "邀请链接无效或已过期",
+    VISITOR_HOST_NOT_ELIGIBLE: "预约人不具备该来访类型的预约资格，请联系其他同事预约",
     SAFETY_NOT_FOUND: "安全巡检单据不存在",
     SAFETY_INVALID_STATE: "当前安全巡检单据状态不允许该操作",
     TASK_PROCESS_INVALID_STATE: "当前工序状态不允许该操作",

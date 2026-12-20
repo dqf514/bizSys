@@ -389,6 +389,7 @@ def _role_out(db: Session, r: Role) -> dict:
         "name": r.name,
         "dataScope": r.data_scope,
         "status": r.status,
+        "visitBookScope": r.visit_book_scope or "all",
         "remark": r.remark,
         "menuIds": svc.role_menu_ids(db, r.id),
         "createTime": _t(r.create_time),

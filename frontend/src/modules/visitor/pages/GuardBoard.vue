@@ -19,7 +19,13 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ResponsiveTable from '@/components/common/ResponsiveTable.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import type { ListColumn } from '@/components/list/types'
-import { checkInVisitorVisit, checkOutVisitorVisit, getGuardBoard } from '@/api/visitor'
+import {
+  checkInVisitorVisit,
+  checkOutVisitorVisit,
+  frontdeskVisitorVisit,
+  getGuardBoard,
+  scanCheckinGuard,
+} from '@/api/visitor'
 import type { GuardBoardItem } from '@/api/types'
 
 defineOptions({ name: 'GuardBoard' })
@@ -32,6 +38,27 @@ const counts = ref<Record<string, number>>({})
 const scope = ref<'today' | 'tomorrow' | 'all'>('today')
 const status = ref('all')
 const searchModel = ref<Record<string, unknown>>({ q: '' })
+
+/* ---------------- 扫码签到（0.85.0） ----------------
+ * 扫码枪是键盘模拟：扫完自动回车 → keyup.enter 触发。也支持手工粘贴二维码内容。 */
+const scanPayload = ref('')
+const scanning = ref(false)
+
+async function doScanCheckin() {
+  const payload = scanPayload.value.trim()
+  if (!payload) return
+  scanning.value = true
+  try {
+    const visit = await scanCheckinGuard(payload)
+    ElMessage.success(t('visitor.guard.scanSuccess', { name: visit.visitorName }))
+    scanPayload.value = ''
+    await load()
+  } catch {
+    /* 拒绝放行（黑名单 / 超窗 / 凭证无效）已由 http 层提示，且后端已留痕 */
+  } finally {
+    scanning.value = false
+  }
+}
 
 const scopeOptions = computed(() => [
   { label: t('visitor.guard.scopeToday'), value: 'today' },
@@ -67,6 +94,8 @@ const columns: ListColumn[] = [
   { prop: 'zoneNames', labelKey: 'visitor.visit.zoneNames', minWidth: 140 },
   { prop: 'plateNo', labelKey: 'visitor.visit.plateNo', width: 120 },
   { prop: 'companionCount', labelKey: 'visitor.visit.companionCount', width: 110 },
+  // 门岗手续（0.85.0）：证件 / 手机 / 访客卡 三件寄存状态（ResponsiveTable 走通用 #cell 分支）
+  { prop: 'frontdesk', labelKey: 'visitor.guard.frontdesk', width: 170 },
   { prop: 'credentialNo', labelKey: 'visitor.visit.credentialNo', width: 165 },
   { prop: 'status', labelKey: 'visitor.visit.status', width: 110 },
 ]
@@ -136,6 +165,15 @@ function rowActions(row: GuardBoardItem): ActionItem[] {
       perm: 'visitor:visit:checkin',
     })
   }
+  // 门岗手续（0.85.0）：到场后办寄存/发卡，签离后允许补还卡
+  if (['approved', 'visiting', 'overdue', 'left'].includes(row.status)) {
+    acts.push({
+      key: 'frontdesk',
+      tip: 'visitor.guard.frontdesk',
+      icon: 'Postcard',
+      perm: 'visitor:visit:checkin',
+    })
+  }
   return acts
 }
 
@@ -182,6 +220,59 @@ function onRowAction(key: string, row: GuardBoardItem) {
   if (key === 'detail') openDetail(row)
   else if (key === 'checkin') void doCheckin(row)
   else if (key === 'checkout') void doCheckout(row)
+  else if (key === 'frontdesk') openFrontdesk(row)
+}
+
+/* ---------------- 门岗手续（0.85.0） ----------------
+ * 身份证留存 / 手机保密套寄存 / 访客卡发放与回收。只提交本次真正改动/办理的项。 */
+const frontdeskVisible = ref(false)
+const frontdeskRow = ref<GuardBoardItem | null>(null)
+const frontdeskForm = ref({ idDeposit: false, phoneDeposit: false, cardNo: '', cardReturn: false })
+const frontdeskSaving = ref(false)
+
+function openFrontdesk(row: GuardBoardItem) {
+  frontdeskRow.value = row
+  frontdeskForm.value = {
+    idDeposit: !!row.idDeposit,
+    phoneDeposit: !!row.phoneDeposit,
+    cardNo: row.cardIssuedAt && !row.cardReturnedAt ? row.cardNo : '',
+    cardReturn: false,
+  }
+  frontdeskVisible.value = true
+}
+
+function openFrontdeskFromDetail() {
+  if (!detail.value) return
+  const row = detail.value
+  detailVisible.value = false
+  openFrontdesk(row)
+}
+
+async function saveFrontdesk() {
+  const row = frontdeskRow.value
+  if (!row) return
+  const payload: Record<string, unknown> = {}
+  // 与打开时状态比对，只提交真正变化的项（后端按「传了才动」语义）
+  if (frontdeskForm.value.idDeposit !== !!row.idDeposit) payload.idDeposit = frontdeskForm.value.idDeposit
+  if (frontdeskForm.value.phoneDeposit !== !!row.phoneDeposit) payload.phoneDeposit = frontdeskForm.value.phoneDeposit
+  const cardOut = !!row.cardIssuedAt && !row.cardReturnedAt
+  if (frontdeskForm.value.cardNo.trim() && !cardOut) payload.cardNo = frontdeskForm.value.cardNo.trim()
+  if (frontdeskForm.value.cardReturn) payload.cardReturn = true
+  if (!Object.keys(payload).length) {
+    frontdeskVisible.value = false
+    return
+  }
+  frontdeskSaving.value = true
+  try {
+    await frontdeskVisitorVisit(row.id, payload)
+    ElMessage.success(t('visitor.guard.frontdeskSaved'))
+    frontdeskVisible.value = false
+    await load()
+  } catch {
+    /* http 层已提示 */
+  } finally {
+    frontdeskSaving.value = false
+  }
 }
 
 onMounted(load)
@@ -196,6 +287,30 @@ onMounted(load)
 
     <template #searchBar>
       <SearchBar v-model="searchModel" :fields="searchFields" @search="load" @reset="onReset" />
+    </template>
+
+    <template #toolbar>
+      <div class="guard-scan-bar">
+        <el-input
+          v-model="scanPayload"
+          :placeholder="t('visitor.guard.scanPlaceholder')"
+          clearable
+          @keyup.enter="doScanCheckin"
+        >
+          <template #prefix>
+            <el-icon><Aim /></el-icon>
+          </template>
+        </el-input>
+        <el-button
+          v-permission="'visitor:visit:checkin'"
+          type="primary"
+          :loading="scanning"
+          @click="doScanCheckin"
+        >
+          {{ t('visitor.guard.scanCheckin') }}
+        </el-button>
+        <span class="guard-scan-tip">{{ t('visitor.guard.scanTip') }}</span>
+      </div>
     </template>
 
     <template #statusTabs>
@@ -216,6 +331,28 @@ onMounted(load)
             {{ row.companionCount }}
             <template v-if="row.companionNames">({{ row.companionNames }})</template>
           </span>
+          <!-- 门岗手续状态（0.85.0）：证件 / 手机 / 访客卡 -->
+          <div v-else-if="col.prop === 'frontdesk'" class="guard-frontdesk">
+            <el-tag size="small" :type="row.idDeposit ? 'success' : 'info'" effect="plain">
+              {{ t('visitor.guard.idDeposit') }}
+            </el-tag>
+            <el-tag size="small" :type="row.phoneDeposit ? 'success' : 'info'" effect="plain">
+              {{ t('visitor.guard.phoneDeposit') }}
+            </el-tag>
+            <el-tag
+              size="small"
+              effect="plain"
+              :type="row.cardIssuedAt ? (row.cardReturnedAt ? 'info' : 'warning') : 'info'"
+            >
+              {{
+                row.cardIssuedAt
+                  ? row.cardReturnedAt
+                    ? t('visitor.guard.cardReturned')
+                    : t('visitor.guard.cardOut')
+                  : t('visitor.guard.cardNone')
+              }}
+            </el-tag>
+          </div>
           <span v-else>{{ cellText(row, col.prop) }}</span>
         </template>
 
@@ -295,11 +432,74 @@ onMounted(load)
       </el-descriptions-item>
       <el-descriptions-item :label="t('visitor.visit.checkinAt')">{{ detail.checkinAt || '-' }}</el-descriptions-item>
       <el-descriptions-item :label="t('visitor.visit.checkoutAt')">{{ detail.checkoutAt || '-' }}</el-descriptions-item>
+      <el-descriptions-item :label="t('visitor.guard.frontdesk')">
+        <div class="guard-frontdesk">
+          <el-tag size="small" :type="detail.idDeposit ? 'success' : 'info'" effect="plain">
+            {{ t('visitor.guard.idDeposit') }}{{ detail.idDepositedAt ? ` · ${detail.idDepositedAt}` : '' }}
+          </el-tag>
+          <el-tag size="small" :type="detail.phoneDeposit ? 'success' : 'info'" effect="plain">
+            {{ t('visitor.guard.phoneDeposit') }}{{ detail.phoneDepositedAt ? ` · ${detail.phoneDepositedAt}` : '' }}
+          </el-tag>
+          <el-tag
+            size="small"
+            effect="plain"
+            :type="detail.cardIssuedAt ? (detail.cardReturnedAt ? 'info' : 'warning') : 'info'"
+          >
+            {{
+              detail.cardIssuedAt
+                ? `${t('visitor.guard.cardNo')}: ${detail.cardNo} · ${detail.cardReturnedAt ? t('visitor.guard.cardReturned') : t('visitor.guard.cardOut')}`
+                : t('visitor.guard.cardNone')
+            }}
+          </el-tag>
+        </div>
+      </el-descriptions-item>
       <el-descriptions-item :label="t('visitor.visit.status')">
         <StatusTag :status="detail.status" i18n-prefix="visitor.visit.status" />
       </el-descriptions-item>
     </el-descriptions>
+    <template #footer>
+      <el-button v-if="detail" v-permission="'visitor:visit:checkin'" @click="openFrontdeskFromDetail">
+        {{ t('visitor.guard.frontdesk') }}
+      </el-button>
+    </template>
   </el-drawer>
+
+  <!-- 门岗手续（0.85.0）：证件 / 手机寄存 + 访客卡发放回收 -->
+  <el-dialog v-model="frontdeskVisible" :title="t('visitor.guard.frontdesk')" width="var(--bs-layout-dialog-sm)" append-to-body>
+    <el-form v-if="frontdeskRow" label-width="110px">
+      <el-form-item :label="t('visitor.guard.idDeposit')">
+        <el-switch v-model="frontdeskForm.idDeposit" />
+        <span class="guard-frontdesk-hint">{{ t('visitor.guard.idDepositHint') }}</span>
+      </el-form-item>
+      <el-form-item :label="t('visitor.guard.phoneDeposit')">
+        <el-switch v-model="frontdeskForm.phoneDeposit" />
+        <span class="guard-frontdesk-hint">{{ t('visitor.guard.phoneDepositHint') }}</span>
+      </el-form-item>
+      <el-form-item :label="t('visitor.guard.cardNo')">
+        <el-input
+          v-model="frontdeskForm.cardNo"
+          :maxlength="32"
+          :disabled="!!frontdeskRow.cardIssuedAt && !frontdeskRow.cardReturnedAt"
+          :placeholder="t('visitor.guard.cardNoPlaceholder')"
+        />
+        <div v-if="frontdeskRow.cardIssuedAt && !frontdeskRow.cardReturnedAt" class="guard-frontdesk-hint">
+          {{ t('visitor.guard.cardOutHint', { no: frontdeskRow.cardNo }) }}
+        </div>
+      </el-form-item>
+      <el-form-item v-if="frontdeskRow.cardIssuedAt && !frontdeskRow.cardReturnedAt" :label="t('visitor.guard.cardReturn')">
+        <el-button type="warning" plain @click="frontdeskForm.cardReturn = true">
+          {{ t('visitor.guard.cardReturn') }}
+        </el-button>
+        <span v-if="frontdeskForm.cardReturn" class="guard-frontdesk-hint">{{ t('visitor.guard.cardReturnPending') }}</span>
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="frontdeskVisible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button type="primary" :loading="frontdeskSaving" @click="saveFrontdesk">
+        {{ t('common.action.save') }}
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
@@ -312,5 +512,33 @@ onMounted(load)
 
 .guard-card-actions :deep(.el-button) {
   min-height: 44px;
+}
+
+.guard-scan-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
+  flex-wrap: wrap;
+}
+
+.guard-scan-bar :deep(.el-input) {
+  max-width: 420px;
+}
+
+.guard-scan-tip {
+  font-size: var(--bs-typography-font-size-sm);
+  color: var(--bs-color-fg-muted);
+}
+
+.guard-frontdesk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bs-space-1);
+}
+
+.guard-frontdesk-hint {
+  margin-left: var(--bs-space-2);
+  font-size: var(--bs-typography-font-size-sm);
+  color: var(--bs-color-fg-muted);
 }
 </style>

@@ -69,6 +69,8 @@ class RoleIn(CamelModel):
     name: str = Field(min_length=1, max_length=64)
     data_scope: str = "all"
     status: str = "enabled"
+    # 访客预约资格（0.85.0）：all=可预约 / no_vehicle=不可作开车访客预约人 / none=不可预约
+    visit_book_scope: str = "all"
     remark: str = ""
 
     @field_validator("data_scope")
@@ -85,6 +87,13 @@ class RoleIn(CamelModel):
             raise ValueError(f"未知状态：{v}")
         return v
 
+    @field_validator("visit_book_scope")
+    @classmethod
+    def _book_scope_known(cls, v: str) -> str:
+        if v not in ("all", "no_vehicle", "none"):
+            raise ValueError(f"未知访客预约资格：{v}")
+        return v
+
 
 class RoleOut(BaseModel):
     id: int
@@ -92,6 +101,7 @@ class RoleOut(BaseModel):
     name: str
     data_scope: str
     status: str
+    visit_book_scope: str = "all"
     remark: str = ""
     menu_ids: list[int] = []
 

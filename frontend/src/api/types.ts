@@ -402,6 +402,8 @@ export const ERR = {
   VISITOR_HOST_AMBIGUOUS: 98017,
   // 员工邀请链接无效或已过期
   VISITOR_INVITE_INVALID: 98018,
+  // 预约人不具备该来访类型的预约资格（0.85.0 角色资格）
+  VISITOR_HOST_NOT_ELIGIBLE: 98019,
   // 安全巡检单据不存在
   SAFETY_NOT_FOUND: 98020,
   // 当前安全巡检单据状态不允许该操作
@@ -778,6 +780,8 @@ export interface Role {
   name: string
   dataScope: string
   status: string
+  /** 访客预约资格（0.85.0）：all / no_vehicle / none */
+  visitBookScope: string
   remark: string
   menuIds: number[]
   createTime: string
@@ -3877,6 +3881,14 @@ export interface VisitorVisit {
   ndaId: number | null
   credentialId: number | null
   credentialNo: string
+  /** 门岗手续（0.85.0）：证件 / 手机寄存与访客卡 */
+  idDeposit?: boolean
+  idDepositedAt?: string
+  phoneDeposit?: boolean
+  phoneDepositedAt?: string
+  cardNo?: string
+  cardIssuedAt?: string
+  cardReturnedAt?: string
   staffId: number | null
   customerId: number | null
   customerName: string
@@ -6188,6 +6200,14 @@ export interface GuardBoardItem {
   credentialNo: string
   checkinAt: string
   checkoutAt: string
+  /** 门岗手续（0.85.0） */
+  idDeposit: boolean
+  idDepositedAt: string
+  phoneDeposit: boolean
+  phoneDepositedAt: string
+  cardNo: string
+  cardIssuedAt: string
+  cardReturnedAt: string
 }
 
 export interface GuardBoard {

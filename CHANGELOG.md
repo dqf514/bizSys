@@ -8,6 +8,28 @@
 
 ---
 
+## [0.85.0] - 2026-12-20
+
+> **访客管理逻辑一期 · 门岗流程数字化**（公司访客到访管理落地：不开车 / 开车访客现场手续 +
+> 预约人资格按角色）。不新增权限码 / 菜单 / i18n 命名空间。【提交源：会话内反馈（公司访客管理逻辑）】
+
+### Added
+
+- **门岗手续** `POST /visitor/visits/{vid}/frontdesk`（复用 `visitor:visit:checkin`）：身份证留存/取回、
+  手机保密套寄存/取回、访客卡发放（登记卡号）/回收；状态存 `vis_visit` 新 7 列，事件留痕写 `vis_access_log`
+  （deposit / card_issue / card_return，只追加）。未回收前再发卡拒绝；签离时卡未归还 → 低级别预警。
+- **扫码签到** `POST /visitor/guard/scan-checkin`：扫访客出示的凭证二维码（短链载荷解析 `code=`，
+  兼容裸凭证码）→ 与手动签到完全一致的四道校验；门岗看板顶部扫码条（扫码枪回车触发）。
+- **签入即通知预约人**：签到成功发「访客已到提醒」站内通知（下楼接待）。
+- **预约人资格按角色**：`sys_role.visit_book_scope`（all / no_vehicle / none，多角色取最严，无角色回落 all）；
+  对外 H5 / 门户 / 内网三个建单入口统一校验 → 98019；角色管理页新增「访客预约资格」维护。
+- 迁移 `e12b3c4d5e6_visitor_frontdesk.py`；错误码 98019 双侧登记；测试 `test_visitor_frontdesk.py` 7 用例。
+
+### Changed
+
+- `_out_visit` 与门岗看板出参补手续字段；GuardBoard 手续状态列 + 手续弹窗 + 详情抽屉；VisitList 详情抽屉补手续信息。
+- 文档同步：`docs/api-contract.md`（门岗流程章节）/ `CLAUDE.md` / `guide.md`（门岗现场流程）。
+
 ## [0.84.0] - 2026-12-20
 
 > **导航调整：模型中心分区上移到第二位（业务中心下方）**。仅调整分区顺序，

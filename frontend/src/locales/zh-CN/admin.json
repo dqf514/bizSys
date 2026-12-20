@@ -47,7 +47,12 @@
     "navPresetFavorites": "默认常用页",
     "navPresetTip": "仅在该角色成员尚未自定义收藏夹与展开分区时生效；成员自行调整后以个人设置为准。",
     "navPresetZoneEmpty": "不指定（按当前页面自动定位）",
-    "navPresetNoPage": "该角色暂无可选页面"
+    "navPresetNoPage": "该角色暂无可选页面",
+    "visitBookScope": "访客预约资格",
+    "visitBookScopeTip": "控制该角色成员能否作为访客预约人；「仅非开车访客」= 开车访客的预约被拒（公司规则：商务人员不可为开车访客预约人）",
+    "bookScopeAll": "可预约",
+    "bookScopeNoVehicle": "仅非开车访客",
+    "bookScopeNone": "不可预约"
   },
   "menu": {
     "title": "菜单管理",

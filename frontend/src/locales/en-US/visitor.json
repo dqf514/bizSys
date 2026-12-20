@@ -395,6 +395,24 @@
     "checkoutSuccess": "Checked out",
     "detail": "Details",
     "companions": "Companions",
-    "countAll": "All"
+    "countAll": "All",
+    "scanPlaceholder": "Scan or paste the appointment QR code",
+    "scanCheckin": "Scan to Check In",
+    "scanTip": "The scanner reads the visitor's QR code and checks them in automatically",
+    "scanSuccess": "{name} checked in",
+    "frontdesk": "Front Desk",
+    "frontdeskSaved": "Front desk records saved",
+    "idDeposit": "ID Card",
+    "idDepositHint": "Keep the visitor's ID at the guard post; return on checkout",
+    "phoneDeposit": "Phone Deposit",
+    "phoneDepositHint": "Store the phone in the confidentiality pouch; return on checkout",
+    "cardNo": "Visitor Card",
+    "cardNoPlaceholder": "Enter the card number and save to issue",
+    "cardOutHint": "Card {no} issued, not returned",
+    "cardReturn": "Return Card",
+    "cardReturnPending": "Will be marked returned after saving",
+    "cardNone": "No Card",
+    "cardOut": "Out",
+    "cardReturned": "Returned"
   }
 }

@@ -115,6 +115,9 @@ def create_visit(db: Session, partner: PartnerUser, body, ip: str = "") -> dict:
     if any(z.need_nda for z in zones) and not body.nda_signed:
         raise BizException(R.VISITOR_NDA_REQUIRED, "该区域要求先签署保密协议")
 
+    # 0.85.0：预约人资格校验（按角色）—— 开车访客的预约人资格更严（如商务岗不可）
+    vsvc.assert_host_can_book(db, host, bool((body.plate_no or "").strip()))
+
     zone_ids = ",".join(str(z.id) for z in zones)
     levels = vsvc.required_levels(db, [z.id for z in zones])
     security_level = max((z.security_level or 1) for z in zones)

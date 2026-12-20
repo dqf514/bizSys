@@ -336,6 +336,26 @@ current: User = Depends(get_current_user)              # 仅登录
 - i18n 放**既有 `visitor.json`**（`visitor.publicApply.*` / `visitor.guard.*`）与 `menu.json` 的 `visitorGuard` ——
   **不新增命名空间**（`src/i18n.test.ts` 的 34 不动）。
 
+### 门岗流程数字化（0.85.0）
+
+> 公司访客管理逻辑一期落地：不开车 / 开车访客的现场手续与预约人资格。**不新增权限码 / 命名空间 / 菜单**。
+
+- **门岗手续** `POST /visitor/visits/{vid}/frontdesk`（复用 `visitor:visit:checkin`）：身份证留存 / 手机保密套寄存 /
+  访客卡发放（登记卡号）/ 回收。状态存 `vis_visit` 新 7 列（`id_deposit` / `id_deposited_at` / `phone_deposit` /
+  `phone_deposited_at` / `card_no` / `card_issued_at` / `card_returned_at`），事件留痕写 `vis_access_log`
+  （`deposit` / `card_issue` / `card_return`，只追加）。发放/寄存要求 `approved|visiting`；回收卡 `visiting|overdue|left`
+  都允许（签离后补还）；**未回收前再发卡 → 98001**；签离时卡未归还 → 低级别预警（不阻断）。
+- **扫码签到** `POST /visitor/guard/scan-checkin`：二维码载荷是短链 `…/pass?code={凭证码}`（扫码枪键盘模拟打进整段 URL），
+  `credential_code_from_payload` 解析 `code=`（兼容裸凭证码）→ 定位凭证 → 走与手动签到**完全一致**的四道校验。
+- **签入即通知预约人**：`check_in` 成功后给 `host_user_id` 发「访客已到提醒」（下楼接待）。
+- **预约人资格按角色**：`sys_role.visit_book_scope` ∈ `all`（默认）/ `no_vehicle` / `none`；用户多角色取**最严**
+  （`host_book_policy`），无角色回落 `all`（存量行为不变）。三个建单入口统一走 `assert_host_can_book`：
+  对外 H5 `apply` / 门户 `create_visit` / 内网 `POST /visitor/visits`（给了 `host_user_id` 才校验）→ 98019。
+  角色管理页维护（`RoleList.vue` 新增「访客预约资格」列与表单项）。
+- 迁移 `e12b3c4d5e6_visitor_frontdesk.py`（`down_revision = d12b3c4d5e6`）；`conftest.py` 已补两表 `_ensure_columns`。
+- 前端：GuardBoard 顶部扫码条（`#toolbar` 槽，扫码枪回车触发）+ 手续状态列（`#cell` 分支 —— **ResponsiveTable 没有
+  列名槽，列名槽是 ListTable 特性**）+ 门岗手续弹窗；VisitList 详情抽屉补手续信息；`Aim` 图标已登记 `icons.ts`。
+
 ### HR L1 组织与人事（B10-1）
 
 > 对应《人力资源管理模块功能说明》**L1 基础人事**。组织架构与员工主数据是其余所有域的地基 ——
