@@ -356,6 +356,19 @@ current: User = Depends(get_current_user)              # 仅登录
 - 前端：GuardBoard 顶部扫码条（`#toolbar` 槽，扫码枪回车触发）+ 手续状态列（`#cell` 分支 —— **ResponsiveTable 没有
   列名槽，列名槽是 ListTable 特性**）+ 门岗手续弹窗；VisitList 详情抽屉补手续信息；`Aim` 图标已登记 `icons.ts`。
 
+### VIP 通行卡（0.86.0）
+
+> 公司访客逻辑二期：办公室发放长期卡（期限可跨月、客户自持），门岗核验放行。**新表 `vis_vip_pass`**。
+
+- **过期是读时状态**：库里只有 `active/suspended/revoked`，`valid_to < now` 即出参 `expired`（与计量 statusHint 同套路）。
+- **`apply_list_filters` 有内建「status 单独放行」**（`status != all` 即叠加等值条件）—— `status=expired` 视图必须用
+  `_StatusStripParams` 把 status 参数对过滤器隐藏、由路由自行下推条件，否则恒空集（0.86.0 踩过的坑）。
+- 核验 `POST /visitor/vip-passes/verify`（**`visitor:visit:checkin`**，不新增核验权限码）：不抛错，返回 `{pass, reason}`；
+  事件写 `vis_access_log`（`zone_enter` / `denied`，`credential_no` 位记 VIP 编号）；黑名单命中 → 高级别预警。
+- 证件号密文域 `vis-vip-idno`（与访客单 / NDA / 黑名单分隔）；编号 `visitor_vip`（VP 前缀）；
+  表登记 `_PURGE_TABLES`；权限 `visitor:vip:{list,create,edit,delete}` 入 `VISITOR_PERMS`；
+  菜单 `menu.vipPasses` → `visitor/VipPassList`（首列入口 + 右侧抽屉，0.73.0 范式）。
+
 ### HR L1 组织与人事（B10-1）
 
 > 对应《人力资源管理模块功能说明》**L1 基础人事**。组织架构与员工主数据是其余所有域的地基 ——

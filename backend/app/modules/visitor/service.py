@@ -6,13 +6,14 @@
 import secrets
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.common.notify import notify, users_with_perm
 from app.core import reqctx, signature
 from app.core import response as R
 from app.core.exceptions import BizException
+from app.modules.hr.employee import mask_id_no
 from app.modules.visitor.models import (
     VisitorAccessLog,
     VisitorAlert,
@@ -21,6 +22,7 @@ from app.modules.visitor.models import (
     VisitorCredential,
     VisitorNda,
     VisitorSampleHandover,
+    VisitorVipPass,
     VisitorVisit,
     VisitorZone,
 )
@@ -573,6 +575,133 @@ def credential_code_from_payload(payload: str) -> str:
         tail = raw.split("code=", 1)[1]
         return tail.split("&", 1)[0].split("#", 1)[0].strip()
     return raw
+
+
+# ---------------- VIP 通行卡（0.86.0） ----------------
+
+VIP_STATUS_CN = {"active": "有效", "suspended": "停用", "revoked": "已作废", "expired": "已过期"}
+VIP_CUSTODY_CN = {"self": "客户自持", "guard": "门卫保管"}
+
+
+def vip_is_expired(row) -> bool:
+    """过期是**读时状态**：`valid_to < now` 即过期，库里没有 `expired` 值（与计量 statusHint 同套路）。"""
+    return bool(row.valid_to and row.valid_to < _now())
+
+
+def vip_status_out(row) -> tuple[str, str]:
+    """(status, statusText)：active 但已过期 → 出参口径 `expired`。"""
+    if row.status == "active" and vip_is_expired(row):
+        return "expired", VIP_STATUS_CN["expired"]
+    return row.status, VIP_STATUS_CN.get(row.status, row.status)
+
+
+def vip_out(db: Session, row) -> dict:
+    status, status_text = vip_status_out(row)
+    return {
+        "id": row.id,
+        "passNo": row.pass_no,
+        "holderName": row.holder_name,
+        "holderPhone": row.holder_phone,
+        "idType": row.id_type,
+        # 证件号一律掩码；明文出口复用 visitor:idno:view 的口径（本期不做 VIP 明文出口）
+        "idNo": mask_id_no(row.id_no),
+        "customerId": row.customer_id,
+        "customerName": row.customer_name,
+        "cardNo": row.card_no,
+        "custody": row.custody,
+        "custodyText": VIP_CUSTODY_CN.get(row.custody, row.custody),
+        "plateNo": row.plate_no,
+        "zoneIds": row.zone_ids,
+        "zoneNames": zone_names(db, _split_ids(row.zone_ids)),
+        "validFrom": row.valid_from.strftime("%Y-%m-%d %H:%M:%S") if row.valid_from else "",
+        "validTo": row.valid_to.strftime("%Y-%m-%d %H:%M:%S") if row.valid_to else "",
+        "status": status,
+        "rawStatus": row.status,
+        "statusText": status_text,
+        "issuedById": row.issued_by_id,
+        "issuedByName": row.issued_by_name,
+        "remark": row.remark or "",
+        "createTime": row.create_time.strftime("%Y-%m-%d %H:%M:%S") if row.create_time else "",
+        "updateTime": row.update_time.strftime("%Y-%m-%d %H:%M:%S") if row.update_time else "",
+    }
+
+
+def verify_vip(db: Session, identifier: str, *, device_id: str = "", operator_name: str = "") -> dict:
+    """门岗核验 VIP 卡：卡号或编号 → 状态 / 期限 / 黑名单 → 放行与否。
+
+    - 核验事件写 `vis_access_log`（只追加）：通过 `zone_enter`、拒绝 `denied`，
+      `credential_no` 位记 VIP 编号（与凭证核验同列，便于审计日志页统一检索）；
+    - 黑名单命中 → 拒绝 + 高级别预警（与访客签到同口径）；
+    - **不抛错**：返回 `{pass, reason}`，由调用方（门岗）展示 —— 与 `verify_credential` 同形态。
+    """
+    ident = (identifier or "").strip()
+    row = None
+    if ident:
+        row = db.scalar(
+            select(VisitorVipPass).where(
+                VisitorVipPass.deleted == 0,
+                or_(VisitorVipPass.card_no == ident, VisitorVipPass.pass_no == ident),
+            )
+        )
+    now = _now()
+
+    def _log(result: str, detail: str) -> None:
+        db.add(
+            VisitorAccessLog(
+                visit_id=None,
+                credential_id=None,
+                credential_no=row.pass_no if row else ident,
+                visitor_name=row.holder_name if row else "",
+                event_type="zone_enter" if result == "pass" else "denied",
+                method="card",
+                result=result,
+                device_id=device_id,
+                operator_name=operator_name,
+                happened_at=now,
+                detail=detail,
+            )
+        )
+        db.flush()
+
+    if not row:
+        _log("deny", f"VIP 卡不存在：{ident}")
+        return {"pass": False, "reason": "VIP 卡不存在", "passNo": ""}
+
+    black = match_blacklist(db, row.holder_name, row.id_no, row.holder_phone)
+    if black:
+        _log("deny", f"VIP 卡 {row.pass_no} 命中黑名单：{black.reason}")
+        raise_alert(
+            db,
+            "blacklist",
+            f"VIP 持卡人 {row.holder_name}（{row.pass_no}）命中黑名单：{black.reason}",
+            level="high",
+        )
+        return {"pass": False, "reason": "命中黑名单，禁止入内", "passNo": row.pass_no, "holderName": row.holder_name}
+
+    if row.status == "revoked":
+        _log("deny", f"VIP 卡 {row.pass_no} 已作废")
+        return {"pass": False, "reason": "该 VIP 卡已作废", "passNo": row.pass_no, "holderName": row.holder_name}
+    if row.status == "suspended":
+        _log("deny", f"VIP 卡 {row.pass_no} 已停用")
+        return {"pass": False, "reason": "该 VIP 卡已停用", "passNo": row.pass_no, "holderName": row.holder_name}
+    if row.valid_from and now < row.valid_from:
+        _log("deny", f"VIP 卡 {row.pass_no} 未生效")
+        return {"pass": False, "reason": "该 VIP 卡尚未生效", "passNo": row.pass_no, "holderName": row.holder_name}
+    if vip_is_expired(row):
+        _log("deny", f"VIP 卡 {row.pass_no} 已过期")
+        return {"pass": False, "reason": "该 VIP 卡已过期", "passNo": row.pass_no, "holderName": row.holder_name}
+
+    _log("pass", f"VIP 卡 {row.pass_no} 核验通过")
+    return {
+        "pass": True,
+        "reason": "",
+        "passNo": row.pass_no,
+        "holderName": row.holder_name,
+        "plateNo": row.plate_no,
+        "custody": row.custody,
+        "zoneNames": zone_names(db, _split_ids(row.zone_ids)),
+        "validTo": row.valid_to.strftime("%Y-%m-%d %H:%M:%S") if row.valid_to else "",
+    }
 
 
 def _log_access(

@@ -198,3 +198,33 @@ class PublicCancelIn(CamelModel):
     """访客自助取消。"""
 
     remark: str = Field("", max_length=200)
+
+
+# ---------------- VIP 通行卡（0.86.0） ----------------
+
+VIP_CUSTODY = "^(self|guard)$"
+
+
+class VipPassIn(CamelModel):
+    """VIP 通行卡发放 / 编辑：办公室制卡，期限可跨月，客户自持。"""
+
+    holder_name: str = Field(..., min_length=1, max_length=64)
+    holder_phone: str = Field("", max_length=32)
+    id_type: str = Field("", max_length=16, pattern=ID_TYPES)
+    id_no: str = Field("", max_length=64)
+    customer_id: int | None = None
+    customer_name: str = Field("", max_length=128)
+    card_no: str = Field("", max_length=32, description="实体卡卡号（办公室制卡后登记）")
+    custody: str = Field("self", pattern=VIP_CUSTODY)
+    plate_no: str = Field("", max_length=32, description="车辆车牌（员工停车场）")
+    zone_ids: list[int] = Field(default_factory=list, max_length=20, description="可进入区域")
+    valid_from: datetime | None = None
+    valid_to: datetime | None = None
+    remark: str = Field("", max_length=500)
+
+
+class VipPassVerifyIn(CamelModel):
+    """门岗核验 VIP 卡：卡号或编号。"""
+
+    identifier: str = Field(..., min_length=1, max_length=64)
+    device_id: str = Field("", max_length=64)

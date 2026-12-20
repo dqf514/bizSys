@@ -241,6 +241,7 @@ from app.modules.visitor.models import (
     VisitorCredential,
     VisitorNda,
     VisitorSampleHandover,
+    VisitorVipPass,
     VisitorVisit,
     VisitorZone,
 )
@@ -387,6 +388,7 @@ _PURGE_TABLES = [
     VisitorCredential,
     VisitorApproval,
     VisitorBlacklist,
+    VisitorVipPass,
     VisitorVisit,
     VisitorZone,
     # 审批引擎：待办 / 抄送 / 已读态是**流转状态**，可清空；

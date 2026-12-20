@@ -8,6 +8,33 @@
 
 ---
 
+## [0.86.0] - 2026-12-20
+
+> **访客管理逻辑二期 · VIP 通行卡**（公司场景 3：办公室发放一定期限的权限卡、客户自持；
+> 车辆进员工停车场、人员直接进园区及可进入区域）。【提交源：会话内反馈（公司访客管理逻辑）】
+
+### Added
+
+- 新表 `vis_vip_pass`（迁移 `f12b3c4d5e6`）：持有人 / 卡号 / 持有方式（自持/门卫保管）/ 车牌 /
+  可进入区域 / 有效期（可跨月）；证件号 AES-GCM 密文（域 `vis-vip-idno`）；**过期是读时状态**
+  （库里只有 active/suspended/revoked）。
+- 端点：列表（`status=expired` 读时视图）/ 计数 / 发放（VP 取号）/ 编辑（编号不可改）/
+  停用作废（**作废不可逆**）/ 删除（回收站）/ **门岗核验**（复用 `visitor:visit:checkin`，
+  核验事件写只追加审计日志，黑名单命中高级别预警）。
+- 前端 `visitor/VipPassList`（菜单 `menu.vipPasses`，权限 `visitor:vip:{list,create,edit,delete}` 入
+  `VISITOR_PERMS`）：首列入口 + 右侧抽屉 + 状态页签计数 + 发放/编辑表单 + 门岗核验弹窗。
+- 编号规则 `visitor_vip`（VP）登记 `NUMBER_RULES` + `NUMBER_BIZ_LABELS`；表登记 `_PURGE_TABLES`。
+- 测试 `test_visitor_vip.py` 7 用例。
+
+### Fixed
+
+- `status=expired` 列表恒空集：`apply_list_filters` 内建「status 单独放行」会叠加 `status=='expired'`
+  等值条件（库里无该值）—— 用 `_StatusStripParams` 对过滤器隐藏 status、由路由自行下推读时条件。
+
+### Changed
+
+- 文档同步：`docs/api-contract.md`（VIP 章节）/ `CLAUDE.md` / `guide.md`（VIP 客户小节）。
+
 ## [0.85.0] - 2026-12-20
 
 > **访客管理逻辑一期 · 门岗流程数字化**（公司访客到访管理落地：不开车 / 开车访客现场手续 +

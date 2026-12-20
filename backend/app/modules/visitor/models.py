@@ -291,6 +291,43 @@ class VisitorSampleHandover(BaseModel):
     remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
 
 
+class VipIdNo(EncryptedIdNo):
+    """VIP 通行卡持有人证件号（域 `vis-vip-idno`）。"""
+
+    domain = "vis-vip-idno"
+
+
+class VisitorVipPass(BaseModel):
+    """VIP 通行卡（0.86.0）：办公室发放、一定期限内有效、客户自持。
+
+    公司访客逻辑场景 3：VIP 客户车辆进员工停车场、人员直接进园区及可进入区域。
+    与单次访客单（`vis_visit`）不同 —— **不绑审批流、期限可跨月、卡由客户持有**；
+    过期是读时状态（`valid_to < now`，库里没有 `expired` 值，与计量 statusHint 同套路）。
+    """
+
+    __tablename__ = "vis_vip_pass"
+
+    pass_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="VIP 卡编号（VP 取号）")
+    holder_name: Mapped[str] = mapped_column(String(64), index=True, comment="持有人姓名")
+    holder_phone: Mapped[str] = mapped_column(String(32), default="", comment="持有人电话")
+    id_type: Mapped[str] = mapped_column(String(16), default="", comment="证件类型（字典 visitor_id_type）")
+    id_no: Mapped[str] = mapped_column(
+        VipIdNo(), default="", comment="证件号（AES-GCM 密文，域 vis-vip-idno；出参掩码）"
+    )
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联往来单位 id（软引用）")
+    customer_name: Mapped[str] = mapped_column(String(128), default="", comment="关联往来单位名")
+    card_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="实体卡卡号（办公室制卡）")
+    custody: Mapped[str] = mapped_column(String(16), default="self", comment="持有方式 self=客户自持 / guard=门卫保管")
+    plate_no: Mapped[str] = mapped_column(String(32), default="", comment="车辆车牌（员工停车场）")
+    zone_ids: Mapped[str] = mapped_column(Text, default="", comment="可进入区域 id 列表，逗号分隔")
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="生效时间")
+    valid_to: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True, comment="失效时间")
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True, comment="active/suspended/revoked")
+    issued_by_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="发放人 id")
+    issued_by_name: Mapped[str] = mapped_column(String(64), default="", comment="发放人姓名")
+    remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
+
+
 class VisitorAlert(BaseModel):
     """预警：滞留超时、闯入、尾随、越权访问、黑名单命中。"""
 

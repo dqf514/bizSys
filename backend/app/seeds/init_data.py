@@ -2182,6 +2182,21 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 ],
             ),
             (
+                # VIP 通行卡（0.86.0）：办公室发放的长期卡（期限可跨月、客户自持）；
+                # 门岗核验复用 `visitor:visit:checkin`，不新增核验权限码。
+                "menu.vipPasses",
+                "VipPasses",
+                "/visitor/vip-passes",
+                "visitor/VipPassList",
+                "CreditCard",
+                "visitor:vip:list",
+                [
+                    (None, "vip-create", "", "", "", "visitor:vip:create", []),
+                    (None, "vip-edit", "", "", "", "visitor:vip:edit", []),
+                    (None, "vip-delete", "", "", "", "visitor:vip:delete", []),
+                ],
+            ),
+            (
                 # 黑名单（闯入 / 尾随 / 失信人员禁止入内）
                 "menu.visitorBlacklist",
                 "VisitorBlacklist",
@@ -2646,6 +2661,7 @@ NUMBER_BIZ_LABELS: dict[str, str] = {
     "visit": "来访单编号",
     "visitor_credential": "访客凭证编号",
     "visitor_handover": "样品交接单编号",
+    "visitor_vip": "VIP 通行卡编号",
     "visitor_nda": "保密协议编号",
     "production_plan": "排程方案编号",
     "production_schedule": "排程行编号",
@@ -3405,6 +3421,8 @@ NUMBER_RULES = [
     ("visitor_credential", "", "VC", 4, 2, 2, 4, 1, "", "daily", "VC202611210001"),
     ("visitor_handover", "", "SH", 4, 2, 2, 4, 1, "", "daily", "SH202611210001"),
     ("visitor_nda", "", "ND", 4, 2, 2, 4, 1, "", "daily", "ND202611210001"),
+    # VIP 通行卡（0.86.0）：办公室发放的长期卡，编号仍按日取号
+    ("visitor_vip", "", "VP", 4, 2, 2, 4, 1, "", "daily", "VP202612200001"),
     # 生产排程与项目域单号（B5）
     ("production_plan", "", "PL", 4, 2, 2, 4, 1, "", "daily", "PL202611210001"),
     ("production_schedule", "", "SC", 4, 2, 2, 4, 1, "", "daily", "SC202611210001"),
@@ -3590,6 +3608,11 @@ VISITOR_PERMS = [
     "visitor:credential:list",
     "visitor:credential:verify",
     "visitor:credential:edit",
+    # VIP 通行卡（0.86.0）：办公室发放 / 门岗核验（核验复用 visitor:visit:checkin）
+    "visitor:vip:list",
+    "visitor:vip:create",
+    "visitor:vip:edit",
+    "visitor:vip:delete",
     "visitor:blacklist:list",
     "visitor:blacklist:edit",
     "visitor:audit:list",

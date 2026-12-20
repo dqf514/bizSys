@@ -504,6 +504,29 @@
 · 98015 对外查询令牌无效 / 单号与手机号不匹配 · 98016 未找到该被访人 · 98017 存在同名被访人（需补部门）
 · 98018 邀请链接无效或已过期 · 98019 预约人不具备该来访类型的预约资格（0.85.0）
 
+### VIP 通行卡（内部，0.86.0）
+
+> 公司访客管理逻辑二期：VIP 客户由办公室发放一定期限的权限卡、客户自己持有 ——
+> 车辆进员工停车场、人员直接进园区及可进入区域。新表 `vis_vip_pass`（迁移 `f12b3c4d5e6`）。
+
+- **与单次访客单的区别**：不绑审批流、期限可跨月、卡由客户持有；**过期是读时状态**
+  （`valid_to < now` 即过期，库里只有 `active/suspended/revoked`，与计量 statusHint 同套路）。
+- 端点（权限码 `visitor:vip:{list,create,edit,delete}`，种子 `VISITOR_PERMS` 整域授予安保员）：
+  - `GET /visitor/vip-passes`（列表；`status=expired` 为读时视图，路由内单独下推条件 ——
+    **`apply_list_filters` 有内建「status 单独放行」，不过滤掉会恒空集**，见 `_StatusStripParams`）
+  - `GET /visitor/vip-passes/counts`（含 `all` 与 `expired`）
+  - `POST /visitor/vip-passes`（发放：`pass_no` 自动取号 VP 前缀；区域校验 98003；失效须晚于生效）
+  - `PUT /visitor/vip-passes/{pid}`（编号与发放人不可改）
+  - `POST /visitor/vip-passes/{pid}/toggle?status=active|suspended|revoked`（**作废不可逆**）
+  - `DELETE /visitor/vip-passes/{pid}`（回收站）
+  - `POST /visitor/vip-passes/verify` `{identifier, device_id?}`（**`visitor:visit:checkin`**，门岗核验）
+    → `{pass, reason, passNo?, holderName?, plateNo?, zoneNames?, validTo?}`；**不抛错**，
+    核验事件写 `vis_access_log`（通过 `zone_enter` / 拒绝 `denied`，`credential_no` 位记 VIP 编号）；
+    黑名单命中 → 拒绝 + 高级别预警。
+- 证件号 AES-GCM 密文（域 `vis-vip-idno`，与访客单 / NDA / 黑名单域分隔），出参一律掩码。
+- 编号规则 `visitor_vip`（VP 前缀、按日）已登记 `NUMBER_RULES` + `NUMBER_BIZ_LABELS`；
+  表已登记 `_PURGE_TABLES`（访客组）。菜单 `menu.vipPasses` → `/visitor/vip-passes` → `visitor/VipPassList`。
+
 ## 合同 /contract
 - 状态机：`draft 草稿 → approving 审批中 → approved 已通过 / rejected 已驳回（可改后重新提交）/ voided 已作废`；审批中禁止编辑。
 - `GET /contract/contracts` 分页：

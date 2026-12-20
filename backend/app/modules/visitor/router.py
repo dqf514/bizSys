@@ -31,6 +31,7 @@ from app.modules.visitor.models import (
     VisitorCredential,
     VisitorNda,
     VisitorSampleHandover,
+    VisitorVipPass,
     VisitorVisit,
     VisitorZone,
 )
@@ -814,6 +815,238 @@ def guard_scan_checkin(
     )
     db.commit()
     return _out_visit(db, v)
+
+
+# ---------------- VIP 通行卡（0.86.0） ----------------
+# 公司访客逻辑场景 3：办公室发放、一定期限、客户自持；车辆进员工停车场、人员进可进入区域。
+# 静态路径（/counts /verify）必须声明在 /{pid} 之前。
+
+
+class _StatusStripParams:
+    """`status=expired` 时对 `apply_list_filters` 隐藏 status 参数。
+
+    过滤器有内建的「status 单独放行」（`status != all` 即叠加 `status == <值>` 等值条件），
+    而 `expired` 是**读时状态**（库里没有该值）—— 不隐藏的话两个条件互斥，结果恒为空集。
+    过期条件由本路由自行下推（status == active AND valid_to < now）。
+    """
+
+    def __init__(self, params, drop_status: bool):
+        self._params = params
+        self._drop = drop_status
+
+    def get(self, key, default=None):
+        if self._drop and key == "status":
+            return default
+        return self._params.get(key, default)
+
+
+def _vip_zone_ids(db: Session, raw: list[int]) -> str:
+    """区域 id 列表校验（存在且启用）→ 逗号串；空列表放行（不限区域=仅大门与停车场口径由区域配置表达）。"""
+    if not raw:
+        return ""
+    rows = list(
+        db.scalars(
+            select(VisitorZone).where(
+                VisitorZone.id.in_(raw), VisitorZone.deleted == 0, VisitorZone.status == "enabled"
+            )
+        ).all()
+    )
+    if len(rows) != len(set(raw)):
+        raise BizException(R.VISITOR_ZONE_NOT_FOUND, "存在不可用的区域")
+    return ",".join(str(z.id) for z in rows)
+
+
+def _load_vip(db: Session, pid: int) -> VisitorVipPass:
+    row = db.get(VisitorVipPass, pid)
+    if not row or row.deleted:
+        raise BizException(R.VISITOR_NOT_FOUND)
+    return row
+
+
+@router.get("/vip-passes/counts")
+def vip_pass_counts(
+    user: User = Depends(require_perm("visitor:vip:list")),
+    db: Session = Depends(get_db),
+):
+    """各状态计数（含 all 与读时过期的 expired）。"""
+    now = datetime.now()
+    rows = db.execute(
+        select(VisitorVipPass.status, func.count())
+        .where(VisitorVipPass.deleted == 0)
+        .group_by(VisitorVipPass.status)
+    ).all()
+    counts = {s: 0 for s in ("active", "suspended", "revoked")}
+    total = 0
+    for status, n in rows:
+        counts[status] = int(n)
+        total += int(n)
+    expired = db.scalar(
+        select(func.count())
+        .select_from(VisitorVipPass)
+        .where(
+            VisitorVipPass.deleted == 0,
+            VisitorVipPass.status == "active",
+            VisitorVipPass.valid_to.is_not(None),
+            VisitorVipPass.valid_to < now,
+        )
+    )
+    counts["expired"] = int(expired or 0)
+    counts["all"] = total
+    return counts
+
+
+@router.get("/vip-passes")
+def list_vip_passes(
+    request: Request,
+    page: int = Query(1, ge=1, le=PAGE_MAX),
+    size: int = Query(20, ge=1, le=200),
+    user: User = Depends(require_perm("visitor:vip:list")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(VisitorVipPass).where(VisitorVipPass.deleted == 0)
+    # status=expired 是读时状态（库里没有该值）→ 单独下推条件；status 列不进 filter_cols 避免重复过滤
+    status_q = (request.query_params.get("status") or "").strip()
+    if status_q == "expired":
+        now = datetime.now()
+        stmt = stmt.where(
+            VisitorVipPass.status == "active",
+            VisitorVipPass.valid_to.is_not(None),
+            VisitorVipPass.valid_to < now,
+        )
+    elif status_q and status_q != "all":
+        stmt = stmt.where(VisitorVipPass.status == status_q)
+    stmt, total = apply_list_filters(
+        stmt,
+        VisitorVipPass,
+        _StatusStripParams(request.query_params, status_q == "expired"),
+        db,
+        PageParams(page=page, size=size),
+        search_cols=["pass_no", "holder_name", "card_no", "plate_no", "customer_name", "holder_phone"],
+        filter_cols={"custody"},
+        range_cols={"valid_from", "valid_to"},
+        sort_cols={"id", "pass_no", "valid_from", "valid_to", "status"},
+        default_sort=("id", "desc"),
+    )
+    rows = db.scalars(stmt).all()
+    return {"items": [svc.vip_out(db, r) for r in rows], "total": total, "page": page, "size": size}
+
+
+@router.post("/vip-passes/verify")
+def verify_vip_pass(
+    body: S.VipPassVerifyIn,
+    current: User = Depends(require_perm("visitor:visit:checkin")),
+    db: Session = Depends(get_db),
+):
+    """门岗核验 VIP 卡（卡号或编号）：放行与否 + 审计留痕（vis_access_log 只追加）。"""
+    result = svc.verify_vip(
+        db, body.identifier, device_id=body.device_id, operator_name=current.name or current.username
+    )
+    audit(
+        db, user_id=current.id, module="visitor", action="vip_verify",
+        biz_type="visitor_vip", detail={"passNo": result.get("passNo", ""), "pass": result["pass"]},
+    )
+    db.commit()
+    return result
+
+
+@router.post("/vip-passes", status_code=201)
+def create_vip_pass(
+    body: S.VipPassIn,
+    current: User = Depends(require_perm("visitor:vip:create")),
+    db: Session = Depends(get_db),
+):
+    if body.valid_from and body.valid_to and body.valid_to <= body.valid_from:
+        raise BizException(R.GENERIC_PARAM, "失效时间必须晚于生效时间")
+    row = VisitorVipPass(
+        pass_no="",
+        holder_name=body.holder_name,
+        holder_phone=body.holder_phone,
+        id_type=body.id_type,
+        id_no=body.id_no,
+        customer_id=body.customer_id,
+        customer_name=body.customer_name,
+        card_no=body.card_no,
+        custody=body.custody,
+        plate_no=body.plate_no,
+        zone_ids=_vip_zone_ids(db, body.zone_ids),
+        valid_from=body.valid_from,
+        valid_to=body.valid_to,
+        status="active",
+        issued_by_id=current.id,
+        issued_by_name=current.name or current.username,
+        remark=body.remark,
+    )
+    db.add(row)
+    db.flush()
+    row.pass_no = next_no(db, "visitor_vip")
+    audit(
+        db, user_id=current.id, module="visitor", action="vip_create",
+        biz_type="visitor_vip", biz_id=row.id, detail={"passNo": row.pass_no, "holder": row.holder_name},
+    )
+    db.commit()
+    return svc.vip_out(db, row)
+
+
+@router.put("/vip-passes/{pid}")
+def update_vip_pass(
+    pid: int,
+    body: S.VipPassIn,
+    current: User = Depends(require_perm("visitor:vip:edit")),
+    db: Session = Depends(get_db),
+):
+    row = _load_vip(db, pid)
+    if body.valid_from and body.valid_to and body.valid_to <= body.valid_from:
+        raise BizException(R.GENERIC_PARAM, "失效时间必须晚于生效时间")
+    # 编号与发放人不允许改（pass_no 是审计锚点）
+    row.holder_name = body.holder_name
+    row.holder_phone = body.holder_phone
+    row.id_type = body.id_type
+    row.id_no = body.id_no
+    row.customer_id = body.customer_id
+    row.customer_name = body.customer_name
+    row.card_no = body.card_no
+    row.custody = body.custody
+    row.plate_no = body.plate_no
+    row.zone_ids = _vip_zone_ids(db, body.zone_ids)
+    row.valid_from = body.valid_from
+    row.valid_to = body.valid_to
+    row.remark = body.remark
+    audit(db, user_id=current.id, module="visitor", action="vip_update", biz_type="visitor_vip", biz_id=pid)
+    db.commit()
+    return svc.vip_out(db, row)
+
+
+@router.post("/vip-passes/{pid}/toggle")
+def toggle_vip_pass(
+    pid: int,
+    status: str = Query(..., pattern="^(active|suspended|revoked)$"),
+    current: User = Depends(require_perm("visitor:vip:edit")),
+    db: Session = Depends(get_db),
+):
+    """停用 / 恢复 / 作废。作废不可逆（恢复只能新建）。"""
+    row = _load_vip(db, pid)
+    if row.status == "revoked" and status != "revoked":
+        raise BizException(R.VISITOR_INVALID_STATE, "已作废的 VIP 卡不可恢复，请新建")
+    row.status = status
+    audit(
+        db, user_id=current.id, module="visitor", action="vip_toggle",
+        biz_type="visitor_vip", biz_id=pid, detail={"status": status},
+    )
+    db.commit()
+    return svc.vip_out(db, row)
+
+
+@router.delete("/vip-passes/{pid}")
+def delete_vip_pass(
+    pid: int,
+    current: User = Depends(require_perm("visitor:vip:delete")),
+    db: Session = Depends(get_db),
+):
+    row = _load_vip(db, pid)
+    recycle.soft_delete(db, VisitorVipPass, row, user=current, module="visitor", resource="VipPass")
+    audit(db, user_id=current.id, module="visitor", action="vip_delete", biz_type="visitor_vip", biz_id=pid)
+    db.commit()
+    return {"id": pid}
 
 
 @router.post("/visits/{vid}/cancel")

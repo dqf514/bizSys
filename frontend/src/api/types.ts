@@ -6218,6 +6218,50 @@ export interface GuardBoard {
   date: string
 }
 
+/** VIP 通行卡（0.86.0）：办公室发放的长期卡；expired 是读时状态（库里无该值） */
+export interface VipPass {
+  id: number
+  passNo: string
+  holderName: string
+  holderPhone: string
+  idType: string
+  idNo: string
+  customerId: number | null
+  customerName: string
+  cardNo: string
+  custody: string
+  custodyText: string
+  plateNo: string
+  zoneIds: string
+  zoneNames: string
+  validFrom: string
+  validTo: string
+  status: string
+  rawStatus: string
+  statusText: string
+  issuedById: number | null
+  issuedByName: string
+  remark: string
+  createTime: string
+  updateTime: string
+}
+
+/** VIP 通行卡发放 / 编辑入参（zoneIds 是 id 数组，与出参的逗号串不同） */
+export interface VipPassInput {
+  holderName: string
+  holderPhone?: string
+  idType?: string
+  idNo?: string
+  customerName?: string
+  cardNo?: string
+  custody?: string
+  plateNo?: string
+  zoneIds?: number[]
+  validFrom?: string
+  validTo?: string
+  remark?: string
+}
+
 /** 公开通行证（门岗 / 前台扫码看到的只读页） */
 export interface PublicVisitPass {
   visitNo: string

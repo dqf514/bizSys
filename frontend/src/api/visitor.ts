@@ -18,6 +18,8 @@ import type {
   VisitorZoneInput,
   VisitorInviteLink,
   GuardBoard,
+  VipPass,
+  VipPassInput,
 } from './types'
 
 /* ---------------- 区域 ---------------- */
@@ -118,6 +120,45 @@ export function frontdeskVisitorVisit(
 /** 门岗扫码签到（0.85.0）：二维码内容（短链或裸凭证码）→ 解析 → 签到 */
 export function scanCheckinGuard(payload: string) {
   return request<VisitorVisit>({ url: '/visitor/guard/scan-checkin', method: 'post', data: { payload } })
+}
+
+/* ---------------- VIP 通行卡（0.86.0） ---------------- */
+
+export function listVipPasses(params: ListQuery) {
+  return request<{ items: VipPass[]; total: number; page: number; size: number }>({
+    url: '/visitor/vip-passes',
+    method: 'get',
+    params: toQuery(params as Record<string, unknown>),
+  })
+}
+
+export function vipPassCounts() {
+  return request<Record<string, number>>({ url: '/visitor/vip-passes/counts', method: 'get' })
+}
+
+export function createVipPass(data: VipPassInput) {
+  return request<VipPass>({ url: '/visitor/vip-passes', method: 'post', data })
+}
+
+export function updateVipPass(id: number, data: VipPassInput) {
+  return request<VipPass>({ url: `/visitor/vip-passes/${id}`, method: 'put', data })
+}
+
+export function toggleVipPass(id: number, status: 'active' | 'suspended' | 'revoked') {
+  return request<VipPass>({ url: `/visitor/vip-passes/${id}/toggle`, method: 'post', params: { status } })
+}
+
+export function deleteVipPass(id: number) {
+  return request<{ id: number }>({ url: `/visitor/vip-passes/${id}`, method: 'delete' })
+}
+
+/** 门岗核验 VIP 卡（卡号或编号）；不抛错，返回 pass/reason */
+export function verifyVipPass(identifier: string, deviceId = '') {
+  return request<{ pass: boolean; reason: string; passNo?: string; holderName?: string; plateNo?: string; zoneNames?: string; validTo?: string }>({
+    url: '/visitor/vip-passes/verify',
+    method: 'post',
+    data: { identifier, device_id: deviceId },
+  })
 }
 
 export function cancelVisitorVisit(id: number) {
