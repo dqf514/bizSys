@@ -449,7 +449,9 @@
     "suspend": "Suspend",
     "resume": "Resume",
     "revoke": "Revoke",
-    "revokeConfirm": "Revoking is irreversible. Continue?"
+    "revokeConfirm": "Revoking is irreversible. Continue?",
+    "idType": "ID Type",
+    "idNoKeepHint": "An ID number is on file (not shown); leave blank to keep it"
   },
   "freight": {
     "title": "Freight Registration",
@@ -494,7 +496,9 @@
     "statusLeft": "Left",
     "statusCancelled": "Cancelled",
     "escortedAt": "Escorted At",
-    "leftAt": "Left At"
+    "leftAt": "Left At",
+    "docRequired": "Select a document type and enter the document number before depositing",
+    "receiverDept": "Receiver Department (for duplicate names)"
   },
   "publicFreight": {
     "homeEntry": "Freight Registration",
@@ -529,7 +533,8 @@
       "freightNo": "Reg. No.",
       "phone": "Phone used at registration",
       "cancel": "Cancel Registration",
-      "cancelConfirm": "Cancel this freight registration?"
+      "cancelConfirm": "Cancel this freight registration?",
+      "recent": "Recent registrations on this device"
     }
   }
 }

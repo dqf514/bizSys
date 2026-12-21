@@ -1,6 +1,6 @@
 """请求体基类：camelCase / snake_case 双向兼容（契约 api-contract.md 用 camel）。"""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict
@@ -17,3 +17,4 @@ def _none_if_empty(v):
 
 
 OptionalDate = Annotated[date | None, BeforeValidator(_none_if_empty)]
+OptionalDatetime = Annotated[datetime | None, BeforeValidator(_none_if_empty)]

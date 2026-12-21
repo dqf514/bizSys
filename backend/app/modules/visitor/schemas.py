@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import Field
 
-from app.core.schemas import CamelModel
+from app.core.schemas import CamelModel, OptionalDatetime
 
 VISITOR_TYPES = "^(customer|regulator|supplier|courier|temp|outsourced|partner|staff)$"
 VISITOR_SOURCES = "^(web|wechat|miniprogram|invite|onsite|partner)$"
@@ -46,8 +46,8 @@ class VisitIn(CamelModel):
     source: str = Field("web", pattern=VISITOR_SOURCES)
     zone_ids: str = Field("", max_length=1000, description="可进入区域 id 列表，逗号分隔")
     escort_names: str = Field("", max_length=500, description="陪同与见证人，逗号分隔")
-    plan_start: datetime | None = None
-    plan_end: datetime | None = None
+    plan_start: OptionalDatetime = None
+    plan_end: OptionalDatetime = None
     staff_id: int | None = None
     customer_id: int | None = None
     customer_name: str = Field("", max_length=128)
@@ -111,8 +111,8 @@ class NdaIn(CamelModel):
     signature_data: str = Field("", max_length=200000, description="手写签名图片 base64")
     visit_id: int | None = None
     staff_id: int | None = None
-    valid_from: datetime | None = None
-    valid_to: datetime | None = None
+    valid_from: OptionalDatetime = None
+    valid_to: OptionalDatetime = None
     remark: str = Field("", max_length=500)
 
 
@@ -124,8 +124,8 @@ class BlacklistIn(CamelModel):
     phone: str = Field("", max_length=32)
     company: str = Field("", max_length=128)
     reason: str = Field("", max_length=255)
-    effective_from: datetime | None = None
-    effective_to: datetime | None = None
+    effective_from: OptionalDatetime = None
+    effective_to: OptionalDatetime = None
     source: str = Field("manual", max_length=32)
     status: str = Field("enabled", pattern="^(enabled|disabled)$")
     remark: str = Field("", max_length=2000)
@@ -210,16 +210,17 @@ class VipPassIn(CamelModel):
 
     holder_name: str = Field(..., min_length=1, max_length=64)
     holder_phone: str = Field("", max_length=32)
-    id_type: str = Field("", max_length=16, pattern=ID_TYPES)
-    id_no: str = Field("", max_length=64)
+    # 编辑时 **不传 / None = 保持原值**（前端回显的是掩码，不能拿掩码回写）；空串 = 显式清空
+    id_type: str | None = Field(None, max_length=16, pattern=ID_TYPES)
+    id_no: str | None = Field(None, max_length=64)
     customer_id: int | None = None
     customer_name: str = Field("", max_length=128)
     card_no: str = Field("", max_length=32, description="实体卡卡号（办公室制卡后登记）")
     custody: str = Field("self", pattern=VIP_CUSTODY)
     plate_no: str = Field("", max_length=32, description="车辆车牌（员工停车场）")
     zone_ids: list[int] = Field(default_factory=list, max_length=20, description="可进入区域")
-    valid_from: datetime | None = None
-    valid_to: datetime | None = None
+    valid_from: OptionalDatetime = None
+    valid_to: OptionalDatetime = None
     remark: str = Field("", max_length=500)
 
 

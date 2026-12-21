@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.common import recycle
@@ -858,6 +858,19 @@ def _vip_zone_ids(db: Session, raw: list[int]) -> str:
     return ",".join(str(z.id) for z in rows)
 
 
+def _ensure_card_no_free(db: Session, card_no: str, exclude_id: int = 0) -> str:
+    """实体卡号唯一（非空时）：核验按卡号定位，重复会让门岗核验命中任意一张。"""
+    card = (card_no or "").strip()
+    if not card:
+        return ""
+    stmt = select(VisitorVipPass.id).where(VisitorVipPass.deleted == 0, VisitorVipPass.card_no == card)
+    if exclude_id:
+        stmt = stmt.where(VisitorVipPass.id != exclude_id)
+    if db.scalar(stmt):
+        raise BizException(R.VISITOR_DUPLICATE, f"实体卡号 {card} 已被占用")
+    return card
+
+
 def _load_vip(db: Session, pid: int) -> VisitorVipPass:
     row = db.get(VisitorVipPass, pid)
     if not row or row.deleted:
@@ -877,7 +890,7 @@ def vip_pass_counts(
         .where(VisitorVipPass.deleted == 0)
         .group_by(VisitorVipPass.status)
     ).all()
-    counts = {s: 0 for s in ("active", "suspended", "revoked")}
+    counts = {s: 0 for s in ("active", "expired", "suspended", "revoked")}
     total = 0
     for status, n in rows:
         counts[status] = int(n)
@@ -893,6 +906,8 @@ def vip_pass_counts(
         )
     )
     counts["expired"] = int(expired or 0)
+    # 过期是读时状态：active 口径扣除已过期（与列表 status=active 的过滤保持同一口径）
+    counts["active"] = max(counts["active"] - counts["expired"], 0)
     counts["all"] = total
     return counts
 
@@ -908,12 +923,18 @@ def list_vip_passes(
     stmt = select(VisitorVipPass).where(VisitorVipPass.deleted == 0)
     # status=expired 是读时状态（库里没有该值）→ 单独下推条件；status 列不进 filter_cols 避免重复过滤
     status_q = (request.query_params.get("status") or "").strip()
+    now = datetime.now()
     if status_q == "expired":
-        now = datetime.now()
         stmt = stmt.where(
             VisitorVipPass.status == "active",
             VisitorVipPass.valid_to.is_not(None),
             VisitorVipPass.valid_to < now,
+        )
+    elif status_q == "active":
+        # 读时过期不算「有效」：active = 状态 active 且未过期
+        stmt = stmt.where(
+            VisitorVipPass.status == "active",
+            or_(VisitorVipPass.valid_to.is_(None), VisitorVipPass.valid_to >= now),
         )
     elif status_q and status_q != "all":
         stmt = stmt.where(VisitorVipPass.status == status_q)
@@ -959,15 +980,16 @@ def create_vip_pass(
 ):
     if body.valid_from and body.valid_to and body.valid_to <= body.valid_from:
         raise BizException(R.GENERIC_PARAM, "失效时间必须晚于生效时间")
+    card_no = _ensure_card_no_free(db, body.card_no)
     row = VisitorVipPass(
         pass_no="",
         holder_name=body.holder_name,
         holder_phone=body.holder_phone,
-        id_type=body.id_type,
-        id_no=body.id_no,
+        id_type=body.id_type or "",
+        id_no=body.id_no or "",
         customer_id=body.customer_id,
         customer_name=body.customer_name,
-        card_no=body.card_no,
+        card_no=card_no,
         custody=body.custody,
         plate_no=body.plate_no,
         zone_ids=_vip_zone_ids(db, body.zone_ids),
@@ -999,14 +1021,18 @@ def update_vip_pass(
     row = _load_vip(db, pid)
     if body.valid_from and body.valid_to and body.valid_to <= body.valid_from:
         raise BizException(R.GENERIC_PARAM, "失效时间必须晚于生效时间")
+    card_no = _ensure_card_no_free(db, body.card_no, exclude_id=pid)
     # 编号与发放人不允许改（pass_no 是审计锚点）
     row.holder_name = body.holder_name
     row.holder_phone = body.holder_phone
-    row.id_type = body.id_type
-    row.id_no = body.id_no
+    # 证件字段是合并语义：前端回显的是掩码，未传 / None = 保持原值（不能拿掩码/空串覆盖）
+    if body.id_type is not None:
+        row.id_type = body.id_type
+    if body.id_no is not None:
+        row.id_no = body.id_no
     row.customer_id = body.customer_id
     row.customer_name = body.customer_name
-    row.card_no = body.card_no
+    row.card_no = card_no
     row.custody = body.custody
     row.plate_no = body.plate_no
     row.zone_ids = _vip_zone_ids(db, body.zone_ids)
@@ -1981,17 +2007,23 @@ def guard_board(
         except ValueError as exc:
             raise BizException(R.GENERIC_PARAM, "日期格式应为 YYYY-MM-DD") from exc
 
-    stmt = select(VisitorVisit).where(VisitorVisit.deleted == 0)
+    conds = [VisitorVisit.deleted == 0]
     if scope != "all":
         day = base if scope == "today" else base + timedelta(days=1)
-        stmt = stmt.where(VisitorVisit.plan_start >= day, VisitorVisit.plan_start < day + timedelta(days=1))
-    rows = list(db.scalars(stmt.order_by(VisitorVisit.plan_start.asc()).limit(500)).all())
+        conds += [VisitorVisit.plan_start >= day, VisitorVisit.plan_start < day + timedelta(days=1)]
 
+    # 计数在 status 过滤与 500 条明细上限**之前**统计（页签要显示各状态数量；
+    # 用 SQL 聚合而不是数明细行，否则预约量超过 500 的日期页签计数偏低）
     counts = {s: 0 for s in svc.VISIT_STATUSES}
-    for v in rows:
-        counts[v.status] = counts.get(v.status, 0) + 1
-    counts["all"] = len(rows)
+    total = 0
+    for st, n in db.execute(
+        select(VisitorVisit.status, func.count()).where(*conds).group_by(VisitorVisit.status)
+    ).all():
+        counts[st] = counts.get(st, 0) + int(n)
+        total += int(n)
+    counts["all"] = total
 
+    rows = list(db.scalars(select(VisitorVisit).where(*conds).order_by(VisitorVisit.plan_start.asc()).limit(500)).all())
     if status:
         rows = [v for v in rows if v.status == status]
 

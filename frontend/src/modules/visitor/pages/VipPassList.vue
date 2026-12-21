@@ -17,6 +17,7 @@ import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useDictOptions } from '@/composables/useDict'
 import {
   createVipPass,
   deleteVipPass,
@@ -27,14 +28,15 @@ import {
   verifyVipPass,
   vipPassCounts,
 } from '@/api/visitor'
-import type { VipPass, VisitorZone } from '@/api/types'
+import type { VipPass, VipPassInput, VisitorZone } from '@/api/types'
 
 defineOptions({ name: 'VipPassList' })
 
 const { t } = useI18n()
 const isMobileForm = useIsMobile()
+const { opts: idTypeOpts } = useDictOptions('visitor_id_type')
 
-const searchModel = ref<Record<string, any>>({ q: '' })
+const searchModel = ref<Record<string, unknown>>({ q: '' })
 const searchFields = computed<SearchField[]>(() => [
   { key: 'q', labelKey: 'visitor.vip.searchName', placeholderKey: 'visitor.vip.placeholderName', width: 260 },
 ])
@@ -60,7 +62,7 @@ async function loadCounts() {
 
 const list = useListPage<VipPass>({
   fetch: async (params) => {
-    const data = await listVipPasses({ ...params, q: searchModel.value.q || undefined })
+    const data = await listVipPasses({ ...params, q: String(searchModel.value.q ?? '') || undefined })
     return { items: data.items ?? [], total: data.total ?? 0 }
   },
   defaultStatus: 'all',
@@ -165,6 +167,8 @@ const dialogTitle = ref('')
 const editingId = ref<number | null>(null)
 const saving = ref(false)
 const zones = ref<VisitorZone[]>([])
+/** 编辑时已登记证件号的掩码（仅作提示 —— 留空不修改，绝不能拿掩码回写） */
+const editMaskedIdNo = ref('')
 
 const form = reactive({
   holderName: '',
@@ -192,6 +196,7 @@ async function loadZones() {
 
 function openCreate() {
   editingId.value = null
+  editMaskedIdNo.value = ''
   dialogTitle.value = t('visitor.vip.create')
   Object.assign(form, {
     holderName: '',
@@ -213,6 +218,7 @@ function openCreate() {
 
 function openEdit(row: VipPass) {
   editingId.value = row.id
+  editMaskedIdNo.value = row.idNo.includes('*') ? row.idNo : ''
   dialogTitle.value = t('visitor.vip.edit')
   Object.assign(form, {
     holderName: row.holderName,
@@ -239,7 +245,12 @@ function openEdit(row: VipPass) {
 async function save() {
   saving.value = true
   try {
-    const payload = { ...form }
+    const payload: VipPassInput = { ...form, zoneIds: [...form.zoneIds] }
+    if (editingId.value) {
+      // 编辑时证件号输入框留空 = 保持原值（后端合并语义；本地回显的是掩码，不能回写）
+      if (form.idNo.trim()) payload.idNo = form.idNo.trim()
+      else delete payload.idNo
+    }
     if (editingId.value) await updateVipPass(editingId.value, payload)
     else await createVipPass(payload)
     ElMessage.success(t('common.message.saveSuccess'))
@@ -365,6 +376,15 @@ onMounted(() => {
       <el-form-item :label="t('visitor.vip.holderPhone')">
         <el-input v-model="form.holderPhone" :maxlength="32" inputmode="tel" />
       </el-form-item>
+      <el-form-item :label="t('visitor.vip.idType')">
+        <el-select v-model="form.idType" clearable style="width: 100%">
+          <el-option v-for="opt in idTypeOpts" :key="opt.value" :label="opt.label" :value="opt.value" />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t('visitor.vip.idNo')">
+        <el-input v-model="form.idNo" :maxlength="64" />
+        <div v-if="editMaskedIdNo" class="vip-hint">{{ t('visitor.vip.idNoKeepHint') }}</div>
+      </el-form-item>
       <el-form-item :label="t('visitor.vip.customerName')">
         <el-input v-model="form.customerName" :maxlength="128" />
       </el-form-item>
@@ -435,5 +455,11 @@ onMounted(() => {
 <style scoped>
 .vip-verify-result {
   margin-top: var(--bs-space-3);
+}
+
+.vip-hint {
+  margin-top: var(--bs-space-1);
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
 }
 </style>

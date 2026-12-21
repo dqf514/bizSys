@@ -362,3 +362,49 @@ def test_scan_checkin_unknown_code(client, admin_headers):
         json={"payload": "https://portal.example.com/portal/visits/1/pass?code=NOPE_NOT_EXIST"},
     ).json()
     assert r["code"] == 98006, r
+
+
+# ---------------- 0.88.1 修复回归 ----------------
+
+
+def test_frontdesk_clear_deposit_after_checkout(client, admin_headers):
+    """签离（left）后仍可补记证件 / 手机取回（签离不清寄存标志，否则永久卡住）。"""
+    zone_id = _mk_zone(client, admin_headers)
+    booker = _mk_booker("all")
+    try:
+        visit = _mk_approved_visit(client, admin_headers, zone_id, booker["id"], booker["name"])
+        vid = visit["id"]
+        try:
+            r = client.post(
+                f"/api/v1/visitor/visits/{vid}/frontdesk",
+                headers=admin_headers,
+                json={"idDeposit": True, "phoneDeposit": True},
+            ).json()
+            assert r["code"] == 0 and r["data"]["idDeposit"] and r["data"]["phoneDeposit"], r
+
+            client.post(f"/api/v1/visitor/visits/{vid}/checkin", headers=admin_headers, json={"method": "manual"})
+            out = client.post(
+                f"/api/v1/visitor/visits/{vid}/checkout", headers=admin_headers, json={"method": "manual"}
+            ).json()
+            assert out["code"] == 0 and out["data"]["status"] == "left", out
+
+            # 签离后补记取回 → 允许且状态清空
+            r2 = client.post(
+                f"/api/v1/visitor/visits/{vid}/frontdesk",
+                headers=admin_headers,
+                json={"idDeposit": False, "phoneDeposit": False},
+            ).json()
+            assert r2["code"] == 0, r2
+            assert r2["data"]["idDeposit"] is False and r2["data"]["phoneDeposit"] is False
+
+            # 签离后不允许再次「寄存」
+            r3 = client.post(
+                f"/api/v1/visitor/visits/{vid}/frontdesk",
+                headers=admin_headers,
+                json={"idDeposit": True},
+            ).json()
+            assert r3["code"] != 0, r3
+        finally:
+            _cleanup_visits_by_no([visit["visitNo"]])
+    finally:
+        _cleanup_booker(booker)

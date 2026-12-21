@@ -4692,6 +4692,13 @@ def _org_fallback(usernames: list[str]) -> tuple[str, str] | None:
     return _DEMO_USER_ORG_FALLBACK.get(usernames[0])
 
 
+def _is_dev_env() -> bool:
+    """非生产环境才允许种子流程把演示账号（manager1 / leader1）当固定审批人。"""
+    from app.core.config import settings as _settings  # noqa: PLC0415 避免种子与模块加载循环
+
+    return _settings.is_dev
+
+
 def _ensure_block_option(d: ApprovalDefinition) -> None:
     """强制 fail-closed（FB202612160001 #19 / FB202612170001 P0-4）：
 
@@ -4782,6 +4789,20 @@ def _repair_user_nodes(db: Session, d: ApprovalDefinition, nodes) -> None:
                 _ensure_block_option(d)
             continue
         ids = [v.strip() for v in (node.approver_value or "").split(",") if v.strip()]
+        if fb and not _is_dev_env():
+            # 生产环境**不把种子流程绑死在演示账号上**（manager1 / leader1 是公开口令的
+            # 演示账号；历史 dev 种子遗留的生产库里它们可能还存在）。仅当节点当前审批人
+            # 恰好就是声明里的演示账号时才转换 —— 管理员改过审批人的节点一律不动。
+            declared_ids: set[int] = set()
+            for username in usernames:
+                uid = db.scalar(select(User.id).where(User.username == username, User.deleted == 0))
+                if uid:
+                    declared_ids.add(int(uid))
+            if declared_ids and {int(i) for i in ids if i.isdigit()} == declared_ids:
+                node.approver_type, node.approver_value = fb
+                node.approver_name = node_name
+                _ensure_block_option(d)
+                continue
         if len(ids) == len(usernames) and all(i.isdigit() for i in ids):
             alive = db.scalars(
                 select(User.id).where(
@@ -4864,8 +4885,15 @@ def _seed_flow(db: Session, *, code: str, name: str, biz_type: str, remark: str,
                     ids.append(str(u.id))
                     names.append(u.name or u.username)
                 else:
-                    approver_type, approver_value = "USER", ",".join(ids)
-                    approver_name, chain_levels = ",".join(names), None
+                    # 生产环境不把固定的演示账号当审批人（历史 dev 种子遗留时也按组织岗/超管兜底）
+                    fb = _org_fallback(entry["users"])
+                    if fb and not _is_dev_env():
+                        approver_type, approver_value = fb
+                        approver_name, chain_levels = node_name, None
+                        _ensure_block_option(d)
+                    else:
+                        approver_type, approver_value = "USER", ",".join(ids)
+                        approver_name, chain_levels = ",".join(names), None
                     db.add(
                         ApprovalNode(
                             definition_id=d.id,
@@ -4878,6 +4906,30 @@ def _seed_flow(db: Session, *, code: str, name: str, biz_type: str, remark: str,
                             sign_mode=sign_mode,
                         )
                     )
+                    continue
+                # 任一账号缺失：直接跳过会让初始化那次种子丢节点（生产演示账号本就缺失）→
+                # 按组织岗位（单声明）/ 超管角色兜底建节点，第二次种子再由 repair 对齐。
+                fb = _org_fallback(entry["users"])
+                if fb:
+                    approver_type, approver_value = fb
+                    approver_name = node_name
+                    _ensure_block_option(d)
+                else:
+                    approver_type, approver_value = "ROLE", "super"
+                    approver_name = f"{node_name}（未找到账号，{_FALLBACK_LABEL}）"
+                db.add(
+                    ApprovalNode(
+                        definition_id=d.id,
+                        seq=seq,
+                        node_name=node_name,
+                        node_type="approval",
+                        approver_type=approver_type,
+                        approver_value=approver_value,
+                        approver_name=approver_name,
+                        chain_levels=None,
+                        sign_mode=sign_mode,
+                    )
+                )
                 continue
             approver_type, approver_value = entry.get("approver_type", "USER"), entry.get("approver_value", "")
             approver_name = node_name
@@ -4886,13 +4938,14 @@ def _seed_flow(db: Session, *, code: str, name: str, biz_type: str, remark: str,
             seq, node_name = entry[0], entry[1]
             if len(entry) == 3:
                 u = db.scalar(select(User).where(User.username == entry[2], User.deleted == 0))
-                if not u:
+                fb = _org_fallback([entry[2]])
+                if not u or (fb and not _is_dev_env()):
                     # **不能静默丢节点**：生产环境不播演示账号（manager1 / leader1），
                     # 旧实现直接 continue → 定义变成「空节点」，提交审批报「流程定义未配置节点」，
                     # 模型中心所有走审批的单据开箱即不可用。
                     # FB202612150016 #16①：有组织岗位回落的按岗位落节点（并打 block）；
                     # 没有回落的才退成**超管角色节点**（带标记），管理员在「流程设置」里改实际审批人。
-                    fb = _org_fallback([entry[2]])
+                    # 生产环境即使演示账号存在（历史 dev 种子遗留）也不用它当审批人。
                     if fb:
                         approver_type, approver_value = fb
                         approver_name = node_name

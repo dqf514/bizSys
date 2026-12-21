@@ -306,3 +306,143 @@ def test_vip_update_and_delete(client, admin_headers):
             db.close()
     finally:
         _cleanup_passes(ids)
+
+
+# ---------------- 0.88.1 修复回归 ----------------
+
+def test_vip_create_with_empty_dates(client, admin_headers):
+    """前端日期控件清空后回传空串：应宽容解析为 None（不再 422）。"""
+    r = client.post(
+        "/api/v1/visitor/vip-passes",
+        headers=admin_headers,
+        json={
+            "holderName": f"VIP空期限_{UUID}",
+            "custody": "self",
+            "validFrom": "",
+            "validTo": "",
+            "zoneIds": [],
+        },
+    ).json()
+    assert r["code"] == 0, r
+    assert r["data"]["validFrom"] == "" and r["data"]["validTo"] == ""
+    _cleanup_passes([r["data"]["id"]])
+
+
+def test_vip_update_keeps_id_no_when_omitted(client, admin_headers):
+    """编辑时未传 idNo / idType = 保持原值；显式传空串才清空（前端掩码不能回写）。"""
+    row = _create(client, admin_headers, id_no="340102198001011234")
+    ids = [row["id"]]
+    try:
+        base = {
+            "holderName": row["holderName"],
+            "cardNo": row["cardNo"],
+            "custody": "self",
+            "zoneIds": [],
+            "validFrom": row["validFrom"],
+            "validTo": row["validTo"],
+        }
+        # 不带 idNo / idType
+        u = client.put(f"/api/v1/visitor/vip-passes/{row['id']}", headers=admin_headers, json=base).json()
+        assert u["code"] == 0, u
+        assert "*" in u["data"]["idNo"], f"未传 idNo 不应清空证件号: {u['data']}"
+        assert u["data"]["idType"] == "idcard", u["data"]["idType"]
+
+        # 显式传新值
+        u2 = client.put(
+            f"/api/v1/visitor/vip-passes/{row['id']}",
+            headers=admin_headers,
+            json={**base, "idType": "passport", "idNo": "E12345678"},
+        ).json()
+        assert u2["code"] == 0, u2
+        assert u2["data"]["idType"] == "passport" and "*" in u2["data"]["idNo"]
+
+        # 显式清空
+        u3 = client.put(
+            f"/api/v1/visitor/vip-passes/{row['id']}",
+            headers=admin_headers,
+            json={**base, "idNo": ""},
+        ).json()
+        assert u3["code"] == 0 and u3["data"]["idNo"] == "", u3
+    finally:
+        _cleanup_passes(ids)
+
+
+def test_vip_card_no_unique(client, admin_headers):
+    """实体卡号重复（新建 / 编辑）→ 98008；同一条保留原卡号可保存。"""
+    a = _create(client, admin_headers, card_no=f"UNIQ{UUID}")
+    b = _create(client, admin_headers, card_no=f"OTHER{UUID}")
+    ids = [a["id"], b["id"]]
+    try:
+        dup = client.post(
+            "/api/v1/visitor/vip-passes",
+            headers=admin_headers,
+            json={"holderName": f"VIP重卡_{UUID}", "cardNo": f"UNIQ{UUID}"},
+        ).json()
+        assert dup["code"] == 98008, dup
+
+        upd = client.put(
+            f"/api/v1/visitor/vip-passes/{b['id']}",
+            headers=admin_headers,
+            json={
+                "holderName": b["holderName"],
+                "cardNo": f"UNIQ{UUID}",
+                "custody": "self",
+                "zoneIds": [],
+                "validFrom": b["validFrom"],
+                "validTo": b["validTo"],
+            },
+        ).json()
+        assert upd["code"] == 98008, upd
+
+        # 保留自己的卡号可保存
+        ok = client.put(
+            f"/api/v1/visitor/vip-passes/{b['id']}",
+            headers=admin_headers,
+            json={
+                "holderName": b["holderName"],
+                "cardNo": f"OTHER{UUID}",
+                "custody": "self",
+                "zoneIds": [],
+                "validFrom": b["validFrom"],
+                "validTo": b["validTo"],
+            },
+        ).json()
+        assert ok["code"] == 0, ok
+    finally:
+        _cleanup_passes(ids)
+
+
+def test_vip_active_excludes_expired(client, admin_headers):
+    """有效页签/计数不含读时过期的卡；expired 计数与 active 互斥。"""
+    before = client.get("/api/v1/visitor/vip-passes/counts", headers=admin_headers).json()["data"]
+    active = _create(client, admin_headers, holder_name=f"VIP有效_{UUID}", card_no=f"VA{UUID}")
+    expired = _create(
+        client,
+        admin_headers,
+        holder_name=f"VIP过期_{UUID}",
+        card_no=f"VE{UUID}",
+        valid_from=(datetime.now() - timedelta(days=10)).strftime("%Y-%m-%d %H:%M:%S"),
+        valid_to=(datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"),
+    )
+    ids = [active["id"], expired["id"]]
+    try:
+        after = client.get("/api/v1/visitor/vip-passes/counts", headers=admin_headers).json()["data"]
+        assert after["active"] - before["active"] == 1, (before, after)
+        assert after["expired"] - before["expired"] == 1, (before, after)
+        assert after["all"] - before["all"] == 2, (before, after)
+
+        lst_active = client.get(
+            "/api/v1/visitor/vip-passes",
+            headers=admin_headers,
+            params={"status": "active", "q": active["holderName"]},
+        ).json()["data"]["items"]
+        assert [x["passNo"] for x in lst_active] == [active["passNo"]], lst_active
+
+        lst_expired = client.get(
+            "/api/v1/visitor/vip-passes",
+            headers=admin_headers,
+            params={"status": "active", "q": expired["holderName"]},
+        ).json()["data"]["items"]
+        assert lst_expired == [], lst_expired
+    finally:
+        _cleanup_passes(ids)

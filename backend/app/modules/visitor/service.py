@@ -103,6 +103,9 @@ TAILGATING_WINDOW_MINUTES = 5
 FRONTDESK_DEPOSIT_STATUSES = ("approved", "visiting")
 #: 回收卡允许的状态（签离后补还也允许登记）
 FRONTDESK_RETURN_STATUSES = ("visiting", "overdue", "left")
+#: 解除寄存（取回证件 / 手机）允许的状态：到场后可取回，签离后补记取回也允许
+#: （签离不清寄存标志 —— 没取走的物品要留痕，门岗事后可在 left 状态登记取回）
+FRONTDESK_UNDEPOSIT_STATUSES = ("approved", "visiting", "overdue", "left")
 
 #: 角色预约资格口径（sys_role.visit_book_scope）：从严合并 —— 任一角色 none 即 none
 BOOK_SCOPE_RANK = {"all": 0, "no_vehicle": 1, "none": 2}
@@ -507,28 +510,32 @@ def frontdesk_action(
     card_no = (card_no or "").strip()
 
     if id_deposit is not None:
-        if visit.status not in FRONTDESK_DEPOSIT_STATUSES:
+        allowed = FRONTDESK_DEPOSIT_STATUSES if id_deposit else FRONTDESK_UNDEPOSIT_STATUSES
+        if visit.status not in allowed:
             raise BizException(R.VISITOR_INVALID_STATE, f"当前状态不允许办理门岗手续：{visit.status}")
-        visit.id_deposit = 1 if id_deposit else 0
-        visit.id_deposited_at = now if id_deposit else None
-        _log_access(
-            db, visit,
-            event_type="deposit", method="manual", result="pass",
-            operator_name=operator_name,
-            detail="身份证留存门卫" if id_deposit else "身份证取回",
-        )
+        if bool(visit.id_deposit) != id_deposit:
+            visit.id_deposit = 1 if id_deposit else 0
+            visit.id_deposited_at = now if id_deposit else None
+            _log_access(
+                db, visit,
+                event_type="deposit", method="manual", result="pass",
+                operator_name=operator_name,
+                detail="身份证留存门卫" if id_deposit else "身份证取回",
+            )
 
     if phone_deposit is not None:
-        if visit.status not in FRONTDESK_DEPOSIT_STATUSES:
+        allowed = FRONTDESK_DEPOSIT_STATUSES if phone_deposit else FRONTDESK_UNDEPOSIT_STATUSES
+        if visit.status not in allowed:
             raise BizException(R.VISITOR_INVALID_STATE, f"当前状态不允许办理门岗手续：{visit.status}")
-        visit.phone_deposit = 1 if phone_deposit else 0
-        visit.phone_deposited_at = now if phone_deposit else None
-        _log_access(
-            db, visit,
-            event_type="deposit", method="manual", result="pass",
-            operator_name=operator_name,
-            detail="手机存入保密套" if phone_deposit else "手机取回",
-        )
+        if bool(visit.phone_deposit) != phone_deposit:
+            visit.phone_deposit = 1 if phone_deposit else 0
+            visit.phone_deposited_at = now if phone_deposit else None
+            _log_access(
+                db, visit,
+                event_type="deposit", method="manual", result="pass",
+                operator_name=operator_name,
+                detail="手机存入保密套" if phone_deposit else "手机取回",
+            )
 
     if card_no:
         if visit.status not in FRONTDESK_DEPOSIT_STATUSES:

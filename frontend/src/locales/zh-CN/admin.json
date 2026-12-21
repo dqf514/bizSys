@@ -171,6 +171,7 @@
       "FeedbackVote": "反馈附议",
       "FixedAsset": "固定资产",
       "Folder": "文件夹",
+      "Freight": "货运车辆登记",
       "HrDelegate": "代理人",
       "HrEmployee": "员工档案",
       "HrPosition": "岗位",
@@ -228,6 +229,7 @@
       "User": "用户账号",
       "UserBankAccount": "银行账号",
       "UserEmergencyContact": "紧急联系人",
+      "VipPass": "VIP 通行卡",
       "VisitorZone": "访客区域",
       "Warehouse": "仓库"
     }

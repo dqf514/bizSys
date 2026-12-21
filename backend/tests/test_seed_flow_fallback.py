@@ -143,3 +143,55 @@ def test_seed_flow_creation_uses_org_fallback_when_user_missing(db):
         select(ApprovalNode).where(ApprovalNode.definition_id == d.id, ApprovalNode.seq == 1, ApprovalNode.deleted == 0)
     )
     assert n is not None and n.approver_type == "DEPT_LEADER"
+
+
+def test_repair_demo_user_node_in_prod_maps_to_org(db, monkeypatch):
+    """生产环境（ENV=prod）即使演示账号存在（历史 dev 种子遗留）也不继续绑在它上面。"""
+    from app.core.config import settings
+
+    d = _mk_def(db, f"fb_prod_repair_{SUF}")
+    u = db.scalar(select(User).where(User.username == "manager1", User.deleted == 0))
+    assert u is not None
+    n = _mk_node(
+        db, d, 1, "部门负责人审批",
+        approver_type="USER", approver_value=str(u.id), approver_name=u.name or u.username,
+    )
+    monkeypatch.setattr(settings, "env", "prod")
+    _repair_user_nodes(db, d, ((1, "部门负责人审批", "manager1"),))
+    assert n.approver_type == "DEPT_LEADER" and n.approver_value == ""
+    assert n.approver_name == "部门负责人审批"
+    # 幂等
+    _repair_user_nodes(db, d, ((1, "部门负责人审批", "manager1"),))
+    assert n.approver_type == "DEPT_LEADER"
+
+
+def test_repair_admin_changed_node_untouched_in_prod(db, monkeypatch):
+    """管理员把种子节点改成别的用户 → 生产 repair 不改动（只转换确实指向演示账号的节点）。"""
+    from app.core.config import settings
+
+    d = _mk_def(db, f"fb_prod_admin_{SUF}")
+    other = db.scalar(select(User).where(User.username == "leader1", User.deleted == 0))
+    assert other is not None
+    n = _mk_node(
+        db, d, 1, "部门负责人审批",
+        approver_type="USER", approver_value=str(other.id), approver_name=other.name or other.username,
+    )
+    monkeypatch.setattr(settings, "env", "prod")
+    _repair_user_nodes(db, d, ((1, "部门负责人审批", "manager1"),))
+    assert n.approver_type == "USER" and n.approver_value == str(other.id)
+
+
+def test_seed_flow_creation_in_prod_uses_org_even_if_demo_user_exists(db, monkeypatch):
+    """生产全新种子：演示账号存在也按组织岗位落节点（不落到 manager1/leader1 的个人 id）。"""
+    from app.core.config import settings
+
+    code = f"fb_prod_new_{SUF}"
+    monkeypatch.setattr(settings, "env", "prod")
+    _seed_flow(db, code=code, name="新流程", biz_type="oa", remark="", nodes=((1, "部门负责人审批", "manager1"),))
+    db.flush()
+    d = db.scalar(select(ApprovalDefinition).where(ApprovalDefinition.code == code, ApprovalDefinition.deleted == 0))
+    assert d is not None
+    n = db.scalar(
+        select(ApprovalNode).where(ApprovalNode.definition_id == d.id, ApprovalNode.seq == 1, ApprovalNode.deleted == 0)
+    )
+    assert n is not None and n.approver_type == "DEPT_LEADER", n and (n.approver_type, n.approver_value)

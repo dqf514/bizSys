@@ -80,7 +80,7 @@ def my_freight(token: str = Query("", max_length=128), db: Session = Depends(get
     return fsvc.freight_public_out(row)
 
 
-@router.post("/cancel")
+@router.post("/cancel", dependencies=[Depends(limit_by_ip("freight_cancel", 10, 60))])
 def cancel_freight(body: S.PublicFreightCancelIn, request: Request, db: Session = Depends(get_db)):
     """发货人自助取消（仅接车前）。"""
     row = fsvc.freight_by_token(db, (request.query_params.get("token") or ""))

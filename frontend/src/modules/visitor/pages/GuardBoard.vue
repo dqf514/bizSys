@@ -395,6 +395,14 @@ onMounted(load)
             >
               {{ t('visitor.guard.checkout') }}
             </el-button>
+            <el-button
+              v-if="['approved', 'visiting', 'overdue', 'left'].includes(row.status)"
+              v-permission="'visitor:visit:checkin'"
+              size="small"
+              @click.stop="openFrontdesk(row)"
+            >
+              {{ t('visitor.guard.frontdesk') }}
+            </el-button>
           </div>
         </template>
       </ResponsiveTable>

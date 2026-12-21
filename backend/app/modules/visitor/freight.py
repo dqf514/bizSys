@@ -212,6 +212,8 @@ def deposit(
 
     from app.modules.visitor.models import VisitorAccessLog
 
+    now = datetime.now()
+
     def _log(detail: str) -> None:
         db.add(
             VisitorAccessLog(
@@ -223,24 +225,38 @@ def deposit(
                 method="manual",
                 result="pass",
                 operator_name=operator_name,
+                happened_at=now,
                 detail=detail,
             )
         )
 
+    doc_type = (doc_type or "").strip()
+    doc_no = (doc_no or "").strip()
     if doc_type:
         if doc_type not in FREIGHT_DOC_TYPES:
             raise BizException(R.GENERIC_PARAM, "留存证件类型不正确")
         row.doc_type = doc_type
-    if doc_no:
+    if doc_no and doc_no != (row.doc_no or ""):
         row.doc_no = doc_no
     if doc_deposited is not None:
-        row.doc_deposited = 1 if doc_deposited else 0
-        row.doc_deposited_at = datetime.now() if doc_deposited else None
-        _log("司机证件留存门卫" if doc_deposited else "司机证件取回")
+        target = 1 if doc_deposited else 0
+        if target:
+            # 接车闸门依赖这两个标志：留存证件必须登记证件类型与号码，不能空开关放行
+            if not row.doc_type:
+                raise BizException(R.GENERIC_PARAM, "请先选择留存证件类型")
+            if not (row.doc_no or "").strip():
+                raise BizException(R.GENERIC_PARAM, "请先登记留存证件号码")
+        # 幂等：值没变不重写留存时间、不重复追加审计日志（重复保存会污染时间线）
+        if int(row.doc_deposited or 0) != target:
+            row.doc_deposited = target
+            row.doc_deposited_at = now if doc_deposited else None
+            _log("司机证件留存门卫" if doc_deposited else "司机证件取回")
     if phone_deposited is not None:
-        row.phone_deposited = 1 if phone_deposited else 0
-        row.phone_deposited_at = datetime.now() if phone_deposited else None
-        _log("司机手机留存门卫" if phone_deposited else "司机手机取回")
+        target = 1 if phone_deposited else 0
+        if int(row.phone_deposited or 0) != target:
+            row.phone_deposited = target
+            row.phone_deposited_at = now if phone_deposited else None
+            _log("司机手机留存门卫" if phone_deposited else "司机手机取回")
     db.flush()
     return row
 
@@ -253,8 +269,9 @@ def escort(db: Session, row: VisitorFreight, *, operator_name: str = "") -> Visi
         raise BizException(R.VISITOR_INVALID_STATE, "司机证件与手机尚未全部留存，不能带车入园")
     from app.modules.visitor.models import VisitorAccessLog
 
+    now = datetime.now()
     row.status = "escorted"
-    row.escorted_at = datetime.now()
+    row.escorted_at = now
     db.add(
         VisitorAccessLog(
             visit_id=None,
@@ -265,6 +282,7 @@ def escort(db: Session, row: VisitorFreight, *, operator_name: str = "") -> Visi
             method="manual",
             result="pass",
             operator_name=operator_name,
+            happened_at=now,
             detail=f"货运车辆 {row.plate_no} 由收货人 {row.receiver_name} 带入园",
         )
     )
@@ -297,6 +315,7 @@ def leave(db: Session, row: VisitorFreight, *, operator_name: str = "") -> Visit
             method="manual",
             result="pass",
             operator_name=operator_name,
+            happened_at=now,
             direction="out",
             detail=f"货运车辆 {row.plate_no} 离场，证件与手机已取回",
         )

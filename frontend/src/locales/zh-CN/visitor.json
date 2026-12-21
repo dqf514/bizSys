@@ -449,7 +449,9 @@
     "suspend": "停用",
     "resume": "恢复",
     "revoke": "作废",
-    "revokeConfirm": "作废后不可恢复，确认作废该 VIP 卡？"
+    "revokeConfirm": "作废后不可恢复，确认作废该 VIP 卡？",
+    "idType": "证件类型",
+    "idNoKeepHint": "已登记证件号（不回显）；留空则保持不变"
   },
   "freight": {
     "title": "货运车辆登记",
@@ -494,7 +496,9 @@
     "statusLeft": "已离场",
     "statusCancelled": "已取消",
     "escortedAt": "接车时间",
-    "leftAt": "离场时间"
+    "leftAt": "离场时间",
+    "docRequired": "留存证件需先选择证件类型并登记证件号码",
+    "receiverDept": "接收人部门（重名时填）"
   },
   "publicFreight": {
     "homeEntry": "货运车辆登记",
@@ -529,7 +533,8 @@
       "freightNo": "登记单号",
       "phone": "登记时用的手机号",
       "cancel": "取消登记",
-      "cancelConfirm": "确认取消该货运登记？"
+      "cancelConfirm": "确认取消该货运登记？",
+      "recent": "本机最近的登记"
     }
   }
 }

@@ -262,3 +262,73 @@ def test_freight_cancel_after_escort_rejected(client, admin_headers):
         assert c["code"] != 0, c
     finally:
         _cleanup_freights([fid])
+
+
+# ---------------- 0.88.1 修复回归 ----------------
+
+def test_freight_deposit_requires_doc_and_idempotent(client, admin_headers):
+    """留存证件必须登记类型 + 号码；重复保存不重置时间、不重复留痕；日志时间用本地时钟。"""
+    from datetime import datetime
+
+    receiver = _seeded_user_name("manager1")
+    _reset_freight_limits()
+    reg = client.post("/api/v1/public/freight/register", json=_register_payload(receiver)).json()
+    assert reg["code"] == 0, reg
+    no = reg["data"]["freightNo"]
+    db: Session = SessionLocal()
+    try:
+        fid = db.scalar(select(VisitorFreight).where(VisitorFreight.freight_no == no)).id
+    finally:
+        db.close()
+    payload = {
+        "docType": "driver_license",
+        "docNo": "340102199001011234",
+        "docDeposited": True,
+        "phoneDeposited": True,
+    }
+    try:
+        # 清掉同号的历史留痕（单号计数器可能跨次运行回绕）
+        db0 = SessionLocal()
+        try:
+            db0.execute(delete(VisitorAccessLog).where(VisitorAccessLog.credential_no == no))
+            db0.commit()
+        finally:
+            db0.close()
+
+        # 只开开关、不登记证件 → 拒绝
+        bad = client.post(
+            f"/api/v1/visitor/freights/{fid}/deposit",
+            headers=admin_headers,
+            json={"docDeposited": True, "phoneDeposited": True},
+        ).json()
+        assert bad["code"] != 0, bad
+
+        ok = client.post(f"/api/v1/visitor/freights/{fid}/deposit", headers=admin_headers, json=payload).json()
+        assert ok["code"] == 0, ok
+        db = SessionLocal()
+        try:
+            first_at = db.get(VisitorFreight, fid).doc_deposited_at
+            assert first_at is not None
+        finally:
+            db.close()
+
+        # 再保存一次相同内容 → 保留时间不变、日志不增加（幂等）
+        again = client.post(f"/api/v1/visitor/freights/{fid}/deposit", headers=admin_headers, json=payload).json()
+        assert again["code"] == 0, again
+        db = SessionLocal()
+        try:
+            assert db.get(VisitorFreight, fid).doc_deposited_at == first_at
+            logs = db.scalars(
+                select(VisitorAccessLog).where(VisitorAccessLog.credential_no == no)
+            ).all()
+            assert len(logs) == 2, [(x.detail, x.event_type) for x in logs]
+            for log in logs:
+                # 日志 happened_at 必须是应用本地时钟（否则部署环境 DB(UTC) 会差 8 小时）
+                assert abs((log.happened_at - datetime.now()).total_seconds()) < 300, log.happened_at
+        finally:
+            db.close()
+
+        e = client.post(f"/api/v1/visitor/freights/{fid}/escort", headers=admin_headers).json()
+        assert e["code"] == 0 and e["data"]["status"] == "escorted", e
+    finally:
+        _cleanup_freights([fid])

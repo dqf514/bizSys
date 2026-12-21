@@ -171,6 +171,7 @@
       "FeedbackVote": "Feedback vote",
       "FixedAsset": "Fixed asset",
       "Folder": "Folder",
+      "Freight": "Freight registration",
       "HrDelegate": "Delegate",
       "HrEmployee": "Employee",
       "HrPosition": "Position",
@@ -228,6 +229,7 @@
       "User": "User",
       "UserBankAccount": "Bank account",
       "UserEmergencyContact": "Emergency contact",
+      "VipPass": "VIP pass",
       "VisitorZone": "Visitor zone",
       "Warehouse": "Warehouse"
     }

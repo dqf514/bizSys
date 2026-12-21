@@ -8,6 +8,42 @@
 
 ---
 
+## [0.88.1] - 2026-12-21
+
+> 巡检发现的访客域 / 门岗链路缺陷修复（0.85~0.87 公司访客逻辑收尾）+ 前端 lint 基线恢复。
+> 纯修复批次（无迁移、无新表）。
+> 【提交源：会话内巡检反馈】
+
+### Fixed
+
+- **VIP 通行卡不填有效期无法新建**：`visitor/schemas.py::VipPassIn` 的 `valid_from/valid_to`
+  改用 `OptionalDatetime`（空串宽容解析为 None），前端日期控件清空后回传 `""` 不再 422。
+- **VIP 通行卡编辑清空已存证件号**：`VipPassIn.id_type / id_no` 改为合并语义（未传 = 保持原值），
+  编辑弹窗补「证件类型 / 证件号」输入，已登记证件号只做提示（留空不修改，绝不拿掩码回写）。
+- **VIP 实体卡号重复**：新建 / 编辑校验非空 `card_no` 唯一（重复 98008），避免门岗核验命中任意一张卡。
+- **VIP「有效」页签与计数含已过期卡**：`status=active` 列表与 `counts.active` 扣除读时过期，
+  与 `expired` 互斥（计数不再重叠）。
+- **门岗留存不登记证件就能接车**：货运 `deposit` 要求 `docDeposited=true` 时必须已有证件类型 +
+  号码；前端只提交变化的字段，后端幂等（值未变不重写留存时间、不重复追加审计日志）。
+- **货运门岗审计日志时间差 8 小时**：`vis_freight` 的 `deposit / zone_enter / zone_leave`
+  留痕显式写 `happened_at`（应用本地时钟），不再落 DB `server_default`。
+- **签离后寄存状态无法解除**：门岗手续允许 `left / overdue` 状态补记证件 / 手机取回
+  （寄存仍要求 `approved / visiting`）；签离不清寄存标志，留下「未取走」痕迹可补录。
+- **门岗看板计数受 500 条明细上限影响**：计数改为 SQL 聚合（在 status 过滤与 limit 之前统计）。
+- **门岗看板窄屏缺「门岗手续」按钮**：移动端 `#cardFooter` 补齐（与桌面行操作一致）。
+- **前端 `pnpm lint` 失败**：`FreightList.vue` / `VipPassList.vue` 的 `Record<string, any>`
+  改为 `Record<string, unknown>`（CI 前端 job 恢复绿）。
+- **货运内网代录缺接收人部门输入**：补 `receiverDept` 表单项（重名接收人可消歧），
+  联系电话标必填（后端强制 11 位手机号）。
+- **货运对外查询丢失令牌 /「最近登记」死代码**：查询成功后记住令牌（`bs.freightTokens`），
+  查询页展示本机最近登记并可直接打开。
+- **公开货运取消无速率限制**：补 `limit_by_ip("freight_cancel", 10, 60)`（与访客取消同口径）。
+- **回收站资源文案缺两项**：`admin.json::recycle.resource` 补 `VipPass` / `Freight`（中英）。
+- **种子流程生产环境绑定演示账号**：非 dev 环境（`ENV=prod`）种子固定人节点不落演示账号
+  （manager1 / leader1），按组织岗位 / 超管兜底；多固定人会签节点缺账号时首次种子不再丢节点。
+
+---
+
 ## [0.88.0] - 2026-12-21
 
 > **导航调整：侧栏「我的常用」改为「功能导航」** —— 点击后以系统管理 mega menu 同款方式

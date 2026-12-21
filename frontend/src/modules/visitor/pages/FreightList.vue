@@ -32,7 +32,7 @@ defineOptions({ name: 'FreightList' })
 
 const { t } = useI18n()
 
-const searchModel = ref<Record<string, any>>({ q: '' })
+const searchModel = ref<Record<string, unknown>>({ q: '' })
 const searchFields = computed<SearchField[]>(() => [
   { key: 'q', labelKey: 'visitor.freight.searchName', placeholderKey: 'visitor.freight.placeholderName', width: 280 },
 ])
@@ -58,7 +58,7 @@ async function loadCounts() {
 
 const list = useListPage<FreightRecord>({
   fetch: async (params) => {
-    const data = await listFreights({ ...params, q: searchModel.value.q || undefined })
+    const data = await listFreights({ ...params, q: String(searchModel.value.q ?? '') || undefined })
     return { items: data.items ?? [], total: data.total ?? 0 }
   },
   defaultStatus: 'all',
@@ -148,14 +148,30 @@ function openDeposit(row: FreightRecord) {
 async function saveDeposit() {
   const row = depositRow.value
   if (!row) return
+  const docType = depositForm.docType || ''
+  const docNo = depositForm.docNo.trim()
+  // 只提交本次真正变化的项（后端「传了才动」；重复提交会刷新留存时间/重复留痕）
+  const payload: { docType?: string; docNo?: string; docDeposited?: boolean; phoneDeposited?: boolean } = {}
+  if (docType && docType !== (row.docType || '')) payload.docType = docType
+  if (docNo) payload.docNo = docNo
+  if (depositForm.docDeposited !== !!row.docDeposited) payload.docDeposited = depositForm.docDeposited
+  if (depositForm.phoneDeposited !== !!row.phoneDeposited) payload.phoneDeposited = depositForm.phoneDeposited
+  if (!Object.keys(payload).length) {
+    depositVisible.value = false
+    return
+  }
+  // 留存证件必须同时有证件类型与号码（接车闸门依赖这两个标志）
+  if (payload.docDeposited === true) {
+    const hasType = !!(docType || row.docType)
+    const hasNo = !!(docNo || row.docNo)
+    if (!hasType || !hasNo) {
+      ElMessage.warning(t('visitor.freight.docRequired'))
+      return
+    }
+  }
   depositSaving.value = true
   try {
-    await depositFreight(row.id, {
-      docType: depositForm.docType || undefined,
-      docNo: depositForm.docNo.trim() || undefined,
-      docDeposited: depositForm.docDeposited,
-      phoneDeposited: depositForm.phoneDeposited,
-    })
+    await depositFreight(row.id, payload)
     ElMessage.success(t('common.message.saveSuccess'))
     depositVisible.value = false
     await list.refresh()
@@ -366,7 +382,11 @@ async function saveCreate() {
         </el-select>
       </el-form-item>
       <el-form-item :label="t('visitor.freight.docNo')">
-        <el-input v-model="depositForm.docNo" :maxlength="64" :placeholder="t('visitor.freight.docNoPlaceholder')" />
+        <el-input
+          v-model="depositForm.docNo"
+          :maxlength="64"
+          :placeholder="depositRow?.docNo || t('visitor.freight.docNoPlaceholder')"
+        />
       </el-form-item>
       <el-form-item :label="t('visitor.freight.docDeposit')">
         <el-switch v-model="depositForm.docDeposited" />
@@ -392,7 +412,7 @@ async function saveCreate() {
       <el-form-item :label="t('visitor.freight.shipperName')">
         <el-input v-model="createForm.shipperName" :maxlength="64" />
       </el-form-item>
-      <el-form-item :label="t('visitor.freight.shipperPhone')">
+      <el-form-item :label="t('visitor.freight.shipperPhone')" required>
         <el-input v-model="createForm.shipperPhone" :maxlength="32" inputmode="tel" />
       </el-form-item>
       <el-form-item :label="t('visitor.freight.goodsName')" required>
@@ -401,6 +421,9 @@ async function saveCreate() {
       <el-form-item :label="t('visitor.freight.receiverName')" required>
         <el-input v-model="createForm.receiverName" :maxlength="64" />
         <div class="freight-hint">{{ t('visitor.freight.receiverHint') }}</div>
+      </el-form-item>
+      <el-form-item :label="t('visitor.freight.receiverDept')">
+        <el-input v-model="createForm.receiverDept" :maxlength="128" />
       </el-form-item>
       <el-form-item :label="t('visitor.freight.plateNo')" required>
         <el-input v-model="createForm.plateNo" :maxlength="32" />
