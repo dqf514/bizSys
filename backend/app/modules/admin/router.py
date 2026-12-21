@@ -34,6 +34,7 @@ from app.modules.admin.models import (
     NumberRule,
     Role,
     UserDept,
+    UserRole,
 )
 from app.modules.auth.models import User
 
@@ -125,18 +126,73 @@ def _require_step_up_for_super(request: Request, current: User, what: str) -> No
 def user_options(
     q: str = Query("", max_length=64),
     limit: int = Query(20, ge=1, le=100),
+    role: str = Query("", max_length=128, description="限定角色 code（逗号分隔，任一匹配）"),
+    dept_id: int | None = Query(None, ge=1, description="限定部门 id（用户主部门）"),
+    ids: str = Query("", max_length=512, description="按 id 批量解析已选值（逗号分隔，≤100 个）"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """启用用户下拉（登录即可读：流程/通知选人用）。"""
-    stmt = select(User).where(User.deleted == 0, User.status == "enabled")
-    if q.strip():
-        like = f"%{q.strip()}%"
-        from sqlalchemy import or_
+    """启用用户下拉（登录即可读：流程/通知/选人用）。
 
-        stmt = stmt.where(or_(User.username.like(like), User.name.like(like)))
-    rows = db.scalars(stmt.order_by(User.id).limit(limit)).all()
-    return [{"id": u.id, "label": u.name or u.username, "sub": u.username} for u in rows]
+    - `q` 同时匹配姓名 / 账号 / 部门名；命中按「姓名精确 → 姓名前缀 → 账号精确 →
+      账号前缀 → 包含」排序（旧实现只按 id，输入关键词可能被 id 靠前的人挤掉）；
+    - `role` / `dept_id` 限定候选范围（OA 表单字段可配置，如「叉车司机」只在本岗位角色里选）；
+    - `ids` 按 id 批量回显已选人员（**不过滤启停状态** —— 历史上启用过、后来停用的账号
+      也要能显示姓名，否则老单据会退化成显示数字 id）；
+    - 出参 `{id, label, sub, deptName}`。
+    """
+    from sqlalchemy import case, or_
+
+    def _out(u: User) -> dict:
+        return {
+            "id": u.id,
+            "label": u.name or u.username,
+            "sub": u.username,
+            "deptName": u.dept_name or "",
+        }
+
+    # 已选值回显（历史单据 / 编辑态）：不过滤启用状态
+    raw_ids = [x.strip() for x in (ids or "").split(",") if x.strip().isdigit()]
+    if raw_ids:
+        wanted = list(dict.fromkeys(int(x) for x in raw_ids))[:100]
+        rows = db.scalars(select(User).where(User.id.in_(wanted), User.deleted == 0)).all()
+        by_id = {u.id: u for u in rows}
+        return [_out(by_id[i]) for i in wanted if i in by_id]
+
+    stmt = select(User).where(User.deleted == 0, User.status == "enabled")
+    role_codes = [x.strip() for x in (role or "").replace("，", ",").split(",") if x.strip()]
+    if role_codes:
+        stmt = stmt.where(
+            User.id.in_(
+                select(UserRole.user_id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(
+                    Role.code.in_(role_codes),
+                    Role.deleted == 0,
+                    UserRole.deleted == 0,
+                )
+            )
+        )
+    if dept_id:
+        stmt = stmt.where(User.dept_id == dept_id)
+    kw = q.strip()
+    if kw:
+        like = f"%{kw}%"
+        stmt = stmt.where(or_(User.username.like(like), User.name.like(like), User.dept_name.like(like)))
+        stmt = stmt.order_by(
+            case(
+                (User.name == kw, 0),
+                (User.name.like(f"{kw}%"), 1),
+                (User.username == kw, 2),
+                (User.username.like(f"{kw}%"), 3),
+                else_=4,
+            ),
+            User.id,
+        )
+    else:
+        stmt = stmt.order_by(User.id)
+    rows = db.scalars(stmt.limit(limit)).all()
+    return [_out(u) for u in rows]
 
 
 @router.get("/users")

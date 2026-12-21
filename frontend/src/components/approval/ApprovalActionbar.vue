@@ -9,7 +9,7 @@ import {
   addSignTask,
   withdrawInstance,
 } from '@/api/approval'
-import { userOptions as fetchUserOptions } from '@/api/admin'
+import UserSelect from '@/components/form/UserSelect.vue'
 import SignaturePad from '@/components/common/SignaturePad.vue'
 import type { ApprovalTask } from '@/api/types'
 
@@ -39,7 +39,6 @@ const loading = ref(false)
 const transferVisible = ref(false)
 const addSignVisible = ref(false)
 const targetUserId = ref<number | null>(null)
-const userOptions = ref<{ id: number; name: string }[]>([])
 
 const canAct = computed(() => props.canAct !== false)
 
@@ -56,17 +55,6 @@ const commentSignRequired = computed(
 const allowAddSign = computed(() => props.task.allowAddSign !== false)
 const allowTransfer = computed(() => props.task.allowTransfer !== false)
 const rejectCommentRequired = computed(() => props.task.commentRejectRequired !== false)
-
-async function loadUsers() {
-  if (userOptions.value.length) return
-  try {
-    // 轻量选人端点（登录可用）：非管理员审批人也能转办/加签
-    const data = await fetchUserOptions()
-    userOptions.value = (data ?? []).map((u) => ({ id: u.id, name: u.label }))
-  } catch {
-    userOptions.value = []
-  }
-}
 
 async function act(kind: 'agree' | 'reject') {
   if (props.validateForm && !(await props.validateForm())) return
@@ -157,14 +145,12 @@ async function doWithdraw() {
   }
 }
 
-async function openTransfer() {
-  await loadUsers()
+function openTransfer() {
   targetUserId.value = null
   transferVisible.value = true
 }
 
-async function openAddSign() {
-  await loadUsers()
+function openAddSign() {
   targetUserId.value = null
   addSignVisible.value = true
 }
@@ -210,9 +196,7 @@ defineExpose({ setComment })
     </div>
 
     <el-dialog v-model="transferVisible" :title="t('approval.approval.transferTo')" width="var(--bs-layout-dialog-xs)" append-to-body>
-      <el-select v-model="targetUserId" :placeholder="t('approval.approval.selectUser')" filterable style="width: 100%">
-        <el-option v-for="u in userOptions" :key="u.id" :label="u.name" :value="u.id" />
-      </el-select>
+      <UserSelect v-model="targetUserId" :placeholder="t('approval.approval.selectUser')" />
       <template #footer>
         <el-button @click="transferVisible = false">{{ t('common.action.cancel') }}</el-button>
         <el-button type="primary" :loading="loading" @click="doTransfer">{{ t('common.action.confirm') }}</el-button>
@@ -220,9 +204,7 @@ defineExpose({ setComment })
     </el-dialog>
 
     <el-dialog v-model="addSignVisible" :title="t('approval.approval.addSignTo')" width="var(--bs-layout-dialog-xs)" append-to-body>
-      <el-select v-model="targetUserId" :placeholder="t('approval.approval.selectUser')" filterable style="width: 100%">
-        <el-option v-for="u in userOptions" :key="u.id" :label="u.name" :value="u.id" />
-      </el-select>
+      <UserSelect v-model="targetUserId" :placeholder="t('approval.approval.selectUser')" />
       <template #footer>
         <el-button @click="addSignVisible = false">{{ t('common.action.cancel') }}</el-button>
         <el-button type="primary" :loading="loading" @click="doAddSign">{{ t('common.action.confirm') }}</el-button>

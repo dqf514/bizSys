@@ -37,7 +37,8 @@ import {
   updateOaForm,
   type OaFormPayload,
 } from '@/api/oa'
-import { listDepts, listRoles, userOptions } from '@/api/admin'
+import { listDepts, listRoles } from '@/api/admin'
+import UserSelect from '@/components/form/UserSelect.vue'
 import type { OaField, OaFieldType, OaFlowDefOption, OaForm, OaFormScope, OaFormSection, OaPrintConfig } from '@/api/types'
 
 defineOptions({ name: 'OaFormPanel' })
@@ -135,7 +136,6 @@ const form = reactive({
 /* ---------- 可见范围候选项（部门 / 角色 / 账号） ---------- */
 const scopeDeptOptions = ref<{ id: number; name: string }[]>([])
 const scopeRoleOptions = ref<{ code: string; name: string }[]>([])
-const scopeUserOptions = ref<{ id: number; label: string }[]>([])
 
 async function loadScopeOptions() {
   try {
@@ -153,11 +153,6 @@ async function loadScopeOptions() {
     scopeRoleOptions.value = (page.items ?? []).map((r) => ({ code: r.code, name: r.name }))
   } catch {
     scopeRoleOptions.value = []
-  }
-  try {
-    scopeUserOptions.value = (await userOptions()) ?? []
-  } catch {
-    scopeUserOptions.value = []
   }
 }
 
@@ -657,21 +652,12 @@ function printPreview() {
                         :label="r.name"
                       />
                     </el-select>
-                    <el-select
-                      v-model="form.scope.users"
+                    <UserSelect
+                      :model-value="(form.scope.users ?? []).map(Number)"
                       multiple
-                      filterable
-                      collapse-tags
-                      collapse-tags-tooltip
                       :placeholder="t('oa.design.scopeUsers')"
-                    >
-                      <el-option
-                        v-for="u in scopeUserOptions"
-                        :key="u.id"
-                        :value="String(u.id)"
-                        :label="u.label"
-                      />
-                    </el-select>
+                      @update:model-value="form.scope.users = (Array.isArray($event) ? $event : []).map(String)"
+                    />
                   </div>
                   <div class="scope-tip">{{ t('oa.design.scopeTip') }}</div>
                 </el-form-item>

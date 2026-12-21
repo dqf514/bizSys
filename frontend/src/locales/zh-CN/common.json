@@ -113,7 +113,8 @@
     "code": "编码",
     "sort": "排序",
     "enabled": "启用",
-    "disabled": "停用"
+    "disabled": "停用",
+    "userSearchHint": "输入姓名、账号或部门搜索"
   },
   "message": {
     "operationSuccess": "操作成功",

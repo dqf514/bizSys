@@ -14,8 +14,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ProjectGantt from '../components/ProjectGantt.vue'
-import RemoteSelect from '@/components/form/RemoteSelect.vue'
-import { userOptions } from '@/api/admin'
+import UserSelect from '@/components/form/UserSelect.vue'
 import { useAuthStore } from '@/stores/auth'
 import {
   acceptTask,
@@ -60,11 +59,6 @@ const auth = useAuthStore()
 const canEdit = computed(() => auth.hasPerm('project:edit'))
 const canFlow = computed(() => auth.hasPerm('project:progress:edit'))
 const canApplyTemplate = computed(() => auth.hasPerm('project:template:apply'))
-
-const fetchOwners = async (q: string) => {
-  const rows = await userOptions(q || undefined)
-  return rows.map((u) => ({ id: u.id, label: u.label, sub: u.sub ?? '' }))
-}
 
 const loading = ref(false)
 const project = ref<Project | null>(null)
@@ -699,11 +693,10 @@ async function openHistory(row: ProjectTask) {
         <el-row :gutter="12">
           <el-col :span="8">
             <el-form-item :label="t(`${NS}.col.owner`)">
-              <RemoteSelect
+              <UserSelect
                 v-model="taskDialog.ownerId"
-                :fetch="fetchOwners"
                 :placeholder="t(`${NS}.ownerPlaceholder`)"
-                @change="(_v, opt) => { taskDialog.ownerName = (opt?.label as string) ?? '' }"
+                @change="(_v, opt) => { taskDialog.ownerName = (!Array.isArray(opt) && opt?.label) || '' }"
               />
             </el-form-item>
           </el-col>

@@ -5,6 +5,7 @@ import { ElMessage, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import CustomerSelect from '@/components/form/CustomerSelect.vue'
 import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
+import UserSelect, { type UserSelectOption } from '@/components/form/UserSelect.vue'
 import SmartInput from '@/components/form/SmartInput.vue'
 import UploadFiles from '@/components/form/UploadFiles.vue'
 import { useDictOptions } from '@/composables/useDict'
@@ -12,7 +13,6 @@ import { recordSmartHistory } from '@/composables/smartInputHistory'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import { useFlowCapability } from '@/composables/useFlowCapability'
 import { aiParseContract, aiContractRiskReview } from '@/api/ai'
-import { userOptions } from '@/api/admin'
 import {
   getContract,
   createContract,
@@ -101,13 +101,9 @@ const deliveryOpts = useDictOptions('delivery_way')
 // FB202612170001 §四.12：盖章类型/经办人不再自由文本——字典/内部账号数据源
 const sealTypeOpts = useDictOptions('contract_seal_type')
 
-function fetchHandlerOptions(q: string) {
-  return userOptions(q).then((items) => (items ?? []).map((u) => ({ id: u.id, label: u.label, sub: u.sub })))
-}
-
-function onHandlerChange(v: number | string | null, opt?: RemoteOption) {
-  form.handlerId = v ? Number(v) : null
-  form.handlerName = opt?.label ?? ''
+function onHandlerChange(v: number | number[] | null, opt?: UserSelectOption | UserSelectOption[]) {
+  form.handlerId = typeof v === 'number' ? v : null
+  form.handlerName = (!Array.isArray(opt) && opt?.label) || ''
 }
 
 const endDateRules = [
@@ -585,11 +581,10 @@ function appendReviewToRemark() {
         <el-col :span="12">
           <el-form-item :label="t('contract.contract.handlerName')">
             <!-- FB202612170001 §四.12：经办人 = 关联内部账号（掌印人），姓名由后端按主数据派生 -->
-            <RemoteSelect
+            <UserSelect
               :model-value="form.handlerId"
-              :fetch="fetchHandlerOptions"
               :placeholder="t('contract.contract.handlerPlaceholder')"
-              @update:model-value="form.handlerId = $event === null ? null : Number($event)"
+              @update:model-value="form.handlerId = typeof $event === 'number' ? $event : null"
               @change="onHandlerChange"
             />
           </el-form-item>

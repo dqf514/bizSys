@@ -317,7 +317,8 @@
     "memberIsPrimary": "Primary dept",
     "addMember": "Add member",
     "membersSaved": "Members saved",
-    "leaderHint": "Leader is used by flow approver types: department leader / supervisor chain"
+    "leaderHint": "Leader is used by flow approver types: department leader / supervisor chain",
+    "memberDuplicate": "This member is already in the list"
   },
   "flow": {
     "title": "Flow Definitions",

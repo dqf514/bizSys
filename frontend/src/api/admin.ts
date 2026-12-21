@@ -29,13 +29,30 @@ export interface UserOption {
   id: number
   label: string
   sub?: string
+  deptName?: string
 }
 
-export function userOptions(q?: string) {
+export interface UserOptionsQuery {
+  /** 限定角色 code（逗号分隔，任一匹配） */
+  role?: string
+  /** 限定部门 id（用户主部门） */
+  deptId?: number | null
+  /** 按 id 批量解析已选值（含已停用账号） */
+  ids?: number[]
+  limit?: number
+}
+
+export function userOptions(q?: string, opts: UserOptionsQuery = {}) {
+  const params: Record<string, unknown> = {}
+  if (q) params.q = q
+  if (opts.role) params.role = opts.role
+  if (opts.deptId != null) params.dept_id = opts.deptId
+  if (opts.ids?.length) params.ids = opts.ids.join(',')
+  if (opts.limit) params.limit = opts.limit
   return request<UserOption[]>({
     url: '/admin/users/options',
     method: 'get',
-    params: q ? { q } : {},
+    params,
   })
 }
 

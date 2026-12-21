@@ -5,7 +5,8 @@ import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/common/PageHeader.vue'
 import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
-import { createDept, listDepts, updateDept, userOptions } from '@/api/admin'
+import { createDept, listDepts, updateDept } from '@/api/admin'
+import UserSelect from '@/components/form/UserSelect.vue'
 import { listOrgChanges, listPositions } from '@/api/hr'
 import { useDict, useDictOptions } from '@/composables/useDict'
 import type { Dept, HrOrgChange, HrPosition } from '@/api/types'
@@ -167,17 +168,6 @@ const formRef = ref<FormInstance>()
 const saving = ref(false)
 const editingId = ref<number | null>(null)
 
-const userOptionsList = ref<{ value: number; label: string; sub?: string }[]>([])
-
-async function loadUserOptions() {
-  try {
-    const users = (await userOptions()) ?? []
-    userOptionsList.value = users.map((u) => ({ value: u.id, label: u.label, sub: u.sub }))
-  } catch {
-    userOptionsList.value = []
-  }
-}
-
 const form = reactive({
   parentId: null as number | null,
   name: '',
@@ -260,7 +250,6 @@ async function saveDept() {
 
 onMounted(() => {
   void loadDepts()
-  void loadUserOptions()
   void loadPositions()
   void loadChanges()
 })
@@ -460,14 +449,7 @@ onMounted(() => {
           </el-col>
           <el-col :span="12">
             <el-form-item :label="t('hr.org.manager')">
-              <el-select v-model="form.managerId" clearable filterable style="width: 100%">
-                <el-option
-                  v-for="o in userOptionsList"
-                  :key="o.value"
-                  :label="o.label"
-                  :value="o.value"
-                />
-              </el-select>
+              <UserSelect v-model="form.managerId" />
             </el-form-item>
           </el-col>
           <el-col :span="12">

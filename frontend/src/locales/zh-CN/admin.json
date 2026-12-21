@@ -317,7 +317,8 @@
     "memberIsPrimary": "主部门",
     "addMember": "添加成员",
     "membersSaved": "成员已保存",
-    "leaderHint": "负责人用于流程「部门负责人/逐级上级」审批人解析"
+    "leaderHint": "负责人用于流程「部门负责人/逐级上级」审批人解析",
+    "memberDuplicate": "该成员已在列表中，不能重复选择"
   },
   "flow": {
     "title": "审批流程配置",

@@ -2,9 +2,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { OaField, OaResourceItem, OaResourceValue } from '@/api/types'
-import { userOptions as fetchUserOptions, listDepts } from '@/api/admin'
+import { listDepts } from '@/api/admin'
 import { useDict } from '@/composables/useDict'
 import { getOaRecordSetRecords } from '@/api/oa'
+import UserSelect from '@/components/form/UserSelect.vue'
 import ResourcePicker from './ResourcePicker.vue'
 import OaAttachmentField from './OaAttachmentField.vue'
 import SmartReceiptField from './SmartReceiptField.vue'
@@ -30,9 +31,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { options: loadDictOptions } = useDict()
 const dictOptions = ref<{ label: string; value: string }[]>([])
-const userOptions = ref<{ id: number; name: string }[]>([])
 const deptOptions = ref<{ id: number; name: string }[]>([])
-const userLoadFailed = ref(false)
 const field = computed(() => props.field)
 const multiple = computed(() => field.value.multiple || field.value.props?.multiple === true)
 const autoDaysTarget = computed(() =>
@@ -86,13 +85,6 @@ onMounted(async () => {
       label: String(record.data[labelKey] ?? record.label ?? record.rowCode),
       value: String(record.data[labelKey] ?? record.rowCode),
     }))
-  }
-  if (['user', 'contact'].includes(field.value.type)) {
-    try {
-      userOptions.value = (await fetchUserOptions()).map((user) => ({ id: user.id, name: user.label }))
-    } catch {
-      userLoadFailed.value = true
-    }
   }
   if (field.value.type === 'dept_picker') {
     try {
@@ -324,8 +316,23 @@ function onResourcePick(item: OaResourceItem | null) {
     clearable
     @update:model-value="update($event)"
   />
+  <UserSelect
+    v-else-if="field.type === 'user' || field.type === 'contact'"
+    :model-value="(modelValue as number | number[] | null) ?? null"
+    :multiple="multiple"
+    :role="String(field.props?.userRole ?? '')"
+    :dept-id="
+      field.props?.userDeptId !== null && field.props?.userDeptId !== undefined && field.props?.userDeptId !== ''
+        ? Number(field.props?.userDeptId)
+        : null
+    "
+    :placeholder="field.placeholder"
+    :disabled="disabled"
+    class="control-full"
+    @update:model-value="update($event)"
+  />
   <el-select
-    v-else-if="(field.type === 'user' || field.type === 'contact' || field.type === 'dept_picker') && !userLoadFailed"
+    v-else-if="field.type === 'dept_picker'"
     :model-value="multiple ? ((modelValue as number[]) ?? []) : ((modelValue as number) ?? null)"
     :multiple="multiple"
     collapse-tags
@@ -337,21 +344,8 @@ function onResourcePick(item: OaResourceItem | null) {
     class="control-full"
     @update:model-value="update($event)"
   >
-    <el-option
-      v-for="option in field.type === 'dept_picker' ? deptOptions : userOptions"
-      :key="option.id"
-      :label="option.name"
-      :value="option.id"
-    />
+    <el-option v-for="option in deptOptions" :key="option.id" :label="option.name" :value="option.id" />
   </el-select>
-  <el-input-number
-    v-else-if="field.type === 'user' || field.type === 'contact' || field.type === 'dept_picker'"
-    :model-value="(modelValue as number) ?? undefined"
-    :min="1"
-    :disabled="disabled"
-    controls-position="right"
-    @update:model-value="update($event ?? null)"
-  />
   <OaAttachmentField
     v-else-if="field.type === 'file' || field.type === 'image'"
     :model-value="modelValue"

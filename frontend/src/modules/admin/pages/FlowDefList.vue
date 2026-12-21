@@ -9,8 +9,9 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import FlowChainDesigner from '@/components/flow/FlowChainDesigner.vue'
 import OaFormPanel from '@/modules/admin/components/OaFormPanel.vue'
+import UserSelect from '@/components/form/UserSelect.vue'
 import { isOrgApproverType, normalizeNode, validateFlowNodes, type FlowNodeRow } from '@/components/flow/flowModel'
-import { listFlowDefs, createFlowDef, updateFlowDef, deleteFlowDef, listRoles, listUsers, listDepts } from '@/api/admin'
+import { listFlowDefs, createFlowDef, updateFlowDef, deleteFlowDef, listRoles, listDepts } from '@/api/admin'
 import { listOaForms } from '@/api/oa'
 import { aiSuggestFlow, previewFlow, type FlowSuggestResult } from '@/api/approval'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
@@ -143,7 +144,6 @@ function removeVariable(idx: number) {
 }
 
 const roleOptions = ref<{ id: number; name: string; code?: string }[]>([])
-const userOptions = ref<{ id: number; name: string }[]>([])
 
 async function loadApprovers() {
   try {
@@ -151,12 +151,6 @@ async function loadApprovers() {
     roleOptions.value = (roles.items ?? []).map((r) => ({ id: r.id, name: r.name, code: r.code }))
   } catch {
     roleOptions.value = []
-  }
-  try {
-    const users = await listUsers({ page: 1, size: 100 })
-    userOptions.value = (users.items ?? []).map((u) => ({ id: u.id, name: u.name || u.username }))
-  } catch {
-    userOptions.value = []
   }
 }
 
@@ -396,8 +390,7 @@ function onApproverChange(node: FlowNodeRow, v: unknown) {
     node.approverName = roleOptions.value.find((x) => (x.code ?? String(x.id)) === String(v))?.name ?? ''
     return
   }
-  const list = node.approverType === 'ROLE' ? roleOptions.value : userOptions.value
-  node.approverName = list.find((x) => String(x.id) === String(v))?.name ?? ''
+  node.approverName = roleOptions.value.find((x) => (x.code ?? String(x.id)) === String(v))?.name ?? ''
 }
 
 function onApproverTypeChange(node: FlowNodeRow, v: FlowApproverType) {
@@ -667,20 +660,23 @@ function onDefAction(key: string, row: FlowDef) {
               />
             </el-select>
             <el-select
-              v-else
+              v-else-if="node.approverType === 'ROLE'"
               v-model="node.approverValue"
               class="node-value"
               filterable
               :placeholder="t('admin.flow.approverValue')"
               @change="onApproverChange(node, $event)"
             >
-              <el-option
-                v-for="opt in (node.approverType === 'ROLE' ? roleOptions : userOptions)"
-                :key="opt.id"
-                :label="opt.name"
-                :value="opt.id"
-              />
+              <el-option v-for="opt in roleOptions" :key="opt.id" :label="opt.name" :value="opt.id" />
             </el-select>
+            <UserSelect
+              v-else
+              :model-value="node.approverValue ? Number(node.approverValue) : null"
+              class="node-value"
+              :placeholder="t('admin.flow.approverValue')"
+              @update:model-value="node.approverValue = typeof $event === 'number' ? String($event) : ''"
+              @change="(_v, opt) => { node.approverName = (!Array.isArray(opt) && opt?.label) || '' }"
+            />
             <el-button @click="moveNode(idx, -1)">{{ t('admin.flow.moveUp') }}</el-button>
             <el-button @click="moveNode(idx, 1)">{{ t('admin.flow.moveDown') }}</el-button>
             <el-button type="danger" link @click="removeNode(idx)">{{ t('common.action.delete') }}</el-button>
@@ -694,7 +690,6 @@ function onDefAction(key: string, row: FlowDef) {
           v-if="dialogVisible"
           ref="designerRef"
           v-model:nodes="form.nodes"
-          :user-options="userOptions"
           :role-options="roleOptions"
           :variable-keys="variableKeys"
           :fields="designerFields"
@@ -740,14 +735,12 @@ function onDefAction(key: string, row: FlowDef) {
               <el-option :label="t('admin.flow.emptyTransfer')" value="transfer" />
               <el-option :label="t('admin.flow.emptyAdmin')" value="admin_handover" />
             </el-select>
-            <el-select
+            <UserSelect
               v-if="form.options[`${kind}EmptyAction`] === 'transfer'"
-              v-model="form.options[`${kind}EmptyTransferUserId`]"
-              filterable
+              :model-value="typeof form.options[`${kind}EmptyTransferUserId`] === 'number' ? Number(form.options[`${kind}EmptyTransferUserId`]) : null"
               :placeholder="t('admin.flow.approverUser')"
-            >
-              <el-option v-for="user in userOptions" :key="user.id" :value="user.id" :label="user.name" />
-            </el-select>
+              @update:model-value="form.options[`${kind}EmptyTransferUserId`] = typeof $event === 'number' ? $event : null"
+            />
           </div>
           <div class="advanced-option-row">
             <span class="option-label">{{ t('admin.flow.duplicateMode') }}</span>

@@ -73,7 +73,7 @@
   （employeeNo/hireDate/jobLevel 为批次B 组织字段，沿用 admin:user:create / admin:user:edit）
   （**`deptName` 由服务端按 `deptId` 从 `sys_dept` 派生**，请求体里的 `deptName` 不被信任；`deptId` 为空 / 部门已删除 → 出参 `deptName` 为空串。0.20.0 起）
 - `GET /admin/users/counts`（沿用 admin:user:list）→ `{enabled,disabled,all}`（状态页签计数）
-- `GET /admin/users/options?q=&limit=20` → `[{id,label,sub}]`（登录即可读：流程/通知选人用，仅 enabled 用户）
+- `GET /admin/users/options?q=&limit=20&role=&dept_id=&ids=` → `[{id,label,sub,deptName}]`（登录即可读：流程/通知/选人用；`q` 匹配姓名/账号/部门名并按相关性排序，`role`/`dept_id` 限定范围，`ids` 批量回显已选值（含已停用账号）；0.89.0 起）
 - `GET /admin/roles` · `POST/PUT/DELETE /admin/roles[/{id}]` · `PUT /admin/roles/{id}/menus` `{menuIds[]}`
   （RoleIn 校验：dataScope ∈ all/dept/self，status ∈ enabled/disabled，非法值 422/10001）
 - `GET /admin/roles/{id}/nav-preset` · `PUT /admin/roles/{id}/nav-preset` `{openZone,favorites[]}`（0.41.0，
@@ -4922,3 +4922,25 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - 测试：`tests/test_approval_timeout.py`（阶梯 / 解析 / 开关 / 催办 / 面板）；
   `test_mes.py` / `test_quality.py` 各加 task_id 用例；`tests/conftest.py` 补
   四表 `task_id` 列与索引（`_ensure_columns` / `_ensure_indexes`）。
+
+## 选人下拉统一优化（0.89.0 · 会话内反馈）
+
+- **`GET /admin/users/options`**（登录即可读）扩展：
+  - `q` 匹配 `username / name / dept_name`，排序按「姓名精确 → 姓名前缀 → 账号精确 →
+    账号前缀 → 包含 → id」；
+  - `role`（角色 code，逗号分隔任一匹配）/ `dept_id`（`sys_user.dept_id`）限定候选范围；
+  - `ids`（逗号分隔，≤100）按 id 批量回显已选人员：**不过滤启用状态**（已停用账号也要能
+    显示姓名），已删除 / 不存在忽略；传入 `ids` 时忽略 `q`；
+  - 出参新增 `deptName`（`sys_user.dept_name`）。
+- **前端统一组件 `components/form/UserSelect.vue`**：
+  - 未设范围且未输入关键词时不给候选（只显示「输入姓名、账号或部门搜索」提示），
+    设了 `role` / `deptId` 时打开即列出范围内候选；
+  - 已选值经 `ids=` 回显（编辑态不显示成数字 id）；选项右侧显示「账号 · 部门」消歧；
+    支持 `multiple`、`clearable`；`@change` 第二参数带选中项（含 label）。
+- **OA 表单 `user` / `contact` 控件**改用 UserSelect；表单设计器新增字段属性
+  `props.userRole`（限定角色 code）/ `props.userDeptId`（限定部门 id）与说明文案。
+- **全站选人下拉**（合同经办人、项目负责人、结算接收人、反馈指派、API Key 归属人、
+  审批转办/加签、部门负责人、岗位 A/B 角、人事代理人、OA 表单可见范围、流程设计器
+  节点选人/邮件收件人/空处理人转交、OA 管理转办、部门成员）统一替换为 UserSelect。
+- `RemoteSelect` 新增 `requireQuery` 属性（默认 false）：打开下拉不先拉一页候选；
+  台账 `person` 引用下拉开启，避免打开即列出前 30 个账号。

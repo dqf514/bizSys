@@ -132,7 +132,7 @@ def test_user_options_login_only(client, admin_headers):
     r = client.get("/api/v1/admin/users/options", headers=headers, params={"limit": 5})
     assert r.status_code == 200 and r.json()["code"] == 0, r.text[:200]
     items = r.json()["data"]
-    assert items and set(items[0].keys()) == {"id", "label", "sub"}, items
+    assert items and set(items[0].keys()) == {"id", "label", "sub", "deptName"}, items
     # limit 上限 100
     r = client.get("/api/v1/admin/users/options", headers=headers, params={"limit": 101})
     assert r.status_code == 422, r.status_code

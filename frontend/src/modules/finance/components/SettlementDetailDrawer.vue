@@ -12,10 +12,9 @@ import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
-import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
+import UserSelect from '@/components/form/UserSelect.vue'
 import { useDictOptions } from '@/composables/useDict'
 import { getSettlement, sendSettlementConfirm, confirmSettlement } from '@/api/finance'
-import { userOptions } from '@/api/admin'
 import type { SettlementDetail } from '@/api/types'
 
 defineOptions({ name: 'SettlementDetailDrawer' })
@@ -74,14 +73,6 @@ watch(
 defineExpose({ reload: load })
 
 /* ---------- 客户确认 ---------- */
-async function fetchUsers(q: string): Promise<RemoteOption[]> {
-  try {
-    const data = await userOptions(q)
-    return (data ?? []).map((u) => ({ id: u.id, label: u.label, sub: u.sub }))
-  } catch {
-    return []
-  }
-}
 
 const sendVisible = ref(false)
 const sendSaving = ref(false)
@@ -309,7 +300,7 @@ async function doMark() {
     <el-dialog v-model="sendVisible" :title="t('finance.settlement.sendConfirm')" width="var(--bs-layout-dialog-sm)" append-to-body>
       <el-form label-width="90px">
         <el-form-item :label="t('finance.settlement.confirmReceiver')" required>
-          <RemoteSelect v-model="sendForm.receiverId" :fetch="fetchUsers" />
+          <UserSelect v-model="sendForm.receiverId" />
         </el-form-item>
         <el-form-item :label="t('finance.settlement.confirmNote')">
           <el-input v-model="sendForm.note" type="textarea" :rows="2" />

@@ -11,11 +11,11 @@ import {
   updateDept,
   listDeptMembers,
   setDeptMembers,
-  listUsers,
   exportDepts,
   type DeptMember,
 } from '@/api/admin'
-import type { AdminUser, Dept } from '@/api/types'
+import UserSelect from '@/components/form/UserSelect.vue'
+import type { Dept } from '@/api/types'
 
 defineOptions({ name: 'DeptList' })
 
@@ -88,18 +88,13 @@ const membersVisible = ref(false)
 const membersDept = ref<Dept | null>(null)
 const members = ref<MemberRow[]>([])
 const membersSaving = ref(false)
-const allUsers = ref<AdminUser[]>([])
 
 async function openMembers(row: Dept) {
   membersDept.value = row
   membersVisible.value = true
   members.value = []
   try {
-    const [ms, us] = await Promise.all([
-      listDeptMembers(row.id),
-      allUsers.value.length ? Promise.resolve({ items: allUsers.value }) : listUsers({ page: 1, size: 200 }),
-    ])
-    allUsers.value = us.items
+    const ms = await listDeptMembers(row.id)
     members.value = ms.map((m: DeptMember) => ({
       userId: m.userId,
       isLeader: Boolean(m.isLeader),
@@ -108,6 +103,16 @@ async function openMembers(row: Dept) {
   } catch {
     /* http notifies */
   }
+}
+
+/** 成员选人：同部门内不允许重复选同一个人 */
+function onMemberUserChange(row: MemberRow, v: number | number[] | null) {
+  const id = typeof v === 'number' ? v : null
+  if (id != null && members.value.some((m) => m !== row && m.userId === id)) {
+    ElMessage.warning(t('admin.dept.memberDuplicate'))
+    return
+  }
+  row.userId = id
 }
 
 function addMemberRow() {
@@ -217,15 +222,7 @@ const memberRowActions: ActionItem[] = [{ key: 'remove', tip: 'common.action.del
     <el-table :data="members" border>
       <el-table-column :label="t('admin.dept.memberUser')" min-width="200">
         <template #default="{ row }">
-          <el-select v-model="row.userId" filterable style="width: 100%">
-            <el-option
-              v-for="u in allUsers"
-              :key="u.id"
-              :value="u.id"
-              :label="`${u.name || u.username} (${u.username})`"
-              :disabled="members.some((m) => m !== row && m.userId === u.id)"
-            />
-          </el-select>
+          <UserSelect :model-value="row.userId" @update:model-value="onMemberUserChange(row, $event)" />
         </template>
       </el-table-column>
       <el-table-column :label="t('admin.dept.memberIsLeader')" width="90" align="center">

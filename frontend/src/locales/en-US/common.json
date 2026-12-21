@@ -113,7 +113,8 @@
     "code": "Code",
     "sort": "Sort",
     "enabled": "Enabled",
-    "disabled": "Disabled"
+    "disabled": "Disabled",
+    "userSearchHint": "Type name, username or department to search"
   },
   "message": {
     "operationSuccess": "Operation succeeded",

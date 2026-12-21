@@ -29,7 +29,8 @@ import {
   type DelegatePayload,
   type EmploymentPayload,
 } from '@/api/hr'
-import { listRoles, userOptions } from '@/api/admin'
+import { listRoles } from '@/api/admin'
+import UserSelect from '@/components/form/UserSelect.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { HrDelegate, HrEmployeeOption, HrEmployment, HrEmploymentDetail } from '@/api/types'
 
@@ -70,7 +71,6 @@ function scopeLabel(v: unknown) {
 const deptOptions = ref<{ value: number; label: string }[]>([])
 const positionOptions = ref<{ value: number; label: string }[]>([])
 const employeeList = ref<HrEmployeeOption[]>([])
-const userOptionsList = ref<{ value: number; label: string }[]>([])
 const roleOptions = ref<{ value: number; label: string }[]>([])
 
 async function loadOptions() {
@@ -87,12 +87,6 @@ async function loadOptions() {
     employeeList.value = opts?.all ?? []
   } catch {
     employeeList.value = []
-  }
-  try {
-    const users = (await userOptions()) ?? []
-    userOptionsList.value = users.map((u) => ({ value: u.id, label: u.label }))
-  } catch {
-    userOptionsList.value = []
   }
   if (auth.hasPerm('admin:role:list')) {
     try {
@@ -854,14 +848,10 @@ const delegateColumns: ListColumn[] = [
   >
     <el-form :model="delegateForm" label-width="110px" class="pa-form">
       <el-form-item :label="t('hr.delegate.principal')">
-        <el-select v-model="delegateForm.principalId" filterable style="width: 100%">
-          <el-option v-for="o in userOptionsList" :key="o.value" :label="o.label" :value="o.value" />
-        </el-select>
+        <UserSelect v-model="delegateForm.principalId" />
       </el-form-item>
       <el-form-item :label="t('hr.delegate.agent')">
-        <el-select v-model="delegateForm.agentId" filterable style="width: 100%">
-          <el-option v-for="o in userOptionsList" :key="o.value" :label="o.label" :value="o.value" />
-        </el-select>
+        <UserSelect v-model="delegateForm.agentId" />
       </el-form-item>
       <el-form-item :label="t('hr.delegate.scope')">
         <el-select v-model="delegateForm.scope" style="width: 100%">

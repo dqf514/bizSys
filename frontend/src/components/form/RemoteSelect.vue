@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 export interface RemoteOption {
@@ -19,6 +19,8 @@ const props = withDefaults(
     clearable?: boolean
     allowCreate?: boolean
     width?: string | number
+    /** 必须输入关键词才检索（打开下拉不先拉一页候选 —— 人员等大表用它避免罗列全员） */
+    requireQuery?: boolean
   }>(),
   {
     modelValue: null,
@@ -26,6 +28,7 @@ const props = withDefaults(
     disabled: false,
     allowCreate: false,
     width: '100%',
+    requireQuery: false,
   },
 )
 
@@ -38,10 +41,20 @@ const { t } = useI18n()
 const loading = ref(false)
 const options = ref<RemoteOption[]>([])
 const selectedLabel = ref('')
+const keyword = ref('')
 let timer: ReturnType<typeof setTimeout> | null = null
 let seq = 0
 
+const hintVisible = computed(
+  () => props.requireQuery && !keyword.value.trim() && !loading.value && options.value.length === 0,
+)
+
 async function search(q: string) {
+  keyword.value = q
+  if (props.requireQuery && !q.trim()) {
+    options.value = []
+    return
+  }
   const current = ++seq
   loading.value = true
   try {
@@ -76,8 +89,8 @@ watch(
     const opt = options.value.find((o) => String(o.id) === String(v))
     if (opt) selectedLabel.value = opt.label
     else {
-      // load initial value once
-      void search('').then(() => {
+      // load initial value once（requireQuery 时按已选值本身检索，避免落在「前 20 个」之外）
+      void search(props.requireQuery ? String(v) : '').then(() => {
         const found = options.value.find((o) => String(o.id) === String(v))
         if (found) selectedLabel.value = found.label
       })
@@ -103,8 +116,14 @@ onBeforeUnmount(() => {
     :remote-method="debounceSearch"
     :style="{ width: typeof props.width === 'number' ? props.width + 'px' : props.width }"
     @change="onChange"
-    @visible-change="(v: boolean) => { if (v) void search('') }"
+    @visible-change="(v: boolean) => { if (v && !props.requireQuery) void search('') }"
   >
+    <el-option
+      v-if="hintVisible"
+      disabled
+      :label="t('common.form.userSearchHint')"
+      value="__remote_select_hint__"
+    />
     <el-option v-for="opt in options" :key="String(opt.id)" :label="opt.label" :value="opt.id">
       <div class="remote-option">
         <span>{{ opt.label }}</span>

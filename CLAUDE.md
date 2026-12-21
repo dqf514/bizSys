@@ -1635,7 +1635,7 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
 
 - `components/list/`：`ListPage`（页面骨架 slots: actions/searchBar/statusTabs/toolbar/table）、`SearchBar`（声明式 `SearchField[]`：`key` `labelKey` `type` `options` `width`）、`StatusTabs`（**每个 tab 必须带 count，含 all，且 all 在最左**）、`ListTable`（`ListColumn[]` + 分页 + 服务端排序；**内部是 `ResponsiveTable` 的适配层**，窄屏自动降级为卡片）、`ActionBar`（行操作，图标/颜色全局统一，`perm` 控显隐，`confirm` 二次确认，超出内联数量收进「更多」）、`ExportButton`；`types.ts` 导出 `ListColumn` / `SortChange`
 - `components/common/`：`BackButton`（页面级返回，**放右上角**）、`PageHeader`（**唯一的页面标题组件**，props `title` + slot `actions`）、`StatusTag`、`CountUp`、**`ResponsiveTable`**（桌面表格 / 窄屏卡片流，列表页统一走它；**分页条由它统一渲染**：`.table-pagination` = 左「共 N 条」+ 右 `el-pagination`，`showPagination` 默认 `true`，内嵌表格传 `:show-pagination="false"` 关掉）、**`SignaturePad`**（canvas 手写签名板，触屏可用）
-- `components/form/`：`RemoteSelect` `ContractSelect` `CustomerSelect` `SmartInput`（本地历史）`UploadFiles`
+- `components/form/`：`RemoteSelect`（`requireQuery` 打开不预拉候选）`UserSelect`（统一选人下拉：搜索优先 + `role`/`deptId` 范围 + `ids` 回显）`ContractSelect` `CustomerSelect` `SmartInput`（本地历史）`UploadFiles`
 - `components/flow/`：`FlowChainDesigner` `FlowChainNode` `FlowChainConnector` `FlowGraphViewer` + `flowModel.ts`（`process_graph` 双写兼容 LogicFlow）
 - `components/assistant/AiAssistant.vue`（全局悬浮助手；入口和面板统一读取 `useAiCapabilities().featureOn('assistant')`，后台 AI 设置保存后刷新缓存）
 - `layout/`：`AppShell`（grid: topbar / [sidenav | main | context] / statusbar）、`SideNav` `SideNavItem` `TopBar` `NotifyBell` `ShortcutBar` `CommandPalette`（Ctrl/Cmd+K）`ContextPanel` `TabWorkspace`（KeepAlive + 滚动记忆）`MobileNavDrawer` `MobileDock` `DockSettingsDialog` `NavSortDialog`

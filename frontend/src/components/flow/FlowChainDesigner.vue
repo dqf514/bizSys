@@ -21,11 +21,11 @@ import type {
   FlowNodeType,
   OaField,
 } from '@/api/types'
+import UserSelect, { type UserSelectOption } from '@/components/form/UserSelect.vue'
 
 const props = withDefaults(
   defineProps<{
     nodes: FlowNodeRow[]
-    userOptions: { id: number; name: string }[]
     roleOptions: { id: number; name: string; code?: string }[]
     variableKeys?: string[]
     fields?: OaField[]
@@ -126,9 +126,32 @@ function approverIds(node: FlowNodeRow): string[] {
 }
 
 function onApproverValueChange(node: FlowNodeRow, ids: (number | string)[]) {
-  const list = node.approverType === 'ROLE' ? props.roleOptions : props.userOptions
   node.approverValue = ids.join(',')
-  node.approverName = ids.map((id) => list.find((item) => String(item.id) === String(id))?.name ?? '').filter(Boolean).join(',')
+  node.approverName = ids
+    .map((id) => props.roleOptions.find((item) => String(item.id) === String(id))?.name ?? '')
+    .filter(Boolean)
+    .join(',')
+}
+
+/** 选人节点（USER）的已选 id 列表（approverValue 是逗号分隔的 id 串） */
+function userApproverIds(node: FlowNodeRow): number[] {
+  return approverIds(node)
+    .map((value) => Number(value))
+    .filter((value) => Number.isFinite(value))
+}
+
+function onUserApproversChange(
+  node: FlowNodeRow,
+  v: number | number[] | null,
+  opt?: UserSelectOption | UserSelectOption[],
+) {
+  const ids = Array.isArray(v) ? v : v === null ? [] : [v]
+  const chosen = Array.isArray(opt) ? opt : opt ? [opt] : []
+  node.approverValue = ids.join(',')
+  node.approverName = chosen
+    .map((o) => o.label)
+    .filter(Boolean)
+    .join(',')
 }
 
 function onFormVariableChange(node: FlowNodeRow, key: string) {
@@ -296,10 +319,18 @@ defineExpose({ validate, exportGraph })
                 </el-select>
                 <div class="field-tip">{{ t('admin.flow.orgFallbackTip') }}</div>
               </el-form-item>
-              <el-form-item v-else-if="current.approverType !== 'INITIATOR'" :label="current.nodeType === 'cc' ? t('admin.flow.selectCc') : current.nodeType === 'executor' ? t('admin.flow.selectExecutor') : t('admin.flow.selectApprover')">
+              <el-form-item v-else-if="current.approverType === 'ROLE'" :label="current.nodeType === 'cc' ? t('admin.flow.selectCc') : current.nodeType === 'executor' ? t('admin.flow.selectExecutor') : t('admin.flow.selectApprover')">
                 <el-select :model-value="approverIds(current)" multiple filterable collapse-tags collapse-tags-tooltip @update:model-value="onApproverValueChange(current, $event as (number | string)[])">
-                  <el-option v-for="option in current.approverType === 'ROLE' ? roleOptions : userOptions" :key="option.id" :value="String(option.id)" :label="option.name" />
+                  <el-option v-for="option in roleOptions" :key="option.id" :value="String(option.id)" :label="option.name" />
                 </el-select>
+              </el-form-item>
+              <el-form-item v-else-if="current.approverType !== 'INITIATOR'" :label="current.nodeType === 'cc' ? t('admin.flow.selectCc') : current.nodeType === 'executor' ? t('admin.flow.selectExecutor') : t('admin.flow.selectApprover')">
+                <UserSelect
+                  :model-value="userApproverIds(current)"
+                  multiple
+                  :placeholder="t('admin.flow.selectApprover')"
+                  @change="(v, opt) => onUserApproversChange(current!, v, opt)"
+                />
               </el-form-item>
             </el-form>
           </el-tab-pane>
@@ -387,9 +418,7 @@ defineExpose({ validate, exportGraph })
                   </el-radio-group>
                 </el-form-item>
                 <el-form-item v-if="emailConfig(current).recipient_type === 'org_user'" :label="t('admin.flow.emailUsers')">
-                  <el-select v-model="emailConfig(current).user_ids" multiple filterable>
-                    <el-option v-for="user in userOptions" :key="user.id" :value="user.id" :label="user.name" />
-                  </el-select>
+                  <UserSelect v-model="emailConfig(current).user_ids" multiple />
                 </el-form-item>
                 <el-form-item v-else :label="t('admin.flow.emailField')">
                   <el-select v-model="emailConfig(current).field_key" filterable>

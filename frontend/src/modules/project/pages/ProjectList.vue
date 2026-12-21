@@ -6,7 +6,7 @@
  * 甘特行由「任务输入 + 已发布排期」自动生成，也可手工维护里程碑。
  */
 import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
-import { listDepts, userOptions } from '@/api/admin'
+import { listDepts } from '@/api/admin'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -16,6 +16,7 @@ import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import DangerZone from '@/components/common/DangerZone.vue'
 import RemoteSelect from '@/components/form/RemoteSelect.vue'
+import UserSelect from '@/components/form/UserSelect.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import BackButton from '@/components/common/BackButton.vue'
 import CustomerSelect from '@/components/form/CustomerSelect.vue'
@@ -196,12 +197,6 @@ function openEdit(row: Project) {
   formDialog.visible = true
 }
 
-function fetchManagerOptions(q: string) {
-  return userOptions(q).then((items) =>
-    (items ?? []).map((u) => ({ id: u.id, label: u.label, sub: u.sub })),
-  )
-}
-
 let deptCache: Array<{ id: number; name: string }> | null = null
 async function fetchDeptOptions(q: string) {
   if (!deptCache) {
@@ -214,9 +209,9 @@ async function fetchDeptOptions(q: string) {
     .map((d) => ({ id: d.id, label: d.name }))
 }
 
-function onManagerChange(v: number | string | null, opt?: { label?: string }) {
-  form.managerId = v ? Number(v) : null
-  form.managerName = opt?.label ?? ''
+function onManagerChange(v: number | number[] | null, opt?: { label?: string } | { label?: string }[]) {
+  form.managerId = typeof v === 'number' ? v : null
+  form.managerName = Array.isArray(opt) ? '' : (opt?.label ?? '')
 }
 
 function onDeptChange(v: number | string | null, opt?: { label?: string }) {
@@ -874,11 +869,10 @@ function onRowAction(key: string, row: ProjectTask) {
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('project.managerName')">
-            <RemoteSelect
+            <UserSelect
               :model-value="form.managerId"
-              :fetch="fetchManagerOptions"
               :placeholder="t('project.managerName')"
-              @update:model-value="form.managerId = $event === null ? null : Number($event)"
+              @update:model-value="form.managerId = typeof $event === 'number' ? $event : null"
               @change="onManagerChange"
             />
           </el-form-item>
@@ -1004,11 +998,10 @@ function onRowAction(key: string, row: ProjectTask) {
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('project.ownerName')">
-            <RemoteSelect
+            <UserSelect
               v-model="rowForm.ownerId"
-              :fetch="fetchManagerOptions"
               :placeholder="t('project.center.ownerPlaceholder')"
-              @change="(_v, opt) => { rowForm.ownerName = (opt?.label as string) ?? '' }"
+              @change="(_v, opt) => { rowForm.ownerName = (!Array.isArray(opt) && opt?.label) || '' }"
             />
           </el-form-item>
         </el-col>
@@ -1090,12 +1083,11 @@ function onRowAction(key: string, row: ProjectTask) {
         <el-switch v-model="applyForm.createTasks" />
       </el-form-item>
       <el-form-item :label="t('project.managerName')">
-        <RemoteSelect
+        <UserSelect
           :model-value="applyForm.ownerId"
-          :fetch="fetchManagerOptions"
           :placeholder="t('project.wbs.ownerPlaceholder')"
-          @update:model-value="applyForm.ownerId = $event === null ? null : Number($event)"
-          @change="(_v, opt) => { applyForm.ownerName = (opt?.label as string) ?? '' }"
+          @update:model-value="applyForm.ownerId = typeof $event === 'number' ? $event : null"
+          @change="(_v, opt) => { applyForm.ownerName = (!Array.isArray(opt) && opt?.label) || '' }"
         />
       </el-form-item>
     </el-form>

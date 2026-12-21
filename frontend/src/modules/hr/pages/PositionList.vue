@@ -22,7 +22,8 @@ import {
   updatePosition,
   type PositionPayload,
 } from '@/api/hr'
-import { listDepts, userOptions } from '@/api/admin'
+import { listDepts } from '@/api/admin'
+import UserSelect from '@/components/form/UserSelect.vue'
 import type { HrPosition } from '@/api/types'
 
 defineOptions({ name: 'PositionList' })
@@ -56,7 +57,6 @@ function keyRoleLabel(v: unknown) {
 /* ---------------- 部门 / 人员选项 ---------------- */
 
 const deptOptions = ref<{ value: number; label: string }[]>([])
-const userOptionsList = ref<{ value: number; label: string; sub?: string }[]>([])
 
 async function loadOptions() {
   try {
@@ -64,12 +64,6 @@ async function loadOptions() {
     deptOptions.value = (depts ?? []).map((d) => ({ value: d.id, label: d.name }))
   } catch {
     deptOptions.value = []
-  }
-  try {
-    const users = (await userOptions()) ?? []
-    userOptionsList.value = users.map((u) => ({ value: u.id, label: u.label, sub: u.sub }))
-  } catch {
-    userOptionsList.value = []
   }
 }
 
@@ -428,16 +422,12 @@ async function save() {
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('hr.position.primaryUser')">
-            <el-select v-model="form.primaryUserId" clearable filterable style="width: 100%">
-              <el-option v-for="o in userOptionsList" :key="o.value" :label="o.label" :value="o.value" />
-            </el-select>
+            <UserSelect v-model="form.primaryUserId" />
           </el-form-item>
         </el-col>
         <el-col :span="12">
           <el-form-item :label="t('hr.position.backupUser')">
-            <el-select v-model="form.backupUserId" clearable filterable style="width: 100%">
-              <el-option v-for="o in userOptionsList" :key="o.value" :label="o.label" :value="o.value" />
-            </el-select>
+            <UserSelect v-model="form.backupUserId" />
           </el-form-item>
         </el-col>
         <el-col :span="12">

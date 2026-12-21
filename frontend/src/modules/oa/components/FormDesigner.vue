@@ -5,7 +5,7 @@ import { Delete, Plus, Top, Bottom } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import type { OaField, OaFieldType, OaFormSection, OaRecordSet } from '@/api/types'
 import { createOaRecordSet, listOaForms, listOaRecordSets } from '@/api/oa'
-import { dictTypes } from '@/api/admin'
+import { dictTypes, listDepts, listRoles } from '@/api/admin'
 import FormRenderer from './FormRenderer.vue'
 import ConditionEditor from './ConditionEditor.vue'
 import TableEditor from './TableEditor.vue'
@@ -36,6 +36,8 @@ const device = ref<'desktop' | 'mobile'>('desktop')
 const recordSets = ref<OaRecordSet[]>([])
 const dictTypeOptions = ref<{ code: string; name: string }[]>([])
 const relatedForms = ref<{ key: string; name: string }[]>([])
+const roleScopeOptions = ref<{ code: string; name: string }[]>([])
+const deptScopeOptions = ref<{ id: number; name: string }[]>([])
 const recordSetVisible = ref(false)
 const recordSetSaving = ref(false)
 const recordSetForm = ref({ key: '', name: '', columns: 'name,amount', dataScope: 'mixed' as 'mixed' | 'company' | 'personal' })
@@ -65,10 +67,24 @@ const selectedRecognition = computed(() => {
 })
 
 onMounted(async () => {
-  const [sets, dicts, forms] = await Promise.allSettled([listOaRecordSets(), dictTypes(), listOaForms()])
+  const [sets, dicts, forms, roles, depts] = await Promise.allSettled([
+    listOaRecordSets(),
+    dictTypes(),
+    listOaForms(),
+    listRoles({ page: 1, size: 100 }),
+    listDepts(),
+  ])
   if (sets.status === 'fulfilled') recordSets.value = sets.value
   if (dicts.status === 'fulfilled') dictTypeOptions.value = dicts.value.map((item) => ({ code: item.code, name: item.name }))
   if (forms.status === 'fulfilled') relatedForms.value = forms.value.map((form) => ({ key: form.key, name: form.name }))
+  if (roles.status === 'fulfilled') {
+    roleScopeOptions.value = (roles.value?.items ?? []).map((role) => ({ code: role.code, name: role.name }))
+  }
+  if (depts.status === 'fulfilled') {
+    const raw = depts.value
+    const rows = Array.isArray(raw) ? raw : (raw?.items ?? [])
+    deptScopeOptions.value = rows.map((dept) => ({ id: dept.id, name: dept.name }))
+  }
 })
 
 function desktopSpan(field: OaField): number {
@@ -92,6 +108,14 @@ function ensureField(field: OaField): OaField {
   if (!field.id) field.id = `f_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   if (!field.sectionId) field.sectionId = selectedSectionId.value
   return field
+}
+
+/** 选人字段的候选范围（角色 / 部门）：清空即删除该键 = 不限定 */
+function setUserScope(field: OaField, key: 'userRole' | 'userDeptId', value: unknown) {
+  const target = ensureField(field)
+  if (!target.props) target.props = {}
+  if (value === '' || value === null || value === undefined) delete target.props[key]
+  else target.props[key] = value
 }
 
 interface SerialProps {
@@ -534,6 +558,31 @@ async function createRecordSet() {
             <el-form-item :label="t('oa.design.multiple')"><el-switch :model-value="Boolean(selectedField.props?.multiple)" @update:model-value="ensureField(selectedField!).props!.multiple = $event" /></el-form-item>
             <el-form-item v-if="selectedField.type === 'user'" :label="t('oa.design.defaultSelf')"><el-switch :model-value="Boolean(selectedField.props?.defaultSelf)" @update:model-value="ensureField(selectedField!).props!.defaultSelf = $event" /></el-form-item>
             <el-form-item v-else :label="t('oa.design.defaultPrimaryDept')"><el-switch :model-value="Boolean(selectedField.props?.defaultPrimaryDept)" @update:model-value="ensureField(selectedField!).props!.defaultPrimaryDept = $event" /></el-form-item>
+            <template v-if="selectedField.type === 'user'">
+              <el-form-item :label="t('oa.design.userScopeRole')">
+                <el-select
+                  :model-value="String(selectedField.props?.userRole ?? '')"
+                  clearable
+                  filterable
+                  :placeholder="t('oa.design.userScopeAll')"
+                  @update:model-value="setUserScope(selectedField!, 'userRole', $event)"
+                >
+                  <el-option v-for="r in roleScopeOptions" :key="r.code" :label="r.name" :value="r.code" />
+                </el-select>
+              </el-form-item>
+              <el-form-item :label="t('oa.design.userScopeDept')">
+                <el-select
+                  :model-value="selectedField.props?.userDeptId ?? null"
+                  clearable
+                  filterable
+                  :placeholder="t('oa.design.userScopeAll')"
+                  @update:model-value="setUserScope(selectedField!, 'userDeptId', $event)"
+                >
+                  <el-option v-for="d in deptScopeOptions" :key="d.id" :label="d.name" :value="d.id" />
+                </el-select>
+              </el-form-item>
+              <div class="prop-tip">{{ t('oa.design.userScopeTip') }}</div>
+            </template>
           </template>
 
           <template v-if="selectedField.type === 'daterange'">

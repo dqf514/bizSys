@@ -8,8 +8,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
-import { userOptions } from '@/api/admin'
+import UserSelect from '@/components/form/UserSelect.vue'
 import {
   triageFeedback,
   type FeedbackItem,
@@ -37,16 +36,6 @@ const form = reactive({
   comment: '',
 })
 const busy = ref(false)
-
-/** `userOptions` 返回的是 `UserOption`（无索引签名），映射成 `RemoteOption` 再喂给下拉 */
-async function fetchUsers(q: string): Promise<RemoteOption[]> {
-  try {
-    const opts = await userOptions(q)
-    return (opts ?? []).map((o) => ({ id: o.id, label: o.label, sub: o.sub }))
-  } catch {
-    return []
-  }
-}
 
 function fill() {
   form.severity = props.feedback.severity || ''
@@ -116,10 +105,9 @@ async function save() {
       </el-form-item>
 
       <el-form-item :label="t('feedback.triage.assignee')">
-        <RemoteSelect
+        <UserSelect
           v-model="form.assigneeId"
           class="fb-triage-field"
-          :fetch="fetchUsers"
           :placeholder="t('common.form.placeholderSelect')"
         />
       </el-form-item>

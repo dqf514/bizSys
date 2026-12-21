@@ -423,7 +423,11 @@
     "showDescription": "Show Description",
     "showInitiator": "Show Initiator",
     "showPrintTime": "Show Print Time",
-    "showApprovalHistory": "Show Approval History"
+    "showApprovalHistory": "Show Approval History",
+    "userScopeRole": "Limit to role",
+    "userScopeDept": "Limit to department",
+    "userScopeAll": "Any",
+    "userScopeTip": "Without a scope, candidates appear only after typing a name, username or department (no full-staff list). Narrow further by role or department (e.g. forklift drivers in a specific role)."
   },
   "formStatus": {
     "draft": "Draft",

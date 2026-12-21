@@ -423,7 +423,11 @@
     "showDescription": "显示表单描述",
     "showInitiator": "显示申请人",
     "showPrintTime": "显示打印时间",
-    "showApprovalHistory": "显示审批记录"
+    "showApprovalHistory": "显示审批记录",
+    "userScopeRole": "限定角色",
+    "userScopeDept": "限定部门",
+    "userScopeAll": "不限",
+    "userScopeTip": "不限定范围时，打开下拉需输入姓名 / 账号 / 部门后才显示候选（不罗列全员）；可按角色或部门收窄候选（如叉车司机只在本岗位角色里选）。"
   },
   "formStatus": {
     "draft": "草稿",

@@ -14,7 +14,7 @@ import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import DangerZone from '@/components/common/DangerZone.vue'
-import RemoteSelect from '@/components/form/RemoteSelect.vue'
+import UserSelect from '@/components/form/UserSelect.vue'
 import { useListPage } from '@/composables/useListPage'
 import {
   apiKeyCounts,
@@ -25,7 +25,6 @@ import {
   listApiKeys,
   rotateApiKey,
   updateApiKey,
-  userOptions,
   type ApiKeyItem,
   type ApiKeyLogItem,
   type ApiKeyPermissionOption,
@@ -346,11 +345,6 @@ function setLogsSize(s: number) {
   void loadLogs()
 }
 
-const fetchOwners = async (q: string) => {
-  const rows = await userOptions(q || undefined)
-  return rows.map((u) => ({ id: u.id, label: u.label, sub: u.sub ?? '' }))
-}
-
 onMounted(() => {
   void refreshCounts()
   void loadPermissions()
@@ -449,11 +443,7 @@ onMounted(() => {
         <el-input v-model="form.name" :maxlength="64" :placeholder="t('admin.apiKey.namePlaceholder')" />
       </el-form-item>
       <el-form-item :label="t('admin.apiKey.owner')">
-        <RemoteSelect
-          v-model="form.ownerId"
-          :fetch="fetchOwners"
-          :placeholder="t('admin.apiKey.ownerPlaceholder')"
-        />
+        <UserSelect v-model="form.ownerId" :placeholder="t('admin.apiKey.ownerPlaceholder')" />
       </el-form-item>
       <el-form-item :label="t('admin.apiKey.permissions')">
         <el-select

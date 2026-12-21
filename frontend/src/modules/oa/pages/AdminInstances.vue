@@ -25,9 +25,9 @@ import {
   type OaAnomalyResult,
 } from '@/api/oa'
 import { getInstance } from '@/api/approval'
-import { listUsers } from '@/api/admin'
+import UserSelect from '@/components/form/UserSelect.vue'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
-import type { AdminUser, FlowGraphData, OaInstanceDetail, OaInstanceItem } from '@/api/types'
+import type { FlowGraphData, OaInstanceDetail, OaInstanceItem } from '@/api/types'
 
 defineOptions({ name: 'AdminInstances' })
 
@@ -176,7 +176,6 @@ const reassignTaskId = ref<number | null>(null)
 const reassignUserId = ref<number | null>(null)
 const reassignComment = ref('')
 const reassignLoading = ref(false)
-const userOptions = ref<AdminUser[]>([])
 
 async function openReassign(row: OaInstanceItem) {
   reassignRow.value = row
@@ -184,14 +183,6 @@ async function openReassign(row: OaInstanceItem) {
   reassignUserId.value = null
   reassignComment.value = ''
   reassignVisible.value = true
-  if (!userOptions.value.length) {
-    try {
-      const data = await listUsers({ page: 1, size: 200, status: 'enabled' })
-      userOptions.value = data.items
-    } catch {
-      /* http notifies */
-    }
-  }
 }
 
 async function doReassign() {
@@ -425,9 +416,7 @@ onMounted(() => {
         </el-select>
       </el-form-item>
       <el-form-item :label="t('oa.handle.reassignTo')">
-        <el-select v-model="reassignUserId" filterable style="width: 100%">
-          <el-option v-for="u in userOptions" :key="u.id" :value="u.id" :label="`${u.name || u.username} (${u.username})`" />
-        </el-select>
+        <UserSelect v-model="reassignUserId" />
       </el-form-item>
       <el-form-item :label="t('oa.handle.comment')">
         <el-input v-model="reassignComment" type="textarea" :rows="2" />

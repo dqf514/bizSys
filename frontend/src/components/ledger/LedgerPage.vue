@@ -723,6 +723,7 @@ defineExpose({
               :model-value="textValue(f.key) || null"
               :disabled="fieldDisabled(f)"
               :fetch="(q: string) => fetchRefOptions(f.ref, q)"
+              :require-query="f.ref === 'person'"
               @update:model-value="(v: number | string | null) => setValue(f.key, v)"
             />
             <el-input
