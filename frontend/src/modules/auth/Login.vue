@@ -310,6 +310,18 @@ function switchLang() {
     <div class="login-main">
       <!-- 左侧品牌区：深色渐变 + 风洞流光场景（Three.js）；WebGL 不可用时回落到插槽里的静态 SVG -->
       <aside class="brand-zone" aria-hidden="false">
+        <svg v-if="!sceneReady" class="brand-deco" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <g stroke="#ffffff" stroke-opacity="0.07" stroke-width="1">
+            <line v-for="x in 9" :key="`sx${x}`" :x1="x * 90 - 40" y1="330" :x2="x * 90 - 40" y2="620" />
+            <line v-for="y in 4" :key="`sy${y}`" x1="0" :y1="330 + y * 70" x2="820" :y2="330 + y * 70" />
+          </g>
+          <g fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.2">
+            <path d="M-40 400 C 180 372, 420 428, 840 386" />
+            <path d="M-40 448 C 200 418, 460 474, 840 432" />
+            <path d="M-40 496 C 220 466, 500 520, 840 476" />
+            <path d="M-40 544 C 240 514, 540 564, 840 522" />
+          </g>
+        </svg>
         <component :is="WindTunnelScene" v-if="sceneReady">
           <svg class="brand-deco" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
             <defs>

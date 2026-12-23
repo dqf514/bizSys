@@ -1,5 +1,13 @@
 # 变更日志
 
+## [0.94.2] - 2026-12-24
+
+### Fixed
+- 修复移动底部导航错位根因：中心圆钮 `position:absolute` 脱离 grid 流，右侧第 1 个快捷项被挤进中心列并在圆钮下露出「合同管理」文字；补中心占位列后左 2 / 中圆钮 / 右 2 五列归位。
+- 修复 `ListTable` 无条件转发 `#cardFooter` 插槽导致 `ResponsiveTable` 中 `$slots.cardFooter` 恒真、角色管理等页面移动端卡片操作按钮兜底永不生效的问题，改为按父级实际提供插槽条件转发。
+- 提升两处 Impeccable 低对比边缘值：侧栏激活菜单文字由 `brand-primary` 改 `brand-primary-hover`（浅蓝底上对比度 4.3→>7），工作台审批待办统计大数字改 `semantic-warning-text`（2.8→>6）。
+- 登录页 3D 场景未就绪前（首屏前 800ms 与 reduced-motion/省流模式）立即渲染静态网格与流线 SVG，不留空背景。
+
 ## [0.94.1] - 2026-12-24
 
 ### Fixed

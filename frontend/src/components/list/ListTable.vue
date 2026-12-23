@@ -87,13 +87,13 @@ function rawCell(row: T, prop: string): unknown {
         <span>{{ col.formatter ? formatCell(col, row) : (rawCell(row, col.prop) ?? '-') }}</span>
       </slot>
     </template>
-    <template #extraColumns>
+    <template v-if="$slots.extraColumns" #extraColumns>
       <slot name="extraColumns" />
     </template>
-    <template #cardExtra="{ row }">
+    <template v-if="$slots.cardExtra" #cardExtra="{ row }">
       <slot name="cardExtra" :row="row" />
     </template>
-    <template #cardFooter="{ row }">
+    <template v-if="$slots.cardFooter" #cardFooter="{ row }">
       <slot name="cardFooter" :row="row" />
     </template>
   </ResponsiveTable>

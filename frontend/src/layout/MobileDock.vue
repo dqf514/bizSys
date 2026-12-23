@@ -78,6 +78,8 @@ function onPressEnd() {
     </button>
     <span v-for="i in 2 - leftItems.length" :key="`l${i}`" class="dock-slot" />
 
+    <span class="dock-slot dock-center-spacer" aria-hidden="true" />
+
     <button
       type="button"
       class="dock-center"

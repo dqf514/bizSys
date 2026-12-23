@@ -972,6 +972,6 @@ function systemGroupActive(group: MenuNode) {
 
 :deep(.el-menu-item.is-active) {
   background: var(--bs-color-brand-primary-soft);
-  color: var(--bs-color-primary);
+  color: var(--bs-color-brand-primary-hover);
 }
 </style>
