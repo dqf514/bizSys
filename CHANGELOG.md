@@ -1,5 +1,10 @@
 # 变更日志
 
+## [0.94.4] - 2026-12-24
+
+### Fixed
+- 修复生产/alembic 迁移库上 NDA 撤销接口 `POST /visitor/nda/{nid}/revoke` 恒报 10005 的真实隐患：此前 `nk2b3c4d5e6` 的 `trg_vis_nda_no_update` 禁止一切 UPDATE，而撤销业务需把 `status` 改为 `revoked`（测试库 `create_all` 无触发器故此前未暴露）。新迁移 `j12b3c4d5e6` 将触发器收紧为仅放行 `signed/expired → revoked` 且全部证据列 `<=>` 不变的纯撤销流转，其余 UPDATE 与 DELETE 仍拒绝，并补触发器行为回归测试。
+
 ## [0.94.3] - 2026-12-24
 
 ### Fixed
