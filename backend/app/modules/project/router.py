@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.common import recycle
 from app.common.audit import record as audit
+from app.common.data_scope import scope_extra_where
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
@@ -279,7 +280,9 @@ def project_counts(
     db: Session = Depends(get_db),
 ):
     rows = db.execute(
-        select(Project.status, func.count()).where(Project.deleted == 0).group_by(Project.status)
+        select(Project.status, func.count())
+        .where(Project.deleted == 0, *scope_extra_where(Project, db))
+        .group_by(Project.status)
     ).all()
     counts = {status: cnt for status, cnt in rows}
     return {

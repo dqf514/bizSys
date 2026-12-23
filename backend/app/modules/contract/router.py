@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.common import attachments as att
 from app.common import recycle
 from app.common.audit import record as audit
+from app.common.data_scope import scope_extra_where
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
@@ -204,7 +205,9 @@ def contract_counts(
 ):
     """状态页签计数（全部/draft/approving/approved/rejected/voided）。"""
     rows = db.execute(
-        select(Contract.status, func.count()).where(Contract.deleted == 0).group_by(Contract.status)
+        select(Contract.status, func.count())
+        .where(Contract.deleted == 0, *scope_extra_where(Contract, db))
+        .group_by(Contract.status)
     ).all()
     data = {s: 0 for s in ("draft", "approving", "approved", "rejected", "voided")}
     data.update({s: n for s, n in rows if s in data})

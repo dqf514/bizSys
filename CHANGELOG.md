@@ -8,6 +8,15 @@
 
 ---
 
+## [0.92.1] - 2026-12-24
+
+> 审查整改回归热修（远端 CI 实测发现）。
+
+### Fixed
+
+- 页签计数与列表数据范围口径统一：为 `SCOPED_TABLES` 各业务计数端点接入与列表相同的 `scope_extra_where`，修复具有 `data_scope=dept` 的角色（如 `sim_engineer`）列表与 `/tasks/counts` 不一致的问题。
+- 移除 `version_id_col` 全局 ORM 自动版本号（WBS 进度重算回写项目行时会触发非业务编辑的版本自增，导致陈旧表单误判），回归原有显式 `version` 校验语义；补齐往来单位 `version` 出参与更新自增，使客户端乐观锁链路闭合。
+
 ## [0.92.0] - 2026-12-24
 
 > 全面审查整改（第三批）：移动端审批/列表阻断修复、生产初始密码安全、乐观锁、时钟统一、并发竞态与测试门禁补齐。
@@ -23,9 +32,9 @@
   全部降到 Element Plus 弹层遮罩之下；审批抽屉的 `ApprovalActionbar` 已移入 `el-drawer #footer` 独立吸底，不再排在长快照后被遮挡。
 - **移动端列表版面挤压（P1）**：`.bs-page-header` 窄屏换行、标题单行省略、按钮组允许折行（消除标题竖排单字与按钮溢出屏幕）；
   `SearchBar` 窄屏默认折叠为关键词行（可展开更多筛选），控件窄屏 100% 宽；`ResponsiveTable` 卡片列表设置高度下限，分页条改为右侧为 `related-fab` 让位。
-- **乐观锁落地**：`BaseModel` 配置 SQLAlchemy `version_id_col`（Column 对象引用）实现 ORM 更新 `WHERE version = ?` 并发保护，
-  `StaleDataError` 统一返回 `10003`（HTTP 409）；台账 `LedgerPage` 恢复发送 `version`（在「无改动」判断后附加），
-  `update_row` 与往来单位编辑支持版本冲突拒绝，`crud.apply_values` 忽略 `version`/`id` 防覆盖。
+- **乐观锁落地**：采用显式 DTO 版本比对（与原有手工 `version += 1` 语义一致，避免 ORM 自动版本号被派生缓存回写误触发），
+  `StaleDataError` 预留统一返回 `10003`（HTTP 409）；台账 `LedgerPage` 恢复发送 `version`（在「无改动」判断后附加），
+  `update_row` 与往来单位编辑支持版本冲突拒绝（往来单位 `_out` 补齐 `version` 且更新自增），`crud.apply_values` 忽略 `version`/`id` 防覆盖。
 - **MySQL 会话时区统一（P1）**：连接事件对所有新建 PyMySQL 连接 `SET time_zone`（默认 `+08:00`，`DB_TIMEZONE` 可配且正则白名单校验），
   消除 `server_default=func.now()` 与 Python `datetime.now()` 相差 8 小时导致同屏发起时间不一致。
 - **前端并发竞态与删除预演安全（P1）**：`useListPage` 请求序号只采纳最新响应且瞬时失败保留旧数据；`withDryRun` 串行队列消除并发预演提前复位标志导致真删；

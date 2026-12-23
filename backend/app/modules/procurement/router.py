@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.common import recycle
 from app.common.audit import record as audit
+from app.common.data_scope import scope_extra_where
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
@@ -214,7 +215,7 @@ def request_counts(
 ):
     rows = db.execute(
         select(PurchaseRequest.status, func.count())
-        .where(PurchaseRequest.deleted == 0)
+        .where(PurchaseRequest.deleted == 0, *scope_extra_where(PurchaseRequest, db))
         .group_by(PurchaseRequest.status)
     ).all()
     data = {s: 0 for s in ("draft", "approving", "approved", "rejected", "voided")}
@@ -629,7 +630,7 @@ def contract_counts(
 ):
     rows = db.execute(
         select(PurchaseContract.status, func.count())
-        .where(PurchaseContract.deleted == 0)
+        .where(PurchaseContract.deleted == 0, *scope_extra_where(PurchaseContract, db))
         .group_by(PurchaseContract.status)
     ).all()
     data = {s: 0 for s in ("draft", "approving", "approved", "rejected", "voided")}

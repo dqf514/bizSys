@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.common import attachments as att
 from app.common import recycle
 from app.common.audit import record as audit
+from app.common.data_scope import scope_extra_where
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
@@ -95,6 +96,7 @@ def _t(v) -> str:
 def _out(c: Customer) -> dict:
     return {
         "id": c.id,
+        "version": c.version,
         "customerNo": c.customer_no,
         "name": c.name,
         "partnerType": c.partner_type,
@@ -199,7 +201,9 @@ def customer_counts(
 ):
     """状态页签计数（全部/enabled/disabled）。"""
     rows = db.execute(
-        select(Customer.status, func.count()).where(Customer.deleted == 0).group_by(Customer.status)
+        select(Customer.status, func.count())
+        .where(Customer.deleted == 0, *scope_extra_where(Customer, db))
+        .group_by(Customer.status)
     ).all()
     data = {"enabled": 0, "disabled": 0}
     data.update({s: n for s, n in rows if s in data})
@@ -273,6 +277,7 @@ def update_customer(
         raise BizException(R.GENERIC_OPTIMISTIC_LOCK, http_status=409)
     _check_tax_no(db, body.tax_no, exclude_id=cid)
     _apply(c, body)
+    c.version = (c.version or 0) + 1
     c.update_by = current.id
     c.update_time = datetime.now()
     audit(db, user_id=current.id, module="crm", action="customer_update", biz_type="customer", biz_id=cid)

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.common import recycle
 from app.common.audit import record as audit
+from app.common.data_scope import scope_extra_where
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
@@ -255,7 +256,7 @@ def task_counts(
     # 旧实现只过滤 deleted，被授予 task:group:* 的用户看到「全部 24 / 草稿 23」
     # 但列表里只有本组 1 条，页签计数与列表严重不符。
     groups = ext.visible_role_groups(db, user)
-    stmt = select(Task.status, func.count()).where(Task.deleted == 0)
+    stmt = select(Task.status, func.count()).where(Task.deleted == 0, *scope_extra_where(Task, db))
     if groups is not None:
         stmt = stmt.where(Task.role_group.in_(groups))
     rows = db.execute(stmt.group_by(Task.status)).all()

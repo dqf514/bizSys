@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.common import notify as notify_svc
 from app.common.audit import record as audit
+from app.common.data_scope import scope_extra_where
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
@@ -299,7 +300,9 @@ def settlement_counts(
 ):
     """状态页签计数（全部/approving/pending/invoicing/invoiced/paid/rejected）。"""
     rows = db.execute(
-        select(Settlement.status, func.count()).where(Settlement.deleted == 0).group_by(Settlement.status)
+        select(Settlement.status, func.count())
+        .where(Settlement.deleted == 0, *scope_extra_where(Settlement, db))
+        .group_by(Settlement.status)
     ).all()
     data = {s: 0 for s in ("approving", "pending", "invoicing", "invoiced", "paid", "rejected")}
     data.update({s: n for s, n in rows if s in data})
@@ -817,7 +820,11 @@ def invoice_counts(
     db: Session = Depends(get_db),
 ):
     """状态页签计数（全部/approving/issued）。"""
-    rows = db.execute(select(Invoice.status, func.count()).where(Invoice.deleted == 0).group_by(Invoice.status)).all()
+    rows = db.execute(
+        select(Invoice.status, func.count())
+        .where(Invoice.deleted == 0, *scope_extra_where(Invoice, db))
+        .group_by(Invoice.status)
+    ).all()
     data = {"approving": 0, "issued": 0}
     data.update({s: n for s, n in rows if s in data})
     data["all"] = sum(data.values())
@@ -974,7 +981,9 @@ def payment_counts(
 ):
     """状态页签计数（全部/draft/approving/confirmed/rejected）。"""
     rows = db.execute(
-        select(Payment.status, func.count()).where(Payment.deleted == 0).group_by(Payment.status)
+        select(Payment.status, func.count())
+        .where(Payment.deleted == 0, *scope_extra_where(Payment, db))
+        .group_by(Payment.status)
     ).all()
     data = {s: 0 for s in ("draft", "approving", "confirmed", "rejected")}
     data.update({s: n for s, n in rows if s in data})

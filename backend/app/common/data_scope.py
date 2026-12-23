@@ -157,6 +157,12 @@ def data_scope_condition(model, db):
     return or_(*dept_parts, self_cond)
 
 
+def scope_extra_where(model, db) -> list:
+    """供独立页签 counts 查询复用的 dataScope where 条件列表（与列表过滤同一函数）。"""
+    cond = data_scope_condition(model, db)
+    return [cond] if cond is not None else []
+
+
 def assert_row_in_scope(db, user, obj) -> None:
     """详情接口的横向数据范围校验：越权时抛 403（对外不暴露记录是否真实存在）。"""
     if user is None or obj is None:

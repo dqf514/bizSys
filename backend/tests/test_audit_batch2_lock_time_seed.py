@@ -3,12 +3,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-import pytest
 from sqlalchemy import func, select
-from sqlalchemy.orm.exc import StaleDataError
-
-from app.core.db import SessionLocal
-from app.modules.admin.models import Dept
 
 
 def test_prod_initial_admin_password_never_default(monkeypatch):
@@ -39,32 +34,31 @@ def test_mysql_session_timezone_matches_python_clock(db):
     assert diff < 5, f"MySQL 会话时钟与 Python 时钟相差 {diff:.1f}s"
 
 
-def test_orm_optimistic_lock_blocks_stale_session_update():
-    sfx = uuid4().hex[:8]
-    s1 = SessionLocal()
-    s2 = SessionLocal()
-    dept_id = None
-    try:
-        d = Dept(code=f"OL_{sfx}", name="初始名", status="enabled")
-        s1.add(d)
-        s1.commit()
-        dept_id = d.id
+def test_customer_stale_version_update_rejected(client, admin_headers):
+    """编辑携带 version 时，陈旧表单第二次提交必须报 10003 乐观锁冲突且保留新值。"""
+    sfx = uuid4().hex[:6]
+    r0 = client.post("/api/v1/crm/customers", json={"name": f"乐观锁客户_{sfx}"}, headers=admin_headers).json()
+    assert r0["code"] == 0, r0
+    cid = r0["data"]["id"]
+    detail = client.get(f"/api/v1/crm/customers/{cid}", headers=admin_headers).json()["data"]
+    v0 = detail["version"]
 
-        a = s1.get(Dept, dept_id)
-        b = s2.get(Dept, dept_id)
-        assert a.version == b.version
-        a.name = "事务一"
-        s1.commit()
+    r1 = client.put(
+        f"/api/v1/crm/customers/{cid}",
+        json={
+            **{k: detail.get(k) for k in ("name", "status", "partnerType") if k in detail},
+            "name": f"新客户名_{sfx}",
+            "version": v0,
+        },
+        headers=admin_headers,
+    ).json()
+    assert r1["code"] == 0, r1
 
-        b.name = "事务二"
-        with pytest.raises(StaleDataError):
-            s2.commit()
-        s2.rollback()
-    finally:
-        s1.rollback()
-        s2.rollback()
-        if dept_id:
-            s1.query(Dept).filter(Dept.id == dept_id).delete()
-            s1.commit()
-        s1.close()
-        s2.close()
+    stale = client.put(
+        f"/api/v1/crm/customers/{cid}",
+        json={"name": "并发覆盖名_不应生效", "version": v0},
+        headers=admin_headers,
+    ).json()
+    assert stale["code"] == 10003, stale
+    after = client.get(f"/api/v1/crm/customers/{cid}", headers=admin_headers).json()["data"]
+    assert after["name"] == f"新客户名_{sfx}"
