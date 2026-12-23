@@ -1,5 +1,24 @@
 # 变更日志
 
+## [0.93.0] - 2026-12-24
+
+### Added
+- 为 13 个高频查询列补充数据库索引（用户部门、审批定义、OA 表单标识、访客接待人/客户/区域、发票状态、授权申请人/设备、台账业务与时间等），迁移 `i12b3c4d5e6`。
+- 通用表格新增 `ExtraColumnCells` 移动卡片兜底：仅写 `#extraColumns` 未写 `#cardFooter` 的列表在手机端自动渲染行操作按钮（跳过勾选列并阻止点击冒泡）。
+
+### Changed
+- 结算任务可选合同与项目全生命周期看板消除逐行 N+1 查询，改为批量映射/分组统计。
+- 台账、资产、付款导出改为分批读取 + 流式 XLSX 响应，避免大导出撑爆内存并自动清理临时文件；资产导出存货预警条件与列表 SQL 下推口径完全对齐。
+- 登录/验证码/MFA/刷新令牌与敏感二次验证限流在 Redis 异常时改为 fail-closed（拒绝请求），普通业务限流保持 fail-open。
+- 生产与开发 Compose 的 Redis 开启 AOF 持久化（`everysec`）并挂载 `redis-data` 卷，降低重启丢键风险。
+
+### Fixed
+- MySQL 会话 `time_zone` 默认跟随 Python 进程本地时区偏移（`db_timezone` 显式指定时仍优先），修复 UTC 运行环境/CI 下 `func.now()` 与 `datetime.now()` 相差 8 小时导致 AI 用量趋势按日分桶落空的问题。
+- OA 假勤公式时间解析拦截 2 月 31 日、25 时等非法日期 rollover，与后端 `strptime` 一致；前后端公式计算统一拒绝 `inf`/`nan` 非有限数。
+- 工作台默认卡片顺序优先展示我的待办与审批，导航图谱去除伪元素尖括号并改用合规字号与紧凑标签；页头桌面端补充面包屑导航。
+- 快捷栏增加已打开页签列表入口（可跳转/关闭），移动端隐藏桌面快捷栏；修复页签关闭后当前路由未回退问题。
+- 侧边导航激活态改为文字品牌色加深底纹、移除 3px 色条与半透明徽标；补齐 `--bs-color-semantic-warning-text` 令牌与 warning 标签/日历悬停对比度，多个 `<div @click>` 补齐键盘可达性。
+
 本文件遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范，版本号遵循 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。
 
 分类含义：`Added` 新增 · `Changed` 变更 · `Deprecated` 废弃 · `Removed` 移除 · `Fixed` 修复 · `Security` 安全。

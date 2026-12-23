@@ -257,7 +257,7 @@ class StockLedger(BaseModel):
 
     __tablename__ = "ast_ledger"
     create_time: Mapped[datetime] = mapped_column(
-        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True, index=True
     )
     update_time: Mapped[datetime] = mapped_column(
         sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
@@ -278,7 +278,7 @@ class StockLedger(BaseModel):
     amount: Mapped[float | None] = mapped_column(Numeric(14, 2), nullable=True, comment="金额")
     reason: Mapped[str] = mapped_column(String(32), default="", index=True, comment="字典 stock_reason", nullable=True)
     biz_type: Mapped[str] = mapped_column(String(32), default="manual", index=True, comment="业务来源", nullable=True)
-    biz_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    biz_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     biz_no: Mapped[str] = mapped_column(String(32), default="", comment="来源单号", nullable=True)
     operator_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     operator_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)

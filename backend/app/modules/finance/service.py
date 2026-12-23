@@ -45,6 +45,38 @@ def contract_balance(db: Session, contract_id: int | None, *, exclude_settlement
     return balance if balance > 0 else Decimal("0")
 
 
+def contract_balances_map(db: Session, contract_ids) -> dict[int, Decimal]:
+    """批量计算合同可开票余额（与 contract_balance 同公式），消除候选下拉逐合同查库。"""
+    ids = sorted({int(x) for x in contract_ids if x})
+    if not ids:
+        return {}
+    from app.modules.contract.models import Contract
+
+    rows = db.execute(
+        select(Contract.id, Contract.amount).where(Contract.id.in_(ids), Contract.deleted == 0)
+    ).all()
+    amounts = {int(r[0]): r[1] for r in rows}
+    sums_rows = db.execute(
+        select(Settlement.contract_id, func.coalesce(func.sum(Settlement.amount), 0))
+        .where(
+            Settlement.contract_id.in_(ids),
+            Settlement.deleted == 0,
+            Settlement.status != "rejected",
+        )
+        .group_by(Settlement.contract_id)
+    ).all()
+    used = {int(cid): _dec(v) for cid, v in sums_rows}
+    out: dict[int, Decimal] = {}
+    for cid in ids:
+        amt = amounts.get(cid)
+        if amt is None:
+            out[cid] = Decimal("0")
+            continue
+        bal = _dec(amt) - used.get(cid, Decimal("0"))
+        out[cid] = bal if bal > 0 else Decimal("0")
+    return out
+
+
 def derive_amount(
     db: Session,
     *,

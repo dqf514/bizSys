@@ -5,6 +5,7 @@
       "successSoft": "#eaf5ee",
       "warning": "#e9730c",
       "warningSoft": "#fdf3e7",
+      "warningText": "#9a4200",
       "danger": "#bb0000",
       "dangerSoft": "#fbecec",
       "info": "#0a6ed1",

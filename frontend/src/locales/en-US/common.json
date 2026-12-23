@@ -152,7 +152,8 @@
     "emptyHint": "Click + on the right to pin the current page as a shortcut",
     "limitTip": "Up to 20 favorites",
     "favorite": "Favorite this page",
-    "unfavorite": "Remove favorite"
+    "unfavorite": "Remove favorite",
+    "openTabs": "Open tabs"
   },
   "status": {
     "enabled": "Enabled",

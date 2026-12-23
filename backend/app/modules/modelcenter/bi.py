@@ -406,44 +406,65 @@ def project_lifecycle(db: Session, *, project_id: int | None = None, limit: int 
     """每项目一行：WBS 进度 / 评审闭环 / 成本基线 vs 实际 / 发运 / 结项 / 门禁。"""
     projects = _projects(db, project_id, limit)
     items: list[dict[str, Any]] = []
-    for project in projects:
-        wbs_total = _count(db, ProjectTask, ProjectTask.deleted == 0, ProjectTask.project_id == project.id)
-        wbs_done = _count(
-            db,
-            ProjectTask,
-            ProjectTask.deleted == 0,
-            ProjectTask.project_id == project.id,
-            ProjectTask.progress >= 100,
-        )
-        rounds = _count(db, ProjectReview, ProjectReview.deleted == 0, ProjectReview.project_id == project.id)
-        open_rounds = _count(
-            db,
-            ProjectReview,
-            ProjectReview.deleted == 0,
-            ProjectReview.project_id == project.id,
-            ProjectReview.status != "closed",
-        )
-        open_items = _count(
-            db,
-            ProjectReviewItem,
-            ProjectReviewItem.deleted == 0,
-            ProjectReviewItem.project_id == project.id,
-            ProjectReviewItem.status != "closed",
-        )
-        ship_total = _count(db, ProjectShipment, ProjectShipment.deleted == 0, ProjectShipment.project_id == project.id)
-        ship_signed = _count(
-            db,
-            ProjectShipment,
-            ProjectShipment.deleted == 0,
-            ProjectShipment.project_id == project.id,
-            ProjectShipment.status == "signed",
-        )
-        closure = db.scalar(
-            select(ProjectClosure).where(
-                ProjectClosure.deleted == 0,
-                ProjectClosure.project_id == project.id,
+    pids = [p.id for p in projects]
+    wbs_map: dict[int, tuple[int, int]] = {}
+    rev_map: dict[int, tuple[int, int]] = {}
+    open_item_map: dict[int, int] = {}
+    ship_map: dict[int, tuple[int, int]] = {}
+    closure_map: dict[int, Any] = {}
+    if pids:
+        for pid, tot, done in db.execute(
+            select(
+                ProjectTask.project_id,
+                func.count(),
+                func.coalesce(func.sum(case((ProjectTask.progress >= 100, 1), else_=0)), 0),
             )
-        )
+            .where(ProjectTask.project_id.in_(pids), ProjectTask.deleted == 0)
+            .group_by(ProjectTask.project_id)
+        ).all():
+            wbs_map[int(pid)] = (int(tot), int(done))
+        for pid, tot, opened in db.execute(
+            select(
+                ProjectReview.project_id,
+                func.count(),
+                func.coalesce(func.sum(case((ProjectReview.status != "closed", 1), else_=0)), 0),
+            )
+            .where(ProjectReview.project_id.in_(pids), ProjectReview.deleted == 0)
+            .group_by(ProjectReview.project_id)
+        ).all():
+            rev_map[int(pid)] = (int(tot), int(opened))
+        for pid, cnt in db.execute(
+            select(ProjectReviewItem.project_id, func.count())
+            .where(
+                ProjectReviewItem.project_id.in_(pids),
+                ProjectReviewItem.deleted == 0,
+                ProjectReviewItem.status != "closed",
+            )
+            .group_by(ProjectReviewItem.project_id)
+        ).all():
+            open_item_map[int(pid)] = int(cnt)
+        for pid, tot, signed in db.execute(
+            select(
+                ProjectShipment.project_id,
+                func.count(),
+                func.coalesce(func.sum(case((ProjectShipment.status == "signed", 1), else_=0)), 0),
+            )
+            .where(ProjectShipment.project_id.in_(pids), ProjectShipment.deleted == 0)
+            .group_by(ProjectShipment.project_id)
+        ).all():
+            ship_map[int(pid)] = (int(tot), int(signed))
+        for cl in db.scalars(
+            select(ProjectClosure).where(
+                ProjectClosure.project_id.in_(pids), ProjectClosure.deleted == 0
+            )
+        ).all():
+            closure_map.setdefault(int(cl.project_id), cl)
+    for project in projects:
+        wbs_total, wbs_done = wbs_map.get(project.id, (0, 0))
+        rounds, open_rounds = rev_map.get(project.id, (0, 0))
+        open_items = open_item_map.get(project.id, 0)
+        ship_total, ship_signed = ship_map.get(project.id, (0, 0))
+        closure = closure_map.get(project.id)
         gates = evaluate_gates(db, project)
         items.append(
             {
@@ -463,7 +484,9 @@ def project_lifecycle(db: Session, *, project_id: int | None = None, limit: int 
                     "status": closure.status if closure else "",
                     "statusText": status_canon.label_of("prj_closure", closure.status) if closure else "",
                     "archivedAt": (
-                        closure.archived_at.strftime("%Y-%m-%d %H:%M:%S") if closure and closure.archived_at else ""
+                        closure.archived_at.strftime("%Y-%m-%d %H:%M:%S")
+                        if closure and closure.archived_at
+                        else ""
                     ),
                 },
                 "gates": gates,

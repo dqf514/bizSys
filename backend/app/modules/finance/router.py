@@ -330,13 +330,14 @@ def settlement_task_options(
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(Task.task_no.like(like), Task.task_name.like(like), Task.customer_name.like(like)))
     rows = db.scalars(stmt.order_by(Task.update_time.desc()).limit(limit)).all()
+    balances = svc.contract_balances_map(db, {t.contract_id for t in rows if t.contract_id})
     return [
         {
             "value": t.id,
             "label": t.task_no,
             "sub": f"{t.customer_name}/{t.contract_no}".strip("/"),
             # 0.28.0：按合同可开票余额给出的建议结算金额（0 = 无法推导，前端提示手工录入）
-            "suggestedAmount": _money(svc.contract_balance(db, t.contract_id)),
+            "suggestedAmount": _money(balances.get(t.contract_id, Decimal("0"))),
         }
         for t in rows
     ]
@@ -1071,24 +1072,27 @@ def export_payments(
     current: User = Depends(require_perm("finance:payment:export")),
     db: Session = Depends(get_db),
 ):
-    stmt, _ = _payment_filtered(db, request, SimpleNamespace(page=1, size=100_000))
-    rows = db.scalars(stmt).all()
-    smap = _settlement_brief_map(db, [p.settlement_id for p in rows])
-    users = _user_names(db, {p.create_by for p in rows})
-    payload = export_xlsx_styled([_payment_out(p, smap.get(p.settlement_id), users) for p in rows],
-                                 PAYMENT_EXPORT_COLS, "payments")
+    stmt, total_filtered = _payment_filtered(db, request, SimpleNamespace(page=1, size=100_000))
+    from app.services.excel import batched_model_dicts, export_xlsx_streaming
+
+    def _pay_out(p):
+        s_map = _settlement_brief_map(db, [p.settlement_id])
+        u_map = _user_names(db, {p.create_by})
+        return _payment_out(p, s_map.get(p.settlement_id), u_map)
+
+    pay_rows = batched_model_dicts(db, stmt, _pay_out, batch_size=200)
     audit(
         db,
         user_id=current.id,
         module="finance",
         action="payment_export",
-        detail={"count": len(rows)},
+        detail={"count": total_filtered},
         trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
-    return Response(
-        payload,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    return export_xlsx_streaming(
+        pay_rows,
+        PAYMENT_EXPORT_COLS,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{now_filename('payments')}"},
     )
 

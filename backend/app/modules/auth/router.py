@@ -34,7 +34,7 @@ router = APIRouter(prefix="/auth", tags=["auth"], route_class=EnvelopeRoute)
 
 
 @router.get("/captcha")
-def captcha(_: None = Depends(ratelimit.limit_by_ip("auth_captcha", limit=30, window_sec=60))):
+def captcha(_: None = Depends(ratelimit.limit_by_ip("auth_captcha", limit=30, window_sec=60, fail_closed=True))):
     """图形验证码（免登录）：4 位随机字符 SVG，5 分钟有效、一次性。
 
     **必须限流（P1-7）**：每次调用都在 Redis 里 `SETEX captcha:{uuid}` 一个 5 分钟
@@ -49,7 +49,7 @@ def login(
     body: LoginIn,
     request: Request,
     db: Session = Depends(get_db),
-    _: None = Depends(ratelimit.limit_by_ip("auth_login", limit=20, window_sec=60)),
+    _: None = Depends(ratelimit.limit_by_ip("auth_login", limit=20, window_sec=60, fail_closed=True)),
 ):
     ip = client_ip(request)
     ua = request.headers.get("user-agent", "")
@@ -101,7 +101,7 @@ def email_code(
     body: EmailCodeIn,
     request: Request,
     db: Session = Depends(get_db),
-    _: None = Depends(ratelimit.limit_by_ip("auth_email_code_ip", limit=10, window_sec=60)),
+    _: None = Depends(ratelimit.limit_by_ip("auth_email_code_ip", limit=10, window_sec=60, fail_closed=True)),
 ):
     """邮箱验证码登录（B14）：发送 6 位登录验证码，5 分钟有效、60 秒冷却。
 
@@ -115,7 +115,7 @@ def email_login_submit(
     body: EmailLoginIn,
     request: Request,
     db: Session = Depends(get_db),
-    _: None = Depends(ratelimit.limit_by_ip("auth_email_login_ip", limit=20, window_sec=60)),
+    _: None = Depends(ratelimit.limit_by_ip("auth_email_login_ip", limit=20, window_sec=60, fail_closed=True)),
 ):
     """邮箱验证码登录（B14）：未登记的白名单邮箱在开启自动注册时**登录即注册**（待开通账号）。"""
     ip = client_ip(request)
@@ -128,7 +128,7 @@ def mfa_send(
     body: MfaSendIn,
     request: Request,
     db: Session = Depends(get_db),
-    _: None = Depends(ratelimit.limit_by_ip("auth_mfa_send", limit=10, window_sec=60)),
+    _: None = Depends(ratelimit.limit_by_ip("auth_mfa_send", limit=10, window_sec=60, fail_closed=True)),
 ):
     """MFA 第二步：发送验证码（短信/邮件），60 秒冷却。"""
     ip = client_ip(request)
@@ -140,7 +140,7 @@ def mfa_verify(
     body: MfaVerifyIn,
     request: Request,
     db: Session = Depends(get_db),
-    _: None = Depends(ratelimit.limit_by_ip("auth_mfa_verify", limit=20, window_sec=60)),
+    _: None = Depends(ratelimit.limit_by_ip("auth_mfa_verify", limit=20, window_sec=60, fail_closed=True)),
 ):
     """MFA 第二步：校验验证码，通过即发正式 token。"""
     ip = client_ip(request)
@@ -164,7 +164,7 @@ def mfa_toggle(
 def refresh(
     body: RefreshIn,
     db: Session = Depends(get_db),
-    _: None = Depends(ratelimit.limit_by_ip("auth_refresh", limit=30, window_sec=60)),
+    _: None = Depends(ratelimit.limit_by_ip("auth_refresh", limit=30, window_sec=60, fail_closed=True)),
 ):
     return service.refresh(db, body.refresh_token)
 

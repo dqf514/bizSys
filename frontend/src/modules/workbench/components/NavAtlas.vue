@@ -130,7 +130,7 @@ function go(node: MenuNode) {
 }
 
 .atlas-zone-count {
-  font-size: 10px;
+  font-size: var(--bs-typography-font-size-xs);
   color: var(--bs-color-fg-muted);
 }
 
@@ -146,20 +146,12 @@ function go(node: MenuNode) {
 
 .atlas-group-title {
   flex: 0 0 auto;
-  margin: 0 2px 0 6px;
-  padding: 0 2px;
+  margin: 2px 4px 2px 0;
+  padding: 2px 4px;
   font-size: var(--bs-typography-font-size-xs);
   font-weight: 600;
   color: var(--bs-color-fg-secondary);
   white-space: nowrap;
-}
-
-.atlas-group-title::before {
-  content: "<";
-}
-
-.atlas-group-title::after {
-  content: ">";
 }
 
 .atlas-zone-body > .atlas-group-title:first-child {
@@ -168,8 +160,8 @@ function go(node: MenuNode) {
 
 .atlas-link {
   flex: 0 0 auto;
-  padding: 1px 4px;
-  border: none;
+  padding: 2px 8px;
+  border: 1px solid var(--bs-color-border-subtle);
   border-radius: var(--bs-radius-sm);
   background: transparent;
   color: var(--bs-color-fg-default);

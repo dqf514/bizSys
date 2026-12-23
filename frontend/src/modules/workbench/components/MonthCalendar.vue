@@ -168,7 +168,7 @@ onMounted(() => {
           class="day"
           :class="{ dim: !cell.inMonth, today: cell.isToday, clickable: cell.events.length }"
           @click="cell.events.length && goTasks()"
-        >
+         role="button" tabindex="0" @keydown.enter.prevent="cell.events.length && goTasks()" @keydown.space.prevent="cell.events.length && goTasks()">
           <span class="day-num">{{ cell.day }}</span>
           <span class="day-dots">
             <span

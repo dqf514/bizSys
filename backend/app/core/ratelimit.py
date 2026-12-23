@@ -16,8 +16,8 @@
   标识先截断再哈希 —— 避免把超长 / 含冒号 / 含空白的攻击者输入直接拼进 Redis key；
 - **IP 维与账号维同时计数**，任一超限即拒绝：单账号爆破（换 IP）与单 IP 扫号
   （换账号）都拦得住；
-- **Redis 不可用时 fail-open**：限流是加固层而不是业务前置条件，不能让 Redis 抖动
-  把登录 / 外部分享访问全部打死（可用性优先，事后靠审计发现）；
+- **默认 fail-open，防爆破场景 fail-closed**：普通查询/下载限流在 Redis 抖动时放行保可用性；登录、MFA、
+  验证码、step-up 等防爆破端点传 `fail_closed=True`，Redis 故障时拒绝请求（20015），不给在线爆破留窗口。
 - 不提供装饰器魔法：既给纯函数（service 层直接调），也给 FastAPI 依赖工厂
   （`limit_by_ip`，用于免登录公开端点）。
 
@@ -52,11 +52,10 @@ def _key(scope: str, dim: str, ident: str) -> str:
     return f"{_KEY_PREFIX}{scope}:{dim}:{digest}"
 
 
-def hit(scope: str, dim: str, ident: str, limit: int, window_sec: int) -> bool:
-    """计数 +1；未超限返回 True。
-
-    `limit <= 0` 或标识为空 = 该维度不限流。Redis 异常时 fail-open（返回 True）。
-    """
+def hit(
+    scope: str, dim: str, ident: str, limit: int, window_sec: int, fail_closed: bool = False
+) -> bool:
+    """计数 +1；未超限返回 True。`limit <= 0` 或标识为空不限流。Redis 异常按 fail_closed 决定。"""
     if limit <= 0 or not (ident or "").strip():
         return True
     try:
@@ -66,8 +65,8 @@ def hit(scope: str, dim: str, ident: str, limit: int, window_sec: int) -> bool:
         if n == 1:
             r.expire(key, max(1, int(window_sec)))
         return n <= limit
-    except Exception:  # noqa: BLE001 — 限流不可用时放行，不能阻断业务
-        return True
+    except Exception:  # noqa: BLE001 — 防爆破场景 fail_closed，普通场景保可用
+        return False if fail_closed else True
 
 
 def reset(scope: str, dim: str, ident: str) -> None:
@@ -89,19 +88,26 @@ def guard(
     limit_account: int = 0,
     window_sec: int = 60,
     message: str = DEFAULT_MESSAGE,
+    fail_closed: bool = False,
 ) -> None:
     """IP 维 + 账号维同时计数，任一超限抛 20015 / HTTP 429。
 
     两个维度**都计数**（不是「先查再决定」）：这样即使某一维度恰好未超限，
     另一维度的累计也不会被这次请求清零。
     """
-    over_ip = bool(ip) and limit_ip > 0 and not hit(scope, "ip", ip, limit_ip, window_sec)
-    over_acct = bool(account) and limit_account > 0 and not hit(scope, "acct", account, limit_account, window_sec)
+    over_ip = bool(ip) and limit_ip > 0 and not hit(
+        scope, "ip", ip, limit_ip, window_sec, fail_closed=fail_closed
+    )
+    over_acct = bool(account) and limit_account > 0 and not hit(
+        scope, "acct", account, limit_account, window_sec, fail_closed=fail_closed
+    )
     if over_ip or over_acct:
         raise BizException(TOO_MANY_REQUESTS, message, http_status=429)
 
 
-def limit_by_ip(scope: str, limit: int, window_sec: int = 60, message: str = DEFAULT_MESSAGE):
+def limit_by_ip(
+    scope: str, limit: int, window_sec: int = 60, message: str = DEFAULT_MESSAGE, fail_closed: bool = False
+):
     """FastAPI 依赖工厂：按**真实客户端 IP** 限流（用于免登录公开端点）。
 
     必须走 `client_ip(request)` 而不是 `request.client.host` —— 后者只是 TCP 对端
@@ -110,7 +116,10 @@ def limit_by_ip(scope: str, limit: int, window_sec: int = 60, message: str = DEF
     from app.core.client_ip import client_ip
 
     def _dep(request: Request) -> None:
-        guard(scope, ip=client_ip(request), limit_ip=limit, window_sec=window_sec, message=message)
+        guard(
+            scope, ip=client_ip(request), limit_ip=limit, window_sec=window_sec,
+            message=message, fail_closed=fail_closed,
+        )
 
     return _dep
 

@@ -579,6 +579,7 @@ def step_up(db: Session, user: User, password: str, method: str, ip: str = "") -
         limit_account=20,
         window_sec=60,
         message="二次验证过于频繁，请稍后再试",
+        fail_closed=True,
     )
     _fail_guard(user.username)
     if not verify_password(password, user.password_hash):

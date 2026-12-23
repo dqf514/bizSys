@@ -166,7 +166,7 @@ function goDetail() {
   padding: 0 var(--bs-space-1);
   border-radius: var(--bs-radius-sm);
   background: var(--bs-color-semantic-warning-soft);
-  color: var(--bs-color-semantic-warning);
+  color: var(--bs-color-semantic-warning-text);
   font-size: var(--bs-typography-font-size-xs);
 }
 

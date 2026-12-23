@@ -350,7 +350,7 @@ async function removeLocation(row: AssetLocation) {
             class="master-item"
             :class="{ active: w.id === currentId }"
             @click="selectWarehouse(w.id)"
-          >
+           role="button" tabindex="0" @keydown.enter.prevent="selectWarehouse(w.id)" @keydown.space.prevent="selectWarehouse(w.id)">
             <div class="master-item-head">
               <div>
                 <span class="master-code">{{ w.code }}</span>

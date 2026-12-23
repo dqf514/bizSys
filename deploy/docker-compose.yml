@@ -63,6 +63,10 @@ services:
     container_name: bizsys-redis
     restart: unless-stopped
     <<: *default-logging
+    # AOF everysec：门户会话与吊销黑名单在 Redis 重启/容器重建后不丢失（配合下方持久卷）
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redis-data:/data
     ports:
       # Redis 默认仅绑定本机，不对局域网开放
       - "${REDIS_BIND:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
@@ -169,3 +173,6 @@ services:
           memory: 512M
         reservations:
           memory: 128M
+
+volumes:
+  redis-data:

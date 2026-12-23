@@ -9,12 +9,13 @@
  * **泛型化（P1-73）**：`data: T[]` + 插槽 `row: T`。此前 `row` 退化成 `any`，
  * 是全仓 227 处 `as unknown as` 的根因 —— 后端字段改名 / 删除时 `vue-tsc` 完全抓不到。
  */
-import { computed } from 'vue'
+import { computed, useSlots } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useIsMobile } from '@/composables/useIsMobile'
 import { columnPrefKey, useColumnSettings } from '@/composables/useColumnSettings'
 import ColumnSettings from '@/components/common/ColumnSettings.vue'
+import ExtraColumnCells from '@/components/common/ExtraColumnCells'
 import type { ListColumn, SortChange } from '@/components/list/types'
 
 const props = withDefaults(
@@ -55,6 +56,8 @@ defineSlots<{
 
 const { t } = useI18n()
 const { isMobile } = useIsMobile()
+const slots = useSlots()
+const extraSlotNodes = computed(() => (slots.extraColumns ? slots.extraColumns() : []))
 
 /**
  * 视图个性化（FB202612160013）：列显隐 + 列宽按用户持久化。
@@ -167,7 +170,18 @@ function gotoPage(page: number) {
             </span>
           </div>
         </div>
-        <slot name="cardFooter" :row="row" />
+        <template v-if="$slots.cardFooter">
+          <slot name="cardFooter" :row="row" />
+        </template>
+        <ExtraColumnCells
+          v-else-if="extraSlotNodes.length"
+          :nodes="extraSlotNodes"
+          :row="(row as Record<string, unknown>)"
+          class="card-extra-footer"
+          @click.stop
+          @keydown.enter.stop
+          @keydown.space.stop
+        />
       </article>
     </div>
 
@@ -251,6 +265,18 @@ function gotoPage(page: number) {
   background: var(--bs-color-bg-surface);
   display: flex;
   flex-direction: column;
+  gap: var(--bs-space-2);
+}
+
+.card-extra-footer {
+  margin-top: var(--bs-space-1);
+  padding-top: var(--bs-space-2);
+  border-top: 1px dashed var(--bs-color-border-subtle);
+}
+
+.card-extra-footer :deep(.card-extra-cols) {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--bs-space-2);
 }
 

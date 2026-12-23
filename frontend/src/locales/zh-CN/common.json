@@ -152,7 +152,8 @@
     "emptyHint": "点击右侧 + 号，将当前页面固定为快捷方式",
     "limitTip": "收藏夹最多 20 个",
     "favorite": "收藏本页",
-    "unfavorite": "取消收藏"
+    "unfavorite": "取消收藏",
+    "openTabs": "已打开页签"
   },
   "status": {
     "enabled": "启用",

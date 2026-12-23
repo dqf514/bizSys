@@ -109,7 +109,7 @@ class HrAuthorization(BaseModel):
     # —— 授权范围四维（留空 = 该维度不限）——
     scope_method: Mapped[str] = mapped_column(String(64), default="", comment="检测方法/标准")
     scope_params: Mapped[str] = mapped_column(String(255), default="", comment="方法参数（逗号分隔）")
-    scope_device_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="设备 id")
+    scope_device_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="设备 id", index=True)
     scope_device_name: Mapped[str] = mapped_column(String(64), default="", comment="设备名称")
     scope_domain: Mapped[str] = mapped_column(String(64), default="", comment="业务域/专业域")
     scope_json: Mapped[str] = mapped_column(Text, default="", comment="范围快照（展示兜底，不做过滤依据）")
@@ -123,7 +123,7 @@ class HrAuthorization(BaseModel):
         comment="draft/approving/confirmed/active/suspended/expired/revoked/rejected",
     )
     # —— 申请与审批 ——
-    applicant_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="申请人 id")
+    applicant_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="申请人 id", index=True)
     applicant_name: Mapped[str] = mapped_column(String(64), default="", comment="申请人姓名")
     approver_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="批准人 id")
     approver_name: Mapped[str] = mapped_column(String(64), default="", comment="批准人姓名")

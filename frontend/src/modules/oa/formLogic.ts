@@ -319,15 +319,27 @@ function parseDateTime(v: unknown): number | null {
   // Python strptime 的 %m/%d/%H/%M/%S 接受 1~2 位数字
   const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?: (\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/.exec(raw)
   if (!m) return null
-  const ts = Date.UTC(
-    Number(m[1]),
-    Number(m[2]) - 1,
-    Number(m[3]),
-    Number(m[4] ?? 0),
-    Number(m[5] ?? 0),
-    Number(m[6] ?? 0),
-  )
-  return Number.isFinite(ts) ? ts : null
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  const hh = Number(m[4] ?? 0)
+  const mm = Number(m[5] ?? 0)
+  const ss = Number(m[6] ?? 0)
+  const ts = Date.UTC(y, mo - 1, d, hh, mm, ss)
+  if (!Number.isFinite(ts)) return null
+  const dtObj = new Date(ts)
+  // 拦截 Date.UTC 的日期溢出（如 2 月 31 日顺推 3 月、25 时顺推次日），与 Python strptime 同口径
+  if (
+    dtObj.getUTCFullYear() !== y ||
+    dtObj.getUTCMonth() !== mo - 1 ||
+    dtObj.getUTCDate() !== d ||
+    dtObj.getUTCHours() !== hh ||
+    dtObj.getUTCMinutes() !== mm ||
+    dtObj.getUTCSeconds() !== ss
+  ) {
+    return null
+  }
+  return ts
 }
 
 /** 假勤时长（小时）归一：数值 / {hours:n} / {start,end} / [start,end]（与后端 _hours_of 一致） */

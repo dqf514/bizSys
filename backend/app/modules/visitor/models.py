@@ -114,7 +114,7 @@ class VisitorVisit(BaseModel):
     plate_no: Mapped[str] = mapped_column(String(32), default="", comment="车牌号", nullable=True)
     companion_count: Mapped[int] = mapped_column(Integer, default=0, comment="同行人数（不含本人）")
     companion_names: Mapped[str] = mapped_column(String(500), default="", comment="同行人姓名，逗号分隔")
-    host_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="被访人 id")
+    host_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="被访人 id", index=True)
     host_name: Mapped[str] = mapped_column(String(64), default="", comment="被访人姓名", nullable=True)
     host_dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="被访部门 id")
     host_dept_name: Mapped[str] = mapped_column(String(128), default="", comment="被访部门", nullable=True)
@@ -149,7 +149,7 @@ class VisitorVisit(BaseModel):
     partner_user_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="提交预约的门户合作方账号 id"
     )
-    customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联往来单位 id")
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联往来单位 id", index=True)
     customer_name: Mapped[str] = mapped_column(String(128), default="", comment="关联往来单位", nullable=True)
     public_token: Mapped[str] = mapped_column(
         String(64),
@@ -227,14 +227,14 @@ class VisitorAccessLog(AppendOnlyModel):
 
     __tablename__ = "vis_access_log"
     create_time: Mapped[datetime] = mapped_column(
-        sa.DateTime, server_default=sa.func.now(), comment="写入时间", nullable=True
+        sa.DateTime, server_default=sa.func.now(), comment="写入时间", nullable=True, index=True
     )
 
     visit_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="访客单 id")
     credential_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="凭证 id")
     credential_no: Mapped[str] = mapped_column(String(32), default="", comment="凭证编号", nullable=True)
     visitor_name: Mapped[str] = mapped_column(String(64), default="", comment="访客姓名", nullable=True)
-    zone_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="区域 id")
+    zone_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="区域 id", index=True)
     zone_name: Mapped[str] = mapped_column(String(64), default="", comment="区域名称", nullable=True)
     direction: Mapped[str] = mapped_column(String(8), default="", comment="in/out", nullable=True)
     event_type: Mapped[str] = mapped_column(

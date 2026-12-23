@@ -124,7 +124,7 @@ class ApprovalInstance(BaseModel):
 
     biz_type: Mapped[str] = mapped_column(String(32), index=True)
     biz_id: Mapped[int] = mapped_column(BigInteger, index=True)
-    definition_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    definition_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     definition_code: Mapped[str] = mapped_column(String(64), default="")
     title: Mapped[str] = mapped_column(String(255), default="", comment="单据标题（快照）")
     status: Mapped[str] = mapped_column(
@@ -182,7 +182,9 @@ class ApprovalTask(BaseModel):
     )
     comment: Mapped[str] = mapped_column(String(500), default="")
     acted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    acted_by_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="实际处理人（转办场景）")
+    acted_by_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, comment="实际处理人（转办场景）", index=True
+    )
     # 生成列（迁移 nk2b3c4d5e6）：pending 且未删时为 `instance_id:seq:assignee_id`，
     # 否则 NULL —— 配合唯一索引防并发加签产生重复待办。
     pending_key: Mapped[str | None] = mapped_column(

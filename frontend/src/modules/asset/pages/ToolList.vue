@@ -437,7 +437,7 @@ async function removeLoan(row: AssetToolLoan) {
             class="master-item"
             :class="{ active: tool.id === currentId }"
             @click="selectTool(tool.id)"
-          >
+           role="button" tabindex="0" @keydown.enter.prevent="selectTool(tool.id)" @keydown.space.prevent="selectTool(tool.id)">
             <div class="master-item-head">
               <div>
                 <span class="master-code">{{ tool.toolNo }}</span>

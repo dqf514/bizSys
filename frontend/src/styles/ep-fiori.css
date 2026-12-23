@@ -178,3 +178,14 @@ textarea,
 .el-table th.el-table__cell {
   font-weight: 600;
 }
+
+/* P2 对比度修正：warning 文本与悬停行主色链接满足 WCAG AA ≥4.5:1 */
+.el-tag--warning {
+  --el-tag-text-color: var(--bs-color-semantic-warning-text);
+  color: var(--bs-color-semantic-warning-text);
+}
+
+.el-table__body tr.hover-row .el-button.is-link,
+.el-table__body tr:hover > td .el-button.is-link {
+  color: var(--bs-color-brand-primary-hover);
+}

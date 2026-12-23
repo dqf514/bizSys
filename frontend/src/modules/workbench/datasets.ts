@@ -276,7 +276,7 @@ export function permittedDatasets(hasPerm: (perm: string) => boolean): DatasetDe
 /** 默认看板的卡片（用户从没自定义过时用） */
 export function defaultCards(hasPerm: (perm: string) => boolean) {
   const allowed = new Set(permittedDatasets(hasPerm).map((d) => d.key))
-  return ['myWork', 'navAtlas', 'stats', 'approvalTodo', 'myInitiated', 'notify', 'quickLinks']
+  return ['myWork', 'stats', 'approvalTodo', 'navAtlas', 'myInitiated', 'notify', 'quickLinks']
     .filter((k) => allowed.has(k))
     .map((k) => ({ dataset: k, span: DATASET_MAP[k]!.span }))
 }

@@ -1014,32 +1014,35 @@ def export_items(
     current: User = Depends(require_perm("asset:item:list:export")),
     db: Session = Depends(get_db),
 ):
-    stmt, _ = apply_list_filters(
-        select(Item),
+    ledger = _item_ledger_subquery()
+    stmt, total_filtered = apply_list_filters(
+        select(Item).outerjoin(ledger, ledger.c.item_id == Item.id),
         Item,
         request.query_params,
         db,
         SimpleNamespace(page=1, size=100_000),
         search_cols=["code", "name", "spec", "supplier_name", "manufacturer"],
         filter_cols={"status", "category", "supplier_id", "dept_id", "default_warehouse_id"},
+        range_cols={"create_time"},
         sort_cols={"update_time", "create_time", "id", "code", "name", "unit_price", "status"},
+        extra_where=_item_alert_where(ledger, request.query_params),
     )
-    rows = list(db.scalars(stmt).all())
-    stock_map = svc.item_stock_map(db, [i.id for i in rows])
-    warn_map = svc.item_warning_map(db, rows, stock_map)
-    items = _apply_item_alert_filters(
-        [_item_out(i, db, stock_map.get(i.id, 0.0), warn_map.get(i.id, {})) for i in rows],
-        request.query_params,
-    )
-    payload = export_xlsx_styled(items, ITEM_EXPORT_COLS, "inventory_items")
+    from app.services.excel import batched_model_dicts, export_xlsx_streaming
+
+    def _make_out(item):
+        stock_map = svc.item_stock_map(db, [item.id])
+        warn_map = svc.item_warning_map(db, [item], stock_map)
+        return _item_out(item, db, stock_map.get(item.id, 0.0), warn_map.get(item.id, {}))
+
+    items = batched_model_dicts(db, stmt, _make_out, batch_size=500)
     audit(
         db, user_id=current.id, module="asset", action="item_export",
-        detail={"count": len(items)}, trace_id=getattr(request.state, "trace_id", ""),
+        detail={"count": total_filtered}, trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
-    return Response(
-        payload,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    return export_xlsx_streaming(
+        items,
+        ITEM_EXPORT_COLS,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{now_filename('inventory_items')}"},
     )
 

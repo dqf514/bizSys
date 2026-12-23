@@ -24,9 +24,16 @@ def _ensure_utf8mb4(url: str) -> str:
 _TZ_RE = re.compile(r"^[+-]\d{2}:\d{2}$")
 
 
+def _local_tz_offset() -> str:
+    from datetime import datetime
+
+    off = datetime.now().astimezone().strftime("%z")
+    return f"{off[:3]}:{off[3:]}" if len(off) == 5 else "+08:00"
+
+
 def _session_tz() -> str:
     tz = (settings.db_timezone or "").strip()
-    return tz if _TZ_RE.fullmatch(tz) else "+08:00"
+    return tz if _TZ_RE.fullmatch(tz) else _local_tz_offset()
 
 
 @event.listens_for(Engine, "connect")

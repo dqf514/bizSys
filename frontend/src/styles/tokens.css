@@ -7,6 +7,7 @@
   --bs-color-semantic-success-soft: #eaf5ee;
   --bs-color-semantic-warning: #e9730c;
   --bs-color-semantic-warning-soft: #fdf3e7;
+  --bs-color-semantic-warning-text: #9a4200;
   --bs-color-semantic-danger: #bb0000;
   --bs-color-semantic-danger-soft: #fbecec;
   --bs-color-semantic-info: #0a6ed1;
@@ -182,6 +183,7 @@ html[data-theme="dark"] {
   --bs-color-semantic-success-soft: rgba(63, 185, 111, 0.14);
   --bs-color-semantic-warning: #f0872d;
   --bs-color-semantic-warning-soft: rgba(240, 135, 45, 0.14);
+  --bs-color-semantic-warning-text: #f8b26a;
   --bs-color-semantic-danger: #e05252;
   --bs-color-semantic-danger-soft: rgba(224, 82, 82, 0.14);
   --bs-color-semantic-info: #6cb2f5;

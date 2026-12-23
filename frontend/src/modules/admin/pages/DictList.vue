@@ -248,7 +248,7 @@ function onItemAction(key: string, row: DictItem) {
           class="dict-type-item"
           :class="{ active: activeType?.id === tp.id }"
           @click="activeType = tp"
-        >
+         role="button" tabindex="0" @keydown.enter.prevent="activeType = tp" @keydown.space.prevent="activeType = tp">
           <div class="type-code">{{ tp.code }}</div>
           <div class="type-name">{{ tp.name }}</div>
           <div class="type-count">{{ (tp.items || []).length }}</div>

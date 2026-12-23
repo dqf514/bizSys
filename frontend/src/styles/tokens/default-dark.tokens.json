@@ -39,6 +39,7 @@
       "successSoft": "rgba(63, 185, 111, 0.14)",
       "warning": "#f0872d",
       "warningSoft": "rgba(240, 135, 45, 0.14)",
+      "warningText": "#f8b26a",
       "danger": "#e05252",
       "dangerSoft": "rgba(224, 82, 82, 0.14)",
       "info": "#6cb2f5",

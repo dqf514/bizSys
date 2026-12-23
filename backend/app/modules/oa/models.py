@@ -48,7 +48,7 @@ class OaInstance(BaseModel):
 
     display_no: Mapped[str] = mapped_column(String(32), index=True, comment="OA 编号（biz_type=oa 发号）")
     form_id: Mapped[int] = mapped_column(BigInteger, index=True)
-    form_key: Mapped[str] = mapped_column(String(64), default="")
+    form_key: Mapped[str] = mapped_column(String(64), default="", index=True)
     form_name: Mapped[str] = mapped_column(String(128), default="")
     form_version: Mapped[int] = mapped_column(Integer, default=1)
     category: Mapped[str] = mapped_column(String(32), default="", index=True)

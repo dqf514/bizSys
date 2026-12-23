@@ -1,3 +1,9 @@
+@media (max-width: 767px) {
+  .shortcut-bar {
+    display: none !important;
+  }
+}
+
 /* 移动端（<768px）全局适配：弹层/抽屉/对话框近全宽。
    组件级布局见 AppShell / MobileDock / MobileNavDrawer / ContextPanel / TopBar。 */
 

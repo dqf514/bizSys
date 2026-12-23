@@ -16,7 +16,7 @@ class User(BaseModel):
     username: Mapped[str] = mapped_column(String(64), unique=True, index=True, comment="登录名")
     password_hash: Mapped[str] = mapped_column(String(128), comment="bcrypt")
     name: Mapped[str] = mapped_column(String(64), default="", comment="姓名")
-    dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="部门/业务板块")
+    dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="部门/业务板块", index=True)
     dept_name: Mapped[str] = mapped_column(String(128), default="", comment="部门名冗余")
     mobile: Mapped[str] = mapped_column(String(32), default="", comment="手机")
     email: Mapped[str] = mapped_column(String(128), default="", comment="邮箱")

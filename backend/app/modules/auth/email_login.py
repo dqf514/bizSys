@@ -79,6 +79,7 @@ def send_code(db: Session, email: str, ip: str = "") -> dict:
         limit_account=5,
         window_sec=60,
         message="验证码发送过于频繁，请稍后再试",
+        fail_closed=True,
     )
 
     r = get_redis()
@@ -219,6 +220,7 @@ def login(db: Session, email: str, code: str, ip: str = "", ua: str = "", rememb
         limit_account=10,
         window_sec=60,
         message="登录尝试过于频繁，请稍后再试",
+        fail_closed=True,
     )
 
     users = _find_users(db, email)

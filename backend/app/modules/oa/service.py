@@ -2,6 +2,7 @@
 
 import ast
 import json
+import math
 import re
 from datetime import date, datetime
 
@@ -79,12 +80,14 @@ def _hours_of(value) -> float | None:
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value)
+        v = float(value)
+        return v if math.isfinite(v) else None
     if isinstance(value, dict):
         if "hours" in value:
             try:
-                return float(value["hours"])
-            except (TypeError, ValueError):
+                v = float(value["hours"])
+                return v if math.isfinite(v) else None
+            except (TypeError, ValueError, OverflowError):
                 return None
         start, end = value.get("start"), value.get("end")
         if start and end:
@@ -142,10 +145,12 @@ def _sum_of_column(data: dict, table_key: str, col_key: str) -> float | None:
             if isinstance(cell, dict):
                 cell = cell.get("rmb_amount", cell.get("amount"))
             total += float(cell)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         found = True
-    return total if found else 0.0
+    if not found:
+        return 0.0
+    return total if math.isfinite(total) else None
 
 
 def _extract_aggregates(expr: str) -> tuple[str, list[tuple[str, str]]]:
@@ -235,15 +240,17 @@ def _eval_formula(expr: str, data: dict) -> float | None:
         if isinstance(val, dict):
             val = val.get("rmb_amount", val.get("amount"))
         try:
-            return float(val)
-        except (TypeError, ValueError):
+            fv = float(val)
+            return fv if math.isfinite(fv) else 0.0
+        except (TypeError, ValueError, OverflowError):
             return 0.0
 
     env: dict = {"_v": _v, "__builtins__": {}}
     for idx, value in enumerate(agg_values):
         env[f"__agg{idx}__"] = value
     try:
-        return float(eval(compile(tree, "<formula>", "eval"), env))
+        out = float(eval(compile(tree, "<formula>", "eval"), env))
+        return out if math.isfinite(out) else None
     except Exception:
         return None
 

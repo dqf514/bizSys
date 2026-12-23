@@ -1,13 +1,17 @@
 """Excel 导入导出中心（openpyxl；列元数据驱动，列头走调用方 i18n 键或中文）。"""
 
 import io
-from collections.abc import Callable
+import os
+import tempfile
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from starlette.background import BackgroundTask
+from starlette.responses import StreamingResponse
 
 from app.core import response as R
 from app.core.exceptions import BizException
@@ -160,3 +164,84 @@ def import_rows(
 
 def now_filename(prefix: str, ext: str = "xlsx") -> str:
     return f"{prefix}_{datetime.now().strftime('%Y%m%d%H%M%S')}.{ext}"
+
+
+def export_xlsx_streaming(
+    rows: Iterable[dict[str, Any]],
+    columns: list[dict],
+    headers: dict[str, str],
+    sheet_name: str = "data",
+) -> StreamingResponse:
+    """write_only 工作簿先落临时文件（不整表驻内存），再分块流式返回并自动清理临时文件。"""
+    fd, tmp_path = tempfile.mkstemp(suffix=".xlsx")
+    os.close(fd)
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet(sheet_name[:31])
+    for i, c in enumerate(columns, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = c.get("width", 16)
+
+    from openpyxl.cell import WriteOnlyCell
+
+    head_cells = []
+    for c in columns:
+        hc = WriteOnlyCell(ws, value=c["label"])
+        hc.fill = HeaderFill
+        hc.font = HeaderFont
+        hc.alignment = Alignment(vertical="center")
+        head_cells.append(hc)
+    ws.append(head_cells)
+
+    for row in rows:
+        ws.append(
+            [
+                _safe_cell(
+                    c.get("formatter")(row.get(c["key"], ""), row)
+                    if c.get("formatter")
+                    else row.get(c["key"], "")
+                )
+                for c in columns
+            ]
+        )
+    wb.save(tmp_path)
+
+    def _chunks():
+        with open(tmp_path, "rb") as f:
+            while True:
+                chunk = f.read(64 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+
+    def _cleanup():
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+    return StreamingResponse(
+        _chunks(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+        background=BackgroundTask(_cleanup),
+    )
+
+
+def batched_model_dicts(db, stmt, make_out, batch_size: int = 500, enrich=None):
+    """按批 offset/limit 完整取回当前批（游标已关闭）后再映射/富化，批间清 identity map 控内存。
+
+    注意：不要在 PyMySQL `yield_per` 未缓冲游标未消费完时在同一连接跑 enrich/映射查询，
+    否则触发 "Previous unbuffered result was left incomplete" 并可能丢行。
+    """
+    offset = 0
+    while True:
+        rows = list(db.scalars(stmt.offset(offset).limit(batch_size)).all())
+        if not rows:
+            break
+        chunk = [make_out(r) for r in rows]
+        if enrich:
+            enrich(chunk)
+        yield from chunk
+        offset += len(rows)
+        db.expunge_all()
+        if len(rows) < batch_size:
+            break

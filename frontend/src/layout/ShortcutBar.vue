@@ -1,13 +1,35 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { SHORTCUT_PALETTE, useShortcuts, type Shortcut } from '@/composables/useShortcuts'
+import { useTabsStore } from '@/stores/tabs'
 
 const route = useRoute()
 const router = useRouter()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const { shortcuts, canAdd, addCurrent, remove, setColor, reorder } = useShortcuts()
+const tabsStore = useTabsStore()
+const openTabs = computed(() => tabsStore.tabs)
+
+function tabLabel(tab: { title: string; titleKey?: string; path: string }) {
+  if (tab.titleKey && te(tab.titleKey)) return t(tab.titleKey)
+  return tab.title || tab.path
+}
+
+function goOpenTab(fullPath: string) {
+  if (fullPath && route.fullPath !== fullPath) void router.push(fullPath)
+}
+
+function closeOpenTab(tab: { key: string; fullPath: string; path: string }) {
+  const idx = tabsStore.tabs.findIndex((t) => t.key === tab.key)
+  const closingCurrent = route.path === tab.path || route.fullPath === tab.fullPath
+  const neighbor = tabsStore.tabs[idx + 1] ?? tabsStore.tabs[idx - 1]
+  tabsStore.close(tab.key, false)
+  if (closingCurrent && !tabsStore.tabs.some((t) => t.key === tab.key)) {
+    void router.push(neighbor ? neighbor.fullPath || neighbor.path : '/workbench')
+  }
+}
 
 const PALETTE = SHORTCUT_PALETTE
 
@@ -108,6 +130,35 @@ onUnmounted(() => {
       +
     </button>
 
+    <el-popover v-if="openTabs.length" trigger="click" placement="bottom-end" width="250">
+      <template #reference>
+        <button type="button" class="open-tabs-btn" :title="t('common.shortcut.openTabs')">
+          {{ openTabs.length }}
+        </button>
+      </template>
+      <div class="open-tabs-list">
+        <div
+          v-for="tab in openTabs"
+          :key="tab.key"
+          class="open-tab-row"
+          :class="{ active: route.path === tab.path }"
+        >
+          <button type="button" class="open-tab-link" @click="goOpenTab(tab.fullPath || tab.path)">
+            {{ tabLabel(tab) }}
+          </button>
+          <button
+            type="button"
+            class="open-tab-close"
+            :title="t('common.shortcut.remove')"
+            :aria-label="t('common.shortcut.remove')"
+            @click.stop="closeOpenTab(tab)"
+          >
+            ×
+          </button>
+        </div>
+      </div>
+    </el-popover>
+
     <teleport to="body">
       <Transition name="pop">
         <div
@@ -136,6 +187,61 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.open-tabs-btn {
+  min-width: 28px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--bs-color-border-default);
+  border-radius: var(--bs-radius-full);
+  background: var(--bs-color-bg-surface);
+  color: var(--bs-color-fg-secondary);
+  font-size: var(--bs-typography-font-size-xs);
+  cursor: pointer;
+}
+
+.open-tabs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.open-tab-row {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
+  padding: 2px 4px;
+  border-radius: var(--bs-radius-sm);
+}
+
+.open-tab-row.active {
+  background: var(--bs-color-brand-primary-soft);
+}
+
+.open-tab-link {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--bs-color-fg-default);
+  text-align: left;
+  font-size: var(--bs-typography-font-size-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.open-tab-close {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--bs-radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
 .shortcut-bar {
   display: flex;
   align-items: center;
@@ -195,8 +301,8 @@ onUnmounted(() => {
 
 .chip-close {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 24px;
+  height: 24px;
   border: none;
   border-radius: var(--bs-radius-full);
   background: transparent;
@@ -207,7 +313,8 @@ onUnmounted(() => {
   opacity: 0;
 }
 
-.chip:hover .chip-close {
+.chip:hover .chip-close,
+.chip:focus-within .chip-close {
   opacity: 1;
 }
 

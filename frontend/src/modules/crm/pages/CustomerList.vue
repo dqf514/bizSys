@@ -437,6 +437,9 @@ async function doImport() {
           <template #status="{ row }">
             <StatusTag :status="String(row.status)" i18n-prefix="common.status" />
           </template>
+          <template #code="{ row }">
+            <el-button link type="primary" @click="openDetail(row)">{{ row.code }}</el-button>
+          </template>
           <template #name="{ row }">
             <el-button link type="primary" @click="openDetail(row)">{{ row.name }}</el-button>
           </template>

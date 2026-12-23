@@ -647,8 +647,7 @@ function systemGroupActive(group: MenuNode) {
   gap: var(--bs-space-1);
   width: 100%;
   padding: var(--bs-space-1) var(--bs-space-2);
-  border: none;
-  border-left: 3px solid transparent;
+  border: 1px solid transparent;
   border-radius: var(--bs-radius-sm);
   background: var(--bs-color-fill-light);
   font-size: var(--bs-typography-font-size-sm);
@@ -663,9 +662,9 @@ function systemGroupActive(group: MenuNode) {
 }
 
 .nav-zone.active > .nav-zone-title {
-  border-left-color: var(--bs-color-primary);
+  border-color: var(--bs-color-border-subtle);
   background: var(--bs-color-brand-primary-soft);
-  color: var(--bs-color-primary);
+  color: var(--bs-color-brand-primary-hover);
 }
 
 .nav-zone-icon {
@@ -700,8 +699,7 @@ function systemGroupActive(group: MenuNode) {
   flex: none;
   font-weight: 400;
   letter-spacing: 0;
-  color: var(--bs-color-fg-muted);
-  opacity: 0.8;
+  color: var(--bs-color-fg-secondary);
 }
 
 /* 折叠态：全导航零文字（底部入口文字隐藏，仅留图标） */

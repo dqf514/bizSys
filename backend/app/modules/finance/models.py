@@ -97,7 +97,7 @@ class Invoice(BaseModel):
     buyer_name: Mapped[str] = mapped_column(String(128), default="", comment="购买方名称")
     seller_name: Mapped[str] = mapped_column(String(128), default="", comment="销售方名称")
     invoice_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="开票日期")
-    status: Mapped[str] = mapped_column(String(16), default="approving", comment="approving/issued")
+    status: Mapped[str] = mapped_column(String(16), default="approving", comment="approving/issued", index=True)
     approval_instance_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 

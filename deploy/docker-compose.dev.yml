@@ -37,6 +37,7 @@ services:
     image: redis:7-alpine
     container_name: bizsys-redis
     <<: *default-logging
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     ports:
       - "6379:6379"
     healthcheck:

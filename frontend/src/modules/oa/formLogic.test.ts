@@ -369,3 +369,18 @@ describe('evalConditionGroup', () => {
     expect(evalConditionGroup(g, { a: 0, b: 'x', c: '' })).toBe(false)
   })
 })
+
+
+describe('hoursOf date and finiteness guards', () => {
+  it('rejects calendar rollover dates and hours like strptime', () => {
+    expect(hoursOf({ start: '2026-02-31 09:00', end: '2026-03-01 09:00' })).toBeNull()
+    expect(hoursOf(['2026-05-01 25:00', '2026-05-01 26:00'])).toBeNull()
+    expect(hoursOf({ start: '2026-05-01 09:00', end: '2026-05-01 17:30' })).toBe(8.5)
+  })
+
+  it('rejects non-finite numbers', () => {
+    expect(hoursOf(Number.POSITIVE_INFINITY)).toBeNull()
+    expect(hoursOf(Number.NaN)).toBeNull()
+    expect(hoursOf({ hours: 'inf' })).toBeNull()
+  })
+})
