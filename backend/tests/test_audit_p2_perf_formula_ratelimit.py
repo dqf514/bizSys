@@ -64,3 +64,23 @@ def test_streaming_exports_valid_xlsx_and_temp_cleanup(client, admin_headers, mo
     import os
 
     assert all(not os.path.exists(p) for p in created_paths), "temporary xlsx files must be cleaned up"
+
+
+def test_batched_model_dicts_two_arg_enrich_and_batches(db):
+    from sqlalchemy import select
+
+    from app.modules.crm.models import Customer
+    from app.services.excel import batched_model_dicts
+
+    stmt = select(Customer).where(Customer.deleted == 0).order_by(Customer.id)
+    seen_batches = []
+
+    def _enrich(session, items):
+        assert session is db
+        seen_batches.append(len(items))
+        for it in items:
+            it["_enriched"] = True
+
+    rows = list(batched_model_dicts(db, stmt, lambda r: {"id": r.id}, batch_size=2, enrich=_enrich))
+    assert all(r["_enriched"] for r in rows)
+    assert all(0 < n <= 2 for n in seen_batches)

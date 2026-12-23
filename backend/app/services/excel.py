@@ -239,7 +239,7 @@ def batched_model_dicts(db, stmt, make_out, batch_size: int = 500, enrich=None):
             break
         chunk = [make_out(r) for r in rows]
         if enrich:
-            enrich(chunk)
+            enrich(db, chunk)
         yield from chunk
         offset += len(rows)
         db.expunge_all()
