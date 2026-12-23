@@ -92,6 +92,7 @@ services:
       DB_URL: mysql+pymysql://root:${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set}@mysql:3306/bizsys?charset=utf8mb4
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set and contain at least 32 bytes}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}
       ENV: prod
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       # 登录会话时长：access 15 分钟（前端静默续期）；refresh 记住登录状态 30 天 / 不记住 12 小时

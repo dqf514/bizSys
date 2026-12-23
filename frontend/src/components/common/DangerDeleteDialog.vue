@@ -17,6 +17,7 @@ const props = defineProps<{
   items: ImpactItem[]
   loading?: boolean
   deleting?: boolean
+  previewError?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -48,6 +49,7 @@ const totalRefs = computed(() => props.items.reduce((sum, i) => sum + (i.count |
   >
     <div v-loading="props.loading" class="dd-body">
       <el-alert :title="t('common.danger.recycleHint')" type="warning" :closable="false" show-icon />
+      <el-alert v-if="props.previewError" :title="t('common.danger.previewFailed')" type="error" :closable="false" show-icon />
 
       <div class="dd-target">
         {{ t('common.danger.target') }}: <b>{{ props.title || '-' }}</b>
@@ -66,14 +68,14 @@ const totalRefs = computed(() => props.items.reduce((sum, i) => sum + (i.count |
       </template>
       <div v-else class="dd-no-impact">{{ t('common.danger.noImpact') }}</div>
 
-      <el-checkbox v-model="acknowledged" class="dd-ack">{{ t('common.danger.acknowledge') }}</el-checkbox>
+      <el-checkbox v-model="acknowledged" class="dd-ack" :disabled="props.previewError || props.loading">{{ t('common.danger.acknowledge') }}</el-checkbox>
     </div>
 
     <template #footer>
       <el-button @click="emit('update:visible', false)">{{ t('common.action.cancel') }}</el-button>
       <el-button
         type="danger"
-        :disabled="!acknowledged"
+        :disabled="!acknowledged || props.previewError || props.loading"
         :loading="props.deleting"
         @click="emit('confirm')"
       >

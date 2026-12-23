@@ -109,7 +109,7 @@ function onPressEnd() {
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 2100;
+  z-index: 1000;
   display: grid;
   grid-template-columns: 1fr 1fr 72px 1fr 1fr;
   align-items: center;

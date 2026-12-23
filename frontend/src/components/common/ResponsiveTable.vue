@@ -236,7 +236,7 @@ function gotoPage(page: number) {
 
 .card-list {
   flex: 1;
-  min-height: 0;
+  min-height: 260px;
   overflow-y: auto;
   padding: var(--bs-space-2);
   display: flex;
@@ -332,10 +332,16 @@ function gotoPage(page: number) {
 }
 
 @media (max-width: 767px) {
-  /* 窄屏悬浮助手位于左下角，分页条左侧留位 */
+  .responsive-table {
+    min-height: 380px;
+  }
+
+  /* 关联面板悬浮钮在右下角（related-fab right:8px），分页条右侧让位并允许换行 */
   .table-pagination {
-    padding-right: var(--bs-space-3);
-    padding-left: calc(var(--bs-space-5) + 48px + var(--bs-space-2));
+    flex-wrap: wrap;
+    row-gap: var(--bs-space-1);
+    padding-left: var(--bs-space-3);
+    padding-right: calc(var(--bs-space-5) + 48px + var(--bs-space-2));
   }
 }
 

@@ -76,7 +76,9 @@
     "ok": "OK",
     "moveUp": "Move up",
     "moveDown": "Move down",
-    "withdraw": "Withdraw"
+    "withdraw": "Withdraw",
+    "filterMore": "More filters ({n})",
+    "filterCollapse": "Fewer filters"
   },
   "table": {
     "total": "Total {total}",
@@ -353,6 +355,7 @@
     "impactTitle": "{count} record(s) still reference this row; they will be left dangling:",
     "noImpact": "No referencing records found.",
     "acknowledge": "I understand the impact and that the row goes to the recycle bin",
-    "zoneHint": "Deletion goes to the recycle bin first and can be restored within the retention period"
+    "zoneHint": "Deletion goes to the recycle bin first and can be restored within the retention period",
+    "previewFailed": "Impact preview failed; deletion is disabled for safety. Please retry."
   }
 }

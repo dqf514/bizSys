@@ -225,14 +225,26 @@ export const http: AxiosInstance = axios.create({
  * 这样预演就能**复用页面自己的删除函数**，不必为每个域再写一个「预演版」客户端。
  */
 let dryRunFlag = false
+let dryRunChain: Promise<unknown> = Promise.resolve()
 
-export async function withDryRun<T>(fn: () => Promise<T>): Promise<T> {
-  dryRunFlag = true
-  try {
-    return await fn()
-  } finally {
-    dryRunFlag = false
-  }
+/**
+ * 删除预演串行化：并发调用两个 withDryRun 时排队执行，避免 A 结束复位全局布尔后 B 的 DELETE 变成真删。
+ * 单个预演内部请求串行/并发都共享同一段标志窗口（外层 fn() Promise 结束时才复位）。
+ */
+export function withDryRun<T>(fn: () => Promise<T>): Promise<T> {
+  const task = dryRunChain.then(async () => {
+    dryRunFlag = true
+    try {
+      return await fn()
+    } finally {
+      dryRunFlag = false
+    }
+  })
+  dryRunChain = task.then(
+    () => undefined,
+    () => undefined,
+  )
+  return task
 }
 
 http.interceptors.request.use((config) => {

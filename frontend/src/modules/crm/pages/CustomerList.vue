@@ -162,6 +162,7 @@ const formRef = ref<FormInstance>()
 const saving = ref(false)
 const editingId = ref<number | null>(null)
 const form = reactive({
+  version: undefined as number | undefined,
   name: '',
   partnerTypes: ['customer'] as ('customer' | 'supplier')[],
   code: '',
@@ -259,6 +260,7 @@ function openCreate() {
   editingId.value = null
   dialogTitle.value = t('crm.customer.create')
   Object.assign(form, {
+    version: undefined,
     name: '',
     partnerTypes: ['customer'],
     code: '',
@@ -289,6 +291,7 @@ function openEdit(row: Customer) {
   editingId.value = row.id
   dialogTitle.value = t('crm.customer.edit')
   Object.assign(form, {
+    version: row.version ?? undefined,
     name: row.name,
     partnerTypes:
       row.partnerType === 'both' ? ['customer', 'supplier'] : [row.partnerType ?? 'customer'],

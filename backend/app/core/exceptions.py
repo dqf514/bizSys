@@ -5,6 +5,7 @@ import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse
 
@@ -87,6 +88,19 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content=R.err(code, message, _trace_id(request)),
+        )
+
+    @app.exception_handler(StaleDataError)
+    async def _stale_data(request: Request, exc: StaleDataError):
+        """ORM 乐观锁（version_id_col）冲突：另一个事务已先写入同一行，整笔回滚并提示刷新。"""
+        logger.warning("optimistic lock conflict trace=%s", _trace_id(request))
+        return JSONResponse(
+            status_code=409,
+            content=R.err(
+                R.GENERIC_OPTIMISTIC_LOCK,
+                R.DEFAULT_MESSAGES.get(R.GENERIC_OPTIMISTIC_LOCK),
+                _trace_id(request),
+            ),
         )
 
     @app.exception_handler(Exception)

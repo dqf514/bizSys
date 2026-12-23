@@ -249,51 +249,60 @@ jobs:
           cache-to: type=gha,mode=max
 
   e2e:
-    name: E2E 冒烟（骨架，默认跳过）
+    name: E2E 冒烟（真实全栈 + Playwright）
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # 骨架阶段：需要 `pnpm add -D @playwright/test` 才能真正跑。
-    # 在依赖装上之前，这个 job 只验证 workflow 语法与配置，不阻塞 CI。
-    if: false
+    timeout-minutes: 45
     steps:
-      # actions/checkout v4.2.2
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      # pnpm/action-setup v4.1.0
       - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda
-      # actions/setup-node v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
           cache: pnpm
-      - name: Install
+      - name: Install frontend deps
         run: pnpm install --frozen-lockfile
-      - name: 安装 Playwright 浏览器
-        run: pnpm exec playwright install --with-deps chromium
-      - name: 起全栈（MySQL / Redis / 后端 / 前端）
+      - name: Start MySQL / Redis and migrate + seed
         run: |
-          cp deploy/.env.example deploy/.env
-          sed -i "s|^MYSQL_ROOT_PASSWORD=.*|MYSQL_ROOT_PASSWORD=bizsys123|" deploy/.env
-          sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" deploy/.env
-          docker compose -f deploy/docker-compose.yml up -d --build
-          # 等 backend healthy（frontend 是 condition: service_healthy）
+          set -euo pipefail
+          COMPOSE="docker compose -f deploy/docker-compose.yml --env-file deploy/ci.env.example"
+          $COMPOSE up -d mysql redis
           for i in $(seq 1 60); do
-            if docker compose -f deploy/docker-compose.yml ps --format '{{.Health}}' bizsys-api 2>/dev/null | grep -q healthy; then
-              break
-            fi
-            sleep 5
+            MS=$(docker inspect --format '{{.State.Health.Status}}' bizsys-mysql 2>/dev/null || true)
+            [ "$MS" = "healthy" ] && break
+            sleep 2
           done
-      - name: 执行迁移与种子
-        run: |
-          docker compose -f deploy/docker-compose.yml run --rm backend alembic upgrade head
-          docker compose -f deploy/docker-compose.yml run --rm backend python -m app.seeds.init_data
-      - name: 跑冒烟
+          $COMPOSE run --rm backend alembic upgrade head
+          $COMPOSE run --rm backend python -m app.seeds.init_data
+          $COMPOSE up -d backend frontend
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:18080/api/v1/health | grep -q '"status":"up"'; then
+              echo "stack healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "stack did not become healthy in time"
+          $COMPOSE logs --tail=80 backend frontend
+          exit 1
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run E2E smoke
+        working-directory: frontend
         env:
           E2E_BASE_URL: http://127.0.0.1:18080
-        run: pnpm exec playwright test
-      - name: 上传报告
+          REDIS_CONTAINER: bizsys-redis
+          E2E_ADMIN_PASSWORD: CiE2eAdmin@2026Pass
+        run: pnpm test:e2e
+      - name: Upload E2E artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: playwright-report
-          path: frontend/playwright-report
+          name: playwright-e2e
+          path: |
+            frontend/playwright-report
+            frontend/test-results
           if-no-files-found: ignore
+      - name: Tear down compose stack
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml --env-file deploy/ci.env.example down -v

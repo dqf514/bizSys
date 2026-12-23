@@ -23,6 +23,7 @@ class BaseModel(Base):
     update_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="更新人")
     version: Mapped[int] = mapped_column(Integer, default=0, nullable=True, comment="乐观锁版本")
     deleted: Mapped[int] = mapped_column(Integer, default=0, comment="逻辑删除 0/1")
+    __mapper_args__ = {"version_id_col": version}
 
 
 class AppendOnlyModel(Base):

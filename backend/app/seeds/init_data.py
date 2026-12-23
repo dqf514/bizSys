@@ -4179,12 +4179,28 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
     return super_role
 
 
+def _admin_initial_password() -> str:
+    """初始 admin 密码：dev 用演示默认值；生产优先强环境变量，否则生成随机密码且仅打印一次。"""
+    import secrets
+
+    from app.core.config import settings as _s
+
+    raw = (_s.admin_initial_password or "").strip()
+    if raw and len(raw) >= 12 and raw != "Admin@123456":
+        return raw
+    if _s.is_dev:
+        return "Admin@123456"
+    generated = secrets.token_urlsafe(18)
+    print(f"[seed] 生产初始 admin 随机密码（仅本次输出，请立即登录修改）: {generated}", flush=True)
+    return generated
+
+
 def _seed_admin(db: Session, super_role: Role) -> None:
     admin = db.scalar(select(User).where(User.username == "admin", User.deleted == 0))
     if not admin:
         admin = User(
             username="admin",
-            password_hash=hash_password("Admin@123456"),
+            password_hash=hash_password(_admin_initial_password()),
             name="系统管理员",
             dept_name="综合管理部",
             status="enabled",

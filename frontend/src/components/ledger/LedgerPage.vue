@@ -321,7 +321,10 @@ function setValue(key: string, value: unknown): void {
   form[key] = value === undefined ? null : value
 }
 
+const rowVersion = ref<number | null>(null)
+
 function fillForm(row: LedgerRow | null) {
+  rowVersion.value = row && (row as Record<string, unknown>).version != null ? Number((row as Record<string, unknown>).version) : null
   for (const k of Object.keys(form)) delete form[k]
   const snap: Record<string, unknown> = {}
   for (const f of metaFields.value) {
@@ -407,7 +410,7 @@ function normalize(f: LedgerField, raw: unknown): unknown {
  * 入参：新建只发**非空**字段（让后端默认值与自动取号生效）；
  * 编辑只发**改动过**的键（后端是合并语义）。
  *
- * **不发 `version`** —— 后端 `crud.apply_values` 对入参逐键 `setattr`，带上会把乐观锁列覆盖掉。
+ * `version` 由 save() 在通过「无改动」判断后单独附上，供后端做乐观锁比对。
  */
 function buildPayload(): Record<string, unknown> {
   const create = dialog.mode === 'create'
@@ -455,10 +458,13 @@ async function save(submit = false) {
     ElMessage.info(t('common.ledger.noChanges'))
     return
   }
+  if (!isCreate && rowVersion.value !== null) payload.version = rowVersion.value
   if (submit) dialog.submitting = true
   else dialog.saving = true
   try {
     const saved = isCreate ? await props.api.create(payload) : await props.api.update(dialog.id, payload)
+    const sv = (saved as unknown as { version?: unknown } | undefined)?.version
+    if (typeof sv === 'number') rowVersion.value = sv
     if (submit && props.submitFn) {
       await props.submitFn(saved.id)
       ElMessage.success(t('common.message.submitSuccess'))

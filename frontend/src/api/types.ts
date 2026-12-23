@@ -1072,6 +1072,7 @@ export interface FlowPreviewResult {
 
 export interface Customer {
   id: number
+  version?: number
   customerNo: string
   name: string
   partnerType: 'customer' | 'supplier' | 'both'

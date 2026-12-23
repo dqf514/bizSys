@@ -76,7 +76,9 @@
     "ok": "好的",
     "moveUp": "上移",
     "moveDown": "下移",
-    "withdraw": "撤回"
+    "withdraw": "撤回",
+    "filterMore": "更多筛选 ({n})",
+    "filterCollapse": "收起筛选"
   },
   "table": {
     "total": "共 {total} 条",
@@ -353,6 +355,7 @@
     "impactTitle": "以下 {count} 条数据仍在引用它，删除后这些引用会悬空：",
     "noImpact": "未发现关联引用。",
     "acknowledge": "我已确认上述影响，并知晓删除后进入回收站",
-    "zoneHint": "删除会先进回收站，保留期内可恢复"
+    "zoneHint": "删除会先进回收站，保留期内可恢复",
+    "previewFailed": "影响预演失败，无法确认关联引用，已禁止删除（请稍后重试）"
   }
 }

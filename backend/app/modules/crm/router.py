@@ -269,6 +269,8 @@ def update_customer(
     c = db.get(Customer, cid)
     if not c or c.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    if body.version is not None and int(body.version) != int(c.version or 0):
+        raise BizException(R.GENERIC_OPTIMISTIC_LOCK, http_status=409)
     _check_tax_no(db, body.tax_no, exclude_id=cid)
     _apply(c, body)
     c.update_by = current.id

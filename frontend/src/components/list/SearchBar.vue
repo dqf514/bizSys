@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useIsMobile } from '@/composables/useIsMobile'
 
 export interface SearchField {
   key: string
@@ -23,6 +25,20 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { isMobile } = useIsMobile()
+const mobileExpanded = ref(false)
+
+const visibleFields = computed<SearchField[]>(() => {
+  if (!isMobile.value || mobileExpanded.value || props.fields.length <= 1) return props.fields
+  const qFields = props.fields.filter((f) => f.key === 'q')
+  return qFields.length ? qFields : props.fields.slice(0, 1)
+})
+const hiddenFilterCount = computed(() => props.fields.length - visibleFields.value.length)
+const showMobileToggle = computed(() => isMobile.value && props.fields.length > 1)
+
+function fieldStyle(field: SearchField, fallbackWidth = 180) {
+  return { width: isMobile.value ? '100%' : `${field.width ?? fallbackWidth}px` }
+}
 
 function getValue(key: string) {
   return props.modelValue[key]
@@ -43,7 +59,7 @@ function placeholderOf(field: SearchField) {
   <div class="search-bar">
     <el-form inline label-position="top" class="search-form" @submit.prevent>
       <el-form-item
-        v-for="field in fields"
+        v-for="field in visibleFields"
         :key="field.key"
         :label="t(field.labelKey)"
         class="search-item"
@@ -53,7 +69,7 @@ function placeholderOf(field: SearchField) {
           :model-value="getValue(field.key) as string"
           :placeholder="t('common.form.placeholderSelect')"
           clearable
-          :style="{ width: (field.width ?? 180) + 'px' }"
+          :style="fieldStyle(field)"
           @update:model-value="setValue(field.key, $event)"
           @keyup.enter="emit('search')"
         >
@@ -66,7 +82,7 @@ function placeholderOf(field: SearchField) {
           value-format="YYYY-MM-DD"
           :start-placeholder="t('common.form.startDate')"
           :end-placeholder="t('common.form.endDate')"
-          :style="{ width: (field.width ?? 240) + 'px' }"
+          :style="fieldStyle(field, 240)"
           @update:model-value="setValue(field.key, $event)"
         />
         <el-date-picker
@@ -75,7 +91,7 @@ function placeholderOf(field: SearchField) {
           type="date"
           value-format="YYYY-MM-DD"
           :placeholder="placeholderOf(field)"
-          :style="{ width: (field.width ?? 180) + 'px' }"
+          :style="fieldStyle(field)"
           @update:model-value="setValue(field.key, $event)"
         />
         <el-date-picker
@@ -84,7 +100,7 @@ function placeholderOf(field: SearchField) {
           type="month"
           value-format="YYYY-MM"
           :placeholder="placeholderOf(field)"
-          :style="{ width: (field.width ?? 150) + 'px' }"
+          :style="fieldStyle(field, 150)"
           @update:model-value="setValue(field.key, $event)"
         />
         <el-input
@@ -92,7 +108,7 @@ function placeholderOf(field: SearchField) {
           :model-value="getValue(field.key) as string"
           :placeholder="placeholderOf(field)"
           clearable
-          :style="{ width: (field.width ?? 180) + 'px' }"
+          :style="fieldStyle(field)"
           @update:model-value="setValue(field.key, $event)"
           @keyup.enter="emit('search')"
         />
@@ -101,6 +117,15 @@ function placeholderOf(field: SearchField) {
       <el-form-item class="search-btns">
         <el-button type="primary" @click="emit('search')">{{ t('common.action.search') }}</el-button>
         <el-button @click="emit('reset')">{{ t('common.action.reset') }}</el-button>
+        <el-button
+          v-if="showMobileToggle"
+          link
+          type="primary"
+          class="search-more-btn"
+          @click="mobileExpanded = !mobileExpanded"
+        >
+          {{ mobileExpanded ? t('common.action.filterCollapse') : t('common.action.filterMore', { n: hiddenFilterCount }) }}
+        </el-button>
       </el-form-item>
     </el-form>
     <slot />
@@ -108,6 +133,23 @@ function placeholderOf(field: SearchField) {
 </template>
 
 <style scoped>
+@media (max-width: 767px) {
+  .search-item {
+    flex: 1 1 100%;
+    width: 100%;
+    margin-right: 0;
+  }
+
+  .search-item :deep(.el-select),
+  .search-item :deep(.el-date-editor) {
+    width: 100% !important;
+  }
+
+  .search-btns {
+    flex: 1 1 100%;
+  }
+}
+
 .search-form {
   display: flex;
   flex-wrap: wrap;

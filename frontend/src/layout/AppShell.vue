@@ -115,6 +115,7 @@ const gridStyle = computed(() => {
       :items="danger.state.items"
       :loading="danger.state.loading"
       :deleting="danger.state.deleting"
+      :preview-error="danger.state.previewError"
       @update:visible="(v: boolean) => !v && danger.cancel()"
       @confirm="danger.confirm"
     />

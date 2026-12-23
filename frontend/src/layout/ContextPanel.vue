@@ -206,7 +206,7 @@ watch(
   position: fixed;
   right: var(--bs-space-2);
   bottom: calc(var(--bs-layout-mobile-dock-height) + env(safe-area-inset-bottom) + var(--bs-space-4));
-  z-index: 2050;
+  z-index: 980;
   display: flex;
   align-items: center;
   justify-content: center;

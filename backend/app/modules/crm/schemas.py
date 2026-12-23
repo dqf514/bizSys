@@ -35,6 +35,7 @@ class CustomerIn(CamelModel):
     supply_categories: list[str] | None = Field(None, max_length=20)
     supplier_rating: str = Field("", max_length=8)
     remark: str = Field("", max_length=2000)
+    version: int | None = None
 
     @model_validator(mode="after")
     def _tax_no_format(self) -> "CustomerIn":

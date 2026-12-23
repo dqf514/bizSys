@@ -42,6 +42,7 @@ const state = reactive({
   visible: false,
   loading: false,
   deleting: false,
+  previewError: false,
   title: '',
   items: [] as ImpactItem[],
   pending: null as DangerDeleteRequest | null,
@@ -72,28 +73,37 @@ export function pickTitle(row: unknown): string {
   return String(obj.id ?? '')
 }
 
+let requestSeq = 0
+
 export function useDangerDelete() {
   const { t } = useI18n()
 
   /** 打开确认弹窗（先跑预演） */
   async function request(req: DangerDeleteRequest) {
+    const seq = ++requestSeq
     state.pending = req
     state.title = req.title ?? ''
     state.items = []
+    state.previewError = false
     state.visible = true
     state.loading = true
     try {
       const res = req.preview ? await req.preview() : await withDryRun(req.remove)
+      if (seq !== requestSeq) return
       state.items = Array.isArray(res) ? res : ((res as { impact?: ImpactItem[] })?.impact ?? [])
     } catch {
-      // 预演失败（被守卫拦 / 无权限）不阻断：按「未发现关联引用」处理，真删时服务端还会再拦一次
+      if (seq !== requestSeq) return
+      // fail-closed：预演失败绝不当作「无影响」，必须禁止确认删除
       state.items = []
+      state.previewError = true
     } finally {
-      state.loading = false
+      if (seq === requestSeq) state.loading = false
     }
   }
 
   function cancel() {
+    requestSeq += 1
+    state.previewError = false
     state.visible = false
     state.pending = null
   }

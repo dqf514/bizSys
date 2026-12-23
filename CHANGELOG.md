@@ -8,6 +8,36 @@
 
 ---
 
+## [0.92.0] - 2026-12-24
+
+> 全面审查整改（第三批）：移动端审批/列表阻断修复、生产初始密码安全、乐观锁、时钟统一、并发竞态与测试门禁补齐。
+
+### Security
+
+- **生产初始 admin 密码防默认口令**：`ENV=prod` 首次创建 admin 不再硬编码 `Admin@123456`（优先读取强 `ADMIN_INITIAL_PASSWORD`，
+  缺失或过弱时生成随机密码并仅打印一次）；compose 透传该变量。
+
+### Fixed
+
+- **移动端壳层 z-index 与弹层冲突（P1）**：`MobileDock`（2100→1000）、`related-fab`（2049→990）、`ctx-fab`（2050→980）
+  全部降到 Element Plus 弹层遮罩之下；审批抽屉的 `ApprovalActionbar` 已移入 `el-drawer #footer` 独立吸底，不再排在长快照后被遮挡。
+- **移动端列表版面挤压（P1）**：`.bs-page-header` 窄屏换行、标题单行省略、按钮组允许折行（消除标题竖排单字与按钮溢出屏幕）；
+  `SearchBar` 窄屏默认折叠为关键词行（可展开更多筛选），控件窄屏 100% 宽；`ResponsiveTable` 卡片列表设置高度下限，分页条改为右侧为 `related-fab` 让位。
+- **乐观锁落地**：`BaseModel` 配置 SQLAlchemy `version_id_col`（Column 对象引用）实现 ORM 更新 `WHERE version = ?` 并发保护，
+  `StaleDataError` 统一返回 `10003`（HTTP 409）；台账 `LedgerPage` 恢复发送 `version`（在「无改动」判断后附加），
+  `update_row` 与往来单位编辑支持版本冲突拒绝，`crud.apply_values` 忽略 `version`/`id` 防覆盖。
+- **MySQL 会话时区统一（P1）**：连接事件对所有新建 PyMySQL 连接 `SET time_zone`（默认 `+08:00`，`DB_TIMEZONE` 可配且正则白名单校验），
+  消除 `server_default=func.now()` 与 Python `datetime.now()` 相差 8 小时导致同屏发起时间不一致。
+- **前端并发竞态与删除预演安全（P1）**：`useListPage` 请求序号只采纳最新响应且瞬时失败保留旧数据；`withDryRun` 串行队列消除并发预演提前复位标志导致真删；
+  `useDangerDelete` 预演失败 fail-closed 禁用确认、请求序号防串单并取消失效；`v-permission` 改为可恢复 display 显隐并内部 watch 权限集。
+- **客户主数据版本并发保护**：`CustomerIn` 支持 `version` 并在编辑时校验，前端编辑表单携带版本号。
+
+### Added
+
+- **组件测试与 E2E 门禁**：新增 `@vue/test-utils` 组件测试（`SearchBar` 移动折叠、`useListPage` 竞态、`v-permission` 异步恢复）与
+  Vitest `src/**/*.test.ts` 范围收口；新增 Playwright 配置与真实全栈冒烟用例（本地 Edge 默认 Vite 实测 2/2 通过）；
+  CI `e2e` job 取消 `if: false`，补齐可入库 `deploy/ci.env.example`、迁移/种子、健康等待、产物上传与清理，接入真实全栈 Playwright 门禁。
+
 ## [0.91.0] - 2026-12-24
 
 > 全面审查整改（第二批）：角色数据范围真实执行、OA 字段隐藏跨出口一致、流程开关与直通统一口径。

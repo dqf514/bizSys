@@ -288,6 +288,11 @@ def register_routes(router: APIRouter, lg: Ledger) -> None:
         row = load(db, lg, rid)
         if row.status in lg.locked_states:
             raise BizException(lg.invalid_state, f"当前状态（{label_of(lg.flow.code, row.status)}）不允许修改")
+        if isinstance(body, dict) and body.get("version") is not None:
+            if int(body["version"]) != int(row.version or 0):
+                from app.core import response as R
+
+                raise BizException(R.GENERIC_OPTIMISTIC_LOCK, http_status=409)
         lg.update(db, row, body or {}, current)
         audit(
             db,

@@ -80,21 +80,25 @@ export function useListPage<T = unknown>(options: UseListPageOptions<T>) {
     return p
   }
 
+  let loadSeq = 0
+
   async function load() {
+    const seq = ++loadSeq
     loading.value = true
     error.value = null
     try {
       const data = await options.fetch(buildParams())
+      if (seq !== loadSeq) return
       items.value = data.items ?? []
       total.value = data.total ?? items.value.length
       options.onLoaded?.(items.value, total.value)
     } catch (e: unknown) {
+      if (seq !== loadSeq) return
       const msg = e instanceof Error ? e.message : String(e)
       error.value = msg || t('common.message.loadFailed')
-      items.value = []
-      total.value = 0
+      // 瞬时失败保留上一批数据（stale-while-error），不再清空表格
     } finally {
-      loading.value = false
+      if (seq === loadSeq) loading.value = false
     }
   }
 

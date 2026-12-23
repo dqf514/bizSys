@@ -17,6 +17,8 @@ from app.core.exceptions import BizException
 def apply_values(row: Any, values: dict[str, Any], user: Any, *, is_new: bool = False) -> None:
     """把校验过的 `{列名: 值}` 写回行，并维护审计列。"""
     for key, value in values.items():
+        if key in ("id", "version"):
+            continue
         setattr(row, key, value)
     if is_new:
         row.create_by = user.id

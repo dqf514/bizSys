@@ -271,7 +271,7 @@ function goto(node: MenuNode) {
   bottom: calc(
     var(--bs-layout-mobile-dock-height) + env(safe-area-inset-bottom) + var(--bs-space-4) + 52px
   );
-  z-index: 2049;
+  z-index: 990;
   display: flex;
   align-items: center;
   justify-content: center;

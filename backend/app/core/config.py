@@ -13,9 +13,13 @@ class Settings(BaseSettings):
     debug: bool = False
     # 应用版本号（语义化版本）：必须与 CHANGELOG.md 顶部版本、frontend/package.json、
     # backend/pyproject.toml 三处一致（tests/test_changelog.py 校验）
-    app_version: str = "0.91.0"
+    app_version: str = "0.92.0"
 
     db_url: str = "mysql+pymysql://root:bizsys123@127.0.0.1:3307/bizsys?charset=utf8mb4"
+    # 强制 MySQL session time_zone 与东八区一致，避免 func.now() 与 datetime.now() 相差 8 小时
+    db_timezone: str = "+08:00"
+    # 生产首次建 admin 的初始密码：留空则生成随机密码仅打印一次，绝不使用默认 Admin@123456
+    admin_initial_password: str = ""
     redis_url: str = "redis://127.0.0.1:6379/0"
 
     jwt_secret: str = "dev-secret-change-me-0123456789abcdef"  # 仅开发默认值，生产必须经 JWT_SECRET 环境变量更换

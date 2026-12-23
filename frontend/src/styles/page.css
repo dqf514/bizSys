@@ -112,3 +112,31 @@
 .el-loading-mask {
   background-color: color-mix(in srgb, var(--bs-color-bg-surface) 70%, transparent);
 }
+
+@media (max-width: 767px) {
+  .bs-page-header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: var(--bs-space-2);
+  }
+
+  .bs-page-title {
+    flex: 1 1 100%;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bs-page-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    min-width: 0;
+  }
+
+  .bs-page-actions .el-button {
+    margin-left: 0;
+    max-width: 100%;
+  }
+}
