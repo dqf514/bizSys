@@ -125,8 +125,14 @@ export interface AutomationFlow {
   /** 流程定义是否已配置且启用；未配置时按「人工审核」口径直通 */
   definitionReady: boolean
   definitionName: string
-  /** 是否纳入流程驱动（false = 仍走原人工路径） */
+  /** 是否由通用注册表回写状态（true=注册表回写，false=业务域自管，非直通开关） */
   managed: boolean
+  /** 开关开启但无定义时是否允许直通 */
+  passThrough?: boolean
+  /** 真实运行模式：flow=审批流驱动，pass_through=直通，blocked=缺定义已阻断 */
+  flowMode?: 'flow' | 'pass_through' | 'blocked'
+  flowModeReason?: string
+  multiDefinition?: boolean
   switchKey: string
   enabled: boolean
   /** 允许触发提交的前置状态 */

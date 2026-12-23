@@ -160,20 +160,21 @@ def test_payment_counts_endpoint(client, admin_headers):
 
 
 def test_flow_switch_off_blocks_submit(client, admin_headers):
-    """流程总开关停用 → 提交审批被拒（70006）；恢复后可提交。"""
+    """统一开关口径：总开关关闭 → 提交走人工直通（不报 70006）；恢复开启后新单据进入审批。"""
     p = _mk_project(client, admin_headers)
     pid = p["id"]
     try:
         _set_flow(client, admin_headers, "project", False)
         r = client.post(f"{BASE}/project/projects/{pid}/submit", headers=admin_headers).json()
-        assert r["code"] == 70006, r
-        # 面板上开关确实是关的
+        assert r["code"] == 0 and r["data"]["status"] == "planning", r
         d = client.get(f"{BASE}/admin/automation", headers=admin_headers).json()["data"]
-        assert {f["bizType"]: f for f in d["flows"]}["project"]["enabled"] is False
+        fmap = {f["bizType"]: f for f in d["flows"]}
+        assert fmap["project"]["enabled"] is False and fmap["project"]["flowMode"] == "pass_through"
     finally:
         _set_flow(client, admin_headers, "project", True)
 
-    r = client.post(f"{BASE}/project/projects/{pid}/submit", headers=admin_headers).json()
+    p2 = _mk_project(client, admin_headers)
+    r = client.post(f"{BASE}/project/projects/{p2['id']}/submit", headers=admin_headers).json()
     assert r["code"] == 0 and r["data"]["status"] == "approving", r
 
 

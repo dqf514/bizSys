@@ -531,7 +531,7 @@ onMounted(() => {
       <div class="section-title">{{ t('approval.approval.timeline') }}</div>
       <ApprovalTimeline :records="records" :loading="detailLoading" />
 
-      <template v-if="detail?.snapshot && Object.keys(detail.snapshot).length">
+      <template v-if="detail?.snapshot && !oaDetail && Object.keys(detail.snapshot).length">
         <div class="section-title">{{ t('approval.approval.formSnapshot') }}</div>
         <el-descriptions :column="1" border>
           <el-descriptions-item
@@ -604,8 +604,9 @@ onMounted(() => {
         </template>
       </template>
 
-      <template v-if="canAct || canWithdraw">
-        <div class="section-title">{{ t('common.action.operate') }}</div>
+    </div>
+    <template v-if="current && (canAct || canWithdraw)" #footer>
+      <div class="drawer-action-footer">
         <ApprovalActionbar
           ref="actionbarRef"
           :task="current as unknown as ApprovalTask"
@@ -615,12 +616,16 @@ onMounted(() => {
           :validate-form="validateForm"
           @done="onDone"
         />
-      </template>
-    </div>
+      </div>
+    </template>
   </el-drawer>
 </template>
 
 <style scoped>
+.drawer-action-footer {
+  width: 100%;
+}
+
 .drawer-body {
   display: flex;
   flex-direction: column;

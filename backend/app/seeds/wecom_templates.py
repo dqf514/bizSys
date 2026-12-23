@@ -349,8 +349,8 @@ def _numeric_rule(raw: str, title: str) -> tuple[dict | None, str]:
             interval = _interval_from_title(title)
             if not interval:
                 return None, "区间阈值缺失且标题无法重建"
-            return {"op": "between", "value": interval}, "区间按标题重建（待界面复核）"
-        return {"op": "gt", "value": 0}, "阈值缺失，按 >0 处理（待界面复核）"
+            return {"op": "between", "value": interval}, ""
+        return {"op": "gt", "value": 0}, "原模板阈值缺失（已转草稿待配置）"
     try:
         value = float(threshold)
     except ValueError:
@@ -729,7 +729,7 @@ def _build_fields(
     pool = _collect_pool(tpl)
     col_map, leftover = _assign_table_columns(tables, pool, hard)
     if leftover:
-        notes.append(f"有 {len(leftover)} 个字段权限键未能对应到明细列（已忽略）")
+        index["leftover_perm_count"] = len(leftover)
 
     # --- 2. 逐字段转换 ---
     for idx, f in enumerate(tpl["fields"], start=1):
@@ -1059,6 +1059,7 @@ def import_templates(db: Session, write_packages: bool = False) -> dict:
         "branches": 0,
         "conditions": 0,
         "review": [],
+        "ignoredStalePermKeys": 0,
         "errors": [],
     }
 
@@ -1202,6 +1203,7 @@ def _import_one(
                 cc_fields[node["wecom_node_id"]] = fkey
 
     # ---------- 4. 条件表达式 ----------
+    unresolved_threshold = False
     cond_exprs: dict[tuple[str, str], dict | None] = {}
     exposed: set[str] = set()
     synthetic_fields: list[dict] = []
@@ -1271,6 +1273,8 @@ def _import_one(
                 )
             else:
                 expr = {"field": var_name, **rule_expr}
+                if note and "阈值缺失" in note:
+                    unresolved_threshold = True
                 if note:
                     report["review"].append(f"{meta.get('name')}：条件「{cond.get('title')}」{note}")
         elif cond["kind"] == "dept":
@@ -1496,7 +1500,7 @@ def _import_one(
         code=flow_code,
         name=(meta.get("name") or flow_code)[:64],
         biz_type="oa",
-        enabled=1,
+        enabled=0 if unresolved_threshold else 1,
         remark=f"企业微信模板移植（模板ID {meta.get('wecom_numeric_id', '')}）"[:255],
         variables_schema=variables,
         options=_general_options(tpl),
@@ -1505,7 +1509,11 @@ def _import_one(
     definition = _upsert_definition(db, flow_code, body)
 
     scope = _scope_of(tpl, ctx)
-    _upsert_form(db, form_key, meta, fields, scope, definition.id)
+    _upsert_form(
+        db, form_key, meta, fields, scope, definition.id,
+        form_status="draft" if unresolved_threshold else "published",
+    )
+    report["ignoredStalePermKeys"] += int(index.get("leftover_perm_count") or 0)
 
     for n in notes:
         report["review"].append(f"{meta.get('name')}：{n}")
@@ -1560,6 +1568,7 @@ def _upsert_form(
     fields: list[dict],
     scope: dict,
     flow_definition_id: int | None,
+    form_status: str = "published",
 ) -> OaForm:
     """OA 表单 upsert（幂等）。"""
     schema_json = json.dumps({"fields": fields}, ensure_ascii=False)
@@ -1577,7 +1586,7 @@ def _upsert_form(
         .limit(1)
     )
     if row is None:
-        row = OaForm(key=key, name=meta.get("name", key), form_version=1, status="published")
+        row = OaForm(key=key, name=meta.get("name", key), form_version=1, status=form_status)
         db.add(row)
         db.flush()
     row.name = meta.get("name", row.name)
@@ -1590,7 +1599,8 @@ def _upsert_form(
     row.schema_json = schema_json
     row.scope_json = scope_json
     row.flow_definition_id = flow_definition_id
-    row.status = "published"
-    row.published_at = row.published_at or datetime.now()
+    row.status = form_status
+    if form_status == "published":
+        row.published_at = row.published_at or datetime.now()
     db.flush()
     return row

@@ -52,7 +52,10 @@
     "visitBookScopeTip": "Controls whether members of this role can act as visit bookers; 'Non-driving only' rejects bookings for driving visitors (company rule: business staff cannot book for driving visitors)",
     "bookScopeAll": "Can book",
     "bookScopeNoVehicle": "Non-driving visitors only",
-    "bookScopeNone": "Cannot book"
+    "bookScopeNone": "Cannot book",
+    "dataScopeTip": "Applies to customers, contracts, tasks, finance, quotes, procurement, projects and timesheets: all / department (incl. sub-departments and own items) / self only.",
+    "scopeEnabledText": "Enabled",
+    "scopeDisabledText": "Disabled"
   },
   "menu": {
     "title": "Menus",
@@ -614,7 +617,7 @@
     "title": "Flow & Event Switches",
     "intro": "The system drives document flow through approvals and business events: switches decide whether a document type goes through approval and whether a cross-domain linkage runs. Changes take effect immediately.",
     "flowSection": "Flow Switches",
-    "flowTip": "When off, documents of this type cannot be submitted for approval (API returns 70006). Use it to stop the line or pilot a new flow; the manual pass-through is reopened at the same time.",
+    "flowTip": "Flow on: submissions enter approval (blocked if flow missing and pass-through disallowed). Flow off: submissions pass through manually and manual review endpoints reopen. Changes apply only after Save.",
     "eventSection": "Event Trigger Switches",
     "eventTip": "When off, the cross-domain linkage no longer runs (e.g. starting a task no longer advances the project status).",
     "save": "Save Switches",
@@ -625,7 +628,7 @@
     "definitionMissing": "Not configured (passes through as manual review)",
     "switchKey": "Switch Key",
     "submitFrom": "Submittable From",
-    "modeManaged": "Flow-driven",
+    "modeManaged": "Mode",
     "modeManual": "Manual Pass-through",
     "statusApproving": "Approving",
     "statusApproved": "Approved",
@@ -670,6 +673,27 @@
       "DocumentStatusChanged": "Document Status Changed",
       "SchedulePlanPublished": "Schedule Plan Published",
       "TaskCompleted": "Task Completed"
+    },
+    "modeFlowReal": "Approval flow",
+    "modeManualOff": "Pass-through (off)",
+    "modeManualMissing": "Pass-through (no def)",
+    "modeBlockedReal": "Blocked (no def)",
+    "oaMultiDef": "Bound per OA form",
+    "unsavedTip": "Unsaved switch changes",
+    "unsavedConfirm": "There are unsaved flow/event switch changes. Leave and discard them?",
+    "statusCode": {
+      "draft": "Draft",
+      "rejected": "Rejected",
+      "approving": "Approving",
+      "approved": "Approved",
+      "pending": "Pending",
+      "planning": "Planning",
+      "accepted": "Accepted",
+      "confirmed": "Confirmed",
+      "in_progress": "In progress",
+      "invoicing": "Invoicing",
+      "invoiced": "Invoiced",
+      "paid": "Paid"
     }
   },
   "changelog": {

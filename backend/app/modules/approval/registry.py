@@ -61,7 +61,7 @@ class FlowBinding:
     instance_field: str = "flow_instance_id"
     enabled_key: str = ""  # 流程总开关键；空 = 用 flow.<biz_type>.enabled
     managed: bool = True  # True=通用运行时回写；False=业务域自管
-    pass_through: bool = False  # 未配置流程定义时是否允许直通
+    pass_through: bool = False  # 开关开启但未配置流程定义时是否允许直通
     pass_through_status: str = ""  # 直通时的目标状态；空 = 用 approved_status
     pass_through_hook: str = ""  # 直通时的副作用回调（"模块:函数"，签名 (db, row, initiator)）
     on_approved: str = ""  # 回调 "模块:函数"，签名 (db, row, event)
@@ -97,6 +97,9 @@ BINDINGS: list[FlowBinding] = [
         model_path="app.modules.task.models:Task",
         definition_code="",  # 按 biz_type 解析（管理员自建任务立项流程）
         managed=False,
+        pass_through=True,
+        pass_through_status="in_progress",
+        pass_through_hook="app.modules.task.service:manual_pass_hook",
         submit_perm="task:task:submit",
         doc_no_field="task_no",
         note="历史流程：任务域自定义审批处理器",
@@ -127,6 +130,9 @@ BINDINGS: list[FlowBinding] = [
         model_path="app.modules.finance.models:Settlement",
         definition_code="",  # 按 biz_type 解析
         managed=False,
+        pass_through=True,
+        pass_through_status="pending",
+        pass_through_hook="app.modules.finance.flow_handlers:settlement_manual_pass_hook",
         # 结算单创建即自动发起审批（状态 pending 表示未走引擎直通 / 已确认待开票），
         # 重新提交仅允许 rejected → 走 `POST /finance/settlements/{sid}/submit`。
         # capabilities_out 的 submitFrom 必须与实现在此保持一致（只列 rejected）。
@@ -180,6 +186,7 @@ BINDINGS: list[FlowBinding] = [
         model_path="app.modules.oa.models:OaInstance",
         definition_code="",
         managed=False,
+        pass_through=True,
         submit_perm="oa:apply:submit",
         note="OA 表单按自身绑定的流程版本流转（definition_id 钉版本）",
     ),
@@ -242,7 +249,7 @@ BINDINGS: list[FlowBinding] = [
         approved_status="accepted",
         rejected_status="rejected",
         withdrawn_status="draft",
-        pass_through=True,
+        pass_through=False,
         pass_through_status="accepted",
         pass_through_hook="app.modules.asset.flow_handlers:accept_receipt_pass_through",
         on_approved="app.modules.asset.flow_handlers:on_receipt_approved",
@@ -260,7 +267,7 @@ BINDINGS: list[FlowBinding] = [
         approved_status="confirmed",
         rejected_status="rejected",
         withdrawn_status="draft",
-        pass_through=True,
+        pass_through=False,
         pass_through_status="confirmed",
         pass_through_hook="app.modules.finance.flow_handlers:payment_pass_through",
         on_approved="app.modules.finance.flow_handlers:on_payment_approved",
@@ -495,16 +502,11 @@ def model_of(binding: FlowBinding) -> type:
 
 
 def require_manual(db: Session, biz_type: str) -> None:
-    """流程启用时禁止走"人工直通"端点。
+    """人工直通守卫（与统一开关真值表一致）。
 
-    业务域里历史上存在的"直接审批 / 直接验收"端点（如资产处置的 approve、
-    到货验收的 accept）本质是**绕过流程的后门**。流程启用后必须堵死，
-    只能通过提交审批走流程；流程停用（开关关闭）时才恢复人工直通。
-
-    **无启用的流程定义时放行**：此时没有任何流程可被绕过 —— 堵死只会把
-    「未配置定义」的单据（任务立项、结算单等）整体打死（开箱即用的直通口径，
-    见 test_missing_definition_falls_back_to_pass_through）。真正需要堵的
-    「已配置流程却绕过它」由下面的 definition 分支覆盖。
+    - 开关关闭（flow.<biz>.enabled=False）→ 放行人工审核入口；
+    - 开关开启且有启用流程定义 → 70005 拦截人工直通；
+    - 开关开启且无定义 → 仅 `pass_through=True` 绑定放行，否则 70005 阻断（禁止绕过未启用审批）。
     """
     if not flow_enabled(db, biz_type):
         return
@@ -515,7 +517,11 @@ def require_manual(db: Session, biz_type: str) -> None:
             R.APPROVAL_INVALID_STATE,
             f"{label}已启用审批流程，不允许人工直通",
         )
-    # 无定义 → 无可绕过的流程，按直通口径放行
+    if b is not None and not b.pass_through:
+        raise BizException(
+            R.APPROVAL_INVALID_STATE,
+            f"{label}审批开关已开启但未配置启用的流程定义，不允许人工绕过",
+        )
     return
 
 
@@ -540,6 +546,65 @@ def resolve_definition(db: Session, binding: FlowBinding):
     return approval_svc.resolve_definition(db, binding.biz_type)
 
 
+def decide_submission(db: Session, biz_type: str) -> dict:
+    """统一的流程提交判定（所有单据提交入口共用同一真值表）。
+
+    mode:
+      - `flow`：开关开启且有启用定义 → 必须走审批引擎；
+      - `pass_through`：开关关闭（人工直通）或开关开启但无定义且 `pass_through=True` → 直通；
+      - `blocked`：开关开启、无启用定义且 `pass_through=False` → 禁止提交与人工绕过。
+    """
+    b = get(biz_type)
+    if b is None:
+        raise BizException(R.GENERIC_PARAM, f"未登记的流程类型：{biz_type}")
+    enabled = flow_enabled(db, biz_type)
+    definition = resolve_definition(db, b) if enabled else None
+    if not enabled:
+        return {"mode": "pass_through", "reason": "switch_off", "enabled": False, "definition": None}
+    if definition is not None:
+        return {"mode": "flow", "reason": "definition_ready", "enabled": True, "definition": definition}
+    if b.pass_through:
+        return {
+            "mode": "pass_through",
+            "reason": "missing_definition",
+            "enabled": True,
+            "definition": None,
+        }
+    return {"mode": "blocked", "reason": "missing_definition", "enabled": True, "definition": None}
+
+
+def apply_pass_through(
+    db: Session, biz_type: str, row: Any, initiator: Any, current: str | None = None
+) -> Any:
+    """统一的直通执行器（改状态、版本、钩子、状态事件一次完成）。"""
+    binding = get(biz_type)
+    if binding is None:
+        raise BizException(R.GENERIC_PARAM, f"未登记的流程类型：{biz_type}")
+    cur = current if current is not None else (getattr(row, binding.status_field, "") or "")
+    target = binding.pass_through_status or binding.approved_status
+    setattr(row, binding.status_field, target)
+    row.version = (row.version or 0) + 1
+    row.update_time = datetime.now()
+    if binding.pass_through_hook:
+        hook = load_callable(binding.pass_through_hook)
+        if hook is not None:
+            hook(db, row, initiator)
+    to_status = getattr(row, binding.status_field, "") or target
+    db.flush()
+    publish(
+        DocumentStatusChanged(
+            biz_type=binding.biz_type,
+            biz_id=row.id,
+            doc_label=_doc_title(row, binding),
+            from_status=cur,
+            to_status=to_status,
+            operator_id=getattr(initiator, "id", 0) or 0,
+            db=db,
+        )
+    )
+    return row
+
+
 def submit_flow(
     db: Session,
     biz_type: str,
@@ -562,9 +627,6 @@ def submit_flow(
     binding = get(biz_type)
     if binding is None:
         raise BizException(R.GENERIC_PARAM, f"未登记的流程类型：{biz_type}")
-    if not flow_enabled(db, biz_type):
-        raise BizException(R.APPROVAL_FLOW_DISABLED, f"{binding.label}审批流程已停用")
-
     model = model_of(binding)
     row = db.scalar(select(model).where(model.id == biz_id).with_for_update())
     if row is None or getattr(row, "deleted", 0):
@@ -577,41 +639,22 @@ def submit_flow(
             f"{binding.label}当前状态（{current}）不允许提交审批",
         )
 
-    definition = None
-    if definition_id:
+    decision = decide_submission(db, biz_type)
+    definition = decision["definition"]
+    if definition_id and decision["mode"] == "flow":
         from app.modules.approval.models import ApprovalDefinition
 
-        definition = db.get(ApprovalDefinition, definition_id)
-        if definition and (definition.deleted or not definition.enabled):
-            definition = None
-    if definition is None:
-        definition = resolve_definition(db, binding)
-    if definition is None:
-        if not binding.pass_through:
-            raise BizException(
-                R.GENERIC_NOT_FOUND,
-                f"{binding.label}未配置启用的流程定义（{binding.definition_code or binding.biz_type}）",
-            )
-        # 直通：未绑定流程定义时按"人工审核"口径直接进入下一状态（与任务/结算单同口径）
-        target = binding.pass_through_status or binding.approved_status
-        setattr(row, binding.status_field, target)
-        row.version = (row.version or 0) + 1
-        row.update_time = datetime.now()
-        if binding.pass_through_hook:
-            hook = load_callable(binding.pass_through_hook)
-            if hook is not None:
-                hook(db, row, initiator)
-        publish(
-            DocumentStatusChanged(
-                biz_type=binding.biz_type,
-                biz_id=biz_id,
-                doc_label=_doc_title(row, binding),
-                from_status=current,
-                to_status=target,
-                operator_id=getattr(initiator, "id", 0) or 0,
-                db=db,
-            )
+        explicit_def = db.get(ApprovalDefinition, definition_id)
+        if explicit_def and not (explicit_def.deleted or not explicit_def.enabled):
+            definition = explicit_def
+    if decision["mode"] == "blocked":
+        raise BizException(
+            R.GENERIC_NOT_FOUND,
+            f"{binding.label}审批开关已开启但未配置启用的流程定义"
+            f"（{binding.definition_code or binding.biz_type}），请先配置流程或关闭审批开关",
         )
+    if decision["mode"] == "pass_through":
+        apply_pass_through(db, biz_type, row, initiator, current)
         return None, row
 
     from app.modules.approval import engine
@@ -759,21 +802,27 @@ def install_runtime() -> None:
 
 def bindings_out(db: Session) -> list[dict[str, Any]]:
     """流程绑定清单（设置页「流程开关」面板用）。"""
-    from app.modules.settings import service as settings_svc
 
     out = []
     for b in all_bindings():
-        definition = resolve_definition(db, b)
+        decision = decide_submission(db, b.biz_type)
+        definition = decision["definition"]
         out.append(
             {
                 "bizType": b.biz_type,
                 "label": b.label,
                 "definitionCode": b.definition_code,
                 "definitionReady": definition is not None,
-                "definitionName": definition.name if definition else "",
+                "definitionName": (
+                    (definition.name if definition else "") if b.definition_code or b.biz_type != "oa" else ""
+                ),
+                "multiDefinition": b.biz_type == "oa" and not b.definition_code,
                 "managed": b.managed,
+                "passThrough": b.pass_through,
+                "flowMode": decision["mode"],
+                "flowModeReason": decision["reason"],
                 "switchKey": switch_key(b.biz_type),
-                "enabled": settings_svc.flag(db, switch_key(b.biz_type), True),
+                "enabled": decision["enabled"],
                 "submitFrom": list(b.submit_from),
                 "statuses": {
                     "approving": b.approving_status,
@@ -791,18 +840,21 @@ def bindings_out(db: Session) -> list[dict[str, Any]]:
 def capabilities_out(db: Session) -> list[dict[str, Any]]:
     """流程能力清单（登录用户可读）。
 
-    单据页据此决定展示「提交审批」还是「人工直通」入口：流程开关关闭时，
-    单据不进入审批中，直接落到通过态。
+    单据页据此展示「提交审批 / 人工直通 / 保存草稿」：开关关闭时提交走人工直通，不进入审批中。
     """
     out = []
     for b in all_bindings():
+        decision = decide_submission(db, b.biz_type)
         out.append(
             {
                 "bizType": b.biz_type,
                 "label": b.label,
                 "managed": b.managed,
-                "enabled": flow_enabled(db, b.biz_type),
-                "definitionReady": resolve_definition(db, b) is not None,
+                "passThrough": b.pass_through,
+                "flowMode": decision["mode"],
+                "flowModeReason": decision["reason"],
+                "enabled": decision["enabled"],
+                "definitionReady": decision["definition"] is not None,
                 "submitFrom": list(b.submit_from),
                 "statuses": {
                     "approving": b.approving_status,

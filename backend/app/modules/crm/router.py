@@ -453,6 +453,9 @@ def get_customer(
     c = db.get(Customer, cid)
     if not c or c.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    from app.common.data_scope import assert_row_in_scope
+
+    assert_row_in_scope(db, user, c)
     data = _out(c)
     contract_count, contract_total = db.execute(
         select(func.count(), func.coalesce(func.sum(Contract.amount), 0)).where(

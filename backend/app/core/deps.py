@@ -81,6 +81,7 @@ def get_current_user(
             "ownerId": principal.key.owner_id,
         }
         api_key_svc.check_rate_limit(principal)
+        db.info["_auth_user"] = principal
         return principal
 
     token = _bearer(authorization)
@@ -98,6 +99,7 @@ def get_current_user(
         raise BizException(R.AUTH_LOCKED, http_status=401)
     if user.status != "enabled":
         raise BizException(R.AUTH_FORBIDDEN, http_status=403)
+    db.info["_auth_user"] = user
     return user
 
 

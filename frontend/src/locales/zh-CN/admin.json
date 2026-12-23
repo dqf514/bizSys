@@ -52,7 +52,10 @@
     "visitBookScopeTip": "控制该角色成员能否作为访客预约人；「仅非开车访客」= 开车访客的预约被拒（公司规则：商务人员不可为开车访客预约人）",
     "bookScopeAll": "可预约",
     "bookScopeNoVehicle": "仅非开车访客",
-    "bookScopeNone": "不可预约"
+    "bookScopeNone": "不可预约",
+    "dataScopeTip": "对往来单位、合同、任务、结算/回款、报价、采购、项目、工时等业务数据生效：全部数据 / 本部门（含下级与本人经办）/ 仅本人（本人创建或负责）。",
+    "scopeEnabledText": "启用",
+    "scopeDisabledText": "停用"
   },
   "menu": {
     "title": "菜单管理",
@@ -614,7 +617,7 @@
     "title": "流程与事件开关",
     "intro": "系统以流程与事件驱动单据流转：开关决定某类单据是否走审批、某条跨域联动是否执行，保存后即时生效。",
     "flowSection": "流程开关",
-    "flowTip": "关闭后该类单据不能提交审批（接口返回 70006），用于紧急止血或新流程试点；人工直通后门同时恢复。",
+    "flowTip": "开启审批流：单据提交进入审批流程（未配流程定义且不允许直通的单据会拦截提交）。关闭审批流：提交不再进入审批，按人工直通口径流转并恢复人工审核入口。开关改动需点击「保存」后生效。",
     "eventSection": "事件触发开关",
     "eventTip": "关闭后该条跨域联动不再执行（例如任务开始执行时不再自动推进项目状态）。",
     "save": "保存开关",
@@ -625,7 +628,7 @@
     "definitionMissing": "未配置（按人工审核口径直通）",
     "switchKey": "开关键",
     "submitFrom": "可提交状态",
-    "modeManaged": "流程驱动",
+    "modeManaged": "运行模式",
     "modeManual": "人工直通",
     "statusApproving": "审批中",
     "statusApproved": "审批通过",
@@ -670,6 +673,27 @@
       "DocumentStatusChanged": "单据状态变更",
       "SchedulePlanPublished": "排程方案发布",
       "TaskCompleted": "任务完成"
+    },
+    "modeFlowReal": "审批流驱动",
+    "modeManualOff": "直通（开关已关）",
+    "modeManualMissing": "直通（未配定义）",
+    "modeBlockedReal": "缺定义已阻断",
+    "oaMultiDef": "按各 OA 表单各自绑定流程",
+    "unsavedTip": "有未保存的开关改动",
+    "unsavedConfirm": "存在尚未保存的流程/事件开关改动，确定离开并放弃修改吗？",
+    "statusCode": {
+      "draft": "草稿",
+      "rejected": "已驳回",
+      "approving": "审批中",
+      "approved": "已通过",
+      "pending": "待确认",
+      "planning": "策划中",
+      "accepted": "已验收",
+      "confirmed": "已确认",
+      "in_progress": "进行中",
+      "invoicing": "开票中",
+      "invoiced": "已开票",
+      "paid": "已到账"
     }
   },
   "changelog": {

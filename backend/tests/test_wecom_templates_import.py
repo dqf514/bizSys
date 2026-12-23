@@ -60,8 +60,11 @@ def test_all_templates_landed(db):
     assert len(defs) == 39
     assert {f.key for f in forms} == {f"wc_{s}" for s in wecom_templates.TEMPLATE_SLUGS}
     assert {d.code for d in defs} == {f"wc_{s}_approve" for s in wecom_templates.TEMPLATE_SLUGS}
-    # 全部 published、biz_type=oa
-    assert all(f.status == "published" for f in forms)
+    # 38 个 published + 1 个「通用审批单」因源模板预算阈值缺失落为 draft（待配置后发布），防误路由
+    draft_names = sorted(f.name for f in forms if f.status != "published")
+    assert draft_names == ["通用审批单"], draft_names
+    assert sum(1 for f in forms if f.status == "published") == 38
+    assert all(f.status in ("published", "draft") for f in forms)
     assert all(d.biz_type == "oa" for d in defs)
     db.rollback()
 

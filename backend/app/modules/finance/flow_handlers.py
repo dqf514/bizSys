@@ -71,9 +71,23 @@ def payment_pass_through(db: Session, row, initiator=None) -> None:
     _sync_settlement(db, row.settlement_id)
 
 
+def settlement_manual_pass_hook(db: Session, row, initiator=None) -> None:
+    """结算单直通（开关关闭 / 显式允许未配定义直通）→ 进入待人工确认状态并同步任务结算标记。"""
+    from app.modules.task import service as task_svc
+
+    row.status = "pending"
+    row.version = (row.version or 0) + 1
+    row.update_time = datetime.now()
+    db.flush()
+    t = db.get(task_svc.Task, row.task_id) if row.task_id else None
+    if t is not None and not t.deleted and t.status == "finished":
+        task_svc.mark_settled(db, t)
+
+
 __all__ = [
     "confirmed_paid_total",
     "on_payment_approved",
     "on_payment_rejected",
     "payment_pass_through",
+    "settlement_manual_pass_hook",
 ]

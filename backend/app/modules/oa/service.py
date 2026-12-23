@@ -739,11 +739,12 @@ def _dispatch_flow(db: Session, inst: OaInstance, form: OaForm, fields: list, da
     直通分支带流程总开关守卫（70006）——「未绑定流程 → 直通」是遗留口径，
     总开关启用时必须堵死，只有管理员在「流程与事件开关」里停用 OA 流程后才恢复。
     """
+    flow_on = registry.flow_enabled(db, "oa")
     definition = db.get(ApprovalDefinition, form.flow_definition_id) if form.flow_definition_id else None
-    if form.flow_definition_id and (not definition or definition.deleted or not definition.enabled):
+    if flow_on and form.flow_definition_id and (not definition or definition.deleted or not definition.enabled):
         raise BizException(R.OA_INVALID_STATE, "绑定的流程定义不存在或未启用")
-    if not definition:
-        registry.require_manual(db, "oa")
+    if not flow_on or not definition:
+        # 表单显式「不绑定（提交直通）」或管理员关闭 OA 审批总开关 → 直接直通，不再随机匹配其他 OA 流程报 70005/70006
         inst.status = "approved"
         inst.finished_at = datetime.now()
         db.flush()
@@ -1244,40 +1245,133 @@ def _can_view(db: Session, inst: OaInstance, user: User) -> bool:
 
 
 def _field_permission_mask(db: Session, inst: OaInstance, user: User) -> dict[str, str]:
-    """当前用户所在待办节点的字段权限掩码 {字段key: editable|viewonly|hidden}。
+    return field_permission_mask_for_instance(db, inst, user)
 
-    非待办人 / 无流程实例 → 空掩码（不限制）。E1 节点字段权限只约束**当前处理人**视图。
+
+def field_permission_mask_for_instance(
+    db: Session, inst: OaInstance, user: User | None, flow: ApprovalInstance | None = None
+) -> dict[str, str]:
+    """统一的 OA 节点字段权限掩码（OA 详情与通用审批快照共用）。
+
+    - 当前用户有待办：取其待办节点 field_permissions（hidden/viewonly/editable）；
+    - 非当前待办人（发起人/抄送人/历史审批人等）：收敛流程内所有节点声明过的 hidden，
+      不因非 pending 待办返回空掩码而泄露被标记隐藏的字段。
     """
-    if not inst.flow_instance_id:
+    flow_id = flow.id if flow else inst.flow_instance_id
+    if not flow_id:
         return {}
-    task = db.scalar(
-        select(ApprovalTask)
-        .where(
-            ApprovalTask.instance_id == inst.flow_instance_id,
-            ApprovalTask.assignee_id == user.id,
-            ApprovalTask.status == "pending",
-            ApprovalTask.deleted == 0,
-        )
-        .limit(1)
-    )
-    if not task:
+    fobj = flow or db.get(ApprovalInstance, flow_id)
+    if not fobj or not fobj.definition_id:
         return {}
-    flow = db.get(ApprovalInstance, inst.flow_instance_id)
-    if not flow or not flow.definition_id:
+
+    def _perms_of_node(node) -> dict[str, str]:
+        if not node or not node.field_permissions:
+            return {}
+        raw = parse_json(node.field_permissions, {}) or {}
+        if not isinstance(raw, dict):
+            return {}
+        return {str(k): str(v) for k, v in raw.items() if v in ("editable", "viewonly", "hidden")}
+
+    if user is not None:
+        my_tasks = db.scalars(
+            select(ApprovalTask).where(
+                ApprovalTask.instance_id == flow_id,
+                ApprovalTask.assignee_id == user.id,
+                ApprovalTask.status == "pending",
+                ApprovalTask.deleted == 0,
+            )
+        ).all()
+        if my_tasks:
+            merged: dict[str, str] = {}
+            priority = {"hidden": 3, "viewonly": 2, "editable": 1}
+            for task in my_tasks:
+                node = db.scalar(
+                    select(ApprovalNode).where(
+                        ApprovalNode.definition_id == fobj.definition_id,
+                        ApprovalNode.seq == task.seq,
+                        ApprovalNode.deleted == 0,
+                    )
+                )
+                for k, v in _perms_of_node(node).items():
+                    if k not in merged or priority[v] > priority.get(merged[k], 0):
+                        merged[k] = v
+            return merged
+
+    if user is not None and inst.applicant_id == user.id:
+        # 申请人查看自己填报的数据不受节点 hidden 限制
         return {}
-    node = db.scalar(
+
+    nodes = db.scalars(
         select(ApprovalNode).where(
-            ApprovalNode.definition_id == flow.definition_id,
-            ApprovalNode.seq == task.seq,
+            ApprovalNode.definition_id == fobj.definition_id,
             ApprovalNode.deleted == 0,
         )
-    )
-    if not node:
-        return {}
-    perms = parse_json(node.field_permissions, {}) or {}
-    if not isinstance(perms, dict):
-        return {}
-    return {str(k): str(v) for k, v in perms.items() if v in ("editable", "viewonly", "hidden")}
+    ).all()
+    hidden_mask: dict[str, str] = {}
+    if fobj.status == "running":
+        # 流程进行中：非待办人按当前进行中节点的 hidden 收敛
+        cur_tasks = db.scalars(
+            select(ApprovalTask).where(
+                ApprovalTask.instance_id == flow_id,
+                ApprovalTask.status == "pending",
+                ApprovalTask.deleted == 0,
+            ).limit(1)
+        ).all()
+        seqs = {t.seq for t in cur_tasks}
+        for node in nodes:
+            if node.seq in seqs:
+                for k, v in _perms_of_node(node).items():
+                    if v == "hidden":
+                        hidden_mask[k] = "hidden"
+        return hidden_mask
+    for node in nodes:
+        for k, v in _perms_of_node(node).items():
+            if v == "hidden":
+                hidden_mask[k] = "hidden"
+    return hidden_mask
+
+
+def apply_field_mask(
+    fields: list[dict], form_data: dict | None, mask: dict[str, str]
+) -> tuple[list[dict], dict]:
+    """把掩码同时应用到字段 schema 与数据（含明细表 `tableKey.colKey` 子列）。"""
+    data = dict(form_data or {})
+    if not mask:
+        return list(fields), data
+
+    hidden_top = {k for k, v in mask.items() if "." not in k and v == "hidden"}
+    masked_fields: list[dict] = []
+    for f in fields:
+        fkey = f.get("key") or ""
+        if fkey in hidden_top:
+            continue
+        fcopy = dict(f)
+        sub_hidden = {k.split(".", 1)[1] for k, v in mask.items() if k.startswith(f"{fkey}.") and v == "hidden"}
+        sub_perms = {k.split(".", 1)[1]: v for k, v in mask.items() if k.startswith(f"{fkey}.")}
+        if fcopy.get("columns") and (sub_hidden or sub_perms):
+            new_cols = []
+            for c in fcopy["columns"]:
+                ck = c.get("key") or ""
+                if ck in sub_hidden:
+                    continue
+                cc = dict(c)
+                if sub_perms.get(ck) in ("viewonly", "hidden"):
+                    cc["readOnly"] = True
+                new_cols.append(cc)
+            fcopy["columns"] = new_cols
+        if sub_hidden and isinstance(data.get(fkey), list):
+            data[fkey] = [
+                {rk: rv for rk, rv in row.items() if rk not in sub_hidden}
+                if isinstance(row, dict) else row
+                for row in data[fkey]
+            ]
+        if fkey in mask and mask[fkey] != "editable":
+            fcopy["readOnly"] = True
+        masked_fields.append(fcopy)
+
+    for k in hidden_top:
+        data.pop(k, None)
+    return masked_fields, data
 
 
 def _current_node(db: Session, inst: OaInstance, user: User) -> ApprovalNode | None:
@@ -1307,6 +1401,32 @@ def _current_node(db: Session, inst: OaInstance, user: User) -> ApprovalNode | N
     )
 
 
+def mask_oa_snapshot_for_viewer(
+    db: Session, flow_instance_id: int, snapshot: dict, variables: dict | None, viewer: User | None
+) -> tuple[dict, dict | None]:
+    """通用审批快照的 OA 数据掩码出口：与 OA 详情同一份掩码逻辑。"""
+    inst = db.scalar(
+        select(OaInstance).where(
+            OaInstance.flow_instance_id == flow_instance_id,
+            OaInstance.deleted == 0,
+        )
+    )
+    if not inst or not isinstance(snapshot, dict):
+        return snapshot, variables
+    mask = field_permission_mask_for_instance(db, inst, viewer)
+    if not mask:
+        return snapshot, variables
+    fields = schema_of(inst).get("fields") or []
+    _, masked_data = apply_field_mask(fields, snapshot.get("data") or {}, mask)
+    snap_copy = dict(snapshot)
+    snap_copy["data"] = masked_data
+    vars_copy = dict(variables) if isinstance(variables, dict) else variables
+    if isinstance(vars_copy, dict):
+        hidden_keys = {k for k, v in mask.items() if "." not in k and v == "hidden"}
+        vars_copy = {k: v for k, v in vars_copy.items() if k not in hidden_keys}
+    return snap_copy, vars_copy
+
+
 def instance_detail(db: Session, inst: OaInstance, user: User) -> dict:
     if not _can_view(db, inst, user):
         raise BizException(R.AUTH_FORBIDDEN, http_status=403)
@@ -1314,17 +1434,8 @@ def instance_detail(db: Session, inst: OaInstance, user: User) -> dict:
     fields = normalized_fields(inst)
     form_data = parse_json(inst.form_data, {})
     # E1：按节点字段权限掩码 —— hidden 字段既不出现在 schema，也不出现在数据里
-    mask = _field_permission_mask(db, inst, user)
-    if mask:
-        hidden = {k for k, v in mask.items() if v == "hidden"}
-        if hidden:
-            fields = [f for f in fields if f.get("key") not in hidden]
-            form_data = {k: v for k, v in (form_data or {}).items() if k not in hidden}
-        fields = [
-            {**f, "readOnly": True}
-            if (f.get("key") or "") in mask and mask.get(f.get("key") or "") != "editable" else f
-            for f in fields
-        ]
+    mask = field_permission_mask_for_instance(db, inst, user)
+    fields, form_data = apply_field_mask(fields, form_data, mask)
     data["schema"] = {
         "fields": fields,
         "sections": normalized_sections(inst),
@@ -2207,9 +2318,28 @@ def update_form_data_at_task(db: Session, task_id: int, user: User, submitted: d
         raise BizException(R.AUTH_FORBIDDEN, "当前节点没有可编辑字段", http_status=403)
     original = parse_json(inst.form_data, {}) or {}
     data = dict(original)
-    for key in editable:
+    top_editable = {key for key in editable if "." not in key}
+    for key in top_editable:
         if key in submitted:
             data[key] = submitted[key]
+    # 明细子列 `tableKey.colKey` editable：只合并该列单元格，不允许整表替换或写入任意顶级键
+    nested_rules = [key.split(".", 1) for key in editable if "." in key]
+    by_table: dict[str, set[str]] = {}
+    for tk, ck in nested_rules:
+        by_table.setdefault(tk, set()).add(ck)
+    for tk, col_keys in by_table.items():
+        sub_rows = submitted.get(tk)
+        orig_rows = data.get(tk)
+        if isinstance(sub_rows, list) and isinstance(orig_rows, list):
+            merged_rows = []
+            for idx, orig_row in enumerate(orig_rows):
+                row_copy = dict(orig_row) if isinstance(orig_row, dict) else {}
+                sub_row = sub_rows[idx] if idx < len(sub_rows) and isinstance(sub_rows[idx], dict) else {}
+                for ck in col_keys:
+                    if ck in sub_row:
+                        row_copy[ck] = sub_row[ck]
+                merged_rows.append(row_copy)
+            data[tk] = merged_rows
     fields = fields_of(inst)
     required = parse_json(node.field_node_required, {}) or {}
     must_modify = parse_json(node.field_must_modify, {}) or {}

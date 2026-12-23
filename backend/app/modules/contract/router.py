@@ -287,6 +287,9 @@ def get_contract(
     c = db.get(Contract, cid)
     if not c or c.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    from app.common.data_scope import assert_row_in_scope
+
+    assert_row_in_scope(db, user, c)
     data = _out(c, _attachments_of(db, c.id))
     data["timeline"] = approval_svc.timeline(db, "contract", cid)["records"]
     return data
@@ -412,6 +415,22 @@ def submit_contract(
         # 提交即发放正式编号（按合同类型匹配分类规则，未配置走兜底）；驳回/撤回后重提沿用
         c.contract_no = next_no(db, "contract", category=c.contract_type or None)
         db.flush()
+    from app.modules.approval import registry
+
+    decision = registry.decide_submission(db, "contract")
+    if decision["mode"] == "pass_through":
+        registry.apply_pass_through(db, "contract", c, current)
+        audit(
+            db, user_id=current.id, module="contract", action="contract_submit_passthrough",
+            biz_type="contract", biz_id=c.id, detail={"reason": decision["reason"]},
+        )
+        db.commit()
+        return _out(c, _attachments_of(db, c.id))
+    if decision["mode"] == "blocked":
+        raise BizException(
+            R.CONTRACT_INVALID_STATE,
+            "合同审批开关已开启但未配置启用的合同审批流程，请先配置流程或关闭审批开关",
+        )
     # 先置审批中再开实例（与 registry.submit_flow 的 P0-2 修复同口径）：实例在 start() 内
     # 同步走完时，ApprovalCompleted 的回写守卫依赖状态已为 approving，否则合同永久卡死。
     c.status = "approving"

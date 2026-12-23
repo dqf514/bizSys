@@ -47,6 +47,11 @@ def _check_reports_sealed(db: Session, task: Task) -> None:
         raise BizException(R.TASK_REPORT_UNFINISHED, f"以下条目报告未完成签章，任务不能结束：{names}")
 
 
+def manual_pass_hook(db: Session, task: Task, initiator=None) -> None:
+    """任务立项审批未走引擎时的直通回调（进入执行态，复用域内统一函数）。"""
+    _enter_in_progress(db, task, initiator)
+
+
 def mark_settled(db: Session, task: Task) -> Task:
     """finished → settled：由财务模块创建结算单时触发（终态之一）。"""
     if task.status != "finished":
@@ -143,15 +148,16 @@ def _submit(db: Session, task: Task, user: User) -> Task:
     # （否则 engine.start 的 70006 会把「关开关」变成「任务提交整体打死」）。
     from app.modules.approval import registry
 
-    definition = None
-    if registry.flow_enabled(db, "task"):
-        definition = approval_svc.resolve_definition(db, "task")
-    if not definition:
-        # 未配流程定义（或开关已关）→ 人工直通。**流程总开关启用时 require_manual
-        # 会堵死无定义的直通后门**（70005）；开关关闭时恢复直通。
-        registry.require_manual(db, "task")
-        _enter_in_progress(db, task, user)
+    decision = registry.decide_submission(db, "task")
+    if decision["mode"] == "blocked":
+        raise BizException(
+            R.GENERIC_NOT_FOUND,
+            "任务立项审批开关已开启但未配置启用的流程定义，请先配置流程或关闭审批开关",
+        )
+    if decision["mode"] == "pass_through":
+        registry.apply_pass_through(db, "task", task, user)
         return task
+    definition = decision["definition"]
     # 先置 approving 再开实例（与 registry.submit_flow 的 P0-2 / sales 域同口径）：
     # 实例在 start() 内同步完成时，ApprovalCompleted 早于状态落置会丢回写，任务永久卡 approving。
     task.status = "approving"

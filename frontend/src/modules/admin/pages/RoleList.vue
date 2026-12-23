@@ -45,6 +45,12 @@ const columns: ListColumn[] = [
   { prop: 'createTime', labelKey: 'common.form.createTime', width: 160, sortable: 'create_time' },
 ]
 
+function dataScopeLabel(v: string) {
+  if (v === 'dept') return t('admin.role.scopeDept')
+  if (v === 'self') return t('admin.role.scopeSelf')
+  return t('admin.role.scopeAll')
+}
+
 function bookScopeLabel(scope: string): string {
   const key = scope === 'no_vehicle' ? 'admin.role.bookScopeNoVehicle' : scope === 'none' ? 'admin.role.bookScopeNone' : 'admin.role.bookScopeAll'
   return t(key)
@@ -294,6 +300,12 @@ async function savePreset() {
             </template>
           </el-table-column>
         </template>
+        <template #dataScope="{ row }">
+          {{ dataScopeLabel(row.dataScope) }}
+        </template>
+        <template #status="{ row }">
+          {{ row.status === 'enabled' ? t('admin.role.scopeEnabledText') : t('admin.role.scopeDisabledText') }}
+        </template>
         <template #visitBookScope="{ row }">
           {{ bookScopeLabel(row.visitBookScope) }}
         </template>
@@ -315,6 +327,7 @@ async function savePreset() {
           <el-option :label="t('admin.role.scopeDept')" value="dept" />
           <el-option :label="t('admin.role.scopeSelf')" value="self" />
         </el-select>
+        <div class="role-scope-tip">{{ t('admin.role.dataScopeTip') }}</div>
       </el-form-item>
       <el-form-item :label="t('admin.role.visitBookScope')">
         <el-select v-model="form.visitBookScope" style="width: 100%">
@@ -390,6 +403,13 @@ async function savePreset() {
 </template>
 
 <style scoped>
+.role-scope-tip {
+  margin-top: 6px;
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.5;
+}
+
 .preset-empty {
   margin-top: var(--bs-space-1);
   font-size: var(--bs-typography-font-size-sm);

@@ -149,7 +149,7 @@ def instance_detail(
     db: Session = Depends(get_db),
 ):
     service.assert_instance_access(db, instance_id, user)
-    data = service.instance_snapshot(db, instance_id)
+    data = service.instance_snapshot(db, instance_id, viewer=user)
     if not data:
         raise BizException(R.GENERIC_NOT_FOUND)
     service.mark_instance_seen(db, instance_id, user)  # 发起人查看 → 未读角标清零

@@ -938,7 +938,7 @@ def preview(db: Session, definition_code: str, variables: dict, draft_nodes: lis
     }
 
 
-def instance_snapshot(db: Session, instance_id: int) -> dict | None:
+def instance_snapshot(db: Session, instance_id: int, viewer=None) -> dict | None:
     inst = db.get(ApprovalInstance, instance_id)
     if not inst or inst.deleted:
         return None
@@ -956,6 +956,11 @@ def instance_snapshot(db: Session, instance_id: int) -> dict | None:
         # 否则「流程处理 / 我的申请」详情里流程图整块空白。
         nodes = [n for n in definition.nodes if n.deleted == 0]
         graph = build_process_graph(nodes) if nodes else None
+    variables = parse_json(inst.variables, None)
+    if inst.biz_type == "oa" and isinstance(snap, dict):
+        from app.modules.oa import service as oa_svc
+
+        snap, variables = oa_svc.mask_oa_snapshot_for_viewer(db, inst.id, snap, variables, viewer)
     return {
         "instanceId": inst.id,
         "bizType": inst.biz_type,
@@ -965,7 +970,7 @@ def instance_snapshot(db: Session, instance_id: int) -> dict | None:
         "initiatorName": inst.initiator_name,
         "currentNode": f"第{inst.current_seq}节点" if inst.status == "running" else "",
         "currentNodeIds": parse_json(inst.current_node_ids, []),
-        "variables": parse_json(inst.variables, None),
+        "variables": variables,
         "definitionCode": inst.definition_code,
         "processGraph": graph,
         "snapshot": snap,

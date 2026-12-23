@@ -111,6 +111,12 @@ def apply_list_filters(
     if extra_where:
         conditions.extend(extra_where)
 
+    from app.common.data_scope import data_scope_condition
+
+    ds_cond = data_scope_condition(model, db)
+    if ds_cond is not None:
+        conditions.append(ds_cond)
+
     if conditions:
         stmt = stmt.where(*conditions)
 

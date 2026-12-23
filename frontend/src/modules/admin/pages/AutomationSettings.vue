@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { getAutomation, updateAutomation } from '@/api/settings'
 import type { AutomationEvent, AutomationFlow, AutomationSla } from '@/api/settings'
 import { useAuthStore } from '@/stores/auth'
@@ -40,6 +41,7 @@ async function load() {
     flows.value = data.flows ?? []
     events.value = data.events ?? []
     if (data.sla) sla.value = data.sla
+    markSaved()
   } catch {
     /* http layer already notified */
   } finally {
@@ -47,24 +49,74 @@ async function load() {
   }
 }
 
+function buildPayload() {
+  return {
+    flows: flows.value.map((f) => ({ bizType: f.bizType, enabled: f.enabled })),
+    events: events.value.flatMap((e) =>
+      (e.switches ?? []).map((s) => ({ key: s.key, enabled: s.enabled })),
+    ),
+    sla: {
+      enabled: sla.value.enabled,
+      reminderHours: Number(sla.value.reminderHours),
+      escalationHours: Number(sla.value.escalationHours),
+    },
+  }
+}
+
+const savedSnapshot = ref('')
+const isDirty = computed(() => JSON.stringify(buildPayload()) !== savedSnapshot.value)
+function markSaved() {
+  savedSnapshot.value = JSON.stringify(buildPayload())
+}
+
+function flowModeLabel(row: AutomationFlow) {
+  const mode = row.flowMode ?? (row.enabled ? 'flow' : 'pass_through')
+  if (mode === 'flow') return t('admin.automation.modeFlowReal')
+  if (mode === 'blocked') return t('admin.automation.modeBlockedReal')
+  return row.flowModeReason === 'switch_off' || !row.enabled
+    ? t('admin.automation.modeManualOff')
+    : t('admin.automation.modeManualMissing')
+}
+
+function flowModeType(row: AutomationFlow): 'primary' | 'warning' | 'danger' | 'info' {
+  const mode = row.flowMode ?? 'flow'
+  if (mode === 'flow') return 'primary'
+  if (mode === 'blocked') return 'danger'
+  return row.flowModeReason === 'switch_off' || !row.enabled ? 'info' : 'warning'
+}
+
+function statusLabel(code: string | undefined) {
+  if (!code) return '-'
+  const key = `admin.automation.statusCode.${code}`
+  return te(key) ? t(key) : code
+}
+
+function beforeUnload(e: BeforeUnloadEvent) {
+  if (isDirty.value) e.preventDefault()
+}
+
+onBeforeRouteLeave(async () => {
+  if (!isDirty.value) return true
+  try {
+    await ElMessageBox.confirm(
+      t('admin.automation.unsavedConfirm'),
+      t('common.action.confirm'),
+      { type: 'warning' },
+    )
+    return true
+  } catch {
+    return false
+  }
+})
+
 async function save() {
   saving.value = true
   try {
-    const payload = {
-      flows: flows.value.map((f) => ({ bizType: f.bizType, enabled: f.enabled })),
-      events: events.value.flatMap((e) =>
-        (e.switches ?? []).map((s) => ({ key: s.key, enabled: s.enabled })),
-      ),
-      sla: {
-        enabled: sla.value.enabled,
-        reminderHours: Number(sla.value.reminderHours),
-        escalationHours: Number(sla.value.escalationHours),
-      },
-    }
-    const data = await updateAutomation(payload)
+    const data = await updateAutomation(buildPayload())
     flows.value = data.flows ?? []
     events.value = data.events ?? []
     if (data.sla) sla.value = data.sla
+    markSaved()
     ElMessage.success(t('admin.automation.savedTip'))
   } catch {
     /* http layer already notified */
@@ -73,7 +125,13 @@ async function save() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  window.addEventListener('beforeunload', beforeUnload)
+})
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', beforeUnload)
+})
 </script>
 
 <template>
@@ -94,16 +152,18 @@ onMounted(load)
             <div class="flow-code">{{ row.bizType }}</div>
           </template>
         </el-table-column>
-        <el-table-column :label="t('admin.automation.modeManaged')" width="100" align="center">
+        <el-table-column :label="t('admin.automation.modeManaged')" width="150" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.managed ? 'primary' : 'info'" size="small" disable-transitions>
-              {{ row.managed ? t('admin.automation.modeManaged') : t('admin.automation.modeManual') }}
+            <el-tag :type="flowModeType(row)" size="small" disable-transitions>
+              {{ flowModeLabel(row) }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column :label="t('admin.automation.definition')" min-width="150">
           <template #default="{ row }">
-            <div>{{ row.definitionName || row.definitionCode || '-' }}</div>
+            <div>
+              {{ row.multiDefinition ? t('admin.automation.oaMultiDef') : (row.definitionName || row.definitionCode || '-') }}
+            </div>
             <div class="flow-code">
               {{
                 row.definitionReady
@@ -115,7 +175,7 @@ onMounted(load)
         </el-table-column>
         <el-table-column :label="t('admin.automation.submitFrom')" min-width="140">
           <template #default="{ row }">
-            <span class="flow-code">{{ (row.submitFrom ?? []).join(' / ') || '-' }}</span>
+            <span class="flow-code">{{ (row.submitFrom ?? []).map(statusLabel).join(' / ') || '-' }}</span>
           </template>
         </el-table-column>
         <el-table-column :label="t('admin.automation.statusMapping')" min-width="180">
@@ -123,14 +183,14 @@ onMounted(load)
             <div class="status-line">
               <span class="flow-code">{{ t('admin.automation.statusApproving') }}</span>
               <span class="flow-code">→</span>
-              <span class="flow-code">{{ row.statuses?.approved || '-' }}</span>
+              <span class="flow-code">{{ statusLabel(row.statuses?.approved) }}</span>
             </div>
             <div class="flow-code">
-              {{ t('admin.automation.statusRejected') }} → {{ row.statuses?.rejected || '-' }}
+              {{ t('admin.automation.statusRejected') }} → {{ statusLabel(row.statuses?.rejected) }}
             </div>
           </template>
         </el-table-column>
-        <el-table-column :label="t('admin.automation.switchKey')" min-width="150">
+        <el-table-column :label="t('admin.automation.switchKey')" min-width="230">
           <template #default="{ row }">
             <span class="flow-code">{{ row.switchKey }}</span>
           </template>
@@ -211,8 +271,9 @@ onMounted(load)
       </div>
     </el-card>
 
-    <div class="save-bar">
-      <el-button v-permission="'admin:automation:edit'" type="primary" :loading="saving" @click="save">
+        <div class="automation-save-bar">
+      <span v-if="isDirty" class="unsaved-tip">{{ t('admin.automation.unsavedTip') }}</span>
+      <el-button v-permission="'admin:automation:edit'" type="primary" :loading="saving" :disabled="!isDirty" @click="save">
         {{ t('admin.automation.save') }}
       </el-button>
     </div>
@@ -220,6 +281,26 @@ onMounted(load)
 </template>
 
 <style scoped>
+.automation-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--bs-space-3);
+  padding: var(--bs-space-3);
+  background: var(--bs-color-bg-surface);
+  border: 1px solid var(--bs-color-border-default);
+  border-radius: var(--bs-radius-md);
+  box-shadow: var(--bs-shadow-elevation2, none);
+}
+
+.unsaved-tip {
+  color: var(--bs-color-warning-text, var(--bs-color-fg-default));
+  font-size: var(--bs-typography-font-size-sm);
+}
+
 .intro-alert {
   margin-bottom: var(--bs-space-3);
 }
@@ -247,7 +328,7 @@ onMounted(load)
   color: var(--bs-color-fg-muted);
   font-size: var(--bs-typography-font-size-xs, 12px);
   line-height: 1.5;
-  word-break: break-all;
+  white-space: nowrap;
 }
 
 .status-line {
