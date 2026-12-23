@@ -252,7 +252,7 @@
     "customize": "Customize Order",
     "expandZone": "Expand section",
     "collapseZone": "Collapse section",
-    "searchPlaceholder": "Search pages (pinyin / initials)",
+    "searchPlaceholder": "Search pages / pinyin",
     "search": "Search navigation",
     "noResult": "No matching page",
     "recent": "Recently visited",
@@ -359,4 +359,4 @@
     "zoneHint": "Deletion goes to the recycle bin first and can be restored within the retention period",
     "previewFailed": "Impact preview failed; deletion is disabled for safety. Please retry."
   }
-}
+}

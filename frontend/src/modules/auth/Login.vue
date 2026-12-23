@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -10,7 +10,8 @@ import { useBrandingStore } from '@/stores/branding'
 import { getCaptcha, mfaSend, sendEmailCode, wecomQrUrl } from '@/api/auth'
 import { portalLogin, portalMe } from '@/api/portal'
 import type { MfaChannel } from '@/api/types'
-import WindTunnelScene from './components/WindTunnelScene.vue'
+
+const WindTunnelScene = defineAsyncComponent(() => import('./components/WindTunnelScene.vue'))
 
 const { t, locale } = useI18n()
 const auth = useAuthStore()
@@ -29,6 +30,21 @@ const partnerForm = reactive({ username: '', password: '' })
 const partnerLoading = ref(false)
 /** 「记住登录状态」：勾选 = 30 天内免登录（跨浏览器重启）；不勾选 = 仅本次浏览器会话 */
 const remember = ref(true)
+
+// 3D 风洞场景延后到首屏稳定后再加载；减少动态效果 / 省流模式下只用静态渐变 + SVG 背景
+const sceneReady = ref(false)
+let sceneTimer: number | undefined
+
+onMounted(() => {
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+  if (reduced || saveData) return
+  sceneTimer = window.setTimeout(() => {
+    sceneReady.value = true
+  }, 800)
+})
+
+onUnmounted(() => window.clearTimeout(sceneTimer))
 
 async function doPartnerLogin() {
   if (!partnerForm.username.trim() || !partnerForm.password) {
@@ -294,7 +310,7 @@ function switchLang() {
     <div class="login-main">
       <!-- 左侧品牌区：深色渐变 + 风洞流光场景（Three.js）；WebGL 不可用时回落到插槽里的静态 SVG -->
       <aside class="brand-zone" aria-hidden="false">
-        <WindTunnelScene>
+        <component :is="WindTunnelScene" v-if="sceneReady">
           <svg class="brand-deco" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
             <defs>
               <linearGradient id="streamFade" x1="0" y1="0" x2="1" y2="0">
@@ -342,7 +358,7 @@ function switchLang() {
               <circle r="5" fill="#ffffff" fill-opacity="0.8" />
             </g>
           </svg>
-        </WindTunnelScene>
+        </component>
         <div class="brand-scrim" aria-hidden="true" />
 
         <div class="brand-top">

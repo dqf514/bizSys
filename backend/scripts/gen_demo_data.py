@@ -39,6 +39,7 @@ R = random.Random(20261011)
 
 # ---------------------------------------------------------------- HTTP 客户端
 
+
 class ApiError(RuntimeError):
     pass
 
@@ -52,10 +53,10 @@ def _multipart(fields: dict, file: tuple[str, str, str, bytes]) -> bytes:
     b = BOUNDARY
     out = bytearray()
     for k, v in fields.items():
-        out += f"--{b}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode()
+        out += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
     name, filename, ctype, data = file
     out += (
-        f"--{b}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\n"
+        f'--{b}\r\nContent-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
         f"Content-Type: {ctype}\r\n\r\n"
     ).encode()
     out += data
@@ -161,11 +162,56 @@ REGIONS = [
 ]
 
 ZIHAO = [
-    "晟泰", "瑞驰", "嘉禾", "鼎新", "弘毅", "博远", "中裕", "天成", "华翔", "金石",
-    "瀚海", "绿能", "启越", "宸泰", "朗坤", "德茂", "盛达", "安泰", "科睿", "鑫源",
-    "泰和", "鹏翔", "立诚", "信裕", "优铭", "驰创", "协力", "宇驰", "睿创", "新能跃",
-    "恒擎", "越海", "九章", "行知", "明远", "致远", "云策", "拓元", "知行", "辰光",
-    "启元", "同和", "永泰", "瑞和", "天工", "长风", "凌波", "望岳", "青枫", "白鹭",
+    "晟泰",
+    "瑞驰",
+    "嘉禾",
+    "鼎新",
+    "弘毅",
+    "博远",
+    "中裕",
+    "天成",
+    "华翔",
+    "金石",
+    "瀚海",
+    "绿能",
+    "启越",
+    "宸泰",
+    "朗坤",
+    "德茂",
+    "盛达",
+    "安泰",
+    "科睿",
+    "鑫源",
+    "泰和",
+    "鹏翔",
+    "立诚",
+    "信裕",
+    "优铭",
+    "驰创",
+    "协力",
+    "宇驰",
+    "睿创",
+    "新能跃",
+    "恒擎",
+    "越海",
+    "九章",
+    "行知",
+    "明远",
+    "致远",
+    "云策",
+    "拓元",
+    "知行",
+    "辰光",
+    "启元",
+    "同和",
+    "永泰",
+    "瑞和",
+    "天工",
+    "长风",
+    "凌波",
+    "望岳",
+    "青枫",
+    "白鹭",
 ]
 
 INDUSTRIES = [
@@ -197,31 +243,123 @@ INDUSTRIES = [
 
 GRADE = ["A", "A", "B", "B", "B", "C", "C", "D"]
 
-SURNAME = "王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤"
+SURNAME = (
+    "王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏"
+    "吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤"
+)
 GIVEN = [
-    "志远", "晓峰", "海涛", "敏", "丽华", "帆", "国强", "雅静", "文斌", "桂兰",
-    "建华", "雪梅", "伟", "俊杰", "晓东", "鹏", "诗涵", "文静", "天成", "磊",
-    "秀英", "志强", "丹", "洋", "静", "浩", "欣", "晨", "宇", "琳",
-    "嘉懿", "明轩", "子涵", "雨桐", "浩然", "梓萱", "一鸣", "振宇", "若曦", "佳怡",
+    "志远",
+    "晓峰",
+    "海涛",
+    "敏",
+    "丽华",
+    "帆",
+    "国强",
+    "雅静",
+    "文斌",
+    "桂兰",
+    "建华",
+    "雪梅",
+    "伟",
+    "俊杰",
+    "晓东",
+    "鹏",
+    "诗涵",
+    "文静",
+    "天成",
+    "磊",
+    "秀英",
+    "志强",
+    "丹",
+    "洋",
+    "静",
+    "浩",
+    "欣",
+    "晨",
+    "宇",
+    "琳",
+    "嘉懿",
+    "明轩",
+    "子涵",
+    "雨桐",
+    "浩然",
+    "梓萱",
+    "一鸣",
+    "振宇",
+    "若曦",
+    "佳怡",
 ]
 
-MOBILE_PREFIX = ["131", "133", "135", "136", "137", "138", "139", "150", "151", "152", "155", "156",
-                 "158", "159", "176", "177", "178", "182", "183", "186", "187", "188", "189", "199"]
+MOBILE_PREFIX = [
+    "131",
+    "133",
+    "135",
+    "136",
+    "137",
+    "138",
+    "139",
+    "150",
+    "151",
+    "152",
+    "155",
+    "156",
+    "158",
+    "159",
+    "176",
+    "177",
+    "178",
+    "182",
+    "183",
+    "186",
+    "187",
+    "188",
+    "189",
+    "199",
+]
 LANDLINE_AREA = ["0551", "0512", "0574", "027", "028", "0532", "010", "029", "023", "0731", "0371", "0592"]
 
-BANKS = ["中国工商银行", "中国建设银行", "中国农业银行", "中国银行", "交通银行", "招商银行",
-         "兴业银行", "浦发银行", "中信银行", "民生银行"]
+BANKS = [
+    "中国工商银行",
+    "中国建设银行",
+    "中国农业银行",
+    "中国银行",
+    "交通银行",
+    "招商银行",
+    "兴业银行",
+    "浦发银行",
+    "中信银行",
+    "民生银行",
+]
 BANK_BRANCH = ["高新支行", "开发区支行", "城东支行", "营业部", "工业园支行", "新区支行", "科技园支行", "城西支行"]
 
-PROV_TOKENS = ["中国", "安徽", "江苏", "浙江", "广东", "湖北", "四川", "山东", "北京", "陕西",
-               "重庆", "湖南", "河南", "福建", "天津", "辽宁", "河北", "江西", "广西", "云南", "上海"]
+PROV_TOKENS = [
+    "中国",
+    "安徽",
+    "江苏",
+    "浙江",
+    "广东",
+    "湖北",
+    "四川",
+    "山东",
+    "北京",
+    "陕西",
+    "重庆",
+    "湖南",
+    "河南",
+    "福建",
+    "天津",
+    "辽宁",
+    "河北",
+    "江西",
+    "广西",
+    "云南",
+    "上海",
+]
 
 CONTRACT_TYPES = ["testing", "testing", "testing", "testing", "service", "service", "sales", "framework"]
 SUBJECTS = {
-    "testing": ["整车检测服务", "零部件检测校准", "动力电池型式试验", "环境可靠性试验",
-                "电磁兼容检测", "材料理化分析"],
-    "service": ["技术咨询服务", "试验方案设计", "工程量清单与概算编制", "对标分析与改进建议",
-                "认证辅导服务"],
+    "testing": ["整车检测服务", "零部件检测校准", "动力电池型式试验", "环境可靠性试验", "电磁兼容检测", "材料理化分析"],
+    "service": ["技术咨询服务", "试验方案设计", "工程量清单与概算编制", "对标分析与改进建议", "认证辅导服务"],
     "sales": ["试验设备销售", "测控系统集成", "传感器与采集模块", "风洞辅助装置"],
     "framework": ["年度检测服务", "年度技术支持服务", "年度校准服务", "零部件批量检测"],
 }
@@ -243,18 +381,46 @@ CONTRACT_REMARKS = [
 ]
 
 CAR_MODELS = [
-    "DS-A1 纯电轿车", "DS-B3 混动 SUV", "DS-C5 纯电 MPV", "DS-D7 增程 SUV", "DS-E2 猎装版",
-    "XV-P1 皮卡", "XV-N3 纯电物流车", "HX-M5 燃料电池客车", "HX-L8 纯电轻卡", "AT-Q6 智能轿车",
-    "内部代号 FH-01", "内部代号 FH-03", "内部代号 ZK-12", "工程样车 ES-07", "量产复装车 PR-02",
+    "DS-A1 纯电轿车",
+    "DS-B3 混动 SUV",
+    "DS-C5 纯电 MPV",
+    "DS-D7 增程 SUV",
+    "DS-E2 猎装版",
+    "XV-P1 皮卡",
+    "XV-N3 纯电物流车",
+    "HX-M5 燃料电池客车",
+    "HX-L8 纯电轻卡",
+    "AT-Q6 智能轿车",
+    "内部代号 FH-01",
+    "内部代号 FH-03",
+    "内部代号 ZK-12",
+    "工程样车 ES-07",
+    "量产复装车 PR-02",
 ]
 PARTS = [
-    "前保险杠总成", "进气格栅", "电池包下壳体", "前风窗玻璃", "外后视镜", "底盘护板",
-    "驱动电机总成", "前舱支架", "侧围外板", "座椅骨架", "空调箱体", "快充接口",
+    "前保险杠总成",
+    "进气格栅",
+    "电池包下壳体",
+    "前风窗玻璃",
+    "外后视镜",
+    "底盘护板",
+    "驱动电机总成",
+    "前舱支架",
+    "侧围外板",
+    "座椅骨架",
+    "空调箱体",
+    "快充接口",
 ]
 PROJECTS = [
-    "合肥新能源汽车产业园一期", "某车型产线柔性化改造", "商用车试验台架升级",
-    "整车能耗与续航提升", "动力电池包结构优化", "车身轻量化材料应用",
-    "电驱系统 NVH 改进", "智能座舱线束布线优化", "整车热管理系统匹配",
+    "合肥新能源汽车产业园一期",
+    "某车型产线柔性化改造",
+    "商用车试验台架升级",
+    "整车能耗与续航提升",
+    "动力电池包结构优化",
+    "车身轻量化材料应用",
+    "电驱系统 NVH 改进",
+    "智能座舱线束布线优化",
+    "整车热管理系统匹配",
 ]
 LABS = ["整车试验室", "电池试验室", "环境试验室", "气动声学风洞", "模型车间", "计量校准室", "电磁兼容室"]
 ITEM_DEPTS = {
@@ -265,14 +431,41 @@ ITEM_DEPTS = {
 SETTLE_TYPES = ["按次", "按件", "按台", "包干价"]
 
 STDS = {
-    "windtunnel": ["GB/T 12583-2010", "SAE J2071", "SAE J1252", "GB/T 29530-2013",
-                   "GB/T 10485-2007", "GMW 14124", "FORD BO 160-1"],
-    "model": ["GB/T 1804-2000", "GB/T 1184-1996", "QC/T 625-2013", "企业标准 Q/ST 07-2024",
-              "ISO 2768-mK", "GB/T 4385-2017"],
-    "consulting": ["GB 38031-2020", "GB/T 31467.3-2015", "GB/T 18655-2018", "ISO 6469-1:2019",
-                   "GB 7258-2017", "C-NCAP 2024 版", "GB/T 28046.3-2011", "ISO 16750-2:2012",
-                   "GB/T 2423.17-2008", "GB/T 31467.1-2015", "ECE R94", "GB/T 22128-2019",
-                   "QC/T 740-2017", "GB/T 19951-2005", "ISO 19453-6:2017", "GB/T 2423.1-2008"],
+    "windtunnel": [
+        "GB/T 12583-2010",
+        "SAE J2071",
+        "SAE J1252",
+        "GB/T 29530-2013",
+        "GB/T 10485-2007",
+        "GMW 14124",
+        "FORD BO 160-1",
+    ],
+    "model": [
+        "GB/T 1804-2000",
+        "GB/T 1184-1996",
+        "QC/T 625-2013",
+        "企业标准 Q/ST 07-2024",
+        "ISO 2768-mK",
+        "GB/T 4385-2017",
+    ],
+    "consulting": [
+        "GB 38031-2020",
+        "GB/T 31467.3-2015",
+        "GB/T 18655-2018",
+        "ISO 6469-1:2019",
+        "GB 7258-2017",
+        "C-NCAP 2024 版",
+        "GB/T 28046.3-2011",
+        "ISO 16750-2:2012",
+        "GB/T 2423.17-2008",
+        "GB/T 31467.1-2015",
+        "ECE R94",
+        "GB/T 22128-2019",
+        "QC/T 740-2017",
+        "GB/T 19951-2005",
+        "ISO 19453-6:2017",
+        "GB/T 2423.1-2008",
+    ],
 }
 
 CONTENT_TPL = {
@@ -288,8 +481,7 @@ CONTENT_TPL = {
     "model": [
         "制作{part} 1:1 试验模型：代木骨架 + 玻璃钢表面处理，配合比色与三坐标检测，"
         "关键尺寸公差按 {std} 执行，交付时附检测报告与曲面偏差云图。",
-        "油泥模型制作与精修，含两轮造型评审修改；表面贴膜处理至 A 级曲面要求，"
-        "交付周期 15 个工作日，附全尺寸扫描点云。",
+        "油泥模型制作与精修，含两轮造型评审修改；表面贴膜处理至 A 级曲面要求，交付周期 15 个工作日，附全尺寸扫描点云。",
         "{part}玻璃钢模型翻制：母模验收 → 分片翻制 → 合模修配 → 表面抛光喷漆，"
         "按 {std} 控制装配间隙，附三坐标检测记录与合模照片。",
     ],
@@ -311,9 +503,9 @@ CONSULT_COST_STDS = [
     "《建设项目经济评价方法与参数》（第三版）",
 ]
 CONSULT_STD_POOLS = [
-    CONSULT_COST_STDS,     # 模板 0：清单复核与概算
-    STDS["consulting"],    # 模板 1：对标分析
-    CONSULT_COST_STDS,     # 模板 2：可研与投资估算
+    CONSULT_COST_STDS,  # 模板 0：清单复核与概算
+    STDS["consulting"],  # 模板 1：对标分析
+    CONSULT_COST_STDS,  # 模板 2：可研与投资估算
 ]
 
 VIN_WMI = ["LJ1", "LSV", "LGB", "LVH", "LBE", "LDC", "L6T", "LZZ", "LV2", "LZW"]
@@ -367,16 +559,17 @@ def bank_account(region: str) -> str:
 def phone() -> str:
     if R.random() < 0.75:
         return R.choice(MOBILE_PREFIX) + "".join(R.choice(string.digits) for _ in range(8))
-    return f"{R.choice(LANDLINE_AREA)}-{R.choice(['6', '8', '5'])}" + "".join(
-        R.choice(string.digits) for _ in range(7)
-    )
+    return f"{R.choice(LANDLINE_AREA)}-{R.choice(['6', '8', '5'])}" + "".join(R.choice(string.digits) for _ in range(7))
 
 
 def vin() -> str:
     pool = string.ascii_uppercase + string.digits
-    return R.choice(VIN_WMI) + rand_alnum(5, pool) + "".join(
-        R.choice(string.digits) for _ in range(5)
-    ) + rand_alnum(4, pool)
+    return (
+        R.choice(VIN_WMI)
+        + rand_alnum(5, pool)
+        + "".join(R.choice(string.digits) for _ in range(5))
+        + rand_alnum(4, pool)
+    )
 
 
 def invoice_no(d: date) -> str:
@@ -390,9 +583,7 @@ def make_docx(title: str, lines: list[str]) -> bytes:
     def esc(s: str) -> str:
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-    paras = "".join(
-        f'<w:p><w:r><w:t xml:space="preserve">{esc(t)}</w:t></w:r></w:p>' for t in [title, *lines]
-    )
+    paras = "".join(f'<w:p><w:r><w:t xml:space="preserve">{esc(t)}</w:t></w:r></w:p>' for t in [title, *lines])
     document = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
@@ -421,6 +612,7 @@ def make_docx(title: str, lines: list[str]) -> bytes:
 
 
 # -------------------------------------------------------------------- 生成器
+
 
 class Gen:
     def __init__(self, n_customers: int, n_contracts: int, n_tasks: int) -> None:
@@ -515,16 +707,18 @@ class Gen:
             ctype = R.choice(["enterprise"] * 6 + ["research"] * 3 + ["government"] * 2 + ["other"])
             while True:
                 if ctype == "government":
-                    core = R.choice(["质量检验", "计量测试", "产品监督检验", "特种设备检验检测",
-                                     "交通运输科学"])
+                    core = R.choice(["质量检验", "计量测试", "产品监督检验", "特种设备检验检测", "交通运输科学"])
                     suffix = R.choice(["研究院", "检验院", "研究所", "中心"])
-                    name = (f"{city}{core}{suffix}" if R.random() < 0.5 else f"{prov}{core}{suffix}")
+                    name = f"{city}{core}{suffix}" if R.random() < 0.5 else f"{prov}{core}{suffix}"
                 else:
                     ind, suffix, _ = R.choice([x for x in INDUSTRIES if x[2] != "government"])
                     zh = R.choice(ZIHAO)
                     r = R.random()
-                    name = f"{city}{zh}{ind}{suffix}" if r < 0.35 else (
-                        f"{prov}{zh}{ind}{suffix}" if r < 0.6 else f"{zh}{ind}{suffix}")
+                    name = (
+                        f"{city}{zh}{ind}{suffix}"
+                        if r < 0.35
+                        else (f"{prov}{zh}{ind}{suffix}" if r < 0.6 else f"{zh}{ind}{suffix}")
+                    )
                 if name not in used:
                     used.add(name)
                     break
@@ -547,23 +741,35 @@ class Gen:
                 "payOrg": name if R.random() < 0.8 else f"{name}（分公司）",
                 "contactPerson": contact,
                 "contactPhone": phone(),
-                "remark": R.choice([
-                    "", "",
-                    f"对接人{contact}，常规工作日 9:00-17:30 沟通。",
-                    "长期合作客户，年度框架协议续签中。",
-                    "开票需提前提供开票信息确认单。",
-                    "样品收发需提前一天预约。",
-                    "已通过供应商准入审核，账期按合同执行。",
-                ]),
+                "remark": R.choice(
+                    [
+                        "",
+                        "",
+                        f"对接人{contact}，常规工作日 9:00-17:30 沟通。",
+                        "长期合作客户，年度框架协议续签中。",
+                        "开票需提前提供开票信息确认单。",
+                        "样品收发需提前一天预约。",
+                        "已通过供应商准入审核，账期按合同执行。",
+                    ]
+                ),
             }
             c = C.req("POST", "/crm/customers", admin, json_body=body)
             created = dt(rdate(TODAY - timedelta(days=720), TODAY - timedelta(days=30)))
             self.note("crm_customer", c["id"], created, created + timedelta(days=R.randint(0, 120)))
-            self.customers.append({
-                "id": c["id"], "no": c["customerNo"], "name": name, "grade": body["grade"],
-                "contact": contact, "contactPhone": body["contactPhone"], "payOrg": body["payOrg"],
-                "bankAccount": body["bankAccount"], "created": created, "ctype": ctype,
-            })
+            self.customers.append(
+                {
+                    "id": c["id"],
+                    "no": c["customerNo"],
+                    "name": name,
+                    "grade": body["grade"],
+                    "contact": contact,
+                    "contactPhone": body["contactPhone"],
+                    "payOrg": body["payOrg"],
+                    "bankAccount": body["bankAccount"],
+                    "created": created,
+                    "ctype": ctype,
+                }
+            )
         self.log(f"客户 {len(self.customers)} 个")
 
     # ---------- 3. 合同 ----------
@@ -574,7 +780,7 @@ class Gen:
             s = s.replace(token, "")
         for p in PROV_TOKENS:
             s = s.replace(p, "")
-        return (s[:6] or full[:8])
+        return s[:6] or full[:8]
 
     def gen_contracts(self) -> None:
         admin, mgr, leader = C.tok("admin"), C.tok("manager1"), C.tok("leader1")
@@ -611,26 +817,32 @@ class Gen:
             start = sign + timedelta(days=R.randint(0, 15))
             end = start + timedelta(days=30 * R.choice([3, 6, 6, 12, 12, 12]))
             handler = R.choice(handlers)
-            c = C.req("POST", "/contract/contracts", admin, json_body={
-                "name": name,
-                "customerId": cust["id"],
-                "contractType": ctype,
-                "subjectType": subject,
-                "amount": amount,
-                "startDate": start.isoformat(),
-                "endDate": end.isoformat(),
-                "payCycle": R.choice(PAY_CYCLES),
-                "delivery": R.choice(DELIVERY_WAYS),
-                "sealType": R.choice(SEAL_TYPES),
-                "handlerId": handler["id"],
-                "handlerName": handler.get("name") or handler["username"],
-                "frameworkNo": (f"KJ{sign.year}{R.randint(1, 60):04d}"
-                                if ctype != "framework" and R.random() < 0.45 else ""),
-                "paymentOrg": cust["payOrg"],
-                "contactPerson": cust["contact"],
-                "contactPhone": cust["contactPhone"],
-                "remark": R.choice(CONTRACT_REMARKS),
-            })
+            c = C.req(
+                "POST",
+                "/contract/contracts",
+                admin,
+                json_body={
+                    "name": name,
+                    "customerId": cust["id"],
+                    "contractType": ctype,
+                    "subjectType": subject,
+                    "amount": amount,
+                    "startDate": start.isoformat(),
+                    "endDate": end.isoformat(),
+                    "payCycle": R.choice(PAY_CYCLES),
+                    "delivery": R.choice(DELIVERY_WAYS),
+                    "sealType": R.choice(SEAL_TYPES),
+                    "handlerId": handler["id"],
+                    "handlerName": handler.get("name") or handler["username"],
+                    "frameworkNo": (
+                        f"KJ{sign.year}{R.randint(1, 60):04d}" if ctype != "framework" and R.random() < 0.45 else ""
+                    ),
+                    "paymentOrg": cust["payOrg"],
+                    "contactPerson": cust["contact"],
+                    "contactPhone": cust["contactPhone"],
+                    "remark": R.choice(CONTRACT_REMARKS),
+                },
+            )
             cid = c["id"]
             submit_day = sign - timedelta(days=R.randint(0, 5))
             withdrawn = False
@@ -644,8 +856,12 @@ class Gen:
                 C.req("POST", f"/contract/contracts/{cid}/submit", admin, json_body={"comment": ""})
                 t = self._todo(mgr, "contract", cid)
                 if t:
-                    C.req("POST", f"/approval/tasks/{t}/reject", mgr,
-                          json_body={"comment": "付款节点与公司财务制度不符，请调整后重新提交。"})
+                    C.req(
+                        "POST",
+                        f"/approval/tasks/{t}/reject",
+                        mgr,
+                        json_body={"comment": "付款节点与公司财务制度不符，请调整后重新提交。"},
+                    )
             elif want == "voided":
                 if R.random() < 0.5:
                     C.req("POST", f"/contract/contracts/{cid}/submit", admin, json_body={"comment": ""})
@@ -665,10 +881,20 @@ class Gen:
             else:
                 updated = created
             self.note("ctr_contract", cid, created, updated)
-            self.contracts.append({
-                "id": cid, "no": c["contractNo"], "name": name, "amount": amount, "status": want,
-                "customer": cust, "start": start, "end": end, "ctype": ctype, "sign": sign,
-            })
+            self.contracts.append(
+                {
+                    "id": cid,
+                    "no": c["contractNo"],
+                    "name": name,
+                    "amount": amount,
+                    "status": want,
+                    "customer": cust,
+                    "start": start,
+                    "end": end,
+                    "ctype": ctype,
+                    "sign": sign,
+                }
+            )
 
         approved = [x for x in self.contracts if x["status"] == "approved"]
         self.log(f"合同 {len(self.contracts)} 份（已通过 {len(approved)}）")
@@ -690,11 +916,13 @@ class Gen:
 
         depts = C.req("GET", "/admin/depts", admin)
         dept_id = {d["name"]: d["id"] for d in depts}
-        block_of = {"consulting": ("consulting_dept", "工程咨询部"),
-                    "model": ("model_center", "模型加工中心"),
-                    "windtunnel": ("windtunnel_dept", "风洞试验部")}
+        block_of = {
+            "consulting": ("consulting_dept", "工程咨询部"),
+            "model": ("model_center", "模型加工中心"),
+            "windtunnel": ("windtunnel_dept", "风洞试验部"),
+        }
 
-        plan = (["finished"] * 90 + ["in_progress"] * 85 + ["draft"] * 15 + ["stopped"] * 10)
+        plan = ["finished"] * 90 + ["in_progress"] * 85 + ["draft"] * 15 + ["stopped"] * 10
         R.shuffle(plan)
         if len(plan) < self.n_task:
             plan += ["in_progress"] * (self.n_task - len(plan))
@@ -739,8 +967,7 @@ class Gen:
                     plan_finish = created_day + timedelta(days=4)
 
             # 任务内容/条目/样品都围绕同一条主线（subject），且文案模板、后缀、标准号一一对应
-            kw = {"model": R.choice(CAR_MODELS), "part": R.choice(PARTS),
-                  "proj": R.choice(PROJECTS)}
+            kw = {"model": R.choice(CAR_MODELS), "part": R.choice(PARTS), "proj": R.choice(PROJECTS)}
             if ttype == "windtunnel":
                 idx = R.randrange(3)
                 kw["model"], kw["std"] = subject, R.choice(STDS["windtunnel"])
@@ -772,16 +999,18 @@ class Gen:
 
             items = []
             for k in range(R.choice([1, 1, 2, 2, 3, 4])):
-                items.append({
-                    "itemCode": f"ITEM{k + 1:02d}",
-                    "name": item_name if k == 0 else f"{item_name}（第{k + 1}项）",
-                    "std": R.choice(stds),
-                    "dept": R.choice(item_depts),
-                    "inspector": R.choice(self.staff)["name"],
-                    "qty": R.randint(1, 6),
-                    "settleType": R.choice(settle_opts),
-                    "needReport": 1 if (ttype != "model" and k == 0) else 0,
-                })
+                items.append(
+                    {
+                        "itemCode": f"ITEM{k + 1:02d}",
+                        "name": item_name if k == 0 else f"{item_name}（第{k + 1}项）",
+                        "std": R.choice(stds),
+                        "dept": R.choice(item_depts),
+                        "inspector": R.choice(self.staff)["name"],
+                        "qty": R.randint(1, 6),
+                        "settleType": R.choice(settle_opts),
+                        "needReport": 1 if (ttype != "model" and k == 0) else 0,
+                    }
+                )
             samples = []
             for k in range(R.choice([1, 1, 1, 2, 3])):
                 if ttype == "windtunnel":
@@ -790,19 +1019,35 @@ class Gen:
                     sname, smodel = f"{subject} 样件-{k + 1:02d}", R.choice(["A样件", "OTS件", "PP件", "B样件"])
                 else:
                     sname, smodel = f"对标样车-{k + 1:02d}（{R.choice(CAR_MODELS)}）", R.choice(CAR_MODELS)
-                samples.append({
-                    "name": sname,
-                    "model": smodel,
-                    "vin": vin() if ttype != "model" or R.random() < 0.5 else "",
-                    "vehicleType": R.choice(VEHICLE_TYPES),
-                    "sampleDate": (created_day - timedelta(days=R.randint(0, 6))).isoformat(),
-                    "inStock": "out" if want in ("finished", "stopped") else "in",
-                })
+                samples.append(
+                    {
+                        "name": sname,
+                        "model": smodel,
+                        "vin": vin() if ttype != "model" or R.random() < 0.5 else "",
+                        "vehicleType": R.choice(VEHICLE_TYPES),
+                        "sampleDate": (created_day - timedelta(days=R.randint(0, 6))).isoformat(),
+                        "inStock": "out" if want in ("finished", "stopped") else "in",
+                    }
+                )
 
             try:
-                tid = self._make_task(admin, want, contract, ttype, block, dept_name, dept_id,
-                                       owner, tname, content, items, samples, plan_finish,
-                                       created_day, mgr)
+                tid = self._make_task(
+                    admin,
+                    want,
+                    contract,
+                    ttype,
+                    block,
+                    dept_name,
+                    dept_id,
+                    owner,
+                    tname,
+                    content,
+                    items,
+                    samples,
+                    plan_finish,
+                    created_day,
+                    mgr,
+                )
             except ApiError as e:
                 self.errors.append(f"task({tname}): {e}")
                 self.log(f"  !! 任务失败 {tname}: {e}")
@@ -812,25 +1057,46 @@ class Gen:
 
         self.log(f"任务 {len(self.tasks)} 条")
 
-    def _make_task(self, admin, want, contract, ttype, block, dept_name, dept_id, owner, tname,
-                   content, items, samples, plan_finish, created_day, mgr) -> int | None:
-        t = C.req("POST", "/task/tasks", admin, json_body={
-            "taskName": tname,
-            "taskType": ttype,
-            "contractId": contract["id"],
-            "content": content,
-            "receiver": R.choice(self.staff)["name"],
-            "receiverUnit": contract["customer"]["name"],
-            "bizBlock": block,
-            "deptId": dept_id.get(dept_name),
-            "deptName": dept_name,
-            "ownerId": owner["id"],
-            "ownerName": owner["name"],
-            "partySystem": R.choice(["", "", "", "CNAS 实验室管理系统", "省特种设备监管平台", "企微审批"]),
-            "planFinishDate": plan_finish.isoformat(),
-            "items": items,
-            "samples": samples,
-        })
+    def _make_task(
+        self,
+        admin,
+        want,
+        contract,
+        ttype,
+        block,
+        dept_name,
+        dept_id,
+        owner,
+        tname,
+        content,
+        items,
+        samples,
+        plan_finish,
+        created_day,
+        mgr,
+    ) -> int | None:
+        t = C.req(
+            "POST",
+            "/task/tasks",
+            admin,
+            json_body={
+                "taskName": tname,
+                "taskType": ttype,
+                "contractId": contract["id"],
+                "content": content,
+                "receiver": R.choice(self.staff)["name"],
+                "receiverUnit": contract["customer"]["name"],
+                "bizBlock": block,
+                "deptId": dept_id.get(dept_name),
+                "deptName": dept_name,
+                "ownerId": owner["id"],
+                "ownerName": owner["name"],
+                "partySystem": R.choice(["", "", "", "CNAS 实验室管理系统", "省特种设备监管平台", "企微审批"]),
+                "planFinishDate": plan_finish.isoformat(),
+                "items": items,
+                "samples": samples,
+            },
+        )
         tid = t["id"]
         detail = C.req("GET", f"/task/tasks/{tid}", admin)
         need_report_ids = [it["id"] for it in detail.get("items", []) if it.get("needReport")]
@@ -871,27 +1137,44 @@ class Gen:
         if updated < created:
             updated = created
         self.note("task_task", tid, created, updated)
-        self.tasks.append({
-            "id": tid, "no": t["taskNo"], "name": tname, "contract": contract,
-            "customer": contract["customer"], "want": want, "created_day": created_day,
-            "plan_finish": plan_finish, "updated": updated, "ctype": ttype,
-        })
+        self.tasks.append(
+            {
+                "id": tid,
+                "no": t["taskNo"],
+                "name": tname,
+                "contract": contract,
+                "customer": contract["customer"],
+                "want": want,
+                "created_day": created_day,
+                "plan_finish": plan_finish,
+                "updated": updated,
+                "ctype": ttype,
+            }
+        )
         return tid
 
     def _make_report(self, admin: str, mgr: str, item_id: int, final: str) -> bool:
         """上传报告并推进到目标状态：uploaded / approving / approved / sealed"""
         try:
             rep = C.req(
-                "POST", "/report/reports", admin,
+                "POST",
+                "/report/reports",
+                admin,
                 form={"item_id": str(item_id)},
-                file=("file", f"检测报告-{rand_alnum(6)}.docx",
-                      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                      make_docx("检测/试验报告", [
-                          "受检单位：（详见附页）",
-                          "样品名称：（详见原始记录）",
-                          "试验依据：GB 38031-2020、GB/T 31467.3-2015",
-                          "试验结论：所检项目符合标准要求。",
-                      ])),
+                file=(
+                    "file",
+                    f"检测报告-{rand_alnum(6)}.docx",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    make_docx(
+                        "检测/试验报告",
+                        [
+                            "受检单位：（详见附页）",
+                            "样品名称：（详见原始记录）",
+                            "试验依据：GB 38031-2020、GB/T 31467.3-2015",
+                            "试验结论：所检项目符合标准要求。",
+                        ],
+                    ),
+                ),
             )
         except ApiError as e:
             self.errors.append(f"report upload item={item_id}: {e}")
@@ -928,10 +1211,12 @@ class Gen:
                 stat["fail"] += 1
                 self.errors.append(f"settlement {t['no']}: {e}")
                 self.log(f"  !! 结算失败 {t['no']}: {e}")
-        self.log(f"结算 {sum(v for k, v in stat.items() if k != 'fail')} 单："
-                 f"待开票 {stat['pending']} / 开票审批中 {stat['invoicing']} / "
-                 f"已开票未收齐 {stat['invoiced']} / 已到账 {stat['paid']}"
-                 + (f" / 失败 {stat['fail']}" if stat['fail'] else ""))
+        self.log(
+            f"结算 {sum(v for k, v in stat.items() if k != 'fail')} 单："
+            f"待开票 {stat['pending']} / 开票审批中 {stat['invoicing']} / "
+            f"已开票未收齐 {stat['invoiced']} / 已到账 {stat['paid']}"
+            + (f" / 失败 {stat['fail']}" if stat["fail"] else "")
+        )
 
     def _settle_one(self, admin: str, mgr: str, t: dict, stat: dict) -> None:
         contract_amount = float(t["contract"]["amount"] or 100000)
@@ -943,20 +1228,31 @@ class Gen:
         settle_day = min(t["plan_finish"] + timedelta(days=R.randint(3, 30)), TODAY - timedelta(days=3))
         if settle_day < t["created_day"] + timedelta(days=2):
             settle_day = t["created_day"] + timedelta(days=2)
-        s = C.req("POST", "/finance/settlements", admin, json_body={
-            "taskId": t["id"], "amount": amount, "invoiceableAmount": invoiceable,
-            "remark": R.choice(SETTLE_REMARKS),
-        })
+        s = C.req(
+            "POST",
+            "/finance/settlements",
+            admin,
+            json_body={
+                "taskId": t["id"],
+                "amount": amount,
+                "invoiceableAmount": invoiceable,
+                "remark": R.choice(SETTLE_REMARKS),
+            },
+        )
         sid = s["id"]
         self.note("fin_settlement", sid, dt(settle_day), dt(settle_day))
 
         roll = R.random()
-        if roll < 0.25:                      # 待开票
+        if roll < 0.25:  # 待开票
             stat["pending"] += 1
             return
-        C.req("POST", f"/finance/settlements/{sid}/apply-invoice", admin,
-              json_body={"comment": R.choice(INVOICE_COMMENTS)})
-        if roll < 0.42:                      # 开票申请审批中
+        C.req(
+            "POST",
+            f"/finance/settlements/{sid}/apply-invoice",
+            admin,
+            json_body={"comment": R.choice(INVOICE_COMMENTS)},
+        )
+        if roll < 0.42:  # 开票申请审批中
             stat["invoicing"] += 1
             return
 
@@ -968,10 +1264,16 @@ class Gen:
         inv_day = min(settle_day + timedelta(days=R.randint(1, 8)), TODAY - timedelta(days=2))
         if invs:
             inv = invs[0]
-            C.req("PUT", f"/finance/invoices/{inv['id']}", admin, json_body={
-                "invoiceNo": invoice_no(inv_day), "amount": invoiceable,
-                "invoiceDate": inv_day.isoformat(),
-            })
+            C.req(
+                "PUT",
+                f"/finance/invoices/{inv['id']}",
+                admin,
+                json_body={
+                    "invoiceNo": invoice_no(inv_day),
+                    "amount": invoiceable,
+                    "invoiceDate": inv_day.isoformat(),
+                },
+            )
             self.note("fin_invoice", inv["id"], dt(inv_day), dt(inv_day))
 
         full = R.random() < 0.62
@@ -1004,16 +1306,23 @@ class Gen:
             if pay_day <= last_pay:
                 break
             remark = R.choice(PAY_REMARKS)
-            C.req("POST", "/finance/payments", admin, json_body={
-                "settlementId": sid,
-                "payType": PAY_TYPE_BY_REMARK.get(remark, R.choice(["bank_transfer", "bank_transfer", "draft", "pos"])),
-                "payerName": t["customer"]["name"],
-                "payerAccount": t["customer"]["bankAccount"],
-                "amount": part,
-                "bank": R.choice(BANKS) + R.choice(BANK_BRANCH),
-                "paidAt": pay_day.isoformat(),
-                "remark": remark,
-            })
+            C.req(
+                "POST",
+                "/finance/payments",
+                admin,
+                json_body={
+                    "settlementId": sid,
+                    "payType": PAY_TYPE_BY_REMARK.get(
+                        remark, R.choice(["bank_transfer", "bank_transfer", "draft", "pos"])
+                    ),
+                    "payerName": t["customer"]["name"],
+                    "payerAccount": t["customer"]["bankAccount"],
+                    "amount": part,
+                    "bank": R.choice(BANKS) + R.choice(BANK_BRANCH),
+                    "paidAt": pay_day.isoformat(),
+                    "remark": remark,
+                },
+            )
             last_pay = pay_day
             pay_day = pay_day + timedelta(days=R.randint(8, 35))
         if full:
@@ -1048,43 +1357,53 @@ class Gen:
                 )
 
             # 条目 / 样品 跟随任务
-            conn.execute(text(
-                "UPDATE task_item i JOIN task_task t ON t.id=i.task_id "
-                "SET i.create_time=t.create_time, i.update_time=t.update_time"
-            ))
-            conn.execute(text(
-                "UPDATE task_sample s JOIN task_task t ON t.id=s.task_id "
-                "SET s.create_time=t.create_time, s.update_time=t.update_time"
-            ))
+            conn.execute(
+                text(
+                    "UPDATE task_item i JOIN task_task t ON t.id=i.task_id "
+                    "SET i.create_time=t.create_time, i.update_time=t.update_time"
+                )
+            )
+            conn.execute(
+                text(
+                    "UPDATE task_sample s JOIN task_task t ON t.id=s.task_id "
+                    "SET s.create_time=t.create_time, s.update_time=t.update_time"
+                )
+            )
 
             # 报告与报告文件跟随任务
-            rows = conn.execute(text(
-                "SELECT r.id, t.create_time FROM rpt_report r JOIN task_task t ON t.id=r.task_id "
-                "WHERE r.deleted=0"
-            )).all()
+            rows = conn.execute(
+                text(
+                    "SELECT r.id, t.create_time FROM rpt_report r JOIN task_task t ON t.id=r.task_id WHERE r.deleted=0"
+                )
+            ).all()
             for rid, t_created in rows:
                 base = t_created + timedelta(days=R.randint(2, 20), hours=R.randint(1, 8))
                 if base > NOW - timedelta(hours=6):
                     base = NOW - timedelta(days=1, hours=R.randint(2, 20))
                 conn.execute(
-                    text("UPDATE rpt_report SET create_time=:c, update_time=:u, "
-                         "seal_time=IF(status='sealed', :s, NULL) WHERE id=:i"),
-                    {"c": base, "u": base + timedelta(days=R.randint(0, 3)),
-                     "s": base + timedelta(days=1), "i": rid},
+                    text(
+                        "UPDATE rpt_report SET create_time=:c, update_time=:u, "
+                        "seal_time=IF(status='sealed', :s, NULL) WHERE id=:i"
+                    ),
+                    {"c": base, "u": base + timedelta(days=R.randint(0, 3)), "s": base + timedelta(days=1), "i": rid},
                 )
                 # 0.30.0：报告文件并入全站统一附件表 sys_attachment（domain='report'）
                 conn.execute(
-                    text("UPDATE sys_attachment SET create_time=:c, update_time=:c "
-                         "WHERE domain='report' AND id IN (SELECT file_id FROM rpt_report WHERE id=:i "
-                         "UNION SELECT pdf_file_id FROM rpt_report WHERE id=:i)"),
+                    text(
+                        "UPDATE sys_attachment SET create_time=:c, update_time=:c "
+                        "WHERE domain='report' AND id IN (SELECT file_id FROM rpt_report WHERE id=:i "
+                        "UNION SELECT pdf_file_id FROM rpt_report WHERE id=:i)"
+                    ),
                     {"c": base, "i": rid},
                 )
 
             # 到账记录以 paid_at 为准
-            conn.execute(text(
-                "UPDATE fin_payment SET create_time=COALESCE(paid_at, create_time), "
-                "update_time=COALESCE(paid_at, update_time)"
-            ))
+            conn.execute(
+                text(
+                    "UPDATE fin_payment SET create_time=COALESCE(paid_at, create_time), "
+                    "update_time=COALESCE(paid_at, update_time)"
+                )
+            )
 
             # 审批实例 / 记录 / 待办：锚点取业务对象的故事时间
             anchors: dict[tuple[str, int], tuple[datetime, datetime]] = {}
@@ -1092,14 +1411,12 @@ class Gen:
                 anchors[("contract", id_)] = (ct, ut)
             for id_, ct, _ in self.story.get("fin_settlement", []):
                 anchors[("invoice", id_)] = (ct, ct + timedelta(days=1))
-            for rid, ct in conn.execute(
-                text("SELECT id, create_time FROM rpt_report WHERE deleted=0")
-            ).all():
+            for rid, ct in conn.execute(text("SELECT id, create_time FROM rpt_report WHERE deleted=0")).all():
                 anchors[("report", rid)] = (ct, ct + timedelta(days=R.randint(0, 2)))
 
-            insts = conn.execute(text(
-                "SELECT id, biz_type, biz_id, status FROM approval_instance WHERE deleted=0"
-            )).all()
+            insts = conn.execute(
+                text("SELECT id, biz_type, biz_id, status FROM approval_instance WHERE deleted=0")
+            ).all()
             for iid, biz_type, biz_id, status in insts:
                 a = anchors.get((biz_type, biz_id))
                 if not a:
@@ -1119,14 +1436,17 @@ class Gen:
                             finish = max(finish, begin + timedelta(hours=1))
                     end = finish
                 conn.execute(
-                    text("UPDATE approval_instance SET create_time=:c, update_time=:u, "
-                         "finished_at=:f WHERE id=:i"),
+                    text("UPDATE approval_instance SET create_time=:c, update_time=:u, finished_at=:f WHERE id=:i"),
                     {"c": begin, "u": end, "f": finish, "i": iid},
                 )
-                recs = conn.execute(
-                    text("SELECT id FROM approval_record WHERE instance_id=:i ORDER BY id"),
-                    {"i": iid},
-                ).scalars().all()
+                recs = (
+                    conn.execute(
+                        text("SELECT id FROM approval_record WHERE instance_id=:i ORDER BY id"),
+                        {"i": iid},
+                    )
+                    .scalars()
+                    .all()
+                )
                 span = max((end - begin).total_seconds(), 600)
                 for n, rid in enumerate(recs):
                     at = begin + timedelta(seconds=span * (n + 1) / (len(recs) + 0.7))
@@ -1137,28 +1457,36 @@ class Gen:
                 tasks = conn.execute(
                     text("SELECT id, status FROM approval_task WHERE instance_id=:i"), {"i": iid}
                 ).all()
-                for n, (tid, st) in enumerate(tasks):
+                for n, (tid, _st) in enumerate(tasks):
                     at = begin + timedelta(minutes=45 * (n + 1))
                     conn.execute(
-                        text("UPDATE approval_task SET create_time=:c, "
-                             "acted_at=CASE WHEN status='pending' THEN acted_at ELSE :a END "
-                             "WHERE id=:i"),
+                        text(
+                            "UPDATE approval_task SET create_time=:c, "
+                            "acted_at=CASE WHEN status='pending' THEN acted_at ELSE :a END "
+                            "WHERE id=:i"
+                        ),
                         {"c": at, "a": at, "i": tid},
                     )
 
             # 通知 / 审计 / 登录日志：打散
-            conn.execute(text(
-                "UPDATE sys_notify SET create_time=DATE_SUB(NOW(), INTERVAL FLOOR(1+RAND()*60) DAY) "
-                "WHERE create_time > DATE_SUB(NOW(), INTERVAL 1 DAY)"
-            ))
-            conn.execute(text(
-                "UPDATE sys_audit_log SET create_time=DATE_SUB(NOW(), INTERVAL FLOOR(RAND()*45) DAY) "
-                "WHERE create_time > DATE_SUB(NOW(), INTERVAL 1 DAY)"
-            ))
-            conn.execute(text(
-                "UPDATE sys_login_log SET create_time=DATE_SUB(NOW(), INTERVAL FLOOR(RAND()*45) DAY) "
-                "WHERE create_time > DATE_SUB(NOW(), INTERVAL 1 DAY)"
-            ))
+            conn.execute(
+                text(
+                    "UPDATE sys_notify SET create_time=DATE_SUB(NOW(), INTERVAL FLOOR(1+RAND()*60) DAY) "
+                    "WHERE create_time > DATE_SUB(NOW(), INTERVAL 1 DAY)"
+                )
+            )
+            conn.execute(
+                text(
+                    "UPDATE sys_audit_log SET create_time=DATE_SUB(NOW(), INTERVAL FLOOR(RAND()*45) DAY) "
+                    "WHERE create_time > DATE_SUB(NOW(), INTERVAL 1 DAY)"
+                )
+            )
+            conn.execute(
+                text(
+                    "UPDATE sys_login_log SET create_time=DATE_SUB(NOW(), INTERVAL FLOOR(RAND()*45) DAY) "
+                    "WHERE create_time > DATE_SUB(NOW(), INTERVAL 1 DAY)"
+                )
+            )
 
             self._renumber(conn)
         self.log("时间回填完成")
@@ -1177,9 +1505,9 @@ class Gen:
         ]
         pairs: dict[str, str] = {}  # 旧编号 -> 新编号
         for table, col, prefix, date_expr, where in specs:
-            rows = conn.execute(text(
-                f"SELECT id, {date_expr}, {col} FROM {table} WHERE {where} ORDER BY {date_expr}, id"
-            )).all()
+            rows = conn.execute(
+                text(f"SELECT id, {date_expr}, {col} FROM {table} WHERE {where} ORDER BY {date_expr}, id")
+            ).all()
             per_day: dict[str, int] = {}
             newmap: dict[int, str] = {}
             for id_, d, old in rows:
@@ -1194,57 +1522,64 @@ class Gen:
                 if old:
                     pairs[old] = no
             for id_, no in newmap.items():  # 两阶段写入，避开唯一索引中间态冲突
-                conn.execute(text(f"UPDATE {table} SET {col}=:n WHERE id=:i"),
-                             {"n": f"__TMP__{no}", "i": id_})
+                conn.execute(text(f"UPDATE {table} SET {col}=:n WHERE id=:i"), {"n": f"__TMP__{no}", "i": id_})
             for id_, no in newmap.items():
                 conn.execute(text(f"UPDATE {table} SET {col}=:n WHERE id=:i"), {"n": no, "i": id_})
 
         # 冗余字段与审批标题跟着走
-        conn.execute(text(
-            "UPDATE task_task t JOIN ctr_contract c ON c.id=t.contract_id "
-            "SET t.contract_no=c.contract_no WHERE t.contract_id IS NOT NULL"
-        ))
-        conn.execute(text(
-            "UPDATE fin_settlement s "
-            "LEFT JOIN task_task t ON t.id=s.task_id "
-            "LEFT JOIN ctr_contract c ON c.id=s.contract_id "
-            "SET s.task_no=COALESCE(t.task_no, s.task_no), "
-            "    s.contract_no=COALESCE(c.contract_no, s.contract_no)"
-        ))
-        conn.execute(text(
-            "UPDATE rpt_report r JOIN task_item i ON i.id=r.task_item_id SET r.report_no=i.report_no"
-        ))
-        conn.execute(text(
-            "UPDATE approval_instance a JOIN ctr_contract c "
-            "ON a.biz_type='contract' AND a.biz_id=c.id "
-            "SET a.title=CONCAT(c.contract_no, ' ', c.name)"
-        ))
-        conn.execute(text(
-            "UPDATE approval_instance a JOIN fin_settlement s "
-            "ON a.biz_type='invoice' AND a.biz_id=s.id "
-            "SET a.title=CONCAT(s.settlement_no, ' 开票申请（', s.customer_name, '）')"
-        ))
-        conn.execute(text(
-            "UPDATE approval_instance a JOIN rpt_report r "
-            "ON a.biz_type='report' AND a.biz_id=r.id "
-            "SET a.title=CONCAT(r.report_no, ' 报告签批')"
-        ))
+        conn.execute(
+            text(
+                "UPDATE task_task t JOIN ctr_contract c ON c.id=t.contract_id "
+                "SET t.contract_no=c.contract_no WHERE t.contract_id IS NOT NULL"
+            )
+        )
+        conn.execute(
+            text(
+                "UPDATE fin_settlement s "
+                "LEFT JOIN task_task t ON t.id=s.task_id "
+                "LEFT JOIN ctr_contract c ON c.id=s.contract_id "
+                "SET s.task_no=COALESCE(t.task_no, s.task_no), "
+                "    s.contract_no=COALESCE(c.contract_no, s.contract_no)"
+            )
+        )
+        conn.execute(text("UPDATE rpt_report r JOIN task_item i ON i.id=r.task_item_id SET r.report_no=i.report_no"))
+        conn.execute(
+            text(
+                "UPDATE approval_instance a JOIN ctr_contract c "
+                "ON a.biz_type='contract' AND a.biz_id=c.id "
+                "SET a.title=CONCAT(c.contract_no, ' ', c.name)"
+            )
+        )
+        conn.execute(
+            text(
+                "UPDATE approval_instance a JOIN fin_settlement s "
+                "ON a.biz_type='invoice' AND a.biz_id=s.id "
+                "SET a.title=CONCAT(s.settlement_no, ' 开票申请（', s.customer_name, '）')"
+            )
+        )
+        conn.execute(
+            text(
+                "UPDATE approval_instance a JOIN rpt_report r "
+                "ON a.biz_type='report' AND a.biz_id=r.id "
+                "SET a.title=CONCAT(r.report_no, ' 报告签批')"
+            )
+        )
 
         # 审批快照 / 审计日志 / 通知正文里残留的旧编号一并替换（否则标题与快照对不上）
         if pairs:
             import re
+
             rx = re.compile("|".join(re.escape(o) for o in pairs))
-            for tbl, cl in (("approval_instance", "form_snapshot"),
-                            ("sys_audit_log", "detail"),
-                            ("sys_notify", "content")):
-                rows2 = conn.execute(text(
-                    f"SELECT id, {cl} FROM {tbl} WHERE {cl} IS NOT NULL"
-                )).all()
+            for tbl, cl in (
+                ("approval_instance", "form_snapshot"),
+                ("sys_audit_log", "detail"),
+                ("sys_notify", "content"),
+            ):
+                rows2 = conn.execute(text(f"SELECT id, {cl} FROM {tbl} WHERE {cl} IS NOT NULL")).all()
                 for rid, val in rows2:
                     new = rx.sub(lambda m: pairs[m.group(0)], val)
                     if new != val:
-                        conn.execute(text(f"UPDATE {tbl} SET {cl}=:v WHERE id=:i"),
-                                     {"v": new, "i": rid})
+                        conn.execute(text(f"UPDATE {tbl} SET {cl}=:v WHERE id=:i"), {"v": new, "i": rid})
 
 
 def main() -> None:
@@ -1284,22 +1619,30 @@ def main() -> None:
         g.apply_backdate()
 
     with engine.connect() as conn:
-        for tbl in ("crm_customer", "ctr_contract", "task_task", "rpt_report",
-                    "fin_settlement", "fin_invoice", "fin_payment", "sys_user"):
+        for tbl in (
+            "crm_customer",
+            "ctr_contract",
+            "task_task",
+            "rpt_report",
+            "fin_settlement",
+            "fin_invoice",
+            "fin_payment",
+            "sys_user",
+        ):
             n = conn.execute(_text(f"SELECT COUNT(*) FROM {tbl} WHERE deleted=0")).scalar()
             print(f"  {tbl}: {n}")
         print("--- 状态分布 ---")
-        for r in conn.execute(_text(
-            "SELECT 'contract', status, COUNT(*) FROM ctr_contract WHERE deleted=0 GROUP BY status"
-        )).all():
+        for r in conn.execute(
+            _text("SELECT 'contract', status, COUNT(*) FROM ctr_contract WHERE deleted=0 GROUP BY status")
+        ).all():
             print(" ", *r)
-        for r in conn.execute(_text(
-            "SELECT 'task', status, COUNT(*) FROM task_task WHERE deleted=0 GROUP BY status"
-        )).all():
+        for r in conn.execute(
+            _text("SELECT 'task', status, COUNT(*) FROM task_task WHERE deleted=0 GROUP BY status")
+        ).all():
             print(" ", *r)
-        for r in conn.execute(_text(
-            "SELECT 'settlement', status, COUNT(*) FROM fin_settlement WHERE deleted=0 GROUP BY status"
-        )).all():
+        for r in conn.execute(
+            _text("SELECT 'settlement', status, COUNT(*) FROM fin_settlement WHERE deleted=0 GROUP BY status")
+        ).all():
             print(" ", *r)
     if g.errors:
         print(f"\n非致命错误 {len(g.errors)} 条：")

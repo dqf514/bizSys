@@ -63,7 +63,7 @@ const initialLocale = detectLocale()
  * | `asset.json` | `asset.asset.*` | 57 |
  *
  * 合计约 861 处。**只有 `portal` 在 CLAUDE.md 里有说明** —— 新人照文档写
- * `approval.timeline` 必然取不到值（静默回落成 key，因为下面关了 `missingWarn`）。
+ * `approval.timeline` 必然取不到值（静默回落成 key，生产关闭 `missingWarn`、开发开启）。
  *
  * 其余 20 个域是「域名即根」（`visitor.json` → `visitor.visit.*`，
  * `common.json` → `common.action.*`）。**新键请按「域名即根」写**，不要跟进这 6 个。
@@ -77,9 +77,9 @@ const i18n = createI18n({
   fallbackLocale: 'zh-CN',
   messages: { 'zh-CN': {}, 'en-US': {} },
   // 关掉告警是首屏性能取舍（语言包懒加载，mount 前必然缺键）。
-  // 代价：**取不到键时静默回落中文且无告警** —— 所以键的正确性必须靠
-  // `scripts/i18n-check.mjs` 兜（它现在同时校验键集与「值非空」）。
-  missingWarn: false,
+  // 生产关闭 missingWarn 避免控制台刷屏；开发开启以便写错的 key 立即暴露。
+  // 键完整性仍由 `scripts/i18n-check.mjs` 静态兜底（同时校验中英键集与「值非空」）。
+  missingWarn: import.meta.env.DEV,
   fallbackWarn: false,
 })
 

@@ -104,7 +104,9 @@ current: User = Depends(get_current_user)              # 仅登录
 
 - 权限码格式 `module:resource:action`（如 `report:seal`、`admin:user:list:export`、`crm:customer:import`）。
 - 权限码由 `sys_menu.permission` 定义、种子在 `app/seeds/init_data.py::MENU_TREE`；**新端点的权限码必须在那里登记**，否则无法被角色授权。
-- `user.perm_codes` 是**实时从数据库**推导（用户 → 启用角色 → 角色菜单 → 菜单权限），JWT 里的 `perms` claim 仅供展示，不要据此判断。
+- `user.perm_codes` 是**实时从数据库**推导（用户 → 启用角色 → 角色菜单 → 菜单权限），JWT access token 只含 `sub`/`typ`/`iat`/`exp`/`jti`（不再内嵌 `perms`/`roles`，避免 token 过大导致网关 431），前端权限集取 `/auth/me`。
+- 角色 `dataScope`（`all` / `dept` / `self` 等）已在 `app/common/data_scope.py` 落地：多角色取最宽范围、super 与 API Key 不受限、未设部门回退本人；`apply_list_filters` 对 `SCOPED_TABLES`（11 张业务台账表，不含审批/OA/访客）自动加范围条件，各业务 `counts` 接口用 `scope_extra_where` 保持计数与列表同口径，客户/合同详情用 `assert_row_in_scope` 拦截越权读。
+- **流程开关统一真值表**（`approval/registry.py::decide_submission` / `apply_pass_through`）：`flow.<biz_type>.enabled=false` → 一律直通（`switch_off`）；开关开且定义就绪 → 走引擎（`definition_ready`）；开关开但无定义 → `pass_through=True` 绑定直通、其余阻断（`blocked`）。业务提交统一走 `submit_flow`，OA 未绑定流程同样直通。
 - JWT 用 `typ` claim 区分令牌族：`access` / `refresh` / `step_up`（敏感操作二次验证）/ `mfa_pending` / `portal_access`（带 `aud=portal`，与内部令牌互不通用）。门户另有独立依赖 `app/modules/portal/deps.py`。
 - **登录会话口径（记住登录状态）**：access token 固定 15 分钟（前端 20001 时静默续期）；refresh token 分两档 —— `remember=true`（登录页勾选）**30 天**、存 `localStorage`；`remember=false` **12 小时**、存 `sessionStorage`（关浏览器即失效）。口径写进 refresh token 的 `rem` claim 并**在轮换时继承**。改密会吊销该用户其余会话（Redis 索引 `refresh:user:{uid}`）。
 - 审计：`app/common/audit.py::record(...)` 写 `sys_audit_log`，尽力而为、失败不阻断业务；登录/增删改/导出都要记。
@@ -1067,7 +1069,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`modelcenter/refs.py` 的 `resource` 引用同时匹配 `code` 与 `legacy_code`**（0.47.0）：
   新主码与旧业务码都能解析；新增对象域同步时先登记 `legacy_type` / `legacy_code`，否则别名反查不到。
 - **`alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `a12b3c4d5e6_wbs_feedback.py`（其前 `z2b3c4d5e6_api_keys.py`（其前 `y2b3c4d5e6_review_conclusion.py`（0.53.0；其前 `x2b3c4d5e6_unify_collation.py` → `w2b3c4d5e6_wbs_lifecycle.py` → `v2b3c4d5e6_cert_review.py` → `u2b3c4d5e6_resource_check.py` → `t2b3c4d5e6_compliance_trace.py` → `s2b3c4d5e6_resource_master.py` → `r2b3c4d5e6_metrology_compliance.py` → `q2b3c4d5e6_asset_resource_metrology.py`（0.45.0 计量与校准；其前是 `p2b3c4d5e6_visitor_public_apply` → `o2b3c4d5e6_nav_pref_widen` → `nz2b3c4d5e6_mc_scan_log` → `ny2b3c4d5e6_mc_ehs_delivery_portal` → `nx2b3c4d5e6_mc_quality_asset` → `nw2b3c4d5e6_mc_digitalasset_mes` → `nv2b3c4d5e6_mc_project_core` → `nu2b3c4d5e6_mc_master_data` → `nt2b3c4d5e6_drop_partner_staff_visitor_id` → `ns2b3c4d5e6_assignment_resource_refs` → `nr2b3c4d5e6_employee_master_data` → `nq2b3c4d5e6_unified_attachments` → `np2b3c4d5e6_settlement_amount_caliber` → `no2b3c4d5e6_sample_prototype_link` → `nn2b3c4d5e6_stock_ledger_link` → `nm2b3c4d5e6_user_dept_name_backfill` → `nl2b3c4d5e6_feedback_bbs`）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `i12b3c4d5e6_perf_hot_indexes.py`（← `h12b3c4d5e6_fk_model_align.py` ← `a12b3c4d5e6_wbs_feedback.py` ← `z2b3c4d5e6_api_keys.py` ← `y2b3c4d5e6_review_conclusion.py` ← `x2b3c4d5e6_unify_collation.py` 等，完整链以 `uv run alembic heads` 为准）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -1075,9 +1077,9 @@ current: User = Depends(get_current_user)              # 仅登录
 - **单号计数器可能被重置**（管理员在编号规则页重置序列、或清库后计数归零），取号不能假设号段连续；资产域走 `asset/service.py::next_asset_no` 逐号试探跳过已占用号。
 - **访客域的合规审计表 `visitor_access_log` 是只追加的**：它继承 `visitor/models.py::AppendOnlyModel`（**没有** `deleted`/`version`/`update_*` 列），所以 `apply_list_filters` 里那句 `hasattr(model, "deleted")` 的守卫是必需的，且 API **不得**为该路径提供任何 PUT/PATCH/DELETE。合规要求"不可删改 + 保留 ≥180 天"。
 - **访客域的拒绝放行也必须留痕**：`svc.check_in` 命中黑名单/超窗/越权时会抛 `BizException`，但它此前已 `db.add()` 了 `VisitorAlert` 与 `VisitorAccessLog`。router 里必须写成 `except BizException: db.commit(); raise` —— 否则事务回滚把告警和审计一起丢掉（合规事故）。
-- **`BaseModel` 已有 `version` 乐观锁列**，业务上的"版本号"不能复用它：BOM 用 `bom_version`（对外输出为 `version`，乐观锁另存 `lockVersion`）。
+- **`BaseModel` 保留 `version` 列但不启用全局 `version_id_col` 自动自增**（曾误伤 WBS 进度回写等项目级聚合）；需要乐观锁的写接口显式校验并自增 DTO `version`（如客户 `PUT /crm/customers/{id}` 传 `version` 不符返回 HTTP 409 / `code=10003`，成功后自增）。业务上的"版本号"不能复用该列：BOM 用 `bom_version`（对外输出 `version`，乐观锁另存 `lockVersion`）。
 - **BOM 子件行用 ORM 级联删除**：`Bom.lines` 是 `cascade="all, delete-orphan"`，整表替换必须走 `bom.lines.clear()`；用 `query(BomLine).filter(...).delete()` 批量删会绕过 ORM，flush 时报 "expected to delete 1 row(s); 0 were matched"。
-- **预警类筛选是"分页后过滤"**：`filters[low_stock]` / `filters[stagnant]` / `filters[stagnant_level]` / `filters[warning]` 依赖库存与流水统计，无法下推到 SQL。列表与导出**必须共用同一个后置过滤函数**（`asset/router.py::_apply_item_alert_filters`），否则从「呆滞」页签导出时会把全部物料导出。
+- **存货预警筛选已 SQL 下推**：`filters[low_stock]` / `filters[stagnant]` / `filters[stagnant_level]` 由 `asset/router.py::_item_alert_exprs` / `_item_alert_where` 生成分组子查询条件，列表（`apply_list_filters(extra_where=...)`）与导出（流式分批导出同一 `extra_where` + `range[create_time]`）共用同一份 SQL 条件，导出条数与列表筛选总数严格一致。
 - **门户 token 与内部 token 双向隔离**：门户 JWT 带 `aud=portal` + `typ=portal_access`，内部 `decode_token` 不校验 audience → 门户 token 打内部接口直接 401；门户 `decode_portal_token` 强制 audience=portal → 内部 token 打门户接口 401。**新增内部接口时不要拿门户 token 去试**，也别为了"方便"去掉任一侧的校验。门户 refresh token 存 Redis `portal_refresh:{jti}`（7 天）；access jti 有按账号索引和吊销清单，登出、改密、管理员重置/停用必须调用 `revoke_sessions()` 同时吊销两类 token。
 - **二维码用 `segno` 服务端生成**：`app/modules/visitor/qr.py::credential_qr_svg()`（纯 Python、零传递依赖、已在 `backend/pyproject.toml`）。前端**不要用 `<img src>` 直连**（不会带 `Authorization` 头），要用 `portalHttp` 以 `responseType:'blob'` 取回再 `URL.createObjectURL`。
 - **访客单接审批引擎后的迁移是手写的**：`n7a2b3c4d5e6_portal_visitor_flow.py` 给 `vis_visit` 加 `flow_instance_id` 与 `approving` 状态。
@@ -1698,4 +1700,4 @@ PR 需说明改动、新增的 Alembic 迁移或种子数据、跑过的命令�
 
 ## 部署
 
-`deploy/docker-compose.yml` 全栈（前端 18080 / 后端 18000 / MySQL 13307 / Redis 16379），端口与密钥在 `deploy/.env`（不入库）。容器内 nginx 同源转发 `/api/` 到后端，网关反代到 18080；注意 `proxy_read_timeout 300s` 与 `client_max_body_size 50m` 需在网关侧对齐，否则上传/导出被截断。种子账号：`admin / Admin@123456`、`manager1 / Test@123456`、`leader1 / Test@123456` —— 上线后立即改密。
+`deploy/docker-compose.yml` 全栈（默认前端 `WEB_PORT=8080` / 后端 `API_PORT=8000` / MySQL `MYSQL_PORT=3307` / Redis `REDIS_PORT=6379`；CI E2E 使用 `18080`），端口与密钥在 `deploy/.env`（不入库）。容器内 nginx 同源转发 `/api/` 到后端，网关反代到 `WEB_PORT`；注意 `proxy_read_timeout 300s` 与 `client_max_body_size 50m` 需在网关侧对齐，否则上传/导出被截断。开发环境种子账号：`admin / Admin@123456`、`manager1 / Test@123456`、`leader1 / Test@123456`；`env=prod` 首次建 admin 时密码取 `ADMIN_INITIAL_PASSWORD`（未设则生成 ≥20 位随机密码仅打印一次，拒绝默认密码）。CI backend job 执行 `uv run ruff check app tests scripts`。

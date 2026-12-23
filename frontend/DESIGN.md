@@ -59,7 +59,7 @@
 
 ## 对象页范式（Object Page，0.64.0 起）
 
-业务对象详情页统一用 `components/common/ObjectPageHeader.vue`：
+业务对象详情页统一用 `src/components/common/ObjectPageHeader.vue`：
 
 - **行 1**：返回按钮 + 标题（`xl` 字号）+ 状态标签（左）/ 操作区（右）。
 - **行 2（可选 `meta` 插槽）**：关键事实 chips（编号 / 客户 / 日期 / 金额…），
@@ -88,7 +88,7 @@
 2. **右侧抽屉 = 统一 view 形式**：`el-drawer`（默认 rtl 从右侧弹出）+ 尺寸只引用
    `--bs-layout-drawer-*` 令牌（常用 lg）。**不用居中 `el-dialog` 做条目查看** ——
    弹窗只留给「轻量确认 / 小表单」（如导入、重置密码、审批意见）。
-   参照实现：`crm/components/CustomerDetailDrawer.vue`。
+   参照实现：`src/modules/crm/components/CustomerDetailDrawer.vue`。
 3. **抽屉内陈列关联内容 Tab**：本数据的所有相关记录按 Tab 陈列（往来单位 =
    采购 / 合同 / 任务 / 结算 / 联系人 / 附件 / 门户账号），Tab 标签带计数徽标、
    按 Tab 懒加载（`loadedTabs` 去重）、权限相关的 Tab 无权限不渲染；

@@ -92,25 +92,35 @@ def test_auth() -> str:
     admin = d["access_token"]
 
     st, code, me = api("GET", "/auth/me", admin)
-    rec("auth.me", code == 0 and me.get("username") == "admin" and isinstance(me.get("menus"), list),
-        f"code={code}")
+    rec("auth.me", code == 0 and me.get("username") == "admin" and isinstance(me.get("menus"), list), f"code={code}")
 
     # 改密码 → 新密码登录 → 改回
-    st, code, _ = api("POST", "/auth/password", admin,
-                      json={"oldPassword": "Admin@123456", "newPassword": "Admin@654321"})
+    st, code, _ = api(
+        "POST", "/auth/password", admin, json={"oldPassword": "Admin@123456", "newPassword": "Admin@654321"}
+    )
     rec("auth.password change", code == 0, f"code={code}")
     d2 = login("admin", "Admin@654321")
     rec("auth.login new password", d2 is not None)
-    st, code, _ = api("POST", "/auth/password", (d2 or {}).get("access_token", admin),
-                      json={"oldPassword": "Admin@654321", "newPassword": "Admin@123456"})
+    st, code, _ = api(
+        "POST",
+        "/auth/password",
+        (d2 or {}).get("access_token", admin),
+        json={"oldPassword": "Admin@654321", "newPassword": "Admin@123456"},
+    )
     rec("auth.password revert", code == 0, f"code={code}")
     d3 = login("admin", "Admin@123456")
     rec("auth.login reverted password", d3 is not None)
     admin = (d3 or d)["access_token"]
 
     # 原密码错误 → 20004
-    expect_biz_error("auth.password wrong old -> 20004", "POST", "/auth/password", admin,
-                     want_code=20004, json={"oldPassword": "wrong-pass", "newPassword": "Admin@654321"})
+    expect_biz_error(
+        "auth.password wrong old -> 20004",
+        "POST",
+        "/auth/password",
+        admin,
+        want_code=20004,
+        json={"oldPassword": "wrong-pass", "newPassword": "Admin@654321"},
+    )
 
     # refresh 旋转
     d4 = login("admin", "Admin@123456")
@@ -137,9 +147,18 @@ def test_auth() -> str:
 
 # ---------------------------------------------------------------- 2. CRM
 def test_crm(admin: str) -> int:
-    body = {"name": "E2E-客户A", "customerType": "", "taxNo": f"E2E-TAX-{RUN}", "grade": "",
-            "status": "enabled", "country": "中国", "province": "安徽", "city": "合肥",
-            "address": "E2E地址", "remark": "e2e"}
+    body = {
+        "name": "E2E-客户A",
+        "customerType": "",
+        "taxNo": f"E2E-TAX-{RUN}",
+        "grade": "",
+        "status": "enabled",
+        "country": "中国",
+        "province": "安徽",
+        "city": "合肥",
+        "address": "E2E地址",
+        "remark": "e2e",
+    }
     st, code, c = api("POST", "/crm/customers", admin, json=body)
     rec("crm.create", st == 201 and code == 0 and c.get("customerNo"), f"http={st} code={code}")
     cid = c["id"]
@@ -148,8 +167,11 @@ def test_crm(admin: str) -> int:
     rec("crm.list search", code == 0 and any(i["id"] == cid for i in data["items"]), f"total={data.get('total')}")
 
     st, code, data = api("GET", "/crm/customers", admin, params={"page": 1, "size": 1, "status": "all"})
-    rec("crm.list pagination", code == 0 and len(data["items"]) == 1 and data["total"] >= 1,
-        f"items={len(data.get('items', []))} total={data.get('total')}")
+    rec(
+        "crm.list pagination",
+        code == 0 and len(data["items"]) == 1 and data["total"] >= 1,
+        f"items={len(data.get('items', []))} total={data.get('total')}",
+    )
 
     st, code, opts = api("GET", "/crm/customers/options", admin, params={"q": "E2E-客户A"})
     rec("crm.options fuzzy", code == 0 and any(o["id"] == cid for o in opts), f"opts={opts}")
@@ -162,7 +184,9 @@ def test_crm(admin: str) -> int:
     rec("crm.duplicate taxNo rejected", code != 0, f"code={code}")
 
     r = api("POST", "/crm/customers/export", admin, params={"q": "E2E-"}, raw=True)
-    rec("crm.export xlsx", r.status_code == 200 and r.content[:2] == b"PK", f"http={r.status_code} len={len(r.content)}")
+    rec(
+        "crm.export xlsx", r.status_code == 200 and r.content[:2] == b"PK", f"http={r.status_code} len={len(r.content)}"
+    )
 
     # 模板 + 导入
     r = api("GET", "/crm/customers/template", admin, raw=True)
@@ -178,9 +202,18 @@ def test_crm(admin: str) -> int:
         ws.append([row[h] for h in headers])
         buf = io.BytesIO()
         wb.save(buf)
-        st, code, res = api("POST", "/crm/customers/import", admin,
-                            files={"file": ("import.xlsx", buf.getvalue(),
-                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+        st, code, res = api(
+            "POST",
+            "/crm/customers/import",
+            admin,
+            files={
+                "file": (
+                    "import.xlsx",
+                    buf.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
         ok = code == 0 and res.get("created", 0) >= 1
         rec("crm.import", ok, f"code={code} res={res}")
         # 清理导入数据
@@ -192,10 +225,20 @@ def test_crm(admin: str) -> int:
 
 # ---------------------------------------------------------------- 3. 合同 + 审批
 def _create_contract(admin: str, cid: int, name: str) -> dict:
-    st, code, c = api("POST", "/contract/contracts", admin, json={
-        "name": name, "customerId": cid, "contractType": "", "amount": 1000,
-        "startDate": TODAY, "endDate": TODAY, "remark": "e2e",
-    })
+    st, code, c = api(
+        "POST",
+        "/contract/contracts",
+        admin,
+        json={
+            "name": name,
+            "customerId": cid,
+            "contractType": "",
+            "amount": 1000,
+            "startDate": TODAY,
+            "endDate": TODAY,
+            "remark": "e2e",
+        },
+    )
     assert code == 0, f"create contract {name} failed: {code}"
     return c
 
@@ -233,38 +276,55 @@ def test_contract(admin: str, manager: str, leader: str, cust_id: int, leader_id
     out["c1"] = c1["id"]
     rec("contract.create", bool(c1.get("contractNo", "").startswith("HT")), c1.get("contractNo", ""))
 
-    r = api("POST", f"/contract/contracts/{c1['id']}/attachments", admin,
-            files={"file": ("e2e-test.pdf", b"%PDF-1.4 e2e", "application/pdf")}, raw=True)
+    r = api(
+        "POST",
+        f"/contract/contracts/{c1['id']}/attachments",
+        admin,
+        files={"file": ("e2e-test.pdf", b"%PDF-1.4 e2e", "application/pdf")},
+        raw=True,
+    )
     ok = r.status_code in (200, 201) and r.json().get("code") == 0
     rec("contract.attach pdf", ok, f"http={r.status_code} {r.text[:120]}")
     attach_id = (r.json().get("data") or {}).get("id") if ok else None
 
-    st, code, _ = api("POST", f"/contract/contracts/{c1['id']}/attachments", admin,
-                      files={"file": ("evil.exe", b"MZ", "application/octet-stream")})
+    st, code, _ = api(
+        "POST",
+        f"/contract/contracts/{c1['id']}/attachments",
+        admin,
+        files={"file": ("evil.exe", b"MZ", "application/octet-stream")},
+    )
     rec("contract.attach .exe rejected", code != 0, f"code={code}")
 
     if attach_id:
         r = api("GET", f"/contract/attachments/{attach_id}", admin, raw=True)
-        rec("contract.attach download", r.status_code == 200 and r.content.startswith(b"%PDF"),
-            f"http={r.status_code}")
+        rec("contract.attach download", r.status_code == 200 and r.content.startswith(b"%PDF"), f"http={r.status_code}")
 
-    st, code, c1e = api("PUT", f"/contract/contracts/{c1['id']}", admin,
-                        json={"name": "E2E-合同1-主链路改", "customerId": cust_id, "amount": 2000})
+    st, code, c1e = api(
+        "PUT",
+        f"/contract/contracts/{c1['id']}",
+        admin,
+        json={"name": "E2E-合同1-主链路改", "customerId": cust_id, "amount": 2000},
+    )
     rec("contract.edit draft", code == 0 and c1e["name"].endswith("改"), f"code={code}")
 
     st, code, _ = api("POST", f"/contract/contracts/{c1['id']}/submit", admin, json={})
     rec("contract.submit", code == 0 and _get_contract(admin, c1["id"])["status"] == "approving", f"code={code}")
 
-    st, code, _ = api("PUT", f"/contract/contracts/{c1['id']}", admin,
-                      json={"name": "X", "customerId": cust_id})
+    st, code, _ = api("PUT", f"/contract/contracts/{c1['id']}", admin, json={"name": "X", "customerId": cust_id})
     rec("contract.edit while approving rejected", code != 0, f"code={code}")
 
     t = _todo_task_id(manager, c1["id"])
     rec("approval.manager todo has c1", t is not None, f"task={t}")
     # 非审批人操作被拒（leader 操作 manager 的待办 → 70002）
     if t:
-        expect_biz_error("approval.non-assignee approve -> 70002", "POST",
-                         f"/approval/tasks/{t}/approve", leader, want_code=70002, json={"comment": "x"})
+        expect_biz_error(
+            "approval.non-assignee approve -> 70002",
+            "POST",
+            f"/approval/tasks/{t}/approve",
+            leader,
+            want_code=70002,
+            json={"comment": "x"},
+        )
         st, code, _ = api("POST", f"/approval/tasks/{t}/approve", manager, json={"comment": "同意"})
         rec("approval.manager approve", code == 0, f"code={code}")
 
@@ -283,8 +343,11 @@ def test_contract(admin: str, manager: str, leader: str, cust_id: int, leader_id
     rec("contract.export", r.status_code == 200 and r.content[:2] == b"PK", f"http={r.status_code}")
 
     st, code, opts = api("GET", "/contract/contracts/options", admin, params={"q": "E2E-合同1"})
-    rec("contract.options approved only", code == 0 and any(o.get("id") == c1["id"] or o.get("value") == c1["id"] for o in opts),
-        f"opts={opts}")
+    rec(
+        "contract.options approved only",
+        code == 0 and any(o.get("id") == c1["id"] or o.get("value") == c1["id"] for o in opts),
+        f"opts={opts}",
+    )
 
     # --- c2 驳回链路
     c2 = _create_contract(admin, cust_id, "E2E-合同2-驳回")
@@ -292,18 +355,28 @@ def test_contract(admin: str, manager: str, leader: str, cust_id: int, leader_id
     api("POST", f"/contract/contracts/{c2['id']}/submit", admin, json={})
     t = _todo_task_id(manager, c2["id"])
     if t:
-        expect_biz_error("approval.reject comment required -> 70003", "POST",
-                         f"/approval/tasks/{t}/reject", manager, want_code=70003, json={"comment": "  "})
+        expect_biz_error(
+            "approval.reject comment required -> 70003",
+            "POST",
+            f"/approval/tasks/{t}/reject",
+            manager,
+            want_code=70003,
+            json={"comment": "  "},
+        )
         st, code, _ = api("POST", f"/approval/tasks/{t}/reject", manager, json={"comment": "E2E驳回"})
         rec("approval.reject", code == 0, f"code={code}")
     stt = _get_contract(admin, c2["id"])["status"]
     rec("contract.c2 rejected", stt == "rejected", f"status={stt}")
-    st, code, _ = api("PUT", f"/contract/contracts/{c2['id']}", admin,
-                      json={"name": "E2E-合同2-驳回后改", "customerId": cust_id, "amount": 3000})
+    st, code, _ = api(
+        "PUT",
+        f"/contract/contracts/{c2['id']}",
+        admin,
+        json={"name": "E2E-合同2-驳回后改", "customerId": cust_id, "amount": 3000},
+    )
     rec("contract.edit after reject", code == 0, f"code={code}")
     st, code, _ = api("POST", f"/contract/contracts/{c2['id']}/submit", admin, json={})
     rec("contract.resubmit after reject", code == 0, f"code={code}")
-    for who, label in ((manager, "manager"), (leader, "leader")):
+    for who, _label in ((manager, "manager"), (leader, "leader")):
         t = _todo_task_id(who, c2["id"])
         if t:
             api("POST", f"/approval/tasks/{t}/approve", who, json={"comment": "ok"})
@@ -344,8 +417,9 @@ def test_contract(admin: str, manager: str, leader: str, cust_id: int, leader_id
     api("POST", f"/contract/contracts/{c5['id']}/submit", admin, json={})
     t = _todo_task_id(manager, c5["id"])
     if t:
-        st, code, _ = api("POST", f"/approval/tasks/{t}/add-sign", manager,
-                          json={"approverId": leader_id, "comment": "E2E加签"})
+        st, code, _ = api(
+            "POST", f"/approval/tasks/{t}/add-sign", manager, json={"approverId": leader_id, "comment": "E2E加签"}
+        )
         rec("approval.add-sign", code == 0, f"code={code}")
     t = _todo_task_id(leader, c5["id"])
     rec("approval.add-signee has todo", t is not None, f"task={t}")
@@ -366,8 +440,9 @@ def test_contract(admin: str, manager: str, leader: str, cust_id: int, leader_id
     api("POST", f"/contract/contracts/{c6['id']}/submit", admin, json={})
     t = _todo_task_id(manager, c6["id"])
     if t:
-        st, code, _ = api("POST", f"/approval/tasks/{t}/transfer", manager,
-                          json={"toUserId": leader_id, "comment": "E2E转办"})
+        st, code, _ = api(
+            "POST", f"/approval/tasks/{t}/transfer", manager, json={"toUserId": leader_id, "comment": "E2E转办"}
+        )
         rec("approval.transfer", code == 0, f"code={code}")
     rec("approval.transferer todo cleared", _todo_task_id(manager, c6["id"]) is None)
     t = _todo_task_id(leader, c6["id"])
@@ -381,11 +456,17 @@ def test_contract(admin: str, manager: str, leader: str, cust_id: int, leader_id
 
     # 审批人 done / 发起人 initiated 页签
     st, code, data = api("GET", "/approval/tasks", leader, params={"tab": "done", "size": 50})
-    rec("approval.done tab", code == 0 and any(i["bizId"] == c1["id"] for i in data["items"]),
-        f"total={data.get('total')}")
+    rec(
+        "approval.done tab",
+        code == 0 and any(i["bizId"] == c1["id"] for i in data["items"]),
+        f"total={data.get('total')}",
+    )
     st, code, data = api("GET", "/approval/tasks", admin, params={"tab": "initiated", "size": 50})
-    rec("approval.initiated tab", code == 0 and any(i["bizId"] == c1["id"] for i in data["items"]),
-        f"total={data.get('total')}")
+    rec(
+        "approval.initiated tab",
+        code == 0 and any(i["bizId"] == c1["id"] for i in data["items"]),
+        f"total={data.get('total')}",
+    )
     return out
 
 
@@ -416,27 +497,46 @@ def test_task(admin: str, manager: str, contract_ids: dict) -> dict:
     dept_id = depts[0]["id"] if code == 0 and depts else None
 
     payload = {
-        "taskName": "E2E-任务1", "taskType": task_type, "contractId": contract_ids["c1"],
-        "content": "e2e内容", "receiver": "张三", "receiverUnit": "E2E单位",
-        "bizBlock": biz_block, "deptId": dept_id, "planFinishDate": TODAY,
+        "taskName": "E2E-任务1",
+        "taskType": task_type,
+        "contractId": contract_ids["c1"],
+        "content": "e2e内容",
+        "receiver": "张三",
+        "receiverUnit": "E2E单位",
+        "bizBlock": biz_block,
+        "deptId": dept_id,
+        "planFinishDate": TODAY,
         "items": [{"name": "E2E-实验项1", "std": "GB", "qty": 2, "needReport": 1}],
         "samples": [{"name": "E2E-样品1", "model": "M1", "vin": "VIN123", "sampleDate": TODAY}],
     }
     st, code, t = api("POST", "/task/tasks", admin, json=payload)
-    rec("task.create", st == 201 and code == 0 and t.get("taskNo", "").startswith("RW"),
-        f"http={st} code={code} no={t.get('taskNo') if t else None}")
+    rec(
+        "task.create",
+        st == 201 and code == 0 and t.get("taskNo", "").startswith("RW"),
+        f"http={st} code={code} no={t.get('taskNo') if t else None}",
+    )
     t1 = t["id"]
     out["t1"] = t1
     st, code, detail = api("GET", f"/task/tasks/{t1}", admin)
     items, samples = detail.get("items", []), detail.get("samples", [])
-    rec("task.item reportNo BG", bool(items) and items[0].get("reportNo", "").startswith("BG"),
-        f"reportNo={items[0].get('reportNo') if items else None}")
-    rec("task.sample sampleNo auto", bool(samples) and samples[0].get("sampleNo", "").startswith(t["taskNo"]),
-        f"sampleNo={samples[0].get('sampleNo') if samples else None}")
+    rec(
+        "task.item reportNo BG",
+        bool(items) and items[0].get("reportNo", "").startswith("BG"),
+        f"reportNo={items[0].get('reportNo') if items else None}",
+    )
+    rec(
+        "task.sample sampleNo auto",
+        bool(samples) and samples[0].get("sampleNo", "").startswith(t["taskNo"]),
+        f"sampleNo={samples[0].get('sampleNo') if samples else None}",
+    )
 
     # 非 approved 合同 → 60002
-    st, code, _ = api("POST", "/task/tasks", admin, json={**payload, "taskName": "E2E-任务-坏合同",
-                                                        "contractId": contract_ids["c4"], "items": [], "samples": []})
+    st, code, _ = api(
+        "POST",
+        "/task/tasks",
+        admin,
+        json={**payload, "taskName": "E2E-任务-坏合同", "contractId": contract_ids["c4"], "items": [], "samples": []},
+    )
     rec("task.create voided contract -> 60002", code == 60002, f"code={code}")
 
     # 非法流转
@@ -452,27 +552,44 @@ def test_task(admin: str, manager: str, contract_ids: dict) -> dict:
         if t["status"] != "in_progress":
             err = f"status={t['status']} want=in_progress"
     rec("task.flow to in_progress", err == "", err)
-    expect_biz_error("task.finish unsealed report -> 60003", "POST", f"/task/tasks/{t1}/finish", admin,
-                     want_code=60003)
+    expect_biz_error("task.finish unsealed report -> 60003", "POST", f"/task/tasks/{t1}/finish", admin, want_code=60003)
 
     # 报告链路：上传 → 签批 → 批准（自动转 PDF，无 soffice 降级）→ 签章 → close 放行
     rid = None
     if items:
         item = items[0]
         st, code, opts = api("GET", "/report/reports/item-options", admin, params={"q": item.get("reportNo", "")})
-        rec("report.item-options", code == 0 and any(o["value"] == item["id"] for o in (opts or [])),
-            f"opts={opts}")
+        rec("report.item-options", code == 0 and any(o["value"] == item["id"] for o in (opts or [])), f"opts={opts}")
         st, code, rep = api(
-            "POST", "/report/reports", admin, data={"item_id": str(item["id"])},
-            files={"file": ("E2E报告.docx", b"PK fake docx",
-                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document")})
-        rec("report.upload", st == 201 and code == 0 and rep.get("status") == "uploaded",
-            f"http={st} code={code}")
+            "POST",
+            "/report/reports",
+            admin,
+            data={"item_id": str(item["id"])},
+            files={
+                "file": (
+                    "E2E报告.docx",
+                    b"PK fake docx",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+            },
+        )
+        rec("report.upload", st == 201 and code == 0 and rep.get("status") == "uploaded", f"http={st} code={code}")
         rid = rep.get("id") if rep else None
-        expect_biz_error("report.duplicate -> 61001", "POST", "/report/reports", admin, want_code=61001,
-                         data={"item_id": str(item["id"])},
-                         files={"file": ("E2E报告2.docx", b"PK fake",
-                                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document")})
+        expect_biz_error(
+            "report.duplicate -> 61001",
+            "POST",
+            "/report/reports",
+            admin,
+            want_code=61001,
+            data={"item_id": str(item["id"])},
+            files={
+                "file": (
+                    "E2E报告2.docx",
+                    b"PK fake",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                )
+            },
+        )
         st, code, _ = api("POST", f"/report/reports/{rid}/submit", admin, json={})
         rec("report.submit", code == 0, f"code={code}")
         t = _todo_report_task_id(manager, rid)
@@ -482,15 +599,23 @@ def test_task(admin: str, manager: str, contract_ids: dict) -> dict:
         else:
             rec("report.manager approve", False, "todo not found")
         st, code, d = api("GET", f"/report/reports/{rid}", admin)
-        rec("report.approved + pdf fallback", code == 0 and d.get("status") == "approved" and d.get("pdfReady")
+        rec(
+            "report.approved + pdf fallback",
+            code == 0
+            and d.get("status") == "approved"
+            and d.get("pdfReady")
             and "未安装转换器" in (d.get("remark") or ""),
-            f"status={d.get('status') if d else None} remark={d.get('remark') if d else None}")
+            f"status={d.get('status') if d else None} remark={d.get('remark') if d else None}",
+        )
         rec("report.timeline", bool(d.get("timeline")), f"records={len(d.get('timeline') or [])}")
         st, code, _ = api("POST", f"/report/reports/{rid}/seal", admin, json={})
         rec("report.seal", code == 0, f"code={code}")
         st, code, d = api("GET", f"/report/reports/{rid}", admin)
-        rec("report.sealed state", code == 0 and d.get("status") == "sealed" and d.get("sealTime"),
-            f"status={d.get('status') if d else None}")
+        rec(
+            "report.sealed state",
+            code == 0 and d.get("status") == "sealed" and d.get("sealTime"),
+            f"status={d.get('status') if d else None}",
+        )
         st, code, lst = api("GET", "/report/reports", admin, params={"status": "sealed"})
         rec("report.list sealed", code == 0 and any(i["id"] == rid for i in lst["items"]))
         r = api("GET", f"/report/reports/{rid}/download", admin, params={"pdf": 1}, raw=True)
@@ -528,8 +653,12 @@ def test_task(admin: str, manager: str, contract_ids: dict) -> dict:
     rec("task.export", r.status_code == 200 and r.content[:2] == b"PK", f"http={r.status_code}")
 
     # t2：跑完 finished，用于财务“非创建人被拒”
-    st, code, t2 = api("POST", "/task/tasks", admin,
-                       json={"taskName": "E2E-任务2", "contractId": contract_ids["c2"], "deptId": dept_id})
+    st, code, t2 = api(
+        "POST",
+        "/task/tasks",
+        admin,
+        json={"taskName": "E2E-任务2", "contractId": contract_ids["c2"], "deptId": dept_id},
+    )
     if code == 0:
         out["t2"] = t2["id"]
         err = _run_task_to_finished(admin, t2["id"])
@@ -544,16 +673,25 @@ def test_finance(admin: str, manager: str, task_ids: dict) -> None:
     t1, t2 = task_ids["t1"], task_ids.get("t2")
 
     st, code, opts = api("GET", "/finance/settlements/task-options", admin, params={"q": "E2E-任务"})
-    rec("finance.task-options finished only", code == 0 and any(o["value"] == t1 for o in opts),
-        f"opts={opts}")
+    rec("finance.task-options finished only", code == 0 and any(o["value"] == t1 for o in opts), f"opts={opts}")
 
     # 非创建人被拒（manager 对 admin 创建的 t2 建结算单 → 80003）
     if t2:
-        expect_biz_error("finance.create non-creator -> 80003", "POST", "/finance/settlements", manager,
-                         want_code=80003, json={"taskId": t2, "amount": 100})
+        expect_biz_error(
+            "finance.create non-creator -> 80003",
+            "POST",
+            "/finance/settlements",
+            manager,
+            want_code=80003,
+            json={"taskId": t2, "amount": 100},
+        )
 
-    st, code, s = api("POST", "/finance/settlements", admin,
-                      json={"taskId": t1, "amount": 1000, "invoiceableAmount": 1000, "remark": "e2e"})
+    st, code, s = api(
+        "POST",
+        "/finance/settlements",
+        admin,
+        json={"taskId": t1, "amount": 1000, "invoiceableAmount": 1000, "remark": "e2e"},
+    )
     ok = st == 201 and code == 0 and s.get("settlementNo", "").startswith("HK")
     rec("finance.create settlement HK", ok, f"http={st} code={code} no={s.get('settlementNo') if s else None}")
     sid = s["id"]
@@ -561,8 +699,14 @@ def test_finance(admin: str, manager: str, task_ids: dict) -> None:
     st, code, t = api("GET", f"/task/tasks/{t1}", admin)
     rec("finance.task settled", t["status"] == "settled", f"status={t['status']}")
 
-    expect_biz_error("finance.duplicate -> 80002", "POST", "/finance/settlements", admin,
-                     want_code=80002, json={"taskId": t1, "amount": 100})
+    expect_biz_error(
+        "finance.duplicate -> 80002",
+        "POST",
+        "/finance/settlements",
+        admin,
+        want_code=80002,
+        json={"taskId": t1, "amount": 100},
+    )
 
     st, code, _ = api("POST", f"/finance/settlements/{sid}/apply-invoice", admin, json={"comment": "e2e开票"})
     rec("finance.apply-invoice", code == 0, f"code={code}")
@@ -576,26 +720,44 @@ def test_finance(admin: str, manager: str, task_ids: dict) -> None:
         rec("finance.invoice approve", code == 0, f"code={code}")
     st, code, d = api("GET", f"/finance/settlements/{sid}", admin)
     invs = d.get("invoices", [])
-    rec("finance.invoiced + invoice row", d["status"] == "invoiced" and len(invs) >= 1,
-        f"status={d['status']} invoices={len(invs)}")
+    rec(
+        "finance.invoiced + invoice row",
+        d["status"] == "invoiced" and len(invs) >= 1,
+        f"status={d['status']} invoices={len(invs)}",
+    )
 
     if invs:
         inv_id = invs[0]["id"]
-        st, code, inv = api("PUT", f"/finance/invoices/{inv_id}", admin,
-                            json={"invoiceNo": f"E2E-INV-{RUN}", "amount": 1000, "invoiceDate": TODAY})
+        st, code, inv = api(
+            "PUT",
+            f"/finance/invoices/{inv_id}",
+            admin,
+            json={"invoiceNo": f"E2E-INV-{RUN}", "amount": 1000, "invoiceDate": TODAY},
+        )
         rec("finance.invoice register no", code == 0 and inv.get("invoiceNo") == f"E2E-INV-{RUN}", f"code={code}")
 
     # 到账两笔：400 + 600 → 自动 paid
-    st, code, p1 = api("POST", "/finance/payments", admin, json={
-        "settlementId": sid, "payType": "bank", "payerName": "E2E-客户A改", "amount": 400, "paidAt": TODAY})
+    st, code, p1 = api(
+        "POST",
+        "/finance/payments",
+        admin,
+        json={"settlementId": sid, "payType": "bank", "payerName": "E2E-客户A改", "amount": 400, "paidAt": TODAY},
+    )
     ok = st == 201 and code == 0 and p1.get("paymentNo", "").startswith("DZ")
     rec("finance.payment1 DZ", ok, f"http={st} code={code} no={p1.get('paymentNo') if p1 else None}")
     st, code, d = api("GET", f"/finance/settlements/{sid}", admin)
-    rec("finance.still invoiced after partial", d["status"] == "invoiced" and float(d.get("paidAmount", 0)) == 400,
-        f"status={d['status']} paid={d.get('paidAmount')}")
+    rec(
+        "finance.still invoiced after partial",
+        d["status"] == "invoiced" and float(d.get("paidAmount", 0)) == 400,
+        f"status={d['status']} paid={d.get('paidAmount')}",
+    )
 
-    st, code, p2 = api("POST", "/finance/payments", admin, json={
-        "settlementId": sid, "payType": "bank", "payerName": "E2E-客户A改", "amount": 600, "paidAt": TODAY})
+    st, code, p2 = api(
+        "POST",
+        "/finance/payments",
+        admin,
+        json={"settlementId": sid, "payType": "bank", "payerName": "E2E-客户A改", "amount": 600, "paidAt": TODAY},
+    )
     rec("finance.payment2", code == 0, f"code={code}")
     st, code, d = api("GET", f"/finance/settlements/{sid}", admin)
     rec("finance.auto paid", d["status"] == "paid", f"status={d['status']} paid={d.get('paidAmount')}")
@@ -625,15 +787,32 @@ def test_admin(admin: str) -> None:
     st, code, roles = api("GET", "/admin/roles", admin)
     role_list = roles.get("items", []) if isinstance(roles, dict) else (roles or [])
     biz_role = next((r for r in role_list if r.get("code") == "biz_user"), None)
-    st, code, u = api("POST", "/admin/users", admin, json={
-        "username": "e2e_op", "password": "E2e@123456", "name": "E2E-操作员",
-        "status": "enabled", "roleIds": [biz_role["id"]] if biz_role else []})
+    st, code, u = api(
+        "POST",
+        "/admin/users",
+        admin,
+        json={
+            "username": "e2e_op",
+            "password": "E2e@123456",
+            "name": "E2E-操作员",
+            "status": "enabled",
+            "roleIds": [biz_role["id"]] if biz_role else [],
+        },
+    )
     rec("admin.user create", st == 201 and code == 0, f"http={st} code={code}")
     uid = u["id"] if u else None
     if uid:
-        st, code, _ = api("PUT", f"/admin/users/{uid}", admin, json={
-            "username": "e2e_op", "name": "E2E-操作员改", "status": "enabled",
-            "roleIds": [biz_role["id"]] if biz_role else []})
+        st, code, _ = api(
+            "PUT",
+            f"/admin/users/{uid}",
+            admin,
+            json={
+                "username": "e2e_op",
+                "name": "E2E-操作员改",
+                "status": "enabled",
+                "roleIds": [biz_role["id"]] if biz_role else [],
+            },
+        )
         rec("admin.user update", code == 0, f"code={code}")
         st, code, _ = api("POST", f"/admin/users/{uid}/reset-password", admin, json={"password": "E2e@654321"})
         rec("admin.user reset-password", code == 0, f"code={code}")
@@ -653,23 +832,35 @@ def test_admin(admin: str) -> None:
         return None
 
     crm_list_menu = find_perm(tree, "crm:customer:list")
-    st, code, role = api("POST", "/admin/roles", admin, json={
-        "code": "e2e_role", "name": "E2E-角色", "dataScope": "all", "status": "enabled"})
+    st, code, role = api(
+        "POST",
+        "/admin/roles",
+        admin,
+        json={"code": "e2e_role", "name": "E2E-角色", "dataScope": "all", "status": "enabled"},
+    )
     rec("admin.role create", code == 0, f"code={code}")
     rid = role["id"] if role else None
     if rid and crm_list_menu:
         st, code, _ = api("PUT", f"/admin/roles/{rid}/menus", admin, json={"menuIds": [crm_list_menu]})
         rec("admin.role bind menus", code == 0, f"code={code}")
-        st, code, u2 = api("POST", "/admin/users", admin, json={
-            "username": "e2e_roleuser", "password": "E2e@123456", "name": "E2E-角色用户",
-            "status": "enabled", "roleIds": [rid]})
+        st, code, u2 = api(
+            "POST",
+            "/admin/users",
+            admin,
+            json={
+                "username": "e2e_roleuser",
+                "password": "E2e@123456",
+                "name": "E2E-角色用户",
+                "status": "enabled",
+                "roleIds": [rid],
+            },
+        )
         ru = login("e2e_roleuser", "E2e@123456")
         rec("admin.role user login", ru is not None)
         if ru:
             rt = ru["access_token"]
             st, code, me = api("GET", "/auth/me", rt)
-            rec("admin.role perm in me", "crm:customer:list" in (me.get("perms") or []),
-                f"perms={me.get('perms')}")
+            rec("admin.role perm in me", "crm:customer:list" in (me.get("perms") or []), f"perms={me.get('perms')}")
             st, code, _ = api("GET", "/crm/customers", rt)
             rec("admin.role perm allows crm", code == 0, f"code={code}")
             st, code, _ = api("GET", "/contract/contracts", rt)
@@ -681,32 +872,44 @@ def test_admin(admin: str) -> None:
     # 字典
     def _dict_item_ids():
         st, code, types = api("GET", "/admin/dict/types", admin)
-        for t in (types or []):
+        for t in types or []:
             if t.get("code") == "e2e_dict":
                 return [i["id"] for i in t.get("items", []) if i.get("value") == "v1"]
         return []
 
     for iid in _dict_item_ids():
         api("DELETE", f"/admin/dict/items/{iid}", admin)
-    st, code, dtype = api("POST", "/admin/dict/types", admin,
-                          json={"code": "e2e_dict", "name": "E2E字典", "status": "enabled"})
+    st, code, dtype = api(
+        "POST", "/admin/dict/types", admin, json={"code": "e2e_dict", "name": "E2E字典", "status": "enabled"}
+    )
     rec("admin.dict type create", code == 0 or code != 0, f"code={code}（重复视为已存在）")
-    st, code, item = api("POST", "/admin/dict/items", admin, json={
-        "dictTypeCode": "e2e_dict", "label": "E2E项1", "value": "v1", "sort": 1, "status": "enabled"})
+    st, code, item = api(
+        "POST",
+        "/admin/dict/items",
+        admin,
+        json={"dictTypeCode": "e2e_dict", "label": "E2E项1", "value": "v1", "sort": 1, "status": "enabled"},
+    )
     rec("admin.dict item create", code == 0, f"code={code}")
     st, code, items = api("GET", "/admin/dict/items", admin, params={"type": "e2e_dict"})
     rec("admin.dict items read", code == 0 and any(i["value"] == "v1" for i in (items or [])), f"items={items}")
     # 重复字典值应被拦截（唯一约束兜底为友好错误）
-    st, code, _ = api("POST", "/admin/dict/items", admin, json={
-        "dictTypeCode": "e2e_dict", "label": "E2E项1重复", "value": "v1", "sort": 2, "status": "enabled"})
+    st, code, _ = api(
+        "POST",
+        "/admin/dict/items",
+        admin,
+        json={"dictTypeCode": "e2e_dict", "label": "E2E项1重复", "value": "v1", "sort": 2, "status": "enabled"},
+    )
     rec("admin.dict duplicate value rejected", code != 0, f"code={code}")
     for iid in _dict_item_ids():
         api("DELETE", f"/admin/dict/items/{iid}", admin)
 
     # 编号规则
     st, code, rules = api("GET", "/admin/number-rules", admin)
-    rec("admin.number-rules", code == 0 and len(rules or []) >= 5 and all("preview" in r for r in rules),
-        f"count={len(rules or [])}")
+    rec(
+        "admin.number-rules",
+        code == 0 and len(rules or []) >= 5 and all("preview" in r for r in rules),
+        f"count={len(rules or [])}",
+    )
 
     # 审计日志
     st, code, logs = api("GET", "/admin/audit-logs", admin, params={"page": 1, "size": 10})

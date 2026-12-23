@@ -252,7 +252,7 @@
     "customize": "自定义排序",
     "expandZone": "展开分区",
     "collapseZone": "收起分区",
-    "searchPlaceholder": "搜索页面（支持拼音 / 首字母）",
+    "searchPlaceholder": "搜索页面 / 拼音",
     "search": "搜索导航",
     "noResult": "没有匹配的页面",
     "recent": "最近访问",
@@ -359,4 +359,4 @@
     "zoneHint": "删除会先进回收站，保留期内可恢复",
     "previewFailed": "影响预演失败，无法确认关联引用，已禁止删除（请稍后重试）"
   }
-}
+}

@@ -5,13 +5,17 @@
 
 ## 为什么需要
 
-| # | 修复项 | 不跑的后果 |
-| --- | --- | --- |
-| 1 | 固定资产折旧重算 | 旧算法是几何级数衰减（`depreciable = 原值-残值-累计` 再除以月数），60 个月只提约 63%，剩余 36% 永不折旧。`ast_fixed_asset.accum_depreciation` 与 `ast_depreciation` 明细都是错的，报表与净值全部失真 |
-| 2 | 存量身份证号 / 银行卡号加密 | 库内仍是明文，拖库或拿到备份包即全量泄露。**不跑也能读**（`decrypt_text_domain` 对非 `enc:` 前缀按明文兼容返回），所以可以分批做 |
-| 3 | `hr_employee.id_no_hash` 回填 | 盲索引列为空 → 唯一性校验回落「解密全表逐条比对」（每次建档/改档把全库身份证号解密进内存） |
-| 4 | 存量 NDA 重签 | 修 `visitor/service.py` 之前签的 NDA 用了 `title="保密协议"` 入签、库里存 `"访客保密协议"` → 验签恒 invalid 并持续写「签名被伪造」审计 |
-| 5 | 工时单直通态回填 | `pass_through_status` 由 `submitted` 改为 `approved` 后，历史 `submitted` 行不会被自动改写，下游按 `approved` 计成本会漏单 |
+1. **固定资产折旧重算**：旧算法是几何级数衰减（`depreciable = 原值-残值-累计` 再除以月数），
+   60 个月只提约 63%，剩余 36% 永不折旧。`ast_fixed_asset.accum_depreciation` 与
+   `ast_depreciation` 明细都是错的，报表与净值全部失真。
+2. **存量身份证号 / 银行卡号加密**：库内仍是明文，拖库或拿到备份包即全量泄露。
+   **不跑也能读**（`decrypt_text_domain` 对非 `enc:` 前缀按明文兼容返回），所以可以分批做。
+3. **`hr_employee.id_no_hash` 回填**：盲索引列为空 → 唯一性校验回落「解密全表逐条比对」
+   （每次建档/改档把全库身份证号解密进内存）。
+4. **存量 NDA 重签**：修 `visitor/service.py` 之前签的 NDA 用了 `title="保密协议"` 入签、
+   库里存 `"访客保密协议"` → 验签恒 invalid 并持续写「签名被伪造」审计。
+5. **工时单直通态回填**：`pass_through_status` 由 `submitted` 改为 `approved` 后，历史
+   `submitted` 行不会被自动改写，下游按 `approved` 计成本会漏单。
 
 ## 用法
 
@@ -51,6 +55,7 @@ def _log(msg: str) -> None:
 
 
 # ------------------------------------------------------------------ 1. 折旧重算
+
 
 def repair_depreciation(db, *, apply: bool) -> None:
     """按修正后的直线法 / 年数总和 / 双倍余额递减重算累计折旧。
@@ -136,6 +141,7 @@ def repair_pii(db, *, apply: bool, batch: int) -> None:
 
 # ------------------------------------------------------------------ 3. 盲索引回填
 
+
 def repair_idno_hash(db, *, apply: bool) -> None:
     """回填 `hr_employee.id_no_hash`（HMAC 盲索引）。"""
     from app.modules.hr.employee import id_no_index_hash
@@ -159,6 +165,7 @@ def repair_idno_hash(db, *, apply: bool) -> None:
 
 
 # ------------------------------------------------------------------ 4. NDA 重签
+
 
 def repair_nda(db, *, apply: bool) -> None:
     """按修正后的签名口径重算存量 NDA 的 `evidence_hash`。
@@ -194,6 +201,7 @@ def repair_nda(db, *, apply: bool) -> None:
 
 # ------------------------------------------------------------------ 5. 工时直通态
 
+
 def repair_timesheet(db, *, apply: bool) -> None:
     """把历史 `submitted`（旧直通态）工时单回填为 `approved`。
 
@@ -203,9 +211,7 @@ def repair_timesheet(db, *, apply: bool) -> None:
     """
     import sqlalchemy as sa
 
-    count = db.execute(
-        sa.text("SELECT COUNT(*) FROM hr_timesheet WHERE status = 'submitted' AND deleted = 0")
-    ).scalar()
+    count = db.execute(sa.text("SELECT COUNT(*) FROM hr_timesheet WHERE status = 'submitted' AND deleted = 0")).scalar()
     _log(f"工时直通态回填：{count} 条 submitted → approved")
     if apply and count:
         db.execute(sa.text("UPDATE hr_timesheet SET status = 'approved' WHERE status = 'submitted' AND deleted = 0"))
@@ -213,6 +219,7 @@ def repair_timesheet(db, *, apply: bool) -> None:
 
 
 # ------------------------------------------------------------------ main
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="2026-12 审计加固存量数据修复")
@@ -230,7 +237,7 @@ def main() -> int:
 
     _log(f"模式：{'APPLY（会改库）' if apply else 'DRY-RUN（只报告）'}；任务：{', '.join(tasks)}")
     if apply:
-        _log("⚠️  确认已备份（deploy/RESTORE.md）并已跑 alembic upgrade head")
+        _log("[WARN] 确认已备份（deploy/RESTORE.md）并已跑 alembic upgrade head")
 
     db = SessionLocal()
     try:

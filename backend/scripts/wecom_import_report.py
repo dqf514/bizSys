@@ -35,9 +35,7 @@ def _collect(db) -> list[dict]:
     rows: list[dict] = []
     for slug in wecom_templates.TEMPLATE_SLUGS:
         form = db.scalar(
-            select(OaForm)
-            .where(OaForm.key == f"wc_{slug}", OaForm.form_version == 1, OaForm.deleted == 0)
-            .limit(1)
+            select(OaForm).where(OaForm.key == f"wc_{slug}", OaForm.form_version == 1, OaForm.deleted == 0).limit(1)
         )
         code = f"wc_{slug}_approve"
         d = db.scalar(
@@ -176,7 +174,7 @@ def main() -> int:
         if errors:
             print(f"导入错误 {len(errors)} 条：")
             for e in errors:
-                print(f"  ✗ {e}")
+                print(f"  x {e}")
         print()
 
     totals = Counter()

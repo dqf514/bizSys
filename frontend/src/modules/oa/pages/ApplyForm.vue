@@ -31,6 +31,12 @@ const groups = ref<OaCatalogGroup[]>([])
 const loading = ref(false)
 const categoryLabels = ref<Record<string, string>>({})
 
+function cardDescription(f: OaForm): string {
+  const raw = (f.description || '').trim()
+  if (!raw || /^\u4f01\u4e1a\u5fae\u4fe1\u6a21\u677f.*\u79fb\u690d\uff08\u6a21\u677fID\s*\d*\uff09$/.test(raw)) return t('oa.catalog.cardFallback')
+  return raw
+}
+
 async function load() {
   loading.value = true
   try {
@@ -338,7 +344,7 @@ onMounted(() => void aiCaps.ensureLoaded())
             </div>
             <div class="card-body">
               <div class="card-name">{{ f.name }}</div>
-              <div class="card-desc">{{ f.description || '-' }}</div>
+              <div class="card-desc">{{ cardDescription(f) }}</div>
             </div>
             <span class="form-card-action">{{ t('oa.catalog.apply') }}</span>
           </button>
@@ -515,11 +521,13 @@ onMounted(() => void aiCaps.ensureLoaded())
 }
 
 .card-desc {
+  margin-top: var(--bs-space-1);
   color: var(--bs-color-fg-muted);
   font-size: var(--bs-typography-font-size-xs);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .apply-body {

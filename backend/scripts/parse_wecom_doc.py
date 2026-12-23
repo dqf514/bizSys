@@ -41,7 +41,9 @@ def _tables(section: str) -> list[list[list[str]]]:
         body = tm.group(1)
         rows: list[list[str]] = []
         for rm in re.finditer(r"<tr\b[^>]*>([\s\S]*?)</tr>", body, flags=re.I):
-            cells = [_strip_tags(c.group(1)) for c in re.finditer(r"<t[hd]\b[^>]*>([\s\S]*?)</t[hd]>", rm.group(1), re.I)]
+            cells = [
+                _strip_tags(c.group(1)) for c in re.finditer(r"<t[hd]\b[^>]*>([\s\S]*?)</t[hd]>", rm.group(1), re.I)
+            ]
             rows.append(cells)
         if rows:
             result.append(rows)
@@ -203,7 +205,7 @@ def scrub_templates(templates: list[dict], name_map: dict[str, str], acct_map: d
         def _vid(m: re.Match) -> str:
             raw = m.group(1)
             acct = acct_map.get(raw)
-            return '{"vid":"%s"}' % acct if acct else m.group(0)
+            return f'{{"vid":"{acct}"}}' if acct else m.group(0)
 
         text = _VID_RE.sub(_vid, text)
         for real in ordered:
@@ -251,7 +253,7 @@ def parse_template(section: str, section_id: str = "") -> dict:
     lines: list[dict] = []
     general: dict[str, str] = {}
 
-    for idx, rows in enumerate(tables):
+    for _idx, rows in enumerate(tables):
         head = rows[0]
         if head and head[0] == "序号":
             for row in rows[1:]:
@@ -370,20 +372,18 @@ def main() -> None:
     anon = anonymize(org, tags)
     templates = scrub_templates(templates, anon["name_map"], anon["acct_map"])
 
-    (out_dir / "wecom_org.json").write_text(
-        json.dumps(anon["depts"], ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    (out_dir / "wecom_org.json").write_text(json.dumps(anon["depts"], ensure_ascii=False, indent=2), encoding="utf-8")
     (out_dir / "wecom_tags.json").write_text(json.dumps(anon["tags"], ensure_ascii=False, indent=2), encoding="utf-8")
     (out_dir / "wecom_people.json").write_text(
         json.dumps(anon["people"], ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    (out_dir / "wecom_templates.json").write_text(
-        json.dumps(templates, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    (out_dir / "wecom_templates.json").write_text(json.dumps(templates, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(f"depts={len(org['depts'])} people={len(org['people'])} tags={len(tags)} templates={len(templates)}")
-    print(f"fields={sum(len(t['fields']) for t in templates)} "
-          f"nodes={sum(len(t['nodes']) for t in templates)} lines={sum(len(t['lines']) for t in templates)}")
+    print(
+        f"fields={sum(len(t['fields']) for t in templates)} "
+        f"nodes={sum(len(t['nodes']) for t in templates)} lines={sum(len(t['lines']) for t in templates)}"
+    )
 
 
 if __name__ == "__main__":

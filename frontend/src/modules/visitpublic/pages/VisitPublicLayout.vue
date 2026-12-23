@@ -20,6 +20,7 @@ const siteName = ref('')
 const logoUrl = ref('')
 
 const brand = computed(() => siteName.value || t('common.app.short'))
+const isHome = computed(() => route.path === '/v' || route.path === '/v/')
 
 const pageTitle = computed(() => {
   const key = route.meta?.titleKey as string | undefined
@@ -45,11 +46,11 @@ watchEffect(() => {
 <template>
   <div class="vp-shell">
     <header class="vp-header">
-      <router-link to="/v" class="vp-brand">
+      <component :is="isHome ? 'div' : 'router-link'" to="/v" class="vp-brand">
         <img v-if="logoUrl" :src="logoUrl" :alt="brand" class="vp-logo" />
         <span class="vp-site">{{ brand }}</span>
-      </router-link>
-      <span class="vp-tag">{{ t('visitor.publicApply.title') }}</span>
+      </component>
+      <span v-if="!isHome" class="vp-tag">{{ pageTitle }}</span>
     </header>
 
     <main class="vp-main">

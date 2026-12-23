@@ -93,9 +93,7 @@ def main() -> int:
                     continue
                 fixed = fix_value(val)
                 if fixed is not None:
-                    changes.append(
-                        {"table": table, "column": column, "id": rid, "old": val, "new": fixed}
-                    )
+                    changes.append({"table": table, "column": column, "id": rid, "old": val, "new": fixed})
 
     by_table: dict[str, int] = {}
     for ch in changes:

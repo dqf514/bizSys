@@ -37,6 +37,8 @@ os.environ["BACKUP_ROOT_DIR"] = tempfile.gettempdir()
 # access token 下必然中途过期（20001 登录已过期，setup/后置用例连环挂）——
 # 测试 token 统一放宽到 4 小时（仅测试进程生效，不动生产口径）。
 os.environ["ACCESS_TOKEN_EXPIRE_MINUTES"] = "240"
+# 测试 JWT 密钥固定 ≥32 字节，不随开发者本地 .env 的 change-me-in-prod（17 字节）触发 HMAC 弱密钥告警
+os.environ["JWT_SECRET"] = "test-only-jwt-secret-key-0123456789abcdef"
 # Redis 与生产隔离到 db15（同一实例不同 DB）：限流计数 / 验证码 / MFA 码 / 刷新令牌
 # 若与生产共库，整套跑几百次登录会把 auth_login 20/60s 窗口打爆（20015 连环失败），
 # 同时测试也会清掉真实用户的限流计数。

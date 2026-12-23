@@ -129,7 +129,7 @@ jobs:
         working-directory: backend
         # `scripts/` 里还有 22 个历史脚本未纳入 lint —— 全量加进来会因存量 lint 债让 CI 立刻变红。
         # 本轮只把新增的漂移检测脚本纳入；存量清理应单独排期。
-        run: uv run ruff check app tests scripts/check_migration_drift.py
+        run: uv run ruff check app tests scripts
 
       - name: 迁移链 ↔ 模型漂移（静态，不连库）
         working-directory: backend

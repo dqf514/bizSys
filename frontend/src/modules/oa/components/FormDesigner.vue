@@ -373,7 +373,7 @@ async function createRecordSet() {
 
     <main class="ofd-canvas">
       <div class="ofd-canvas-toolbar">
-        <span class="ofd-panel-title">{{ t('oa.design.preview') }}</span>
+        <span class="ofd-panel-title">{{ t('oa.design.canvasTitle') }}</span>
         <el-radio-group v-model="device" size="small">
           <el-radio-button value="desktop">{{ t('oa.design.desktop') }}</el-radio-button>
           <el-radio-button value="mobile">{{ t('oa.design.mobile') }}</el-radio-button>

@@ -1,5 +1,18 @@
 # 变更日志
 
+## [0.94.0] - 2026-12-24
+
+### Changed
+- 登录页 Three.js 风洞场景改为异步组件并在首屏稳定 800ms 后加载，`prefers-reduced-motion` 或省流模式下只保留静态渐变与 SVG 背景；包体文档注释同步实测分包数据（入口 ~110KB，组件库独立分包跨版本缓存）。
+- i18n `missingWarn` 改为开发开启、生产关闭；pytest 仅过滤 Starlette TestClient httpx 弃用提示并固定 ≥32 字节测试 JWT 密钥（消除弱 HMAC 密钥告警，安全警告不屏蔽）。
+- 后端 `scripts/` 全量通过 Ruff 检查（格式化 20 个脚本、修复歧义变量/未用变量/zip strict/延迟绑定与超长行），CI Ruff 范围扩为 `app tests scripts`；清除脚本 print 与 argparse 中的非 GBK 符号（emoji/特殊箭头在 Windows GBK 终端打印崩溃）。
+- 同步 CLAUDE.md / docs/AGENTS.md / docs/api-contract.md / frontend/DESIGN.md 与代码口径（迁移 head、compose 默认端口、JWT claims 精简、dataScope 与流程开关真值表、显式 DTO 乐观锁、预警 SQL 下推、BackButton 左置例外、组件相对路径）。
+
+### Fixed
+- 公开访客 `/v` 首页去掉页头指向自身的链接与重复出现的「访客预约」角标（子页角标改显当前页标题），消除标题三次重复。
+- OA 新申请卡片描述不再展示「企业微信模板移植（模板ID…）」内部迁移说明，空描述回退业务文案并支持两行等高展示；设计器画布标题由「实时预览」改为「设计画布」。
+- 侧栏搜索占位符缩短为「搜索页面 / 拼音」（不再误改帮助页关键词占位提示），OA 遗留「暂无上传通道」附件 URL 文案更新为准确描述。
+
 ## [0.93.0] - 2026-12-24
 
 ### Added

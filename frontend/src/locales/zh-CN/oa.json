@@ -48,7 +48,8 @@
     "title": "新申请",
     "empty": "暂无可用表单模板",
     "uncategorized": "其他",
-    "apply": "发起申请"
+    "apply": "发起申请",
+    "cardFallback": "在线填写并提交审批"
   },
   "form": {
     "submitSuccess": "申请已提交",
@@ -58,8 +59,8 @@
     "aiPrefillEmpty": "暂无可参考的历史申请",
     "aiPrefillNote": "由历史申请预填：{fields}（资源/人员类字段需人工重选）",
     "fillRequired": "请完整填写必填项",
-    "fileUrlPlaceholder": "附件 URL（暂无上传通道，填链接占位）",
-    "addFileUrl": "添加附件 URL",
+    "fileUrlPlaceholder": "输入附件链接",
+    "addFileUrl": "添加链接",
     "selectPlaceholder": "请选择",
     "resourcePlaceholder": "点击选择数据",
     "resourcePick": "选择数据",
@@ -427,7 +428,8 @@
     "userScopeRole": "限定角色",
     "userScopeDept": "限定部门",
     "userScopeAll": "不限",
-    "userScopeTip": "不限定范围时，打开下拉需输入姓名 / 账号 / 部门后才显示候选（不罗列全员）；可按角色或部门收窄候选（如叉车司机只在本岗位角色里选）。"
+    "userScopeTip": "不限定范围时，打开下拉需输入姓名 / 账号 / 部门后才显示候选（不罗列全员）；可按角色或部门收窄候选（如叉车司机只在本岗位角色里选）。",
+    "canvasTitle": "设计画布"
   },
   "formStatus": {
     "draft": "草稿",

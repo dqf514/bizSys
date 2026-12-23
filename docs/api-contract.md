@@ -12,11 +12,13 @@
 ## 错误码分段
 0 成功 · 1xxxx 通用 · 2xxxx 鉴权 · 3xxxx 系统管理 · 4xxxx CRM · 5xxxx 合同 · 6xxxx 任务 · 7xxxx 审批 · 8xxxx 财务 · 9xxxx 集成占位 · 95xxx 采购 · 96xxx 招投标/门户 · 97xxx 资产与库存 · 98xxx 访客与安全 · 99xxx 生产排程/项目 · 63xxx 人事行政（HR） · 64xxx 销售（报价） · 65xxx AI 中心
 
-- 7xxxx 审批补充（F5）：70005 流程已启用，不允许人工直通（须走审批）· 70006 该类单据的流程已停用，不允许提交审批
+- 7xxxx 审批补充（F5）：70005 人工尝试绕过已启用且未允许直通（`pass_through=False`）的流程 · 70006 仅 `approval.service.start_flow` 直启引擎门面在流程开关关闭时返回；业务 `submit_flow` 与 OA 提交在流程开关关闭时统一走直通、不返回 70006。
 
 ## 鉴权 /auth
 - `GET /auth/captcha`（免登录）→ `{captchaId,svg}`：4 位随机字符 SVG（排除 0/O/1/I/L），Redis 存 5 分钟、
   验证一次性销毁；同一 captchaId 连续错 3 次作废；非生产环境（ENV≠prod）额外回显 `debugText` 便于自动化测试
+- access token 为 JWT，claims 仅含 `sub`（用户 ID 字符串）/`typ=access`/`iat`/`exp`/`jti`（**不再内嵌 `perms`/`roles`**；权限实时查库推导，前端权限列表来自 `/auth/me`）。
+- 登录/验证码/MFA/refresh/step-up 与邮箱验证码接口的限流在 Redis 故障时 fail-closed（拒绝并返回限流错误码 20015），其余普通业务限流仍 fail-open。
 - `POST /auth/login` `{username,password,captchaId,captchaText,remember?}` → `{access_token,refresh_token,token_type,remember,user}`
   （user 含 `mfaEnabled`）；验证码错误或过期 20009（不计入密码失败锁定）；
   **`remember`（默认 false）= 登录页「记住登录状态」**：true → refresh token **30 天**（claim `rem=true`，
@@ -86,6 +88,7 @@
 - `GET/POST/PUT /admin/number-rules`（预览 preview 字段）
 - 流程与事件开关（F5）：`GET /admin/automation`（admin:automation:list）→ `{flows:[...],events:[...]}`；
   `PUT /admin/automation`（admin:automation:edit）`{flows:[{bizType,enabled}],events:[{key,enabled}]}` → 同结构。
+  `flows[]` 每项另含 `flowMode`（`flow` 走审批引擎 / `pass_through` 直通 / `blocked` 阻断）、`flowModeReason`（`switch_off` / `definition_ready` / `missing_definition`）、`multiDefinition`（OA 多流程按表单绑定）与 `passThrough`（绑定是否允许缺定义直通）。判定唯一口径见 `approval/registry.py::decide_submission`。
   详见「流程驱动 / 事件驱动（F5）」章节
 - `GET /admin/audit-logs`（分页）· `GET /admin/audit-logs/export`（同检索参数 xlsx，沿用 admin:audit:list）
   · `GET /admin/audit-logs/{id}/evidence`（单条证据：链上位置 + 重算哈希比对）
@@ -176,10 +179,11 @@
     - 预置操作手册 7 条：alembic `l1a2b3c4d5e6` 插入 + seeds 兜底（同标题幂等）
 
 ## CRM 往来单位 /crm（客户/供应商统一档案，partner_type ∈ customer/supplier/both）
+- 客户列表/详情受角色 `dataScope` 数据范围约束（列表 `total` 与 `/crm/customers/counts` 同口径过滤；越权读详情返回 404/权限错误）；未启用审批的流程开关关闭时业务单据走直通。
 - `GET /crm/customers` 分页：字段
   `{id,customerNo,name,partnerType,code,customerType,taxNo,grade,status,address,country,province,city,bankName,bankAccount,payOrg,licenseFileId,supplyCategory,supplyCategories,supplierRating,remark,createTime,updateTime}`
   检索：`q`（name/customerNo/taxNo）、`status`（enabled/disabled/all）、`filters[partner_type]`（customer/supplier/both）
-- `POST /crm/customers` · `PUT /crm/customers/{id}` · `DELETE /crm/customers/{id}`
+- `POST /crm/customers` · `PUT /crm/customers/{id}`（请求体可带 `version`；传入且与当前不一致 → HTTP 409 `code=10003` 乐观锁冲突，未传保持兼容；更新成功 `version` 自增） · `DELETE /crm/customers/{id}`（客户列表与详情均返回 `version`）
   （partner_type 默认 customer；供应商附加 supplyCategories（字典 supply_category 多值数组，入库按逗号连接）/supplierRating（复用 customer_grade）；保留 supplyCategory 字符串兼容旧调用方，supplyCategories 与 supplyCategory 同时传入时以数组为准）
 - `POST /crm/customers/export` · `GET /crm/customers/template` · `POST /crm/customers/import`（multipart file；导出/模板含 partnerType 列）
 - `GET /crm/customers/options?q=&limit=20&partner_type=` → `[{id,label,sub,partnerType,payOrg,taxNo,...}]`
@@ -1283,7 +1287,7 @@
 ### 2. 流程与事件开关（管理端）
 
 - `GET /admin/automation`（`admin:automation:list`）→
-  `{flows:[{bizType,label,definitionCode,definitionReady,definitionName,managed,switchKey,enabled,submitFrom[],statuses:{approving,approved,rejected,withdrawn},submitPerm,note}],events:[{event,label,description,switches:[{key,name,critical,enabled}]}]}`
+  `{flows:[{bizType,label,definitionCode,definitionReady,definitionName,multiDefinition,passThrough,flowMode,flowModeReason,managed,switchKey,enabled,submitFrom[],statuses:{approving,approved,rejected,withdrawn},submitPerm,note}],events:[{event,label,description,switches:[{key,name,critical,enabled}]}]}`
 - `PUT /admin/automation`（`admin:automation:edit`）`{flows:[{bizType,enabled}],events:[{key,enabled}]}` → 同结构。
   落 `sys_config`，写入即生效；变更写 `sys_audit_log`。
 - 前端页面：系统管理 → 流程与事件开关（`admin/AutomationSettings`，菜单 `menu.automation`）。

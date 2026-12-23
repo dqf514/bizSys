@@ -1,4 +1,4 @@
-"""迁移链 ↔ 模型元数据 漂移检测（静态，不连库）。
+"""迁移链 <-> 模型元数据 漂移检测（静态，不连库）。
 
 为什么需要它
 ------------
@@ -284,9 +284,7 @@ class SchemaState:
 _ALTER_DROP_RE = re.compile(r"ALTER\s+TABLE\s+`?(\w+)`?(.*)$", re.I | re.S)
 _DROP_COL_RE = re.compile(r"DROP\s+COLUMN\s+`?(\w+)`?", re.I)
 _ADD_COL_RE = re.compile(r"ADD\s+COLUMN\s+`?(\w+)`?", re.I)
-_CREATE_IDX_RE = re.compile(
-    r"CREATE\s+(UNIQUE\s+)?INDEX\s+`?(\w+)`?\s+ON\s+`?(\w+)`?\s*\(([^)]*)\)", re.I
-)
+_CREATE_IDX_RE = re.compile(r"CREATE\s+(UNIQUE\s+)?INDEX\s+`?(\w+)`?\s+ON\s+`?(\w+)`?\s*\(([^)]*)\)", re.I)
 
 
 class FakeOp:
@@ -376,9 +374,7 @@ class FakeOp:
 
     # --- 约束 ---
     def create_unique_constraint(self, name, table, columns, **_kw):
-        self.s.table(_ident(table))["uqs"].append(
-            {"cols": [_ident(c) for c in columns], "name": _ident(name)}
-        )
+        self.s.table(_ident(table))["uqs"].append({"cols": [_ident(c) for c in columns], "name": _ident(name)})
 
     def create_foreign_key(self, *_a, **_kw):
         return None
@@ -529,9 +525,7 @@ def diff(mig: SchemaState, mdl: dict) -> dict:
             res["columns_migration_only"].append(f"{t}.{c} ({gcols[c]})")
         for c in sorted(set(mcols) & set(gcols)):
             if mcols[c] != gcols[c]:
-                res["columns_type_mismatch"].append(
-                    f"{t}.{c}: 模型={mcols[c]} vs 迁移={gcols[c]}"
-                )
+                res["columns_type_mismatch"].append(f"{t}.{c}: 模型={mcols[c]} vs 迁移={gcols[c]}")
 
         mi, gi = mdl[t]["indexes"], mig.tables[t]["indexes"]
         for n in sorted(set(mi) - set(gi)):
@@ -542,9 +536,7 @@ def diff(mig: SchemaState, mdl: dict) -> dict:
             if [c.lower() for c in mi[n]["cols"]] != [c.lower() for c in gi[n]["cols"]] or (
                 mi[n]["unique"] != gi[n]["unique"]
             ):
-                res["indexes_conflict"].append(
-                    f"{t}.{n}: 模型={_idx_spec(mi[n])} vs 迁移={_idx_spec(gi[n])}"
-                )
+                res["indexes_conflict"].append(f"{t}.{n}: 模型={_idx_spec(mi[n])} vs 迁移={_idx_spec(gi[n])}")
 
         mu = {_uq_key(u["cols"]): u for u in mdl[t]["uqs"]}
         gu = {_uq_key(u["cols"]): u for u in mig.tables[t]["uqs"]}
@@ -558,17 +550,16 @@ def diff(mig: SchemaState, mdl: dict) -> dict:
         # 唯一性覆盖：某组列在一侧「唯一」、另一侧「不唯一」时，
         # 唯一性可能在生产上并未真正生效（或模型漏声明）。索引与唯一约束都算覆盖。
         for label, mine, theirs in (("模型", mdl[t], mig.tables[t]), ("迁移", mig.tables[t], mdl[t])):
-            for src, name in (
-                [(i, n) for n, i in mine["indexes"].items() if i["unique"]]
-                + [(u, u["name"] or "<unnamed>") for u in mine["uqs"]]
-            ):
+            for src, name in [(i, n) for n, i in mine["indexes"].items() if i["unique"]] + [
+                (u, u["name"] or "<unnamed>") for u in mine["uqs"]
+            ]:
                 cols = src["cols"]
                 if not cols:
                     continue
                 key = _uq_key(cols)
-                covered = any(
-                    (i["unique"] and _uq_key(i["cols"]) == key) for i in theirs["indexes"].values()
-                ) or any(_uq_key(u["cols"]) == key for u in theirs["uqs"])
+                covered = any((i["unique"] and _uq_key(i["cols"]) == key) for i in theirs["indexes"].values()) or any(
+                    _uq_key(u["cols"]) == key for u in theirs["uqs"]
+                )
                 if not covered and label == "模型":
                     res["unique_model_only"].append(f"{t} ({', '.join(cols)}) [{name}]")
                 elif not covered and label == "迁移":
@@ -585,7 +576,7 @@ def _idx_line(table: str, name: str, i: dict) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="迁移链 ↔ 模型元数据漂移检测（不连库）")
+    ap = argparse.ArgumentParser(description="迁移链 <-> 模型元数据漂移检测（不连库）")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     ap.add_argument("--quiet", action="store_true", help="只在有漂移时输出")
     args = ap.parse_args()
@@ -608,10 +599,14 @@ def main() -> int:
         return 1 if total else 0
 
     print(f"迁移链：{len(chain)} 个迁移，base={chain[0][0]} → head={chain[-1][0]}")
-    print(f"迁移终态：{len(mig.tables)} 表 / {sum(len(t['cols']) for t in mig.tables.values())} 列 / "
-          f"{sum(len(t['indexes']) for t in mig.tables.values())} 索引")
-    print(f"模型元数据：{len(mdl)} 表 / {sum(len(t['cols']) for t in mdl.values())} 列 / "
-          f"{sum(len(t['indexes']) for t in mdl.values())} 索引")
+    print(
+        f"迁移终态：{len(mig.tables)} 表 / {sum(len(t['cols']) for t in mig.tables.values())} 列 / "
+        f"{sum(len(t['indexes']) for t in mig.tables.values())} 索引"
+    )
+    print(
+        f"模型元数据：{len(mdl)} 表 / {sum(len(t['cols']) for t in mdl.values())} 列 / "
+        f"{sum(len(t['indexes']) for t in mdl.values())} 索引"
+    )
     if UNHANDLED:
         print(f"[WARN] fake op 未覆盖的 op 调用（结果可能不准）：{sorted(UNHANDLED)}")
 

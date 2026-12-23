@@ -743,8 +743,8 @@ def _form_payload(form: OaForm, with_schema: bool = True) -> dict:
 def _dispatch_flow(db: Session, inst: OaInstance, form: OaForm, fields: list, data: dict, user: User) -> OaInstance:
     """提交分派（apply / submit_draft 共用）：有绑定流程走引擎，未绑定人工直通。
 
-    直通分支带流程总开关守卫（70006）——「未绑定流程 → 直通」是遗留口径，
-    总开关启用时必须堵死，只有管理员在「流程与事件开关」里停用 OA 流程后才恢复。
+    表单显式「不绑定（提交直通）」或 OA 流程总开关关闭时直接直通（不再随机匹配其他 OA 流程）；
+    绑定流程但定义被删除/停用时明确报 `OA_INVALID_STATE`，不静默串到其他流程。
     """
     flow_on = registry.flow_enabled(db, "oa")
     definition = db.get(ApprovalDefinition, form.flow_definition_id) if form.flow_definition_id else None

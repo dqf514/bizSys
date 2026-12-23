@@ -17,12 +17,33 @@ from app.core.db import engine
 
 # cp1252 对 0x80-0x9F 的扩展映射（与首轮脚本一致）
 CP1252_EXTRA = {
-    0x20AC: 0x80, 0x201A: 0x82, 0x0192: 0x83, 0x201E: 0x84, 0x2026: 0x85,
-    0x2020: 0x86, 0x2021: 0x87, 0x02C6: 0x88, 0x2030: 0x89, 0x0160: 0x8A,
-    0x2039: 0x8B, 0x0152: 0x8C, 0x017D: 0x8E, 0x2018: 0x91, 0x2019: 0x92,
-    0x201C: 0x93, 0x201D: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
-    0x02DC: 0x98, 0x2122: 0x99, 0x0161: 0x9A, 0x203A: 0x9B, 0x0153: 0x9C,
-    0x017E: 0x9E, 0x0178: 0x9F,
+    0x20AC: 0x80,
+    0x201A: 0x82,
+    0x0192: 0x83,
+    0x201E: 0x84,
+    0x2026: 0x85,
+    0x2020: 0x86,
+    0x2021: 0x87,
+    0x02C6: 0x88,
+    0x2030: 0x89,
+    0x0160: 0x8A,
+    0x2039: 0x8B,
+    0x0152: 0x8C,
+    0x017D: 0x8E,
+    0x2018: 0x91,
+    0x2019: 0x92,
+    0x201C: 0x93,
+    0x201D: 0x94,
+    0x2022: 0x95,
+    0x2013: 0x96,
+    0x2014: 0x97,
+    0x02DC: 0x98,
+    0x2122: 0x99,
+    0x0161: 0x9A,
+    0x203A: 0x9B,
+    0x0153: 0x9C,
+    0x017E: 0x9E,
+    0x0178: 0x9F,
 }
 
 CJK_RE = re.compile(r"[一-鿿]")
@@ -36,8 +57,7 @@ def _is_suspect(c: str) -> bool:
 
 def _fix_run(run: str) -> str:
     try:
-        raw = bytes(CP1252_EXTRA.get(ord(c), ord(c)) if ord(c) < 0x100 or ord(c) in CP1252_EXTRA else 0x3F
-                    for c in run)
+        raw = bytes(CP1252_EXTRA.get(ord(c), ord(c)) if ord(c) < 0x100 or ord(c) in CP1252_EXTRA else 0x3F for c in run)
         decoded = raw.decode("utf-8")
     except (UnicodeDecodeError, ValueError):
         return run
@@ -71,13 +91,15 @@ def main() -> None:
     args = ap.parse_args()
 
     with engine.begin() as conn:
-        cols = conn.execute(text("""
+        cols = conn.execute(
+            text("""
             SELECT c.table_name, c.column_name FROM information_schema.columns c
             JOIN information_schema.columns idc
               ON idc.table_schema = c.table_schema AND idc.table_name = c.table_name AND idc.column_name = 'id'
             WHERE c.table_schema = DATABASE()
               AND c.data_type IN ('char','varchar','text','mediumtext','longtext','json')
-        """)).all()
+        """)
+        ).all()
 
         fixed = 0
         backup = open(args.backup, "w", encoding="utf-8") if args.backup else None
@@ -92,9 +114,12 @@ def main() -> None:
                         continue
                     fixed += 1
                     if backup:
-                        backup.write(json.dumps(
-                            {"table": tbl, "column": col, "id": rid, "old": val, "new": new},
-                            ensure_ascii=False) + "\n")
+                        backup.write(
+                            json.dumps(
+                                {"table": tbl, "column": col, "id": rid, "old": val, "new": new}, ensure_ascii=False
+                            )
+                            + "\n"
+                        )
                     if args.apply:
                         conn.execute(text(f"UPDATE `{tbl}` SET `{col}` = :v WHERE id = :i"), {"v": new, "i": rid})
             print(f"scanned {len(cols)} columns")

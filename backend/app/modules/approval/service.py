@@ -994,7 +994,8 @@ def start(
 
     与 :func:`engine.start` 的差别只有一处：**先校验流程总开关**
     （``flow.<biz_type>.enabled``）。管理员可在「流程与事件开关」面板停用某类单据的
-    审批，停用后任何提交都会被明确拒绝（70006），而不是静默放行。
+    审批，经本门面直启引擎时拒绝（70006）。业务提交入口请用 `submit_flow`（统一走
+    `registry.decide_submission`：开关关闭走直通而非 70006）。
     """
     from app.modules.approval import registry
 

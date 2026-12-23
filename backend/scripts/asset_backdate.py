@@ -1,4 +1,5 @@
 """资产域演示数据回填：时间线 + PO/YS/PD/CZ/LY/LJ 重排 + 冗余/审计同步。"""
+
 from __future__ import annotations
 
 import json
@@ -9,6 +10,7 @@ from app.core.db import SessionLocal
 
 db = SessionLocal()
 try:
+
     def upd(table, where_id, **cols):
         sets = ", ".join(f"{k}=:v_{k}" for k in cols)
         params = {f"v_{k}": v for k, v in cols.items()}
@@ -20,38 +22,62 @@ try:
     upd("ast_warehouse", wh, create_time="2026-11-03 09:30", update_time="2026-11-03 09:30", create_by=1)
     locs = db.execute(text("SELECT id, code FROM ast_location WHERE deleted=0 ORDER BY id")).fetchall()
     loc_t = {"A-01-01": "2026-11-03 09:40", "A-02-01": "2026-11-03 09:50", "B-01-01": "2026-11-03 10:00"}
-    for l in locs:
-        t = loc_t.get(l.code)
+    for loc in locs:
+        t = loc_t.get(loc.code)
         if t:
-            upd("ast_location", l.id, create_time=t, update_time=t, create_by=1)
+            upd("ast_location", loc.id, create_time=t, update_time=t, create_by=1)
     items = db.execute(text("SELECT id, code FROM ast_item WHERE deleted=0 ORDER BY id")).fetchall()
-    item_t = {"WP-001": "2026-11-03 10:20", "GS-001": "2026-11-03 10:35",
-              "HO-001": "2026-11-03 10:50", "CC-001": "2026-11-03 11:05"}
+    item_t = {
+        "WP-001": "2026-11-03 10:20",
+        "GS-001": "2026-11-03 10:35",
+        "HO-001": "2026-11-03 10:50",
+        "CC-001": "2026-11-03 11:05",
+    }
     for it in items:
         t = item_t.get(it.code)
         if t:
             upd("ast_item", it.id, create_time=t, update_time=t, create_by=1)
 
     # ---------- 2. 台账（手工入/验收入/盘亏出） ----------
-    led = {1: ("2026-11-05 10:15", "2026-11-05"),      # 手工入 液压油
-           2: ("2026-11-09 15:30", "2026-11-09"),      # 验收入
-           3: ("2026-11-09 15:30", "2026-11-09"),
-           4: ("2026-11-12 15:40", "2026-11-12")}      # 盘亏出
+    led = {
+        1: ("2026-11-05 10:15", "2026-11-05"),  # 手工入 液压油
+        2: ("2026-11-09 15:30", "2026-11-09"),  # 验收入
+        3: ("2026-11-09 15:30", "2026-11-09"),
+        4: ("2026-11-12 15:40", "2026-11-12"),
+    }  # 盘亏出
     for lid, (t, h) in led.items():
         upd("ast_ledger", lid, create_time=t, update_time=t, happen_at=h, create_by=1)
 
     # ---------- 3. 采购订单 / 验收 ----------
     po = db.execute(text("SELECT id, create_time FROM ast_purchase_order WHERE deleted=0 ORDER BY id LIMIT 1")).scalar()
     upd("ast_purchase_order", po, create_time="2026-11-05 14:20", update_time="2026-11-05 15:10", create_by=1)
-    db.execute(text("UPDATE ast_purchase_order_item SET create_time='2026-11-05 14:20', update_time='2026-11-05 14:20', create_by=1 WHERE order_id=:i"), {"i": po})
+    db.execute(
+        text(
+            "UPDATE ast_purchase_order_item SET create_time='2026-11-05 14:20', "
+            "update_time='2026-11-05 14:20', create_by=1 WHERE order_id=:i"
+        ),
+        {"i": po},
+    )
     rc = db.execute(text("SELECT id FROM ast_receipt WHERE deleted=0 ORDER BY id LIMIT 1")).scalar()
     upd("ast_receipt", rc, create_time="2026-11-09 09:45", update_time="2026-11-09 15:30", create_by=1)
-    db.execute(text("UPDATE ast_receipt_item SET create_time='2026-11-09 09:45', update_time='2026-11-09 09:45', create_by=1 WHERE receipt_id=:i"), {"i": rc})
+    db.execute(
+        text(
+            "UPDATE ast_receipt_item SET create_time='2026-11-09 09:45', "
+            "update_time='2026-11-09 09:45', create_by=1 WHERE receipt_id=:i"
+        ),
+        {"i": rc},
+    )
 
     # ---------- 4. 盘点 ----------
     cnt = db.execute(text("SELECT id FROM ast_count WHERE deleted=0 ORDER BY id LIMIT 1")).scalar()
     upd("ast_count", cnt, create_time="2026-11-12 10:00", update_time="2026-11-12 15:40", create_by=1)
-    db.execute(text("UPDATE ast_count_item SET create_time='2026-11-12 10:00', update_time='2026-11-12 10:00', create_by=1 WHERE count_id=:i"), {"i": cnt})
+    db.execute(
+        text(
+            "UPDATE ast_count_item SET create_time='2026-11-12 10:00', "
+            "update_time='2026-11-12 10:00', create_by=1 WHERE count_id=:i"
+        ),
+        {"i": cnt},
+    )
 
     # ---------- 5. 资产 + 折旧 ----------
     asset_t = {"FA-2024-017": "2026-11-03 14:00", "FA-2025-008": "2026-11-03 14:20", "FA-2019-002": "2026-11-03 14:40"}
@@ -61,10 +87,12 @@ try:
         t = asset_t.get(a.asset_no)
         if t:
             upd("ast_asset", a.id, create_time=t, update_time=t, create_by=1)
-    dep_t = {("FA-2024-017", "2026-09"): ("2026-09-30 16:10", "2026-09-30"),
-             ("FA-2024-017", "2026-10"): ("2026-10-30 16:10", "2026-10-30"),
-             ("FA-2025-008", "2026-10"): ("2026-10-30 16:20", "2026-10-30"),
-             ("FA-2019-002", "2026-10"): ("2026-10-30 16:30", "2026-10-30")}
+    dep_t = {
+        ("FA-2024-017", "2026-09"): ("2026-09-30 16:10", "2026-09-30"),
+        ("FA-2024-017", "2026-10"): ("2026-10-30 16:10", "2026-10-30"),
+        ("FA-2025-008", "2026-10"): ("2026-10-30 16:20", "2026-10-30"),
+        ("FA-2019-002", "2026-10"): ("2026-10-30 16:30", "2026-10-30"),
+    }
     for d in db.execute(text("SELECT id, asset_no, period FROM ast_depreciation WHERE deleted=0")).fetchall():
         t = dep_t.get((d.asset_no, d.period))
         if t:
@@ -72,8 +100,14 @@ try:
 
     # ---------- 6. 处置 ----------
     disp = db.execute(text("SELECT id FROM ast_disposal WHERE deleted=0 ORDER BY id LIMIT 1")).scalar()
-    upd("ast_disposal", disp, create_time="2026-11-13 09:40", update_time="2026-11-13 15:20",
-        approve_at="2026-11-13 11:10", create_by=1)
+    upd(
+        "ast_disposal",
+        disp,
+        create_time="2026-11-13 09:40",
+        update_time="2026-11-13 15:20",
+        approve_at="2026-11-13 11:10",
+        create_by=1,
+    )
 
     # ---------- 7. 工具/样件 + 借领 ----------
     tool = db.execute(text("SELECT id FROM ast_tool WHERE deleted=0 ORDER BY id LIMIT 1")).scalar()
@@ -88,9 +122,9 @@ try:
     # ---------- 8. 审计映射（module='asset'，今日） ----------
     ENT = {}  # (action, biz_id) -> time，按实体时间回填
     ENT.update({("warehouse_create", wh): "2026-11-03 09:30"})
-    for l in locs:
-        if l.code in loc_t:
-            ENT[("location_create", l.id)] = loc_t[l.code]
+    for loc in locs:
+        if loc.code in loc_t:
+            ENT[("location_create", loc.id)] = loc_t[loc.code]
     for it in items:
         if it.code in item_t:
             ENT[("item_create", it.id)] = item_t[it.code]
@@ -114,12 +148,16 @@ try:
     ENT[("tool_loan_create", tl)] = "2026-11-06 10:30"
     ENT[("prototype_create", proto)] = "2026-11-04 11:00"
     ENT[("prototype_loan_create", pl)] = "2026-11-05 14:00"
-    dep_audit_t = {("FA-2024-017", "2026-09"): "2026-09-30 16:10",
-                   ("FA-2024-017", "2026-10"): "2026-10-30 16:10",
-                   ("FA-2025-008", "2026-10"): "2026-10-30 16:20",
-                   ("FA-2019-002", "2026-10"): "2026-10-30 16:30"}
-    rows = db.execute(text("""SELECT id, action, biz_id, detail FROM sys_audit_log
-                              WHERE module='asset' AND create_time >= '2026-11-21'""")).fetchall()
+    dep_audit_t = {
+        ("FA-2024-017", "2026-09"): "2026-09-30 16:10",
+        ("FA-2024-017", "2026-10"): "2026-10-30 16:10",
+        ("FA-2025-008", "2026-10"): "2026-10-30 16:20",
+        ("FA-2019-002", "2026-10"): "2026-10-30 16:30",
+    }
+    rows = db.execute(
+        text("""SELECT id, action, biz_id, detail FROM sys_audit_log
+                              WHERE module='asset' AND create_time >= '2026-11-21'""")
+    ).fetchall()
     fixed = unmapped = 0
     un = []
     for r in rows:
@@ -140,8 +178,9 @@ try:
 
     # ---------- 9. 重排单号（按 create_time 日期） ----------
     def renumber(table, col, prefix):
-        rows2 = db.execute(text(
-            f"SELECT id, create_time AS d FROM {table} WHERE deleted=0 AND {col}<>'' ORDER BY create_time, id")).fetchall()
+        rows2 = db.execute(
+            text(f"SELECT id, create_time AS d FROM {table} WHERE deleted=0 AND {col}<>'' ORDER BY create_time, id")
+        ).fetchall()
         seq: dict[str, int] = {}
         mapping = {}
         for r in rows2:
@@ -167,27 +206,41 @@ try:
     db.execute(text("UPDATE ast_receipt SET order_no=:n WHERE id=:i"), {"n": po_no, "i": rc})
     all_map = {**m_po, **m_ys, **m_pd, **m_cz, **m_ly, **m_lj}
     for old, new in all_map.items():
-        db.execute(text("""UPDATE ast_ledger SET biz_no=REPLACE(biz_no,:o,:n)
+        db.execute(
+            text("""UPDATE ast_ledger SET biz_no=REPLACE(biz_no,:o,:n)
                            WHERE biz_no IS NOT NULL AND biz_no LIKE CONCAT('%',:o2,'%')"""),
-                   {"o": old, "n": new, "o2": old})
-        db.execute(text("""UPDATE sys_audit_log SET detail=REPLACE(detail,:o,:n)
+            {"o": old, "n": new, "o2": old},
+        )
+        db.execute(
+            text("""UPDATE sys_audit_log SET detail=REPLACE(detail,:o,:n)
                            WHERE detail IS NOT NULL AND detail LIKE CONCAT('%',:o2,'%')"""),
-                   {"o": old, "n": new, "o2": old})
+            {"o": old, "n": new, "o2": old},
+        )
     db.commit()
 
     # ---------- 10. 校验 ----------
-    bad = db.execute(text("""SELECT COUNT(*) FROM (
+    bad = db.execute(
+        text("""SELECT COUNT(*) FROM (
         SELECT create_time FROM ast_warehouse UNION ALL SELECT create_time FROM ast_item
         UNION ALL SELECT create_time FROM ast_purchase_order UNION ALL SELECT create_time FROM ast_receipt
         UNION ALL SELECT create_time FROM ast_count UNION ALL SELECT create_time FROM ast_asset
         UNION ALL SELECT create_time FROM ast_disposal UNION ALL SELECT create_time FROM ast_tool_loan
         UNION ALL SELECT create_time FROM ast_prototype_loan UNION ALL SELECT create_time FROM ast_ledger) t
-        WHERE HOUR(create_time)<8 OR HOUR(create_time)>=20""")).scalar()
-    left = db.execute(text("""SELECT COUNT(*) FROM sys_audit_log
-                              WHERE module='asset' AND create_time >= '2026-11-21'""")).scalar()
+        WHERE HOUR(create_time)<8 OR HOUR(create_time)>=20""")
+    ).scalar()
+    left = db.execute(
+        text("""SELECT COUNT(*) FROM sys_audit_log
+                              WHERE module='asset' AND create_time >= '2026-11-21'""")
+    ).scalar()
     print("工时越界(应0):", bad, "| 今日资产审计遗留(应0):", left)
-    for t_, c_ in (("ast_purchase_order", "order_no"), ("ast_receipt", "receipt_no"), ("ast_count", "count_no"),
-                   ("ast_disposal", "disposal_no"), ("ast_tool_loan", "loan_no"), ("ast_prototype_loan", "loan_no")):
+    for t_, c_ in (
+        ("ast_purchase_order", "order_no"),
+        ("ast_receipt", "receipt_no"),
+        ("ast_count", "count_no"),
+        ("ast_disposal", "disposal_no"),
+        ("ast_tool_loan", "loan_no"),
+        ("ast_prototype_loan", "loan_no"),
+    ):
         vals = [x[0] for x in db.execute(text(f"SELECT {c_} FROM {t_} WHERE deleted=0")).fetchall()]
         print(f"  {t_}: {vals}")
 finally:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""错误码镜像静态比对（后端 `app/core/response.py` ↔ 前端 `src/api/types.ts`）。
+"""错误码镜像静态比对（后端 `app/core/response.py` <-> 前端 `src/api/types.ts`）。
 
 背景（P2）：CLAUDE.md 写着「新增业务错误码必须同时在两侧登记」，但**零强制** ——
 `frontend/src/api/types.ts` 里的 8 个 `*_ERR` 常量共 47 个码**全仓零 import（100% 死代码）**，
@@ -46,9 +46,7 @@ _FRONTEND_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _FRONTEND_NUM_RE = re.compile(
     r"""^\s*(?:export\s+)?const\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[^=]+)?=\s*(?P<value>-?\d+)\s*;?\s*$"""
 )
-_FRONTEND_OBJ_NUM_RE = re.compile(
-    r"""^\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*:\s*(?P<value>-?\d+)\s*,?\s*$"""
-)
+_FRONTEND_OBJ_NUM_RE = re.compile(r"""^\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*:\s*(?P<value>-?\d+)\s*,?\s*$""")
 
 
 def parse_backend(path: Path) -> tuple[dict[str, int], dict[int, str], list[str]]:
@@ -121,7 +119,7 @@ def parse_frontend(path: Path) -> dict[str, int]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="错误码镜像比对（后端 response.py ↔ 前端 types.ts）")
+    ap = argparse.ArgumentParser(description="错误码镜像比对（后端 response.py <-> 前端 types.ts）")
     ap.add_argument("--json", action="store_true", help="以 JSON 输出")
     ap.add_argument("--allow-missing", action="store_true", help="后端未镜像不算失败（只报冲突与前端独有）")
     args = ap.parse_args()
@@ -148,7 +146,9 @@ def main() -> int:
     )
     # 同名不同值
     value_conflicts = sorted(
-        (f"{name}: 后端 {backend[name]} ≠ 前端 {frontend[name]}" for name in backend if name in frontend and backend[name] != frontend[name])
+        f"{name}: 后端 {backend[name]} ≠ 前端 {frontend[name]}"
+        for name in backend
+        if name in frontend and backend[name] != frontend[name]
     )
     # DEFAULT_MESSAGES 覆盖
     no_default_message = sorted(v for v in backend_values if v not in default_keys)
@@ -160,7 +160,9 @@ def main() -> int:
         "frontendOnly": [{"name": n, "value": frontend[n]} for n in extra_in_frontend],
         "valueConflicts": value_conflicts,
         "duplicateBackendValues": dup_values,
-        "missingDefaultMessages": [{"name": n, "value": backend[n]} for n in sorted(backend) if backend[n] in no_default_message],
+        "missingDefaultMessages": [
+            {"name": n, "value": backend[n]} for n in sorted(backend) if backend[n] in no_default_message
+        ],
     }
 
     if args.json:
@@ -190,7 +192,7 @@ def main() -> int:
     if not args.allow_missing and (missing_in_frontend or extra_in_frontend):
         failed = True
     if not args.json:
-        print("\n" + ("❌ 存在差异" if failed else "✅ 一致"))
+        print("\n" + ("[FAIL] 存在差异" if failed else "[OK] 一致"))
     return 1 if failed else 0
 
 

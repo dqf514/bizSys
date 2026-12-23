@@ -16,6 +16,7 @@ def cond(c: str) -> str:
 
 def main() -> None:
     with engine.begin() as conn:
+
         def soft(tbl: str, where: str, **params) -> int:
             r = conn.execute(text(f"UPDATE `{tbl}` SET deleted=1 WHERE deleted=0 AND {where}"), params)
             print(f"{tbl}: {r.rowcount}")
@@ -24,16 +25,24 @@ def main() -> None:
         # 业务实体（先取 id 供审批实例级联）
         soft("crm_customer", cond("name"))
         soft("ctr_contract", f"{cond('name')} OR {cond('customer_name')}")
-        contract_ids = [r[0] for r in conn.execute(text(
-            f"SELECT id FROM ctr_contract WHERE {cond('name')} OR {cond('customer_name')}"))]
+        contract_ids = [
+            r[0]
+            for r in conn.execute(text(f"SELECT id FROM ctr_contract WHERE {cond('name')} OR {cond('customer_name')}"))
+        ]
         soft("task_task", f"{cond('task_name')} OR {cond('customer_name')}")
-        task_ids = [r[0] for r in conn.execute(text(
-            f"SELECT id FROM task_task WHERE {cond('task_name')} OR {cond('customer_name')}"))]
+        task_ids = [
+            r[0]
+            for r in conn.execute(
+                text(f"SELECT id FROM task_task WHERE {cond('task_name')} OR {cond('customer_name')}")
+            )
+        ]
         soft("task_item", cond("name"))
         soft("oa_form", f"{cond('`key`')} OR {cond('name')}")
         soft("oa_instance", f"{cond('form_key')} OR {cond('form_name')}")
-        oa_ids = [r[0] for r in conn.execute(text(
-            f"SELECT id FROM oa_instance WHERE {cond('form_key')} OR {cond('form_name')}"))]
+        oa_ids = [
+            r[0]
+            for r in conn.execute(text(f"SELECT id FROM oa_instance WHERE {cond('form_key')} OR {cond('form_name')}"))
+        ]
         soft("approval_definition", f"{cond('code')} OR {cond('name')}")
 
         # 财务/报告
@@ -63,9 +72,16 @@ def main() -> None:
             if ids:
                 biz_clauses.append(f"(biz_type='{bt}' AND biz_id IN ({','.join(str(i) for i in ids)}))")
         soft("approval_instance", " OR ".join(f"({c})" for c in biz_clauses))
-        inst_ids = [r[0] for r in conn.execute(text(
-            "SELECT id FROM approval_instance WHERE deleted=1 AND ("
-            + " OR ".join(f"({c})" for c in biz_clauses) + ")"))]
+        inst_ids = [
+            r[0]
+            for r in conn.execute(
+                text(
+                    "SELECT id FROM approval_instance WHERE deleted=1 AND ("
+                    + " OR ".join(f"({c})" for c in biz_clauses)
+                    + ")"
+                )
+            )
+        ]
         if inst_ids:
             id_list = ",".join(str(i) for i in inst_ids)
             soft("approval_task", f"instance_id IN ({id_list})")

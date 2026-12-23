@@ -48,7 +48,8 @@
     "title": "New Application",
     "empty": "No published form templates",
     "uncategorized": "Other",
-    "apply": "Apply"
+    "apply": "Apply",
+    "cardFallback": "Fill in online and submit for approval"
   },
   "form": {
     "submitSuccess": "Application submitted",
@@ -58,8 +59,8 @@
     "aiPrefillEmpty": "No previous applications to reference",
     "aiPrefillNote": "Prefilled from past applications: {fields} (resource/user fields must be reselected manually)",
     "fillRequired": "Please fill in all required fields",
-    "fileUrlPlaceholder": "Attachment URL (no upload channel yet)",
-    "addFileUrl": "Add attachment URL",
+    "fileUrlPlaceholder": "Attachment link",
+    "addFileUrl": "Add link",
     "selectPlaceholder": "Select",
     "resourcePlaceholder": "Click to pick a record",
     "resourcePick": "Pick Record",
@@ -427,7 +428,8 @@
     "userScopeRole": "Limit to role",
     "userScopeDept": "Limit to department",
     "userScopeAll": "Any",
-    "userScopeTip": "Without a scope, candidates appear only after typing a name, username or department (no full-staff list). Narrow further by role or department (e.g. forklift drivers in a specific role)."
+    "userScopeTip": "Without a scope, candidates appear only after typing a name, username or department (no full-staff list). Narrow further by role or department (e.g. forklift drivers in a specific role).",
+    "canvasTitle": "Design canvas"
   },
   "formStatus": {
     "draft": "Draft",
