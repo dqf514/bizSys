@@ -277,7 +277,12 @@ function gotoPage(page: number) {
 .card-extra-footer :deep(.card-extra-cols) {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--bs-space-2);
+  gap: var(--bs-space-1);
+}
+
+.card-extra-footer :deep(.card-extra-cols .el-button) {
+  min-width: 32px;
+  min-height: 32px;
 }
 
 .card-item-head {

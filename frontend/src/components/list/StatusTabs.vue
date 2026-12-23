@@ -86,6 +86,6 @@ function labelOf(tab: StatusTabItem) {
 
 .status-tab.active .status-tab-count {
   background: var(--bs-color-brand-primary-soft);
-  color: var(--bs-color-primary);
+  color: var(--bs-color-brand-primary-hover);
 }
 </style>

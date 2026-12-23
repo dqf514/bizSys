@@ -503,7 +503,7 @@ async function submitPassword() {
   height: 24px;
   border-radius: var(--bs-radius-full);
   background: var(--bs-color-brand-primary-soft);
-  color: var(--bs-color-primary);
+  color: var(--bs-color-brand-primary-hover);
   font-size: var(--bs-typography-font-size-xs);
   font-weight: 600;
   overflow: hidden;
