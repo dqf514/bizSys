@@ -53,6 +53,9 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
+# 字段注释仅作文档用途（早期手写迁移与 model comment 存在文案差异），autogenerate/check 聚焦结构、类型、可空性与约束。
+AUTOGENERATE_PLUGINS = ["*", "~alembic.autogenerate.comments"]
+
 
 def run_migrations_offline() -> None:
     context.configure(
@@ -61,6 +64,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        autogenerate_plugins=AUTOGENERATE_PLUGINS,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -73,7 +77,12 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            compare_type=True,
+            autogenerate_plugins=AUTOGENERATE_PLUGINS,
+        )
         with context.begin_transaction():
             context.run_migrations()
 

@@ -12,6 +12,7 @@ prj_process_template_item），并给项目与项目任务扩了模型中心需�
 
 from datetime import date, datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -26,28 +27,35 @@ class Project(BaseModel):
     """
 
     __tablename__ = "prj_project"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     project_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="项目编号 PJ...")
-    name: Mapped[str] = mapped_column(String(255), index=True, comment="项目名称")
+    name: Mapped[str] = mapped_column(String(255), index=True, comment="项目名称", nullable=True)
     customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    customer_name: Mapped[str] = mapped_column(String(128), default="", index=True)
+    customer_name: Mapped[str] = mapped_column(String(128), default="", index=True, nullable=True)
     contract_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    contract_no: Mapped[str] = mapped_column(String(32), default="")
+    contract_no: Mapped[str] = mapped_column(String(32), default="", nullable=True)
     manager_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="项目经理")
-    manager_name: Mapped[str] = mapped_column(String(64), default="")
+    manager_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    dept_name: Mapped[str] = mapped_column(String(64), default="")
+    dept_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True, comment="计划开始")
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True, comment="计划完成")
-    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True, nullable=True)
     flow_instance_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="立项审批实例 approval_instance.id"
     )
-    progress: Mapped[int] = mapped_column(Integer, default=0, comment="整体进度百分比")
+    progress: Mapped[int] = mapped_column(Integer, default=0, comment="整体进度百分比", nullable=True)
     budget_amount: Mapped[float | None] = mapped_column(Numeric(14, 2), nullable=True, comment="预算金额")
     actual_amount: Mapped[float | None] = mapped_column(Numeric(14, 2), nullable=True, comment="实际发生额")
-    description: Mapped[str] = mapped_column(Text, default="", comment="项目说明")
-    remark: Mapped[str] = mapped_column(String(500), default="")
+    description: Mapped[str] = mapped_column(Text, default="", comment="项目说明", nullable=True)
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)
     # --- 模型中心扩列（0.34.0） ---
     # 合同金额 / 合同日期刻意不加列：由 ctr_contract 派生，不双写（重复真相裁定）。
     secrecy_level: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_secrecy_level")
@@ -66,26 +74,37 @@ class ProjectTask(BaseModel):
     """项目任务（甘特行）：可挂接业务任务，也可作为项目内阶段 / 里程碑。"""
 
     __tablename__ = "prj_project_task"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     project_id: Mapped[int] = mapped_column(ForeignKey("prj_project.id"), index=True)
     task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联 task_task.id")
-    task_no: Mapped[str] = mapped_column(String(32), default="", index=True)
-    task_name: Mapped[str] = mapped_column(String(255), default="")
-    seq: Mapped[int] = mapped_column(Integer, default=1, comment="序号 / 排序")
+    task_no: Mapped[str] = mapped_column(String(32), default="", index=True, nullable=True)
+    task_name: Mapped[str] = mapped_column(String(255), default="", nullable=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1, comment="序号 / 排序", nullable=True)
     group_code: Mapped[str] = mapped_column(
-        String(32), default="", index=True, comment="任务分组：sim/model/test/outsource"
+        String(32), default="", index=True, comment="任务分组：sim/model/test/outsource", nullable=True
     )
     owner_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    owner_name: Mapped[str] = mapped_column(String(64), default="")
+    owner_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    progress: Mapped[int] = mapped_column(Integer, default=0, comment="进度百分比")
-    milestone: Mapped[int] = mapped_column(Integer, default=0, comment="是否里程碑")
-    weight: Mapped[float] = mapped_column(Numeric(8, 2), default=0, comment="权重（进度加权）")
-    status: Mapped[str] = mapped_column(String(16), default="pending", index=True, comment="pending/doing/done/delayed")
-    depends_on: Mapped[str] = mapped_column(String(255), default="", comment="前置项目任务 id，逗号分隔")
-    source: Mapped[str] = mapped_column(String(8), default="manual", comment="auto 自动生成 / manual 手工")
-    remark: Mapped[str] = mapped_column(String(500), default="")
+    progress: Mapped[int] = mapped_column(Integer, default=0, comment="进度百分比", nullable=True)
+    milestone: Mapped[int] = mapped_column(Integer, default=0, comment="是否里程碑", nullable=True)
+    weight: Mapped[float] = mapped_column(Numeric(8, 2), default=0, comment="权重（进度加权）", nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", index=True, comment="pending/doing/done/delayed", nullable=True
+    )
+    depends_on: Mapped[str] = mapped_column(String(255), default="", comment="前置项目任务 id，逗号分隔", nullable=True)
+    source: Mapped[str] = mapped_column(
+        String(8), default="manual", comment="auto 自动生成 / manual 手工", nullable=True
+    )
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)
     # --- 模型中心扩列（0.34.0）：WBS 语义 ---
     wbs_code: Mapped[str] = mapped_column(String(32), default="", index=True, comment="WBS 编码（如 0100）")
     phase: Mapped[str] = mapped_column(String(32), default="", comment="字典 mc_phase（设计/加工/评审/发运）")
@@ -282,7 +301,7 @@ class ProjectReviewItem(BaseModel):
     project_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="项目 id 冗余（跨轮次按项目查）")
     part_location: Mapped[str] = mapped_column(String(128), default="", comment="部位 / 区域")
     view_name: Mapped[str] = mapped_column(String(64), default="", comment="视图 / 视角")
-    description: Mapped[str] = mapped_column(Text, default="", comment="意见描述")
+    description: Mapped[str] = mapped_column(Text, default="", comment="意见描述", nullable=True)
     owner_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="责任人 sys_user.id")
     owner_name: Mapped[str] = mapped_column(String(64), default="")
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="整改期限")
@@ -358,8 +377,10 @@ class ProjectClosure(BaseModel):
     project_id: Mapped[int] = mapped_column(ForeignKey("prj_project.id"), index=True, comment="所属项目")
     project_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="项目编号冗余")
     close_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="结项日期（审批通过时落）")
-    archive_list: Mapped[str] = mapped_column(Text, default="", comment="归档资料清单（JSON 文本或纯文本）")
-    cost_summary: Mapped[str] = mapped_column(Text, default="", comment="成本汇总快照（JSON 文本）")
+    archive_list: Mapped[str] = mapped_column(
+        Text, default="", comment="归档资料清单（JSON 文本或纯文本）", nullable=True
+    )
+    cost_summary: Mapped[str] = mapped_column(Text, default="", comment="成本汇总快照（JSON 文本）", nullable=True)
     final_revision: Mapped[str] = mapped_column(String(32), default="", comment="最终版本号（R3 …）")
     status: Mapped[str] = mapped_column(String(16), default="docs_ready", index=True, comment="见 CLOSURE_FLOW")
     flow_instance_id: Mapped[int | None] = mapped_column(

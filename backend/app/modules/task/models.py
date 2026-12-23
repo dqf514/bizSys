@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 
+import sqlalchemy as sa
 from sqlalchemy import (
     BigInteger,
     Computed,
@@ -23,6 +24,7 @@ class Task(BaseModel):
     """状态机：draft → in_progress → finished → settled；流程态 approving/rejected；终态 stopped。"""
 
     __tablename__ = "task_task"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         # 任务列表的高频组合：按负责人 / 客户 + 状态过滤，`deleted` 放末位
         Index("ix_task_task_owner_status", "owner_id", "status", "deleted"),
@@ -53,23 +55,25 @@ class Task(BaseModel):
     # --- B5 任务字段扩展（CSV 18–21）---
     plan_start_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="计划开始日期")
     duration_hours: Mapped[float] = mapped_column(
-        Numeric(10, 2), default=8, comment="预计工时（小时），排程用"
+        Numeric(10, 2), default=8, comment="预计工时（小时），排程用", nullable=True
     )
-    progress: Mapped[int] = mapped_column(Integer, default=0, comment="进度百分比 0-100")
-    priority: Mapped[int] = mapped_column(Integer, default=5, comment="优先级 1(最高)~9(最低)")
+    progress: Mapped[int] = mapped_column(Integer, default=0, comment="进度百分比 0-100", nullable=True)
+    priority: Mapped[int] = mapped_column(Integer, default=5, comment="优先级 1(最高)~9(最低)", nullable=True)
     role_group: Mapped[str] = mapped_column(
-        String(32), default="", index=True, comment="角色分组（字典 task_role_group）：sim/model/test/outsource"
+        String(32),
+        default="",
+        index=True,
+        comment="角色分组（字典 task_role_group）：sim/model/test/outsource",
+        nullable=True,
     )
-    process_stage: Mapped[str] = mapped_column(String(32), default="", comment="当前工序编码")
+    process_stage: Mapped[str] = mapped_column(String(32), default="", comment="当前工序编码", nullable=True)
     # CFD 专属字段（CSV 19）
     mesh_count: Mapped[int | None] = mapped_column(Integer, nullable=True, comment="网格数（万单元）")
-    solver: Mapped[str] = mapped_column(String(32), default="", comment="求解器")
-    compute_resource: Mapped[str] = mapped_column(String(64), default="", comment="算力资源池")
-    compute_cores: Mapped[int] = mapped_column(Integer, default=0, comment="核数")
-    compute_nodes: Mapped[int] = mapped_column(Integer, default=0, comment="节点数")
-    items = relationship(
-        "TaskItem", foreign_keys="TaskItem.task_id", cascade="all, delete-orphan", lazy="selectin"
-    )
+    solver: Mapped[str] = mapped_column(String(32), default="", comment="求解器", nullable=True)
+    compute_resource: Mapped[str] = mapped_column(String(64), default="", comment="算力资源池", nullable=True)
+    compute_cores: Mapped[int] = mapped_column(Integer, default=0, comment="核数", nullable=True)
+    compute_nodes: Mapped[int] = mapped_column(Integer, default=0, comment="节点数", nullable=True)
+    items = relationship("TaskItem", foreign_keys="TaskItem.task_id", cascade="all, delete-orphan", lazy="selectin")
     samples = relationship(
         "TaskSample", foreign_keys="TaskSample.task_id", cascade="all, delete-orphan", lazy="selectin"
     )
@@ -86,6 +90,13 @@ class TaskProcess(BaseModel):
     """
 
     __tablename__ = "task_process"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         # 并发兜底：同一任务同时只能一道工序 running（60020 口径）。
         # 服务层 `extension.py::start_process` 已加 task_task 行锁，这是 DB 层最后一道闸门。
@@ -93,22 +104,24 @@ class TaskProcess(BaseModel):
     )
 
     task_id: Mapped[int] = mapped_column(ForeignKey("task_task.id"), index=True)
-    seq: Mapped[int] = mapped_column(Integer, default=1, comment="工序序号")
-    process_code: Mapped[str] = mapped_column(String(32), default="", index=True, comment="字典 task_process")
-    process_name: Mapped[str] = mapped_column(String(64), default="", comment="工序名称冗余")
-    status: Mapped[str] = mapped_column(
-        String(16), default="pending", index=True, comment="pending/running/done/skipped"
+    seq: Mapped[int] = mapped_column(Integer, default=1, comment="工序序号", nullable=True)
+    process_code: Mapped[str] = mapped_column(
+        String(32), default="", index=True, comment="字典 task_process", nullable=True
     )
-    is_current: Mapped[int] = mapped_column(Integer, default=0, comment="是否当前工序")
+    process_name: Mapped[str] = mapped_column(String(64), default="", comment="工序名称冗余", nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", index=True, comment="pending/running/done/skipped", nullable=True
+    )
+    is_current: Mapped[int] = mapped_column(Integer, default=0, comment="是否当前工序", nullable=True)
     planned_start: Mapped[date | None] = mapped_column(Date, nullable=True)
     planned_end: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_start: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     actual_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     operator_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    operator_name: Mapped[str] = mapped_column(String(64), default="")
+    operator_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    dept_name: Mapped[str] = mapped_column(String(64), default="")
-    remark: Mapped[str] = mapped_column(String(500), default="")
+    dept_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)
     # 生成列（迁移 nk2b3c4d5e6）：running 且未删时为 task_id，否则 NULL
     # persisted=False（VIRTUAL）：task_id 上有 ON DELETE CASCADE 外键，MySQL 8.4 下
     # STORED 生成列与该外键互斥（ALTER 加列 1215 / 加外键 3192），见迁移内注释。
@@ -145,12 +158,19 @@ class TaskAssignment(BaseModel):
     """
 
     __tablename__ = "task_assignment"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     task_id: Mapped[int] = mapped_column(ForeignKey("task_task.id"), index=True)
-    dimension: Mapped[str] = mapped_column(String(16), default="person", index=True)
+    dimension: Mapped[str] = mapped_column(String(16), default="person", index=True, nullable=True)
     resource_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    resource_code: Mapped[str] = mapped_column(String(64), default="")
-    resource_name: Mapped[str] = mapped_column(String(128), default="")
+    resource_code: Mapped[str] = mapped_column(String(64), default="", nullable=True)
+    resource_name: Mapped[str] = mapped_column(String(128), default="", nullable=True)
     person_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="人员 sys_user.id")
     equipment_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="设备 ast_equipment.id"
@@ -159,16 +179,16 @@ class TaskAssignment(BaseModel):
     vehicle_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="样车 ast_prototype.id"
     )
-    qty: Mapped[float] = mapped_column(Numeric(12, 2), default=0, comment="需求量")
-    unit: Mapped[str] = mapped_column(String(16), default="")
+    qty: Mapped[float] = mapped_column(Numeric(12, 2), default=0, comment="需求量", nullable=True)
+    unit: Mapped[str] = mapped_column(String(16), default="", nullable=True)
     status: Mapped[str] = mapped_column(
-        String(16), default="pending", index=True, comment="pending/allocated/confirmed/rejected"
+        String(16), default="pending", index=True, comment="pending/allocated/confirmed/rejected", nullable=True
     )
     assigner_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    assigner_name: Mapped[str] = mapped_column(String(64), default="")
+    assigner_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     planned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    remark: Mapped[str] = mapped_column(String(500), default="")
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)
 
     @property
     def ref_id(self) -> int | None:
@@ -192,22 +212,30 @@ class TaskTrace(BaseModel):
     """
 
     __tablename__ = "task_trace"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     task_id: Mapped[int] = mapped_column(ForeignKey("task_task.id"), index=True)
-    node_code: Mapped[str] = mapped_column(String(32), default="input", index=True)
-    node_name: Mapped[str] = mapped_column(String(64), default="")
-    seq: Mapped[int] = mapped_column(Integer, default=1)
+    node_code: Mapped[str] = mapped_column(String(32), default="input", index=True, nullable=True)
+    node_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
+    seq: Mapped[int] = mapped_column(Integer, default=1, nullable=True)
     happen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    ref_no: Mapped[str] = mapped_column(String(64), default="", comment="关联单号（报告号 / 样车 VIN）")
+    ref_no: Mapped[str] = mapped_column(String(64), default="", comment="关联单号（报告号 / 样车 VIN）", nullable=True)
     operator_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    operator_name: Mapped[str] = mapped_column(String(64), default="")
-    remark: Mapped[str] = mapped_column(String(500), default="")
+    operator_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)
 
 
 class TaskItem(BaseModel):
     """任务子条目（报告挂 need_report）。"""
 
     __tablename__ = "task_item"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     task_id: Mapped[int] = mapped_column(ForeignKey("task_task.id"), index=True)
     item_code: Mapped[str] = mapped_column(String(32), default="", comment="条目编号")
@@ -226,6 +254,7 @@ class TaskSample(BaseModel):
     """样品：编号=任务号-01；in_stock: in/out。"""
 
     __tablename__ = "task_sample"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     task_id: Mapped[int] = mapped_column(ForeignKey("task_task.id"), index=True)
     sample_no: Mapped[str | None] = mapped_column(
@@ -248,6 +277,7 @@ class TaskSampleFlow(BaseModel):
     """样品出入库流水。"""
 
     __tablename__ = "task_sample_flow"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     sample_id: Mapped[int] = mapped_column(BigInteger, index=True)
     task_id: Mapped[int] = mapped_column(BigInteger, index=True)
@@ -262,10 +292,11 @@ class TaskProgressLog(BaseModel):
     """任务进度记录：拍照/AI 分析草稿必须人工确认后经 POST 落库（source=ai|manual）。"""
 
     __tablename__ = "task_progress_log"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     task_id: Mapped[int] = mapped_column(ForeignKey("task_task.id"), index=True)
     percent: Mapped[int] = mapped_column(Integer, default=0, comment="完成百分比 0-100")
-    note: Mapped[str] = mapped_column(Text, default="", comment="进度描述")
+    note: Mapped[str] = mapped_column(Text, default="", comment="进度描述", nullable=True)
     image_path: Mapped[str] = mapped_column(String(255), default="", comment="现场照片（相对 upload_dir）")
     source: Mapped[str] = mapped_column(String(8), default="manual", comment="ai/manual")
     operator_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
@@ -281,46 +312,55 @@ class TaskEntrust(BaseModel):
     """
 
     __tablename__ = "task_entrust"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     entrust_no: Mapped[str | None] = mapped_column(
         String(32), unique=True, index=True, nullable=True, comment="委托单号 WT...（受理时发放）"
     )
     title: Mapped[str] = mapped_column(String(255), index=True, comment="委托标题")
     entrust_type: Mapped[str] = mapped_column(
-        String(32), default="", index=True, comment="字典 entrust_type：sim/model/test/outsource"
+        String(32), default="", index=True, comment="字典 entrust_type：sim/model/test/outsource", nullable=True
     )
     contract_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    contract_no: Mapped[str] = mapped_column(String(32), default="", comment="合同号冗余")
+    contract_no: Mapped[str] = mapped_column(String(32), default="", comment="合同号冗余", nullable=True)
     customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    customer_name: Mapped[str] = mapped_column(String(128), default="", index=True)
-    biz_block: Mapped[str] = mapped_column(String(32), default="", index=True, comment="字典 biz_block")
+    customer_name: Mapped[str] = mapped_column(String(128), default="", index=True, nullable=True)
+    biz_block: Mapped[str] = mapped_column(String(32), default="", index=True, comment="字典 biz_block", nullable=True)
     source: Mapped[str] = mapped_column(
-        String(16), default="portal", index=True, comment="portal 客户自助 / staff 业务代提交"
+        String(16), default="portal", index=True, comment="portal 客户自助 / staff 业务代提交", nullable=True
     )
-    applicant_type: Mapped[str] = mapped_column(String(16), default="portal", comment="portal 客户 / internal 员工")
+    applicant_type: Mapped[str] = mapped_column(
+        String(16), default="portal", comment="portal 客户 / internal 员工", nullable=True
+    )
     applicant_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="申请人 id")
-    applicant_name: Mapped[str] = mapped_column(String(64), default="")
-    applicant_phone: Mapped[str] = mapped_column(String(32), default="")
+    applicant_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
+    applicant_phone: Mapped[str] = mapped_column(String(32), default="", nullable=True)
     requirement: Mapped[str | None] = mapped_column(Text, nullable=True, comment="技术要求 / 需求描述")
-    sample_desc: Mapped[str] = mapped_column(String(500), default="", comment="送样 / 样车说明")
+    sample_desc: Mapped[str] = mapped_column(String(500), default="", comment="送样 / 样车说明", nullable=True)
     plan_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     plan_end_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="期望完成日期")
-    priority: Mapped[str] = mapped_column(String(16), default="normal", comment="normal / urgent")
+    priority: Mapped[str] = mapped_column(String(16), default="normal", comment="normal / urgent", nullable=True)
     amount: Mapped[float | None] = mapped_column(Numeric(14, 2), nullable=True, comment="预估金额")
-    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True, nullable=True)
     handler_id: Mapped[int | None] = mapped_column(BigInteger, index=True, comment="受理人（客户经理）")
-    handler_name: Mapped[str] = mapped_column(String(64), default="")
+    handler_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     biz_owner_id: Mapped[int | None] = mapped_column(BigInteger, index=True, comment="业务负责人（受理后抄送）")
-    biz_owner_name: Mapped[str] = mapped_column(String(64), default="")
+    biz_owner_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     review_by: Mapped[int | None] = mapped_column(BigInteger)
-    review_name: Mapped[str] = mapped_column(String(64), default="")
+    review_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     review_at: Mapped[datetime | None] = mapped_column(nullable=True)
-    review_comment: Mapped[str] = mapped_column(String(500), default="")
+    review_comment: Mapped[str] = mapped_column(String(500), default="", nullable=True)
     task_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="生成的任务 task_task.id"
     )
-    task_no: Mapped[str] = mapped_column(String(32), default="")
-    remark: Mapped[str] = mapped_column(String(500), default="")
+    task_no: Mapped[str] = mapped_column(String(32), default="", nullable=True)
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)
     items = relationship(
         "TaskEntrustItem", foreign_keys="TaskEntrustItem.entrust_id", cascade="all, delete-orphan", lazy="selectin"
     )
@@ -330,12 +370,19 @@ class TaskEntrustItem(BaseModel):
     """委托明细行：受理后转为任务条目（试验项目 / 依据标准 / 数量 / 报告要求）。"""
 
     __tablename__ = "task_entrust_item"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     entrust_id: Mapped[int] = mapped_column(ForeignKey("task_entrust.id"), index=True)
-    item_code: Mapped[str] = mapped_column(String(32), default="", comment="条目编号")
-    name: Mapped[str] = mapped_column(String(128), default="", comment="试验项目")
-    std: Mapped[str] = mapped_column(String(128), default="", comment="依据标准")
-    qty: Mapped[int] = mapped_column(Integer, default=1, comment="数量 / 台次")
-    need_report: Mapped[int] = mapped_column(Integer, default=1, comment="是否出报告")
-    report_type: Mapped[str] = mapped_column(String(32), default="", comment="报告类型")
-    remark: Mapped[str] = mapped_column(String(255), default="")
+    item_code: Mapped[str] = mapped_column(String(32), default="", comment="条目编号", nullable=True)
+    name: Mapped[str] = mapped_column(String(128), default="", comment="试验项目", nullable=True)
+    std: Mapped[str] = mapped_column(String(128), default="", comment="依据标准", nullable=True)
+    qty: Mapped[int] = mapped_column(Integer, default=1, comment="数量 / 台次", nullable=True)
+    need_report: Mapped[int] = mapped_column(Integer, default=1, comment="是否出报告", nullable=True)
+    report_type: Mapped[str] = mapped_column(String(32), default="", comment="报告类型", nullable=True)
+    remark: Mapped[str] = mapped_column(String(255), default="", nullable=True)

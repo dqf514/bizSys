@@ -9,6 +9,7 @@ NDA 电子签（vis_nda）、黑名单（vis_blacklist）、样品样车交接�
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -51,22 +52,31 @@ class VisitorZone(BaseModel):
     """区域与分级（公共接待区 / 样车接收区 / 试验区 / 准备区 / 生产加工区 / 工具仪器间 / 数据机房）。"""
 
     __tablename__ = "vis_zone"
-
-    code: Mapped[str] = mapped_column(String(32), index=True, comment="区域编码")
-    name: Mapped[str] = mapped_column(String(64), comment="区域名称")
-    zone_type: Mapped[str] = mapped_column(String(32), default="public", index=True, comment="区域类型")
-    security_level: Mapped[int] = mapped_column(Integer, default=1, comment="安全等级 1-4")
-    need_extra_approval: Mapped[int] = mapped_column(Integer, default=0, comment="敏感区域需额外审批")
-    need_escort: Mapped[int] = mapped_column(Integer, default=0, comment="需陪同")
-    need_nda: Mapped[int] = mapped_column(Integer, default=0, comment="需签保密协议")
-    need_dual_person: Mapped[int] = mapped_column(Integer, default=0, comment="高危作业需双人")
-    camera_control: Mapped[int] = mapped_column(Integer, default=0, comment="手机相机管控")
-    device_binding: Mapped[str] = mapped_column(
-        String(255), default="", comment="联动设备 gate/turnstile/lift/video/lims/oa/fire"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
     )
-    capacity: Mapped[int] = mapped_column(Integer, default=0, comment="同时在场人数上限，0 不限")
-    status: Mapped[str] = mapped_column(String(16), default="enabled", index=True, comment="enabled/disabled")
-    remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
+
+    code: Mapped[str] = mapped_column(String(32), index=True, comment="区域编码", nullable=True)
+    name: Mapped[str] = mapped_column(String(64), comment="区域名称", nullable=True)
+    zone_type: Mapped[str] = mapped_column(String(32), default="public", index=True, comment="区域类型", nullable=True)
+    security_level: Mapped[int] = mapped_column(Integer, default=1, comment="安全等级 1-4", nullable=True)
+    need_extra_approval: Mapped[int] = mapped_column(Integer, default=0, comment="敏感区域需额外审批", nullable=True)
+    need_escort: Mapped[int] = mapped_column(Integer, default=0, comment="需陪同", nullable=True)
+    need_nda: Mapped[int] = mapped_column(Integer, default=0, comment="需签保密协议", nullable=True)
+    need_dual_person: Mapped[int] = mapped_column(Integer, default=0, comment="高危作业需双人", nullable=True)
+    camera_control: Mapped[int] = mapped_column(Integer, default=0, comment="手机相机管控", nullable=True)
+    device_binding: Mapped[str] = mapped_column(
+        String(255), default="", comment="联动设备 gate/turnstile/lift/video/lims/oa/fire", nullable=True
+    )
+    capacity: Mapped[int] = mapped_column(Integer, default=0, comment="同时在场人数上限，0 不限", nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), default="enabled", index=True, comment="enabled/disabled", nullable=True
+    )
+    remark: Mapped[str] = mapped_column(Text, default="", comment="备注", nullable=True)
     # --- 模型中心扩列（0.34.0）：TISAX 区域分级与管控 ---
     zone_level: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_zone_level")
     access_method: Mapped[str] = mapped_column(
@@ -82,29 +92,38 @@ class VisitorVisit(BaseModel):
     """访客预约 / 登记单。"""
 
     __tablename__ = "vis_visit"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
-    visit_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="访客单号")
-    visitor_name: Mapped[str] = mapped_column(String(64), index=True, comment="访客姓名")
-    visitor_company: Mapped[str] = mapped_column(String(128), default="", comment="访客单位")
-    visitor_type: Mapped[str] = mapped_column(String(32), default="customer", comment="访客类型")
+    visit_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="访客单号", nullable=True)
+    visitor_name: Mapped[str] = mapped_column(String(64), index=True, comment="访客姓名", nullable=True)
+    visitor_company: Mapped[str] = mapped_column(String(128), default="", comment="访客单位", nullable=True)
+    visitor_type: Mapped[str] = mapped_column(String(32), default="customer", comment="访客类型", nullable=True)
     id_type: Mapped[str] = mapped_column(
         String(16), default="", comment="证件类型 idcard/passport/hk_macau/other（字典 visitor_id_type）"
     )
     id_no: Mapped[str] = mapped_column(
         VisitIdNo(), default="", comment="证件号（AES-GCM 密文，域 vis-visit-idno；出参掩码）"
     )
-    phone: Mapped[str] = mapped_column(String(32), default="", comment="联系电话")
-    plate_no: Mapped[str] = mapped_column(String(32), default="", comment="车牌号")
+    phone: Mapped[str] = mapped_column(String(32), default="", comment="联系电话", nullable=True)
+    plate_no: Mapped[str] = mapped_column(String(32), default="", comment="车牌号", nullable=True)
     companion_count: Mapped[int] = mapped_column(Integer, default=0, comment="同行人数（不含本人）")
     companion_names: Mapped[str] = mapped_column(String(500), default="", comment="同行人姓名，逗号分隔")
     host_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="被访人 id")
-    host_name: Mapped[str] = mapped_column(String(64), default="", comment="被访人姓名")
+    host_name: Mapped[str] = mapped_column(String(64), default="", comment="被访人姓名", nullable=True)
     host_dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="被访部门 id")
-    host_dept_name: Mapped[str] = mapped_column(String(128), default="", comment="被访部门")
-    purpose: Mapped[str] = mapped_column(String(255), default="", comment="来访事由")
-    source: Mapped[str] = mapped_column(String(16), default="web", comment="来源 web/wechat/miniprogram/invite/onsite")
-    zone_ids: Mapped[str] = mapped_column(Text, default="", comment="可进入区域 id 列表，逗号分隔")
-    escort_names: Mapped[str] = mapped_column(Text, default="", comment="陪同与见证人，逗号分隔")
+    host_dept_name: Mapped[str] = mapped_column(String(128), default="", comment="被访部门", nullable=True)
+    purpose: Mapped[str] = mapped_column(String(255), default="", comment="来访事由", nullable=True)
+    source: Mapped[str] = mapped_column(
+        String(16), default="web", comment="来源 web/wechat/miniprogram/invite/onsite", nullable=True
+    )
+    zone_ids: Mapped[str] = mapped_column(Text, default="", comment="可进入区域 id 列表，逗号分隔", nullable=True)
+    escort_names: Mapped[str] = mapped_column(Text, default="", comment="陪同与见证人，逗号分隔", nullable=True)
     plan_start: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True, comment="计划进入")
     plan_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="计划离开")
     checkin_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="实际签入")
@@ -114,21 +133,24 @@ class VisitorVisit(BaseModel):
         default="pending",
         index=True,
         comment="pending/approving/approved/rejected/visiting/left/overdue/cancelled",
+        nullable=True,
     )
-    required_levels: Mapped[str] = mapped_column(String(64), default="", comment="需要的审批层级，逗号分隔")
-    approved_levels: Mapped[str] = mapped_column(String(64), default="", comment="已通过的审批层级")
+    required_levels: Mapped[str] = mapped_column(
+        String(64), default="", comment="需要的审批层级，逗号分隔", nullable=True
+    )
+    approved_levels: Mapped[str] = mapped_column(String(64), default="", comment="已通过的审批层级", nullable=True)
     flow_instance_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="审批引擎实例 id（F6 接入通用流程后写入）"
     )
     nda_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联 NDA")
     credential_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联通行凭证")
-    credential_no: Mapped[str] = mapped_column(String(32), default="", comment="凭证编号")
+    credential_no: Mapped[str] = mapped_column(String(32), default="", comment="凭证编号", nullable=True)
     staff_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="客户方人员备案 id")
     partner_user_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="提交预约的门户合作方账号 id"
     )
     customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联往来单位 id")
-    customer_name: Mapped[str] = mapped_column(String(128), default="", comment="关联往来单位")
+    customer_name: Mapped[str] = mapped_column(String(128), default="", comment="关联往来单位", nullable=True)
     public_token: Mapped[str] = mapped_column(
         String(64),
         default="",
@@ -144,39 +166,57 @@ class VisitorVisit(BaseModel):
     card_no: Mapped[str] = mapped_column(String(32), default="", comment="访客卡卡号（门卫发放时登记）")
     card_issued_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="发卡时间")
     card_returned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="回收卡时间")
-    remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
+    remark: Mapped[str] = mapped_column(Text, default="", comment="备注", nullable=True)
 
 
 class VisitorApproval(BaseModel):
     """访客审批记录（被访人 / 部门 / 敏感区域 逐级审批）。"""
 
     __tablename__ = "vis_approval"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
-    visit_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="访客单 id")
-    level: Mapped[str] = mapped_column(String(32), comment="审批层级 host/dept/zone/security")
+    visit_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="访客单 id", nullable=True)
+    level: Mapped[str] = mapped_column(String(32), comment="审批层级 host/dept/zone/security", nullable=True)
     approver_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="审批人 id")
-    approver_name: Mapped[str] = mapped_column(String(64), default="", comment="审批人姓名")
-    action: Mapped[str] = mapped_column(String(16), comment="approve/reject")
-    comment: Mapped[str] = mapped_column(Text, default="", comment="审批意见")
-    decided_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), comment="审批时间")
+    approver_name: Mapped[str] = mapped_column(String(64), default="", comment="审批人姓名", nullable=True)
+    action: Mapped[str] = mapped_column(String(16), comment="approve/reject", nullable=True)
+    comment: Mapped[str] = mapped_column(Text, default="", comment="审批意见", nullable=True)
+    decided_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), comment="审批时间", nullable=True)
 
 
 class VisitorCredential(BaseModel):
     """通行凭证（二维码 / 人脸 / IC 卡 / 车牌），按"人 + 时间 + 区域"下发最小权限。"""
 
     __tablename__ = "vis_credential"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
-    credential_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="凭证编号")
-    visit_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="访客单 id")
-    visitor_name: Mapped[str] = mapped_column(String(64), default="", comment="访客姓名")
-    credential_type: Mapped[str] = mapped_column(String(16), default="qrcode", comment="qrcode/face/ic/plate")
-    zone_ids: Mapped[str] = mapped_column(Text, default="", comment="授权区域 id 列表")
+    credential_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="凭证编号", nullable=True)
+    visit_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="访客单 id", nullable=True)
+    visitor_name: Mapped[str] = mapped_column(String(64), default="", comment="访客姓名", nullable=True)
+    credential_type: Mapped[str] = mapped_column(
+        String(16), default="qrcode", comment="qrcode/face/ic/plate", nullable=True
+    )
+    zone_ids: Mapped[str] = mapped_column(Text, default="", comment="授权区域 id 列表", nullable=True)
     valid_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="生效时间")
     valid_to: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="失效时间")
-    status: Mapped[str] = mapped_column(String(16), default="issued", index=True, comment="issued/used/expired/revoked")
-    code: Mapped[str] = mapped_column(String(255), default="", comment="凭证载荷（二维码内容 / 卡号）")
+    status: Mapped[str] = mapped_column(
+        String(16), default="issued", index=True, comment="issued/used/expired/revoked", nullable=True
+    )
+    code: Mapped[str] = mapped_column(String(255), default="", comment="凭证载荷（二维码内容 / 卡号）", nullable=True)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="最近核验时间")
-    used_count: Mapped[int] = mapped_column(Integer, default=0, comment="核验次数")
+    used_count: Mapped[int] = mapped_column(Integer, default=0, comment="核验次数", nullable=True)
 
 
 class VisitorAccessLog(AppendOnlyModel):
@@ -186,26 +226,32 @@ class VisitorAccessLog(AppendOnlyModel):
     """
 
     __tablename__ = "vis_access_log"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="写入时间", nullable=True
+    )
 
     visit_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="访客单 id")
     credential_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="凭证 id")
-    credential_no: Mapped[str] = mapped_column(String(32), default="", comment="凭证编号")
-    visitor_name: Mapped[str] = mapped_column(String(64), default="", comment="访客姓名")
+    credential_no: Mapped[str] = mapped_column(String(32), default="", comment="凭证编号", nullable=True)
+    visitor_name: Mapped[str] = mapped_column(String(64), default="", comment="访客姓名", nullable=True)
     zone_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="区域 id")
-    zone_name: Mapped[str] = mapped_column(String(64), default="", comment="区域名称")
-    direction: Mapped[str] = mapped_column(String(8), default="", comment="in/out")
+    zone_name: Mapped[str] = mapped_column(String(64), default="", comment="区域名称", nullable=True)
+    direction: Mapped[str] = mapped_column(String(8), default="", comment="in/out", nullable=True)
     event_type: Mapped[str] = mapped_column(
         String(32),
         default="checkin",
         index=True,
         comment="checkin/checkout/zone_enter/zone_leave/denied/tailgating/intrusion",
+        nullable=True,
     )
-    method: Mapped[str] = mapped_column(String(16), default="qrcode", comment="核验方式")
-    result: Mapped[str] = mapped_column(String(8), default="pass", index=True, comment="pass/deny")
-    device_id: Mapped[str] = mapped_column(String(64), default="", comment="门禁 / 闸机 / 梯控设备号")
-    operator_name: Mapped[str] = mapped_column(String(64), default="", comment="操作人")
-    happened_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True, comment="事件时间")
-    detail: Mapped[str] = mapped_column(Text, default="", comment="明细")
+    method: Mapped[str] = mapped_column(String(16), default="qrcode", comment="核验方式", nullable=True)
+    result: Mapped[str] = mapped_column(String(8), default="pass", index=True, comment="pass/deny", nullable=True)
+    device_id: Mapped[str] = mapped_column(String(64), default="", comment="门禁 / 闸机 / 梯控设备号", nullable=True)
+    operator_name: Mapped[str] = mapped_column(String(64), default="", comment="操作人", nullable=True)
+    happened_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), index=True, comment="事件时间", nullable=True
+    )
+    detail: Mapped[str] = mapped_column(Text, default="", comment="明细", nullable=True)
     # --- 模型中心扩列（0.34.0）：只追加表同样扩列，不提供任何改删接口 ---
     zone_level: Mapped[str] = mapped_column(String(16), default="", comment="当时区域分级快照")
     escort_name: Mapped[str] = mapped_column(String(64), default="", comment="陪同人姓名")
@@ -216,20 +262,31 @@ class VisitorNda(BaseModel):
     """NDA 电子签（CNAS 保密要求：访客进场前签署并留证）。"""
 
     __tablename__ = "vis_nda"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
-    nda_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="NDA 编号")
-    title: Mapped[str] = mapped_column(String(128), default="", comment="协议标题")
-    template: Mapped[str] = mapped_column(String(32), default="standard", comment="模板版本")
-    visitor_name: Mapped[str] = mapped_column(String(64), default="", comment="签署人姓名")
-    visitor_company: Mapped[str] = mapped_column(String(128), default="", comment="签署人单位")
-    signer_title: Mapped[str] = mapped_column(String(64), default="", comment="职务")
+    nda_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="NDA 编号", nullable=True)
+    title: Mapped[str] = mapped_column(String(128), default="", comment="协议标题", nullable=True)
+    template: Mapped[str] = mapped_column(String(32), default="standard", comment="模板版本", nullable=True)
+    visitor_name: Mapped[str] = mapped_column(String(64), default="", comment="签署人姓名", nullable=True)
+    visitor_company: Mapped[str] = mapped_column(String(128), default="", comment="签署人单位", nullable=True)
+    signer_title: Mapped[str] = mapped_column(String(64), default="", comment="职务", nullable=True)
     id_no: Mapped[str] = mapped_column(
         NdaIdNo(), default="", comment="证件号（AES-GCM 密文，域 vis-nda-idno；签名载荷用明文）"
     )
     signed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="签署时间")
-    signature_data: Mapped[str] = mapped_column(Text, default="", comment="签名数据（手写签名图片 base64）")
-    evidence_hash: Mapped[str] = mapped_column(String(64), default="", comment="存证哈希（HMAC-SHA256 签名）")
-    ip: Mapped[str] = mapped_column(String(64), default="", comment="签署 IP")
+    signature_data: Mapped[str] = mapped_column(
+        Text, default="", comment="签名数据（手写签名图片 base64）", nullable=True
+    )
+    evidence_hash: Mapped[str] = mapped_column(
+        String(64), default="", comment="存证哈希（HMAC-SHA256 签名）", nullable=True
+    )
+    ip: Mapped[str] = mapped_column(String(64), default="", comment="签署 IP", nullable=True)
     # —— B9 密码学绑定：签名须绑定账号 / 时间 / 内容哈希，签名后记录锁定 ——
     signed_by_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="签署人 id（内部账号）")
     signed_by_name: Mapped[str] = mapped_column(String(64), default="", comment="签署人姓名")
@@ -240,55 +297,77 @@ class VisitorNda(BaseModel):
     )
     valid_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="生效时间")
     valid_to: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="失效时间")
-    status: Mapped[str] = mapped_column(String(16), default="signed", index=True, comment="signed/expired/revoked")
+    status: Mapped[str] = mapped_column(
+        String(16), default="signed", index=True, comment="signed/expired/revoked", nullable=True
+    )
     visit_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联访客单")
     staff_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="客户方人员备案 id")
-    remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
+    remark: Mapped[str] = mapped_column(Text, default="", comment="备注", nullable=True)
 
 
 class VisitorBlacklist(BaseModel):
     """黑名单（闯入 / 尾随 / 失信人员禁止入内）。"""
 
     __tablename__ = "vis_blacklist"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
-    visitor_name: Mapped[str] = mapped_column(String(64), default="", index=True, comment="姓名")
+    visitor_name: Mapped[str] = mapped_column(String(64), default="", index=True, comment="姓名", nullable=True)
     id_no: Mapped[str] = mapped_column(
         BlacklistIdNo(), default="", comment="证件号（AES-GCM 密文，域 vis-blacklist-idno；出参掩码）"
     )
-    phone: Mapped[str] = mapped_column(String(32), default="", comment="联系电话")
-    company: Mapped[str] = mapped_column(String(128), default="", comment="单位")
-    reason: Mapped[str] = mapped_column(String(255), default="", comment="列入原因")
+    phone: Mapped[str] = mapped_column(String(32), default="", comment="联系电话", nullable=True)
+    company: Mapped[str] = mapped_column(String(128), default="", comment="单位", nullable=True)
+    reason: Mapped[str] = mapped_column(String(255), default="", comment="列入原因", nullable=True)
     effective_from: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="生效时间")
     effective_to: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="失效时间")
-    source: Mapped[str] = mapped_column(String(32), default="manual", comment="来源")
-    status: Mapped[str] = mapped_column(String(16), default="enabled", index=True, comment="enabled/disabled")
-    remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
+    source: Mapped[str] = mapped_column(String(32), default="manual", comment="来源", nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), default="enabled", index=True, comment="enabled/disabled", nullable=True
+    )
+    remark: Mapped[str] = mapped_column(Text, default="", comment="备注", nullable=True)
 
 
 class VisitorSampleHandover(BaseModel):
     """样品 / 样车交接联动（送样人 + 样品条码 + 交接时间 + 接收人，可反查）。"""
 
     __tablename__ = "vis_sample_handover"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
-    handover_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="交接单号")
+    handover_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="交接单号", nullable=True)
     visit_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="访客单 id")
-    sample_no: Mapped[str] = mapped_column(String(64), default="", index=True, comment="样品 / 样车编号")
-    sample_name: Mapped[str] = mapped_column(String(128), default="", comment="样品名称")
-    barcode: Mapped[str] = mapped_column(String(64), default="", comment="条码")
-    sample_type: Mapped[str] = mapped_column(String(16), default="sample", comment="sample/vehicle/model")
-    qty: Mapped[int] = mapped_column(Integer, default=1, comment="数量")
+    sample_no: Mapped[str] = mapped_column(String(64), default="", index=True, comment="样品 / 样车编号", nullable=True)
+    sample_name: Mapped[str] = mapped_column(String(128), default="", comment="样品名称", nullable=True)
+    barcode: Mapped[str] = mapped_column(String(64), default="", comment="条码", nullable=True)
+    sample_type: Mapped[str] = mapped_column(
+        String(16), default="sample", comment="sample/vehicle/model", nullable=True
+    )
+    qty: Mapped[int] = mapped_column(Integer, default=1, comment="数量", nullable=True)
     handover_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="送样人 id")
-    handover_user_name: Mapped[str] = mapped_column(String(64), default="", comment="送样人")
+    handover_user_name: Mapped[str] = mapped_column(String(64), default="", comment="送样人", nullable=True)
     receive_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="接收人 id")
-    receive_user_name: Mapped[str] = mapped_column(String(64), default="", comment="接收人")
-    handover_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), comment="交接时间")
+    receive_user_name: Mapped[str] = mapped_column(String(64), default="", comment="接收人", nullable=True)
+    handover_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), comment="交接时间", nullable=True
+    )
     # 样品三台账收敛（0.27.0）：单向指向样件台账 ast_prototype.id（按编号/条码唯一匹配）
     prototype_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="样件 ast_prototype.id（显式指定或按编号/条码唯一匹配）"
     )
     prototype_code: Mapped[str] = mapped_column(String(64), default="", comment="样件编号冗余")
-    status: Mapped[str] = mapped_column(String(16), default="done", comment="done/returned")
-    remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
+    status: Mapped[str] = mapped_column(String(16), default="done", comment="done/returned", nullable=True)
+    remark: Mapped[str] = mapped_column(Text, default="", comment="备注", nullable=True)
 
 
 class VipIdNo(EncryptedIdNo):
@@ -306,6 +385,7 @@ class VisitorVipPass(BaseModel):
     """
 
     __tablename__ = "vis_vip_pass"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     pass_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="VIP 卡编号（VP 取号）")
     holder_name: Mapped[str] = mapped_column(String(64), index=True, comment="持有人姓名")
@@ -332,21 +412,36 @@ class VisitorAlert(BaseModel):
     """预警：滞留超时、闯入、尾随、越权访问、黑名单命中。"""
 
     __tablename__ = "vis_alert"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     visit_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="访客单 id")
     alert_type: Mapped[str] = mapped_column(
-        String(32), default="overstay", index=True, comment="overstay/tailgating/intrusion/zone_denied/blacklist"
+        String(32),
+        default="overstay",
+        index=True,
+        comment="overstay/tailgating/intrusion/zone_denied/blacklist",
+        nullable=True,
     )
-    level: Mapped[str] = mapped_column(String(16), default="medium", comment="low/medium/high")
+    level: Mapped[str] = mapped_column(String(16), default="medium", comment="low/medium/high", nullable=True)
     zone_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="区域 id")
-    zone_name: Mapped[str] = mapped_column(String(64), default="", comment="区域名称")
-    message: Mapped[str] = mapped_column(String(255), default="", comment="预警描述")
-    occurred_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), comment="发生时间")
-    status: Mapped[str] = mapped_column(String(16), default="open", index=True, comment="open/handled/ignored")
+    zone_name: Mapped[str] = mapped_column(String(64), default="", comment="区域名称", nullable=True)
+    message: Mapped[str] = mapped_column(String(255), default="", comment="预警描述", nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), comment="发生时间", nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), default="open", index=True, comment="open/handled/ignored", nullable=True
+    )
     handled_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="处理人 id")
-    handled_by_name: Mapped[str] = mapped_column(String(64), default="", comment="处理人姓名")
+    handled_by_name: Mapped[str] = mapped_column(String(64), default="", comment="处理人姓名", nullable=True)
     handled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="处理时间")
-    handle_remark: Mapped[str] = mapped_column(Text, default="", comment="处理说明")
+    handle_remark: Mapped[str] = mapped_column(Text, default="", comment="处理说明", nullable=True)
 
 
 class FreightDocNo(EncryptedIdNo):
@@ -367,6 +462,7 @@ class VisitorFreight(BaseModel):
     """
 
     __tablename__ = "vis_freight"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     freight_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="货运登记单号（HY 取号）")
     shipper_company: Mapped[str] = mapped_column(String(128), default="", index=True, comment="发货单位")

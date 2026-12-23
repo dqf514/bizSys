@@ -9,6 +9,7 @@
 
 from datetime import date, datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -23,21 +24,28 @@ class ProdPlan(BaseModel):
     """
 
     __tablename__ = "prd_plan"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     plan_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="方案号 PL...")
-    name: Mapped[str] = mapped_column(String(128), default="", comment="方案名称")
+    name: Mapped[str] = mapped_column(String(128), default="", comment="方案名称", nullable=True)
     plan_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="排期基准日")
     status: Mapped[str] = mapped_column(
-        String(16), default="draft", index=True, comment="draft/published/confirmed/cancelled"
+        String(16), default="draft", index=True, comment="draft/published/confirmed/cancelled", nullable=True
     )
-    auto_generated: Mapped[int] = mapped_column(Integer, default=0, comment="是否自动生成")
-    task_count: Mapped[int] = mapped_column(Integer, default=0, comment="排程任务数")
-    conflict_count: Mapped[int] = mapped_column(Integer, default=0, comment="冲突行数")
+    auto_generated: Mapped[int] = mapped_column(Integer, default=0, comment="是否自动生成", nullable=True)
+    task_count: Mapped[int] = mapped_column(Integer, default=0, comment="排程任务数", nullable=True)
+    conflict_count: Mapped[int] = mapped_column(Integer, default=0, comment="冲突行数", nullable=True)
     generated_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    generated_by_name: Mapped[str] = mapped_column(String(64), default="")
+    generated_by_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    published_by_name: Mapped[str] = mapped_column(String(64), default="")
-    remark: Mapped[str] = mapped_column(String(500), default="")
+    published_by_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)
     schedules = relationship(
         "ProdSchedule", foreign_keys="ProdSchedule.plan_id", cascade="all, delete-orphan", lazy="selectin"
     )
@@ -58,6 +66,13 @@ class ProdSchedule(BaseModel):
     """
 
     __tablename__ = "prd_schedule"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         # 冲突检测与产能看板都按 (resource_type, resource_id) + 时段过滤，
         # 原来只有各自的单列索引。
@@ -66,26 +81,30 @@ class ProdSchedule(BaseModel):
 
     schedule_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="排程编号 SC...")
     plan_id: Mapped[int | None] = mapped_column(ForeignKey("prd_plan.id"), index=True)
-    plan_no_text: Mapped[str] = mapped_column(String(32), default="", comment="方案号冗余")
+    plan_no_text: Mapped[str] = mapped_column(String(32), default="", comment="方案号冗余", nullable=True)
     task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    task_no: Mapped[str] = mapped_column(String(32), default="", index=True)
-    task_name: Mapped[str] = mapped_column(String(128), default="")
+    task_no: Mapped[str] = mapped_column(String(32), default="", index=True, nullable=True)
+    task_name: Mapped[str] = mapped_column(String(128), default="", nullable=True)
     project_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    project_no: Mapped[str] = mapped_column(String(32), default="")
-    resource_type: Mapped[str] = mapped_column(String(16), default="equipment", index=True)
+    project_no: Mapped[str] = mapped_column(String(32), default="", nullable=True)
+    resource_type: Mapped[str] = mapped_column(String(16), default="equipment", index=True, nullable=True)
     resource_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    resource_code: Mapped[str] = mapped_column(String(64), default="")
-    resource_name: Mapped[str] = mapped_column(String(128), default="")
-    quantity: Mapped[float] = mapped_column(Numeric(12, 2), default=0, comment="占用数量")
-    unit: Mapped[str] = mapped_column(String(16), default="")
-    plan_start: Mapped[datetime] = mapped_column(DateTime, index=True, comment="计划开始")
-    plan_end: Mapped[datetime] = mapped_column(DateTime, index=True, comment="计划结束")
-    duration_hours: Mapped[float] = mapped_column(Numeric(10, 2), default=0, comment="时长（小时）")
-    priority: Mapped[int] = mapped_column(Integer, default=5, comment="优先级 1(最高)~9(最低)")
-    seq: Mapped[int] = mapped_column(Integer, default=0, comment="方案内顺序")
+    resource_code: Mapped[str] = mapped_column(String(64), default="", nullable=True)
+    resource_name: Mapped[str] = mapped_column(String(128), default="", nullable=True)
+    quantity: Mapped[float] = mapped_column(Numeric(12, 2), default=0, comment="占用数量", nullable=True)
+    unit: Mapped[str] = mapped_column(String(16), default="", nullable=True)
+    plan_start: Mapped[datetime] = mapped_column(DateTime, index=True, comment="计划开始", nullable=True)
+    plan_end: Mapped[datetime] = mapped_column(DateTime, index=True, comment="计划结束", nullable=True)
+    duration_hours: Mapped[float] = mapped_column(Numeric(10, 2), default=0, comment="时长（小时）", nullable=True)
+    priority: Mapped[int] = mapped_column(Integer, default=5, comment="优先级 1(最高)~9(最低)", nullable=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0, comment="方案内顺序", nullable=True)
     status: Mapped[str] = mapped_column(
-        String(16), default="scheduled", index=True, comment="scheduled/published/confirmed/done/conflict/cancelled"
+        String(16),
+        default="scheduled",
+        index=True,
+        comment="scheduled/published/confirmed/done/conflict/cancelled",
+        nullable=True,
     )
-    source: Mapped[str] = mapped_column(String(8), default="auto", comment="auto 自动 / manual 人工调整")
-    conflict_reason: Mapped[str] = mapped_column(String(255), default="", comment="冲突原因")
-    remark: Mapped[str] = mapped_column(String(500), default="")
+    source: Mapped[str] = mapped_column(String(8), default="auto", comment="auto 自动 / manual 人工调整", nullable=True)
+    conflict_reason: Mapped[str] = mapped_column(String(255), default="", comment="冲突原因", nullable=True)
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)

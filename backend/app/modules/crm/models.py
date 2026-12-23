@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -54,6 +55,7 @@ class Customer(BaseModel):
     """往来单位：客户/供应商统一档案（partner_type 区分，默认 customer）。"""
 
     __tablename__ = "crm_customer"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     customer_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="客户编号 CCxxxxx")
     name: Mapped[str] = mapped_column(String(128), index=True, comment="客户名称")
@@ -97,6 +99,7 @@ class PartnerContact(BaseModel):
     """往来单位联系人。is_primary 每单位最多一个（置主时同事务清除其他）。"""
 
     __tablename__ = "crm_partner_contact"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("crm_customer.id"), index=True)
     name: Mapped[str] = mapped_column(String(64), comment="姓名")
@@ -116,39 +119,52 @@ class PartnerStaff(BaseModel):
     """
 
     __tablename__ = "crm_partner_staff"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    customer_name: Mapped[str] = mapped_column(String(128), default="", index=True)
+    customer_name: Mapped[str] = mapped_column(String(128), default="", index=True, nullable=True)
     name: Mapped[str] = mapped_column(String(64), index=True, comment="姓名")
-    gender: Mapped[str] = mapped_column(String(8), default="", comment="male/female")
+    gender: Mapped[str] = mapped_column(String(8), default="", comment="male/female", nullable=True)
     id_no: Mapped[str] = mapped_column(
         PartnerStaffIdNo(), default="", comment="证件号（AES-GCM 密文，域 crm-partner-staff-idno；出参掩码）"
     )
-    position: Mapped[str] = mapped_column(String(64), default="", comment="职务")
-    phone: Mapped[str] = mapped_column(String(32), default="", index=True)
-    email: Mapped[str] = mapped_column(String(128), default="")
-    plate_no: Mapped[str] = mapped_column(String(32), default="", comment="车牌号（车牌凭证）")
-    company: Mapped[str] = mapped_column(String(255), default="", comment="所属单位（默认客户名）")
+    position: Mapped[str] = mapped_column(String(64), default="", comment="职务", nullable=True)
+    phone: Mapped[str] = mapped_column(String(32), default="", index=True, nullable=True)
+    email: Mapped[str] = mapped_column(String(128), default="", nullable=True)
+    plate_no: Mapped[str] = mapped_column(String(32), default="", comment="车牌号（车牌凭证）", nullable=True)
+    company: Mapped[str] = mapped_column(String(255), default="", comment="所属单位（默认客户名）", nullable=True)
     staff_type: Mapped[str] = mapped_column(
-        String(32), default="", index=True, comment="字典 partner_staff_type：试验人员/支持人员/见证专家/厂商工程师"
+        String(32),
+        default="",
+        index=True,
+        comment="字典 partner_staff_type：试验人员/支持人员/见证专家/厂商工程师",
+        nullable=True,
     )
-    visit_purpose: Mapped[str] = mapped_column(String(255), default="", comment="来访事由")
+    visit_purpose: Mapped[str] = mapped_column(String(255), default="", comment="来访事由", nullable=True)
     plan_visit_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    nda_signed: Mapped[int] = mapped_column(Integer, default=0, comment="是否已签 NDA（未签不放行）")
-    visit_perm: Mapped[str] = mapped_column(String(255), default="", comment="可进入区域 id 列表（逗号分隔）")
+    nda_signed: Mapped[int] = mapped_column(Integer, default=0, comment="是否已签 NDA（未签不放行）", nullable=True)
+    visit_perm: Mapped[str] = mapped_column(
+        String(255), default="", comment="可进入区域 id 列表（逗号分隔）", nullable=True
+    )
     source: Mapped[str] = mapped_column(
-        String(16), default="portal", index=True, comment="portal 客户自助 / internal 代登记"
+        String(16), default="portal", index=True, comment="portal 客户自助 / internal 代登记", nullable=True
     )
     applicant_account_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
-    applicant_name: Mapped[str] = mapped_column(String(64), default="")
-    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    applicant_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True, nullable=True)
     review_by: Mapped[int | None] = mapped_column(BigInteger)
-    review_name: Mapped[str] = mapped_column(String(64), default="")
+    review_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     review_at: Mapped[datetime | None] = mapped_column(nullable=True)
-    review_comment: Mapped[str] = mapped_column(String(500), default="")
+    review_comment: Mapped[str] = mapped_column(String(500), default="", nullable=True)
     biz_owner_id: Mapped[int | None] = mapped_column(BigInteger, index=True, comment="业务负责人（审核后抄送）")
-    biz_owner_name: Mapped[str] = mapped_column(String(64), default="")
+    biz_owner_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
     notify_visitor_admin: Mapped[int] = mapped_column(
-        Integer, default=1, comment="是否抄送访客管理人员并勾选访客系统权限"
+        Integer, default=1, comment="是否抄送访客管理人员并勾选访客系统权限", nullable=True
     )
-    remark: Mapped[str] = mapped_column(String(500), default="")
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)

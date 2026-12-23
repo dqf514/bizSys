@@ -60,8 +60,7 @@ jobs:
           TRACKED=$(git ls-files -- '模型中心对齐需求' || true)
           if [ -n "$TRACKED" ]; then
             echo "::error::检测到 模型中心对齐需求/ 目录被纳入版本库："
-            printf '%s
-' "$TRACKED"
+            printf '%s\n' "$TRACKED"
             echo "::error::该目录含真实客户与合同数据，永不入库。请 git rm -r --cached 模型中心对齐需求 并确认 .gitignore 已含该条目。"
             exit 1
           fi

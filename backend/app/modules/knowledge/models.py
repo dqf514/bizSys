@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, DateTime, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -38,6 +39,7 @@ class Category(BaseModel):
     """
 
     __tablename__ = "kb_category"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_kb_category_parent", "parent_id"),
         Index("ix_kb_category_path", "path"),
@@ -57,6 +59,7 @@ class Space(BaseModel):
     """空间：personal 个人空间 / shared 共享空间。"""
 
     __tablename__ = "kb_space"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (Index("ix_kb_space_owner", "owner_id"),)
 
     name: Mapped[str] = mapped_column(String(128), index=True, comment="空间名称")
@@ -73,6 +76,7 @@ class Folder(BaseModel):
     """文件夹（归属一个空间，可挂在分类下）。"""
 
     __tablename__ = "kb_folder"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_kb_folder_space", "space_id"),
         Index("ix_kb_folder_parent", "parent_id"),
@@ -93,6 +97,7 @@ class Document(BaseModel):
     """文档主表。"""
 
     __tablename__ = "kb_document"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_kb_document_space", "space_id"),
         Index("ix_kb_document_folder", "folder_id"),
@@ -127,6 +132,7 @@ class Version(BaseModel):
     """文档版本历史（可回滚到任一历史版本）。"""
 
     __tablename__ = "kb_version"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (Index("ix_kb_version_document", "document_id"),)
 
     document_id: Mapped[int] = mapped_column(BigInteger, index=True)
@@ -144,6 +150,7 @@ class Permission(BaseModel):
     """文档 / 文件夹 / 空间的授权条目。"""
 
     __tablename__ = "kb_permission"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_kb_permission_resource", "resource_type", "resource_id"),
         Index("ix_kb_permission_subject", "subject_type", "subject_id"),
@@ -165,6 +172,7 @@ class ShareLink(BaseModel):
     """外部分享链接（手机号 + 短信验证码后访问 / 上传）。"""
 
     __tablename__ = "kb_share_link"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     token: Mapped[str] = mapped_column(String(64), index=True, comment="链接令牌")
     title: Mapped[str] = mapped_column(String(255), default="")

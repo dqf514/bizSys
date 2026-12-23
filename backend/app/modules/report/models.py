@@ -7,6 +7,7 @@
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, DateTime, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,6 +18,7 @@ class Report(BaseModel):
     """报告：uploaded 已上传待审 → approving 审批中 → approved 批准通过 → sealed 签章完成；rejected 已驳回。"""
 
     __tablename__ = "rpt_report"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (Index("ix_rpt_report_status_update_time", "status", "update_time"),)
 
     report_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="报告编号 BG...（取自条目）")

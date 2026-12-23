@@ -3,6 +3,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Date, DateTime, Index, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -13,6 +14,7 @@ class Settlement(BaseModel):
     """结算单：pending 待开票 → invoicing 开票审批中 → invoiced 已开票 → paid 已到账。"""
 
     __tablename__ = "fin_settlement"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (Index("ix_fin_settlement_status_update_time", "status", "update_time"),)
 
     settlement_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="结算单号 HK...")
@@ -46,6 +48,13 @@ class SettlementConfirmRecord(BaseModel):
     """结算客户确认留痕：send 发送确认 / confirm 已确认 / object 有异议。"""
 
     __tablename__ = "fin_settlement_confirm"
+    create_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), comment="创建时间", nullable=True
+    )
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     settlement_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="fin_settlement.id")
     action: Mapped[str] = mapped_column(String(16), comment="send/confirm/object")
@@ -79,6 +88,7 @@ class Invoice(BaseModel):
     """发票：审批通过后生成（status=issued），invoice_no 由财务登记时补录。"""
 
     __tablename__ = "fin_invoice"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     settlement_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="fin_settlement.id")
     invoice_no: Mapped[str | None] = mapped_column(String(64), nullable=True, comment="发票号（财务后补）")
@@ -95,6 +105,7 @@ class Payment(BaseModel):
     """到账登记：财务人工录入（网银/汇票/现金/POS）。"""
 
     __tablename__ = "fin_payment"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (Index("ix_fin_payment_settlement_update_time", "settlement_id", "update_time"),)
 
     payment_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="到账单号 DZ...")
@@ -106,7 +117,7 @@ class Payment(BaseModel):
     bank: Mapped[str] = mapped_column(String(128), default="", comment="付款银行")
     paid_at: Mapped[date] = mapped_column(Date, comment="到账日期")
     status: Mapped[str] = mapped_column(
-        String(16), default="draft", index=True, comment="draft/approving/confirmed/rejected"
+        String(16), default="draft", index=True, comment="draft/approving/confirmed/rejected", nullable=True
     )
     flow_instance_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="回款复核审批实例 approval_instance.id"

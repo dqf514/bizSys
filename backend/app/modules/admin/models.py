@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 
+import sqlalchemy as sa
 from sqlalchemy import (
     BigInteger,
     Date,
@@ -22,6 +23,7 @@ from app.common.models import AppendOnlyModel, BaseModel
 
 class Role(BaseModel):
     __tablename__ = "sys_role"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     code: Mapped[str] = mapped_column(String(64), unique=True, index=True, comment="角色编码")
     name: Mapped[str] = mapped_column(String(64), comment="角色名")
@@ -37,6 +39,7 @@ class Role(BaseModel):
 
 class Menu(BaseModel):
     __tablename__ = "sys_menu"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     parent_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(64), comment="路由名/组件键")
@@ -52,6 +55,7 @@ class Menu(BaseModel):
 
 class UserRole(BaseModel):
     __tablename__ = "sys_user_role"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("user_id", "role_id"),)
 
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sys_user.id"), index=True)
@@ -60,6 +64,7 @@ class UserRole(BaseModel):
 
 class RoleMenu(BaseModel):
     __tablename__ = "sys_role_menu"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("role_id", "menu_id"),)
 
     role_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sys_role.id"), index=True)
@@ -68,6 +73,7 @@ class RoleMenu(BaseModel):
 
 class DictType(BaseModel):
     __tablename__ = "sys_dict_type"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(64))
@@ -83,6 +89,7 @@ class DictType(BaseModel):
 
 class DictItem(BaseModel):
     __tablename__ = "sys_dict_item"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("dict_type_code", "value"),)
 
     dict_type_code: Mapped[str] = mapped_column(String(64), index=True)
@@ -96,6 +103,7 @@ class DictItem(BaseModel):
 
 class NumberRule(BaseModel):
     __tablename__ = "sys_number_rule"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     # deleted 入唯一键：软删行不阻塞同 biz_type+category_key 重建
     __table_args__ = (UniqueConstraint("biz_type", "category_key", "deleted", name="uq_number_rule_biz_category"),)
 
@@ -118,6 +126,7 @@ class NumberSeq(BaseModel):
     """Redis INCR 双写兜底（防 Redis 丢序列）。"""
 
     __tablename__ = "sys_number_seq"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("rule_id", "period_key"),)
 
     rule_id: Mapped[int] = mapped_column(BigInteger)
@@ -189,6 +198,10 @@ class AuditChainHead(BaseModel):
     """
 
     __tablename__ = "sys_audit_chain_head"
+    update_time: Mapped[datetime] = mapped_column(
+        sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now(), comment="更新时间", nullable=True
+    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     chain_key: Mapped[str] = mapped_column(String(32), unique=True, index=True, default="main")
     last_seq: Mapped[int] = mapped_column(BigInteger, default=0, comment="链上最后序号")
@@ -218,6 +231,7 @@ class AuditFailure(AppendOnlyModel):
 
 class LoginLog(BaseModel):
     __tablename__ = "sys_login_log"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     username: Mapped[str] = mapped_column(String(64), index=True)
     success: Mapped[int] = mapped_column(Integer, default=0)
@@ -228,6 +242,7 @@ class LoginLog(BaseModel):
 
 class UserPref(BaseModel):
     __tablename__ = "sys_user_pref"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("user_id", "pref_key"),)
 
     user_id: Mapped[int] = mapped_column(BigInteger, index=True)
@@ -248,6 +263,7 @@ class Dept(BaseModel):
     """
 
     __tablename__ = "sys_dept"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     parent_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(128))
@@ -279,6 +295,7 @@ class UserDept(BaseModel):
     """
 
     __tablename__ = "sys_user_dept"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("user_id", "dept_id"),)
 
     user_id: Mapped[int] = mapped_column(BigInteger, index=True)
@@ -291,6 +308,7 @@ class Notify(BaseModel):
     """站内通知/待办提醒。"""
 
     __tablename__ = "sys_notify"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     user_id: Mapped[int] = mapped_column(BigInteger, index=True)
     title: Mapped[str] = mapped_column(String(255))
@@ -322,7 +340,7 @@ class ApiKey(BaseModel):
     key_hash: Mapped[str] = mapped_column(String(64), comment="sha256(raw key)")
     owner_id: Mapped[int] = mapped_column(BigInteger, comment="归属账号 sys_user.id")
     owner_name: Mapped[str] = mapped_column(String(64), default="", comment="归属账号名快照")
-    permissions: Mapped[str] = mapped_column(Text, default="[]", comment="JSON 权限码数组")
+    permissions: Mapped[str] = mapped_column(Text, default="[]", comment="JSON 权限码数组", nullable=True)
     rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=60, comment="每分钟上限，0=不限")
     rate_limit_per_day: Mapped[int] = mapped_column(Integer, default=0, comment="每天上限，0=不限")
     status: Mapped[str] = mapped_column(String(16), default="enabled", comment="enabled/disabled")

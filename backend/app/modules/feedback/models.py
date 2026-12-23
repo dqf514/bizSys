@@ -14,6 +14,7 @@
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, DateTime, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,15 +29,14 @@ class Feedback(BaseModel):
     """
 
     __tablename__ = "fb_feedback"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     # 单号唯一索引显式命名以对齐迁移（`nl2b3c4d5e6_feedback_bbs.py`）。若用列上的
     # `unique=True, index=True`，SQLAlchemy 会生成 `ix_fb_feedback_case_no`，与库里
     # 的唯一索引同列同语义但不同名 —— 下次 autogenerate 会 DROP 再重建。
     __table_args__ = (Index("ux_fb_feedback_case_no", "case_no", unique=True),)
 
     case_no: Mapped[str] = mapped_column(String(32), comment="反馈单号（FB+日期+流水）")
-    category: Mapped[str] = mapped_column(
-        String(16), default="bug", index=True, comment="bug/suggestion/feature/other"
-    )
+    category: Mapped[str] = mapped_column(String(16), default="bug", index=True, comment="bug/suggestion/feature/other")
     title: Mapped[str] = mapped_column(String(200), comment="标题")
     content: Mapped[str] = mapped_column(Text, default="", comment="详细说明")
     status: Mapped[str] = mapped_column(
@@ -45,9 +45,7 @@ class Feedback(BaseModel):
         index=True,
         comment="open/in_progress/resolved/closed/rejected/duplicate",
     )
-    severity: Mapped[str] = mapped_column(
-        String(8), default="", index=True, comment="p0/p1/p2/p3，空 = 未定级"
-    )
+    severity: Mapped[str] = mapped_column(String(8), default="", index=True, comment="p0/p1/p2/p3，空 = 未定级")
     module_name: Mapped[str] = mapped_column(String(64), default="", comment="所属模块 / 菜单")
     page_path: Mapped[str] = mapped_column(String(255), default="", comment="提交时所在页面路径")
     page_url: Mapped[str] = mapped_column(String(500), default="", comment="提交时完整 URL")
@@ -68,9 +66,7 @@ class Feedback(BaseModel):
     vote_count: Mapped[int] = mapped_column(Integer, default=0, comment="附议数")
     reply_count: Mapped[int] = mapped_column(Integer, default=0, comment="公开回复数")
     view_count: Mapped[int] = mapped_column(Integer, default=0, comment="查看次数")
-    first_read_at: Mapped[datetime | None] = mapped_column(
-        DateTime, nullable=True, comment="首次被开发者阅读的时间"
-    )
+    first_read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="首次被开发者阅读的时间")
     first_read_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="首次阅读的开发者 id")
     first_reply_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="首次答复时间")
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="解决时间")
@@ -90,6 +86,7 @@ class FeedbackReply(BaseModel):
     """
 
     __tablename__ = "fb_reply"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     feedback_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="反馈单 id")
     kind: Mapped[str] = mapped_column(
@@ -116,6 +113,7 @@ class FeedbackVote(BaseModel):
     """
 
     __tablename__ = "fb_vote"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (Index("ix_fb_vote_target", "feedback_id", "user_id"),)
 
     feedback_id: Mapped[int] = mapped_column(BigInteger, comment="反馈单 id")
@@ -126,6 +124,7 @@ class FeedbackRead(BaseModel):
     """已读回执 —— 开发者打开 case 即写一条；「未读」按人算，不是一个全局开关。"""
 
     __tablename__ = "fb_read"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (Index("ix_fb_read_target", "feedback_id", "user_id"),)
 
     feedback_id: Mapped[int] = mapped_column(BigInteger, comment="反馈单 id")

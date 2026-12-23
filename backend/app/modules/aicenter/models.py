@@ -1,5 +1,6 @@
 """AI 中心：ai_usage_log（全站 AI 调用用量日志，网关统一落行）+ ai_knowledge（知识库条目）。"""
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Index, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -10,6 +11,7 @@ class AiUsageLog(BaseModel):
     """一次 AI 网关调用一行：成功/失败/回退都记录（token 统计只计 success）。"""
 
     __tablename__ = "ai_usage_log"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_ai_usage_feature_time", "feature", "create_time"),
         Index("ix_ai_usage_user_time", "user_id", "create_time"),
@@ -43,8 +45,9 @@ class KnowledgeEntry(BaseModel):
     """
 
     __tablename__ = "ai_knowledge"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (Index("ix_ai_knowledge_category", "category"),)
 
     title: Mapped[str] = mapped_column(String(128), comment="条目标题")
     category: Mapped[str] = mapped_column(String(64), default="", comment="分类（自由文本）")
-    content: Mapped[str] = mapped_column(Text, default="", comment="正文")
+    content: Mapped[str] = mapped_column(Text, default="", comment="正文", nullable=True)

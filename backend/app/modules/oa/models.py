@@ -7,6 +7,7 @@
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,6 +18,7 @@ class OaForm(BaseModel):
     """OA 表单模板（draft/published/disabled；发布后改版走 form_version+1 新草稿）。"""
 
     __tablename__ = "oa_form"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     # deleted 入唯一键：软删行不阻塞同 key+version 重建；软删时写行 id（而非固定 1），避免多条软删行互撞
     __table_args__ = (UniqueConstraint("key", "form_version", "deleted", name="uq_oa_form_key_version"),)
 
@@ -42,6 +44,7 @@ class OaInstance(BaseModel):
     """OA 单据：一次发起一行；flow_instance_id 关联 approval_instance（直通为 NULL）。"""
 
     __tablename__ = "oa_instance"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     display_no: Mapped[str] = mapped_column(String(32), index=True, comment="OA 编号（biz_type=oa 发号）")
     form_id: Mapped[int] = mapped_column(BigInteger, index=True)
@@ -55,7 +58,9 @@ class OaInstance(BaseModel):
     form_data: Mapped[str] = mapped_column(Text, nullable=True, comment="表单数据 JSON")
     flow_instance_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     status: Mapped[str] = mapped_column(
-        String(16), default="running", index=True,
+        String(16),
+        default="running",
+        index=True,
         comment="draft/running/approved/rejected/withdrawn/terminated",
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -65,6 +70,7 @@ class OaRecordSet(BaseModel):
     """TPCworkflow 控件配置表：列定义 + 公司/个人数据范围。"""
 
     __tablename__ = "oa_record_set"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("key", "deleted", name="uq_oa_record_set_key_deleted"),)
 
     key: Mapped[str] = mapped_column(String(64), index=True)
@@ -78,6 +84,7 @@ class OaRecord(BaseModel):
     """控件配置表数据行；owner_user_id 为空表示公司级，否则为个人数据。"""
 
     __tablename__ = "oa_record"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("set_id", "owner_user_id", "row_code", name="uq_oa_record_owner_code"),)
 
     set_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("oa_record_set.id"), index=True)
@@ -92,6 +99,7 @@ class OaSerialCounter(BaseModel):
     """表单流水号计数器：计数键包含表单、字段、范围和重置周期。"""
 
     __tablename__ = "oa_serial_counter"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     counter_key: Mapped[str] = mapped_column(String(255), unique=True)
     last_value: Mapped[int] = mapped_column(BigInteger, default=0)

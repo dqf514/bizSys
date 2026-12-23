@@ -11,6 +11,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -21,9 +22,8 @@ class SalesQuoteTemplate(BaseModel):
     """报价模板：版式由 layout_json 描述（抬头/说明/条款/页脚/明细列），表单式编辑 + 实时预览。"""
 
     __tablename__ = "sales_quote_template"
-    __table_args__ = (
-        UniqueConstraint("key", "tpl_version", "deleted", name="uq_sales_quote_tpl_key_version"),
-    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
+    __table_args__ = (UniqueConstraint("key", "tpl_version", "deleted", name="uq_sales_quote_tpl_key_version"),)
 
     key: Mapped[str] = mapped_column(String(64), index=True, comment="模板标识")
     name: Mapped[str] = mapped_column(String(128), comment="模板名称")
@@ -40,6 +40,7 @@ class SalesQuotation(BaseModel):
     """报价单主表。状态机见模块 docstring；审批中禁编辑（同合同）。"""
 
     __tablename__ = "sales_quotation"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     quote_no: Mapped[str | None] = mapped_column(
         String(32), unique=True, nullable=True, comment="报价编号 BJ…（提交审批时发放，draft 为空）"
@@ -63,7 +64,9 @@ class SalesQuotation(BaseModel):
     currency: Mapped[str] = mapped_column(String(8), default="CNY")
     valid_until: Mapped[date | None] = mapped_column(Date, nullable=True, comment="报价有效期")
     status: Mapped[str] = mapped_column(
-        String(16), default="draft", index=True,
+        String(16),
+        default="draft",
+        index=True,
         comment="draft/approving/approved/rejected/sent/accepted/declined/voided",
     )
     ai_meta: Mapped[str] = mapped_column(Text, nullable=True, comment="AI 生成元信息 JSON（来源/回退原因）")
@@ -90,6 +93,7 @@ class SalesQuotationItem(BaseModel):
     """报价明细行：amount = qty × unit_price，服务端重算。"""
 
     __tablename__ = "sales_quotation_item"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     quotation_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_quotation.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=1, comment="行序")
@@ -106,6 +110,7 @@ class SalesQuoteSendLog(BaseModel):
     """报价发送留痕：手动发送与 auto_send 都落行；result=real/debug/marked/skipped/failed。"""
 
     __tablename__ = "sales_quote_send_log"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     quotation_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_quotation.id"), index=True)
     channel: Mapped[str] = mapped_column(String(16), comment="email/print/download")

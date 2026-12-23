@@ -617,7 +617,7 @@ def main() -> int:
 
     if total == 0:
         if not args.quiet:
-            print("\n✅ 无漂移：迁移链终态与模型元数据一致。")
+            print("\n[OK] 无漂移：迁移链终态与模型元数据一致。")
         return 0
 
     labels = {
@@ -641,7 +641,7 @@ def main() -> int:
         print(f"\n## {label}（{len(items)}）")
         for it in items:
             print(f"  - {it}")
-    print(f"\n❌ 共 {total} 处漂移。")
+    print(f"\n[ERROR] 共 {total} 处漂移。")
     return 1
 
 

@@ -70,13 +70,13 @@ def main() -> int:
     for collation, count in rows:
         print(f"  {collation}: {count} 张表")
     if deviating:
-        print(f"\n❌ {len(deviating)} 张表偏离库默认排序规则：")
+        print(f"\n[ERROR] {len(deviating)} 张表偏离库默认排序规则：")
         for table, collation in deviating[:50]:
             print(f"  - {table}: {collation}")
         print("\n修复：跑 alembic upgrade head（含 x2b3c4d5e6_unify_collation）；")
         print("防复发：新迁移的 op.create_table 必须显式写 mysql_charset 与 mysql_collate。")
         return 1
-    print("\n✅ 全库排序规则一致。")
+    print("\n[OK] 全库排序规则一致。")
     return 0
 
 

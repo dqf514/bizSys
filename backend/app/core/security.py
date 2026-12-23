@@ -20,13 +20,16 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int, roles: list[str], perms: list[str]) -> str:
+def create_access_token(
+    user_id: int, roles: list[str] | None = None, perms: list[str] | None = None
+) -> str:
+    # JWT 只携带身份与令牌元数据：权限码最多可达 775+ 个（序列化后 >25KB），
+    # 曾导致 Authorization 头在 Vite 默认代理下 431、生产网关逼近 32KB 缓冲上限。
+    # 服务端鉴权本就实时查 DB（deps.user_perms），前端权限集来自 /auth/me。
     now = datetime.now(UTC)
     payload = {
         "sub": str(user_id),
         "typ": "access",
-        "roles": roles,
-        "perms": perms,
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
         "jti": uuid.uuid4().hex,

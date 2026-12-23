@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Date, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,6 +13,7 @@ class Contract(BaseModel):
     """状态机：draft → approving → approved / rejected / voided；审批中禁编辑。"""
 
     __tablename__ = "ctr_contract"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     contract_no: Mapped[str | None] = mapped_column(
         String(32), unique=True, index=True, nullable=True, comment="合同编号 HT...（提交审批时发放，draft 为空）"

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, DateTime, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -18,6 +19,7 @@ class RecycleBin(BaseModel):
     """回收站条目（状态：recycled 待处理 / restored 已恢复 / purged 已彻底删除）。"""
 
     __tablename__ = "sys_recycle_bin"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_sys_recycle_bin_status_deleted", "status", "deleted_at"),
         Index("ix_sys_recycle_bin_module", "module"),

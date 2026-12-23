@@ -17,6 +17,7 @@ B10-1 新增（HR L1 基础人事，对应 HR docx 2.1–2.3）：
 from datetime import date, datetime
 from decimal import Decimal
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.mysql import DATETIME
 from sqlalchemy.orm import Mapped, mapped_column
@@ -28,6 +29,7 @@ class HrTimesheet(BaseModel):
     """工时填报行：每日按任务填报一次，允许多条不同任务。"""
 
     __tablename__ = "hr_timesheet"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     # 0.34.0：唯一键加 `kind` —— 模型中心的工时日报按「工种 / 设备」分行
     # （`kind` = 费率卡目录里的工种/设备名称，如「油泥师（粗雕）」「五轴加工中心」，
     # `category` = person / equipment），同一天同一任务可以既报人工工时又报机时工时。
@@ -86,6 +88,7 @@ class HrAuthorization(BaseModel):
     """
 
     __tablename__ = "hr_authorization"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_hr_authorization_user_type_status", "user_id", "auth_type", "status"),
         Index("ix_hr_authorization_type_status", "auth_type", "status"),
@@ -181,6 +184,7 @@ class HrPosition(BaseModel):
     """
 
     __tablename__ = "hr_position"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_hr_position_dept_status", "dept_id", "status"),
         Index("ix_hr_position_key_role_status", "key_role", "status"),
@@ -228,6 +232,7 @@ class HrEmployee(BaseModel):
     """
 
     __tablename__ = "hr_employee"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_hr_employee_status_dept", "employ_status", "dept_id"),
         Index("ix_hr_employee_user", "user_id"),
@@ -285,9 +290,8 @@ class HrEmployeeControl(BaseModel):
     """
 
     __tablename__ = "hr_employee_control"
-    __table_args__ = (
-        UniqueConstraint("employee_id", "control_type", "deleted", name="uq_hr_emp_control_type"),
-    )
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
+    __table_args__ = (UniqueConstraint("employee_id", "control_type", "deleted", name="uq_hr_emp_control_type"),)
 
     employee_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="员工 hr_employee.id")
     user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联账号 sys_user.id")
@@ -313,6 +317,7 @@ class HrEmployment(BaseModel):
     """
 
     __tablename__ = "hr_employment"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_hr_employment_event_status", "event_type", "status"),
         Index("ix_hr_employment_employee", "employee_id"),
@@ -348,18 +353,10 @@ class HrEmployment(BaseModel):
     approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="批准时间")
     remark: Mapped[str] = mapped_column(String(500), default="", comment="备注")
     # —— 入职开号（生效时创建系统账号）——
-    create_account: Mapped[int] = mapped_column(
-        Integer, default=0, comment="生效时是否创建系统账号 0/1"
-    )
-    account_username: Mapped[str] = mapped_column(
-        String(64), default="", comment="账号登录名（留空则用工号）"
-    )
-    account_password: Mapped[str] = mapped_column(
-        String(255), default="", comment="初始密码（AES-GCM 密文 enc: 前缀）"
-    )
-    account_roles: Mapped[str] = mapped_column(
-        String(255), default="", comment="逗号分隔的角色 id"
-    )
+    create_account: Mapped[int] = mapped_column(Integer, default=0, comment="生效时是否创建系统账号 0/1")
+    account_username: Mapped[str] = mapped_column(String(64), default="", comment="账号登录名（留空则用工号）")
+    account_password: Mapped[str] = mapped_column(String(255), default="", comment="初始密码（AES-GCM 密文 enc: 前缀）")
+    account_roles: Mapped[str] = mapped_column(String(255), default="", comment="逗号分隔的角色 id")
 
 
 class HrEmploymentEvent(AppendOnlyModel):
@@ -403,6 +400,7 @@ class HrDelegate(BaseModel):
     """
 
     __tablename__ = "hr_delegate"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         Index("ix_hr_delegate_principal", "principal_id", "status"),
         Index("ix_hr_delegate_agent", "agent_id", "status"),
@@ -437,9 +435,7 @@ class HrOrgChange(AppendOnlyModel):
     """
 
     __tablename__ = "hr_org_change"
-    __table_args__ = (
-        Index("ix_hr_org_change_obj", "object_type", "object_id", "effective_at"),
-    )
+    __table_args__ = (Index("ix_hr_org_change_obj", "object_type", "object_id", "effective_at"),)
 
     object_type: Mapped[str] = mapped_column(
         String(16), index=True, comment="对象类型 dept部门/position岗位/employee员工"

@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +17,7 @@ class PartnerUser(BaseModel):
     """
 
     __tablename__ = "partner_user"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     username: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
@@ -25,16 +27,19 @@ class PartnerUser(BaseModel):
     email: Mapped[str] = mapped_column(String(128), default="")
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     account_type: Mapped[str] = mapped_column(
-        String(16), default="supplier", index=True, comment="customer 客户自助 / supplier 供应商投标"
+        String(16), default="supplier", index=True, comment="customer 客户自助 / supplier 供应商投标", nullable=True
     )
     perm_scope: Mapped[str] = mapped_column(
-        String(64), default="tender", comment="权限范围（逗号分隔）：tender 招投标 / entrust 在线委托 / staff 人员备案"
+        String(64),
+        default="tender",
+        comment="权限范围（逗号分隔）：tender 招投标 / entrust 在线委托 / staff 人员备案",
+        nullable=True,
     )
     manager_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="归属客户经理 sys_user.id"
     )
-    manager_name: Mapped[str] = mapped_column(String(64), default="")
-    staff_limit: Mapped[int] = mapped_column(Integer, default=5, comment="可登记的外来人员名额上限")
+    manager_name: Mapped[str] = mapped_column(String(64), default="", nullable=True)
+    staff_limit: Mapped[int] = mapped_column(Integer, default=5, comment="可登记的外来人员名额上限", nullable=True)
     customer_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="绑定往来单位 crm_customer.id"
     )

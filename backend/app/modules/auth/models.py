@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Date, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -10,6 +11,7 @@ from app.common.models import BaseModel
 
 class User(BaseModel):
     __tablename__ = "sys_user"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     username: Mapped[str] = mapped_column(String(64), unique=True, index=True, comment="登录名")
     password_hash: Mapped[str] = mapped_column(String(128), comment="bcrypt")
@@ -53,6 +55,7 @@ class UserEmergencyContact(BaseModel):
     """紧急联系人（用户自助维护，多条）。"""
 
     __tablename__ = "user_emergency_contact"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     user_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="所属用户")
     name: Mapped[str] = mapped_column(String(64), comment="姓名")
@@ -69,6 +72,7 @@ class UserBankAccount(BaseModel):
     """
 
     __tablename__ = "user_bank_account"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     user_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="所属用户")
     bank_name: Mapped[str] = mapped_column(String(64), comment="开户行")

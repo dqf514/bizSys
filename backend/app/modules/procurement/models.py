@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Date, ForeignKey, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -12,6 +13,7 @@ class PurchaseRequest(BaseModel):
     """采购申请。状态机：draft → approving → approved / rejected / voided；审批中禁编辑。"""
 
     __tablename__ = "pur_request"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     request_no: Mapped[str | None] = mapped_column(
         String(32), unique=True, nullable=True, comment="申请编号 PR...（提交审批时发放，draft 为空）"
@@ -47,6 +49,7 @@ class PurchaseRequest(BaseModel):
 
 class PurchaseRequestItem(BaseModel):
     __tablename__ = "pur_request_item"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     request_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("pur_request.id"), index=True)
     item_name: Mapped[str] = mapped_column(String(255), comment="物资名称")
@@ -61,6 +64,7 @@ class PurchaseContract(BaseModel):
     """采购合同（会签审批）。状态机同采购申请。"""
 
     __tablename__ = "pur_contract"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     contract_no: Mapped[str | None] = mapped_column(
         String(32), unique=True, nullable=True, comment="合同编号 CG...（提交审批时发放）"
@@ -87,6 +91,7 @@ class StockOrder(BaseModel):
     """出入库单。状态机：registered → confirmed（确认后只读）；无审批流。"""
 
     __tablename__ = "pur_stock_order"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     order_no: Mapped[str] = mapped_column(String(32), unique=True, comment="单号 RK.../CK...（登记即发放）")
     order_type: Mapped[str] = mapped_column(String(8), index=True, comment="in 入库 / out 出库")
@@ -118,6 +123,7 @@ class StockOrder(BaseModel):
 
 class StockOrderItem(BaseModel):
     __tablename__ = "pur_stock_item"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("pur_stock_order.id"), index=True)
     # 库存一本账（0.26.0）：确认时按 item_id 写 ast_ledger；为空表示未匹配到存货台账
@@ -141,6 +147,7 @@ class TenderProject(BaseModel):
     """
 
     __tablename__ = "pur_tender"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     tender_no: Mapped[str | None] = mapped_column(
         String(32), unique=True, nullable=True, comment="招标编号 ZB...（发布时发放，draft 为空）"
@@ -167,6 +174,7 @@ class TenderRegistration(BaseModel):
     """合作方报名。状态：pending → approved / rejected（内部审核）。"""
 
     __tablename__ = "pur_tender_registration"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     tender_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("pur_tender.id"), index=True)
     partner_user_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="门户账号 partner_user.id")
@@ -189,6 +197,7 @@ class TenderBid(BaseModel):
     """
 
     __tablename__ = "pur_tender_bid"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     tender_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("pur_tender.id"), index=True)
     partner_user_id: Mapped[int] = mapped_column(BigInteger, index=True)
@@ -205,6 +214,7 @@ class TenderEval(BaseModel):
     """评标记录：一评标人对一投标一条（重复提交覆盖）。定标参考用。"""
 
     __tablename__ = "pur_tender_eval"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     tender_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("pur_tender.id"), index=True)
     bid_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("pur_tender_bid.id"), index=True)

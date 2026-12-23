@@ -11,6 +11,7 @@
 
 from datetime import date, datetime
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Date, DateTime, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,6 +22,7 @@ class SafetyInspectionPlan(BaseModel):
     """巡检计划 —— 规定「查什么、谁查、多久查一次」。"""
 
     __tablename__ = "saf_inspection_plan"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     # 单号唯一索引显式命名以对齐迁移（`nh2b3c4d5e6_safety_inspection.py` 建的是
     # `ux_saf_inspection_plan_plan_no`）。若用列上的 `unique=True, index=True`，
     # SQLAlchemy 会生成 `ix_saf_inspection_plan_plan_no`，与库里现有的唯一索引
@@ -49,6 +51,7 @@ class SafetyInspection(BaseModel):
     """巡检记录 —— 一次实际巡检的逐项结果。"""
 
     __tablename__ = "saf_inspection"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (Index("ux_saf_inspection_record_no", "record_no", unique=True),)
 
     record_no: Mapped[str] = mapped_column(String(32), comment="记录编号")
@@ -70,6 +73,7 @@ class SafetyHazard(BaseModel):
     """隐患 —— 巡检发现或手工上报，整改 → 验证 → 关闭闭环。"""
 
     __tablename__ = "saf_hazard"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (Index("ux_saf_hazard_no", "hazard_no", unique=True),)
 
     hazard_no: Mapped[str] = mapped_column(String(32), comment="隐患编号")

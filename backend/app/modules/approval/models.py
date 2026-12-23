@@ -10,6 +10,7 @@ F1 工作流引擎合并（对齐 TPCworkflow 语义）：
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import (
     BigInteger,
     Computed,
@@ -35,6 +36,7 @@ class ApprovalDefinition(BaseModel):
     """
 
     __tablename__ = "approval_definition"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("code", "flow_version", "deleted", name="uq_approval_definition_code_version"),)
 
     code: Mapped[str] = mapped_column(String(64), index=True, comment="流程 Key")
@@ -72,14 +74,13 @@ class ApprovalNode(BaseModel):
     """
 
     __tablename__ = "approval_node"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("definition_id", "seq"),)
 
     definition_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("approval_definition.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=1, comment="节点序号，从 1 起")
     node_name: Mapped[str] = mapped_column(String(64), default="", comment="节点名（如 部门审批）")
-    node_type: Mapped[str] = mapped_column(
-        String(16), default="approval", comment="approval/condition/cc/executor"
-    )
+    node_type: Mapped[str] = mapped_column(String(16), default="approval", comment="approval/condition/cc/executor")
     sign_mode: Mapped[str] = mapped_column(String(16), default="or", comment="or/and/sequential（仅审批节点）")
     approver_type: Mapped[str] = mapped_column(
         String(32), default="USER", comment="USER/ROLE/DEPT_LEADER/PARENT_DEPT_LEADER/SUPERVISOR_CHAIN"
@@ -100,21 +101,16 @@ class ApprovalNode(BaseModel):
     field_permissions: Mapped[str | None] = mapped_column(
         Text, nullable=True, comment="节点字段权限 JSON：{字段key: editable|viewonly|hidden}"
     )
-    field_node_required: Mapped[str | None] = mapped_column(
-        Text, nullable=True, comment="当前节点可编辑字段必填 JSON"
-    )
-    field_must_modify: Mapped[str | None] = mapped_column(
-        Text, nullable=True, comment="当前节点可编辑字段必改 JSON"
-    )
-    notification_config: Mapped[str | None] = mapped_column(
-        Text, nullable=True, comment="节点邮件/申请人通知配置 JSON"
-    )
+    field_node_required: Mapped[str | None] = mapped_column(Text, nullable=True, comment="当前节点可编辑字段必填 JSON")
+    field_must_modify: Mapped[str | None] = mapped_column(Text, nullable=True, comment="当前节点可编辑字段必改 JSON")
+    notification_config: Mapped[str | None] = mapped_column(Text, nullable=True, comment="节点邮件/申请人通知配置 JSON")
 
 
 class ApprovalInstance(BaseModel):
     """审批实例：每 (biz_type, biz_id) 同时最多 1 个 running。"""
 
     __tablename__ = "approval_instance"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         # 引擎按 (biz_type, biz_id) 查 running 实例是热路径；`deleted` 放末位以便
         # `app/common/filters.py` 的 `deleted != 0` 走索引条件下推。
@@ -162,6 +158,7 @@ class ApprovalTask(BaseModel):
     """待办：节点上每个审批人一条；依次签只有队列首人持有 pending。"""
 
     __tablename__ = "approval_task"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (
         # 待办列表 `WHERE assignee_id=? AND status='pending' AND deleted=0` 原来只能走
         # assignee_id 或 status 两个单列索引之一。
@@ -202,6 +199,7 @@ class ApprovalRecord(BaseModel):
     """时间线（只追加）：start/agree/reject/withdraw/add_sign/transfer/cc/auto_pass。"""
 
     __tablename__ = "approval_record"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     instance_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("approval_instance.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=0)
@@ -218,6 +216,7 @@ class ApprovalCc(BaseModel):
     """抄送：cc 节点解析出的接收人各一条，不阻塞流转。"""
 
     __tablename__ = "approval_cc"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     instance_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("approval_instance.id"), index=True)
     seq: Mapped[int] = mapped_column(Integer, default=0, comment="产生抄送的节点序号")
@@ -231,6 +230,7 @@ class ApprovalViewState(BaseModel):
     """发起人进度未读水位：last_seen_at 之后的时间线条目计入未读角标。"""
 
     __tablename__ = "approval_view_state"
+    deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
     __table_args__ = (UniqueConstraint("user_id", "instance_id", name="uq_approval_view_state_user_instance"),)
 
     user_id: Mapped[int] = mapped_column(BigInteger, index=True)

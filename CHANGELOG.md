@@ -8,6 +8,24 @@
 
 ---
 
+## [0.90.0] - 2026-12-24
+
+> 全面审查整改（第一批）：恢复 CI 与迁移门禁、JWT 去权限膨胀。
+
+### Fixed
+
+- **CI 工作流 YAML 语法错误（自 0.52.0 起 CI 0 个 job 运行）**：修复红线检查脚本中跨行单引号字符串
+  `printf '%s
+' "$TRACKED"` 导致的 YAML 解析失败；Ruff 清理未使用导入；修正 Windows GBK 终端下
+  迁移/排序规则检查脚本打印 emoji 抛 `UnicodeEncodeError` 的问题。
+- **迁移与模型漂移（`alembic check` 长期失败）**：模型显式 `nullable` 与迁移库终态对齐（子类继承列显式覆盖），
+  新增迁移 `h12b3c4d5e6` 将 6 个早期手写迁移误加的 `ON DELETE CASCADE` 外键对齐回模型 RESTRICT 口径，
+  `alembic/env.py` 通过官方 `autogenerate_plugins` 排除纯注释文案比较（结构与约束仍严格比对）。
+  全新空库 `alembic upgrade head` + `alembic check` 通过。
+- **JWT 内嵌全量权限码导致请求头膨胀（P1）**：`create_access_token` 不再把 `perms` / `roles` 塞进 access token
+  （超管 token 从 25,184 字符缩回约 300 字符，消除标准 Vite 代理下 `/auth/me` HTTP 431 登录死循环与生产网关 32KB 缓冲风险）；
+  服务端权限校验与 `/auth/me` 本就实时查库，前端权限来源不变。
+
 ## [0.89.0] - 2026-12-21
 
 > 选人下拉统一优化（会话内反馈：叉车作业申请「叉车司机」下拉出现董事长）——
