@@ -127,15 +127,12 @@ jobs:
 
       - name: Ruff
         working-directory: backend
-        # `scripts/` 里还有 22 个历史脚本未纳入 lint —— 全量加进来会因存量 lint 债让 CI 立刻变红。
-        # 本轮只把新增的漂移检测脚本纳入；存量清理应单独排期。
         run: uv run ruff check app tests scripts
 
       - name: 迁移链 ↔ 模型漂移（静态，不连库）
         working-directory: backend
-        # conftest 用 create_all 建测试库、**不跑 alembic**，所以迁移链与模型的漂移
-        # 在架构上不会被任何业务测试发现，只有下一次 autogenerate 才会暴露 ——
-        # 而那时它会 DROP INDEX 再重建（唯一索引在窗口期内失效）。
+        # 主 pytest 默认用 create_all 建库，迁移链与模型的一致性由 alembic check +
+        # 下方 backend-migrations（真实迁移库 + 触发器）两个 job 共同兜底。
         run: uv run python scripts/check_migration_drift.py
 
       - name: Alembic migrate
@@ -162,13 +159,13 @@ jobs:
         working-directory: backend
         # pytest-cov 早已在 dev 依赖里，但 addopts="-q" 从未启用 → 一直没有覆盖率度量。
         # --cov-fail-under 是**棘轮**：只能往上调，不要往下调。
-        # 首次运行后请按实际覆盖率把它提到「当前值 - 2」左右，避免一上来就红。
+        # 实测全量覆盖率约 85.8%，门槛锁在 83%（预留少量跨平台波动空间）。
         run: >-
           uv run pytest
           --cov=app
           --cov-report=term-missing
           --cov-report=xml
-          --cov-fail-under=${COV_MIN:-45}
+          --cov-fail-under=${COV_MIN:-83}
 
       - name: 上传覆盖率报告
         if: always()
@@ -186,6 +183,63 @@ jobs:
         run: |
           uv export --frozen --no-dev --no-emit-project --format requirements-txt -o /tmp/req.txt
           uvx pip-audit --strict -r /tmp/req.txt
+
+  backend-migrations:
+    name: 后端迁移库专项测试（alembic 建库 + 触发器生效）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: bizsys123
+          MYSQL_DATABASE: bizsys_mig_test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      DB_URL: mysql+pymysql://root:bizsys123@127.0.0.1:3306/bizsys_mig_test?charset=utf8mb4
+      REDIS_URL: redis://127.0.0.1:6379/0
+      BIZSYS_TEST_ALEMBIC: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+        with:
+          enable-cache: true
+      - name: Sync deps
+        working-directory: backend
+        run: uv sync --frozen
+      - name: Ensure clean migration database
+        working-directory: backend
+        run: >-
+          uv run python -c "from sqlalchemy import create_engine, text;
+          e=create_engine('mysql+pymysql://root:bizsys123@127.0.0.1:3306/mysql?charset=utf8mb4', isolation_level='AUTOCOMMIT');
+          c=e.connect();
+          c.execute(text('DROP DATABASE IF EXISTS bizsys_mig_test'));
+          c.execute(text('CREATE DATABASE bizsys_mig_test CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci'));
+          c.close(); e.dispose()"
+      - name: Alembic upgrade head（真实迁移链 + 只追加触发器）
+        working-directory: backend
+        run: uv run alembic upgrade head
+      - name: 迁移库专项测试（含只追加触发器、NDA 撤销与证据防篡改）
+        working-directory: backend
+        run: >-
+          uv run pytest
+          tests/test_migration_db_guards.py
+          tests/test_audit_nda_revoke_trigger.py
+          tests/test_b3_visitor.py
+          tests/test_visitor_public.py
 
   frontend:
     name: 前端（lint / typecheck / i18n / 扫描 / 单测 / 构建）

@@ -15,7 +15,7 @@ Root scripts proxy to `frontend` (pnpm 11, Node 24).
 
 - `pnpm install` — install workspace dependencies.
 - `pnpm dev` — Vite on `http://localhost:5173`; `/api` proxies to `:8000`.
-- `pnpm build` — token build, i18n check, literal scan, color scan, `vue-tsc`, Vite build.
+- `pnpm build` — `clean:dist` (wipes `dist` first), token build, i18n check, literal scan, color scan, `vue-tsc`, Vite build.
 - `pnpm lint` / `pnpm typecheck` / `pnpm test` — ESLint (`--max-warnings 0`), `vue-tsc`, Vitest (jsdom).
 - `pnpm i18n:check` — assert `zh-CN` and `en-US` key sets match.
 - `pnpm scan:literal` — find hardcoded CJK literals; `--strict` fails the build.

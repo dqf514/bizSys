@@ -1,6 +1,7 @@
 """迁移触发器与 NDA 撤销接口兼容回归（模拟 alembic 迁移库触发器环境）。"""
 
 import importlib.util
+import os
 import uuid
 from pathlib import Path
 
@@ -66,3 +67,5 @@ def test_nda_revoke_allowed_but_evidence_tamper_blocked(client, admin_headers, d
             )
     finally:
         _exec_ddl("DROP TRIGGER IF EXISTS trg_vis_nda_no_update")
+        if os.environ.get("BIZSYS_TEST_ALEMBIC") == "1":
+            _exec_ddl(_trigger_sql())

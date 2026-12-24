@@ -1,5 +1,21 @@
 # 变更日志
 
+## [0.95.0] - 2026-12-24
+
+### Added
+- 新增 CI 专项任务 `backend-migrations`：在真实 `alembic upgrade head` 迁移库（保留只追加触发器）上运行守卫测试与访客/NDA 套件；pytest 支持 `BIZSYS_TEST_ALEMBIC=1` 模式连接独立 `bizsys_mig_test`，跳过 `create_all` 与 schema 补丁，堵住「测试库无迁移触发器、线上触发器行为未测」的盲区（0.94.4 NDA 撤销 bug 即属此类）。
+- 新增迁移库守卫测试 `test_migration_db_guards.py`（校验 `alembic_version`、12 个只追加触发器存在、审计表 UPDATE/DELETE 拦截、NDA 防篡改且纯撤销可执行）。
+- Playwright 配置显式 `testMatch` 覆盖 `.e2e.ts`，修复此前 `login.e2e.ts` 与 `approval-smoke.e2e.ts` 因文件名不匹配默认规则而从未在 CI 执行的隐藏问题；两个骨架文件改为真实可运行用例（经 Redis 读图形验证码），并新增往来单位多选复选框、OA 表单设计器选中属性编辑与设计态禁用共 7 个真实浏览器用例（本地全绿）。
+
+### Changed
+- 后端覆盖率棘轮 `--cov-fail-under` 默认值由 45% 提升至 83%（实测约 85.8%），防止覆盖率静默回退。
+- 前端 `build` 脚本前置 `clean:dist` 显式清理 `dist` 目录并显式配置 `emptyOutDir: true`，根治本地 `dist` 累积数十代旧 hash 文件（实测曾膨胀至 19,174 个文件 / 318MB，清理后一次干净构建仅约 8MB）。
+- 导航拼音检索 `pinyin-pro` 改为后台异步预载（`vendor-pinyin` 独立分包），未就绪前先用子串匹配、就绪后自动重算索引；`AppShell` 中的 AI 助手改为浏览器空闲时异步挂载，外壳 chunk 由 376KB（gzip 162KB）降至 69KB（gzip 20KB）。
+- Nginx 对 `/index.html`（含 SPA fallback 内部跳转）返回 `Cache-Control: no-cache, must-revalidate` 防止发版后旧 HTML 引用失效 chunk 白屏；对 `/assets/` 带 hash 产物返回 `max-age=365d, immutable` 长缓存；补齐 location 级安全响应头继承。
+
+### Fixed
+- 修正原 `test_audit_nda_revoke_trigger.py` 在真实迁移库测试结束后误留触发器被删状态的问题（迁移模式下自动重建恢复原触发器）。
+
 ## [0.94.4] - 2026-12-24
 
 ### Fixed

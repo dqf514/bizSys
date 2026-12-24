@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e',
+  testMatch: '**/*.@(spec|test|e2e).?(c|m)[jt]s?(x)',
   timeout: 90_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,

@@ -1,11 +1,12 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "0.94.4",
+  "version": "0.95.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "pnpm token:build && pnpm i18n:check && pnpm scan:literal:strict && pnpm scan:colors && vue-tsc --noEmit -p tsconfig.app.json && vite build",
+    "clean:dist": "node scripts/clean-dist.mjs",
+    "build": "pnpm clean:dist && pnpm token:build && pnpm i18n:check && pnpm scan:literal:strict && pnpm scan:colors && vue-tsc --noEmit -p tsconfig.app.json && vite build",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "vue-tsc --noEmit -p tsconfig.app.json",

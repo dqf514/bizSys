@@ -1,6 +1,5 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { pinyin } from 'pinyin-pro'
 import { useNavZones } from './useNavZones'
 import { readVisits, recordVisit, sortVisits } from './navVisits'
 import type { VisitMap } from './navVisits'
@@ -27,7 +26,25 @@ export type { VisitMap, VisitStat } from './navVisits'
  * 丢了不影响功能；也避免给「谁常用哪一页」建第二份真相。
  */
 
-/** 拼音缓存：同一标题只算一次（菜单 122 页 × 每次输入都重算太浪费） */
+/**
+ * `pinyin-pro` 词典体积约 200KB，静态引入会把 AppShell 外壳 chunk 撑到 ~376KB。
+ * 改为后台异步预载：词典就绪前先用标题/别名/路径子串匹配，就绪后自动重算索引补上拼音匹配。
+ */
+type PinyinConverter = (text: string, options: { toneType: 'none'; type: 'array' }) => string[]
+
+let pinyinConverter: PinyinConverter | null = null
+let pinyinPromise: Promise<void> | null = null
+
+export function preloadNavPinyin(): Promise<void> {
+  if (!pinyinPromise) {
+    pinyinPromise = import('pinyin-pro').then((mod) => {
+      pinyinConverter = mod.pinyin as unknown as PinyinConverter
+    })
+  }
+  return pinyinPromise
+}
+
+/** 拼音缓存：同一标题只算一次（仅在词典就绪后写入，避免缓存空拼音） */
 const pinyinCache = new Map<string, { full: string; first: string }>()
 
 export interface NavEntry {
@@ -82,7 +99,8 @@ export function collectNavEntries(
 function pinyinOf(text: string): { full: string; first: string } {
   const hit = pinyinCache.get(text)
   if (hit) return hit
-  const arr = pinyin(text, { toneType: 'none', type: 'array' })
+  if (!pinyinConverter) return { full: '', first: '' }
+  const arr = pinyinConverter(text, { toneType: 'none', type: 'array' })
   const full = arr
     .join('')
     .toLowerCase()
@@ -198,6 +216,10 @@ export function useNavSearch() {
 
   const keyword = ref('')
   const visits = ref<VisitMap>(readVisits())
+  const pinyinLoaded = ref(pinyinConverter !== null)
+  void preloadNavPinyin().then(() => {
+    pinyinLoaded.value = true
+  })
 
   /** 别名来自 `nav.json` 的 `nav.alias.<MenuName>`（逗号分隔）；未登记即无别名 */
   function aliasOf(name: string): string[] {
@@ -209,13 +231,14 @@ export function useNavSearch() {
       .filter(Boolean)
   }
 
-  const index = computed(() =>
-    buildNavIndex(
+  const index = computed(() => {
+    void pinyinLoaded.value
+    return buildNavIndex(
       collectNavEntries(topMenus.value, zones.value, systemZone.value, menuTitle),
       menuTitle,
       aliasOf,
-    ),
-  )
+    )
+  })
 
   const results = computed(() => matchNav(index.value, keyword.value, visits.value))
   const recents = computed(() => recentItems(index.value, visits.value))

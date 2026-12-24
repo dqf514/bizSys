@@ -23,6 +23,7 @@ export default defineConfig({
     },
   },
   build: {
+    emptyOutDir: true,
     /**
      * 包体预算：单 chunk 上限 1000KB。
      *
@@ -42,6 +43,7 @@ export default defineConfig({
          *   两种语言各自一个 chunk，用户只下载当前语言。
          * - `vendor-element`：Element Plus 独立分包（独立缓存，不混入首屏入口）。
          * - `vendor-icons` / `vendor-vue`：图标与框架基座。
+         * - `vendor-pinyin`：拼音词典，由 `useNavSearch` 后台动态 import 懒加载，不进首屏外壳包。
          */
         manualChunks(id) {
           if (id.includes('/src/locales/zh-CN/')) return 'locale-zh-CN'
@@ -49,6 +51,7 @@ export default defineConfig({
           if (!id.includes('node_modules')) return undefined
           if (id.includes('@element-plus/icons-vue')) return 'vendor-icons'
           if (id.includes('element-plus')) return 'vendor-element'
+          if (id.includes('pinyin-pro')) return 'vendor-pinyin'
           if (/[\\/]node_modules[\\/](\.pnpm[\\/][^\\/]*[\\/]node_modules[\\/])?(vue|@vue|vue-router|pinia|vue-i18n|axios)[\\/]/.test(id)) {
             return 'vendor-vue'
           }

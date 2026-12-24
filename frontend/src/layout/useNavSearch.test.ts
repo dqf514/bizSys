@@ -1,14 +1,19 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   buildNavIndex,
   collectNavEntries,
   matchNav,
+  preloadNavPinyin,
   readVisits,
   recentItems,
   recordVisit,
   scoreNavItem,
 } from './useNavSearch'
 import type { MenuNode } from '@/api/types'
+
+beforeAll(async () => {
+  await preloadNavPinyin()
+})
 
 function node(partial: Partial<MenuNode> & { id: number; name: string }): MenuNode {
   return {

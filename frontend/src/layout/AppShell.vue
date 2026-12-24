@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import TopBar from './TopBar.vue'
@@ -13,11 +13,12 @@ import CommandPalette from './CommandPalette.vue'
 import MobileDock from './MobileDock.vue'
 import MobileNavDrawer from './MobileNavDrawer.vue'
 import DockSettingsDialog from './DockSettingsDialog.vue'
-import AiAssistant from '@/components/assistant/AiAssistant.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { useCommandPalette } from '@/composables/useHotkeys'
 import { useIsMobile } from '@/composables/useIsMobile'
+
+const AsyncAiAssistant = defineAsyncComponent(() => import('@/components/assistant/AiAssistant.vue'))
 
 const auth = useAuthStore()
 const themeStore = useThemeStore()
@@ -55,8 +56,23 @@ function onStorage(e: StorageEvent) {
   if (THEME_KEYS.includes(e.key)) themeStore.syncFromStorage()
 }
 
-onMounted(() => window.addEventListener('storage', onStorage))
-onUnmounted(() => window.removeEventListener('storage', onStorage))
+const aiAssistantReady = ref(false)
+let aiIdleTimer: ReturnType<typeof setTimeout> | null = null
+
+onMounted(() => {
+  window.addEventListener('storage', onStorage)
+  const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+    .requestIdleCallback
+  if (ric) {
+    ric.call(window, () => { aiAssistantReady.value = true }, { timeout: 1500 })
+  } else {
+    aiIdleTimer = setTimeout(() => { aiAssistantReady.value = true }, 1000)
+  }
+})
+onUnmounted(() => {
+  window.removeEventListener('storage', onStorage)
+  if (aiIdleTimer) clearTimeout(aiIdleTimer)
+})
 
 // 移动端：左侧导航改为抽屉
 const navDrawerVisible = ref(false)
@@ -120,7 +136,7 @@ const gridStyle = computed(() => {
       @confirm="danger.confirm"
     />
     <CommandPalette v-model:visible="commandVisible" />
-    <AiAssistant />
+    <component :is="AsyncAiAssistant" v-if="aiAssistantReady" />
   </div>
 </template>
 
