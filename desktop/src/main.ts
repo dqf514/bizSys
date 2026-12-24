@@ -3,6 +3,7 @@ import path from 'node:path'
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   Menu,
   Notification,
@@ -14,6 +15,7 @@ import {
 import { autoUpdater } from 'electron-updater'
 import { DEFAULT_SERVER_URL, normalizeServerUrl, partitionForServer, parseStoredConfig, type AppConfig } from './config'
 import { startLoopbackServer, type RunningLoopback } from './loopback'
+import { buildRestartDialogOptions, createRestartInstaller } from './updateFlow'
 
 app.setName('bizsys-client')
 
@@ -22,6 +24,10 @@ let tray: Tray | null = null
 let loopback: RunningLoopback | null = null
 let currentServerUrl = ''
 let isQuitting = false
+let updateDownloaded = false
+let downloadedVersion = ''
+let promptOpen = false
+let restartInstaller: ReturnType<typeof createRestartInstaller> | null = null
 let userConfigFile = ''
 let appIconPath = ''
 
@@ -165,7 +171,13 @@ function openSessionWindow(): void {
 
 function rebuildTrayMenu(): void {
   if (!tray) return
-  const menu = Menu.buildFromTemplate([
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(updateDownloaded
+      ? [
+          { label: '立即重启安装新版本', click: () => restartInstaller?.restart() },
+          { type: 'separator' as const },
+        ]
+      : []),
     { label: '显示主窗口', click: () => showAndFocus() },
     { label: `当前服务器：${currentServerUrl || '未配置'}`, enabled: false },
     {
@@ -192,17 +204,48 @@ function rebuildTrayMenu(): void {
         app.quit()
       },
     },
-  ])
-  tray.setContextMenu(menu)
+  ]
+  tray.setContextMenu(Menu.buildFromTemplate(template))
+}
+
+function promptRestartToInstall(): void {
+  if (promptOpen || restartInstaller?.isStarted()) return
+  showAndFocus()
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+  promptOpen = true
+  const opts = buildRestartDialogOptions(downloadedVersion)
+  const task = win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts)
+  void task
+    .then(({ response }) => {
+      promptOpen = false
+      if (response === 0) {
+        restartInstaller?.restart()
+        return
+      }
+      if (Notification.isSupported()) {
+        const n = new Notification({
+          title: '客户端新版本已就绪',
+          body: '更新包已下载完成，点此立即重启安装（也可在托盘菜单点「立即重启安装新版本」）',
+          icon: appIconPath || undefined,
+        })
+        n.on('click', () => restartInstaller?.restart())
+        n.show()
+      }
+    })
+    .catch(() => {
+      promptOpen = false
+    })
 }
 
 async function checkUpdates(interactive: boolean): Promise<void> {
   if (!app.isPackaged) {
     if (interactive && mainWindow) {
-      await import('electron').then(({ dialog }) =>
-        dialog.showMessageBox(mainWindow!, { type: 'info', message: '当前为开发模式，未启用自动更新。' }),
-      )
+      await dialog.showMessageBox(mainWindow, { type: 'info', message: '当前为开发模式，未启用自动更新。' })
     }
+    return
+  }
+  if (interactive && updateDownloaded) {
+    promptRestartToInstall()
     return
   }
   try {
@@ -213,21 +256,17 @@ async function checkUpdates(interactive: boolean): Promise<void> {
         settled = true
         clearTimeout(timer)
         if (mainWindow && !mainWindow.isDestroyed()) {
-          void import('electron').then(({ dialog }) =>
-            dialog.showMessageBox(mainWindow!, { type: 'info', message }),
-          )
+          void dialog.showMessageBox(mainWindow, { type: 'info', message })
         }
       }
       const timer = setTimeout(() => done('检查更新超时，请稍后再试'), 20000)
-      autoUpdater.once('update-available', () => done('发现新版本，将在后台自动下载。'))
+      autoUpdater.once('update-available', () => done('发现新版本，将在后台自动下载；下载完成后会弹出重启安装提示。'))
       autoUpdater.once('update-not-available', () => done('当前已是最新版本。'))
       autoUpdater.once('error', () => done('检查更新失败，请检查网络或稍后再试'))
     }
     await autoUpdater.checkForUpdates()
   } catch {
-    if (interactive) {
-      // 已在上方 error 事件中提示
-    }
+    /* 已在 error 事件中提示 */
   }
 }
 
@@ -238,14 +277,11 @@ function setupAutoUpdate(): void {
   autoUpdater.on('error', (err) => {
     console.warn('[auto-updater] error:', err?.message || String(err))
   })
-  autoUpdater.on('update-downloaded', () => {
-    if (Notification.isSupported()) {
-      new Notification({
-        title: '客户端新版本已就绪',
-        body: '新版本已下载完成，退出客户端后将自动安装。',
-        icon: appIconPath || undefined,
-      }).show()
-    }
+  autoUpdater.on('update-downloaded', (info) => {
+    updateDownloaded = true
+    downloadedVersion = String(info?.version || '')
+    rebuildTrayMenu()
+    promptRestartToInstall()
   })
   setTimeout(() => {
     void autoUpdater.checkForUpdates().catch(() => {})
@@ -355,6 +391,18 @@ if (!gotLock) {
     tray.on('click', () => showAndFocus())
 
     openSessionWindow()
+    restartInstaller = createRestartInstaller({
+      setQuitting: (v) => { isQuitting = v },
+      quitAndInstall: (silent, forceRunAfter) => autoUpdater.quitAndInstall(silent, forceRunAfter),
+      destroyWindows: () => {
+        for (const w of BrowserWindow.getAllWindows()) {
+          if (!w.isDestroyed()) w.destroy()
+        }
+      },
+      quitApp: () => app.quit(),
+      schedule: (fn, ms) => setTimeout(fn, ms),
+      cancelSchedule: (h) => clearTimeout(h as NodeJS.Timeout),
+    })
     setupAutoUpdate()
 
     app.on('activate', () => {
@@ -367,6 +415,7 @@ if (!gotLock) {
   })
 
   app.on('will-quit', () => {
+    restartInstaller?.dispose()
     if (loopback) {
       void loopback.close()
       loopback = null

@@ -7,7 +7,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = resolve(root, 'dist-test')
 rmSync(outDir, { recursive: true, force: true })
 
-for (const entry of ['config', 'loopback']) {
+for (const entry of ['config', 'loopback', 'updateFlow']) {
   await build({
     entryPoints: [resolve(root, `src/${entry}.ts`)],
     bundle: true,
