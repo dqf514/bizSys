@@ -374,7 +374,9 @@
   },
   "client": {
     "download": "客户端下载",
-    "downloadTip": "下载 Windows 桌面客户端安装包"
+    "downloadTip": "下载 Windows 桌面客户端安装包",
+    "serverSettings": "服务器设置",
+    "serverSettingsTip": "更改桌面客户端连接的服务器地址"
   },
   "desktop": {
     "notifyTitle": "新的待办提醒",

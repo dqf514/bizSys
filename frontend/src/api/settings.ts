@@ -60,6 +60,8 @@ export interface Branding {
   emailLoginEnabled: boolean
   /** Windows 桌面客户端安装包下载地址（后端 sys_config client.download_url 或默认 GitHub Release） */
   clientDownloadUrl?: string
+  /** 邮箱登录允许的后缀域名列表（仅 emailLoginEnabled 时下发非空） */
+  emailDomains?: string[]
 }
 
 export interface SystemSettingsUpdate {

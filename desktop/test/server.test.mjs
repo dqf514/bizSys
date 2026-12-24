@@ -5,10 +5,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, describe, it } from 'node:test'
 
-import { normalizeServerUrl, partitionForServer, parseStoredConfig } from '../dist-test/config.cjs'
+import { DEFAULT_SERVER_URL, normalizeServerUrl, partitionForServer, parseStoredConfig } from '../dist-test/config.cjs'
 import { startLoopbackServer } from '../dist-test/loopback.cjs'
 
 describe('config helpers', () => {
+  it('uses https://portal.hmvic.cn as built-in default server URL', () => {
+    assert.equal(DEFAULT_SERVER_URL, 'https://portal.hmvic.cn')
+  })
   it('normalizes bare hosts, trailing slashes and pasted /api paths', () => {
     assert.equal(normalizeServerUrl('192.168.1.10:18080'), 'http://192.168.1.10:18080')
     assert.equal(normalizeServerUrl('http://example.com:8080/'), 'http://example.com:8080')
@@ -181,5 +184,25 @@ describe('loopback static server and /api proxy', () => {
 
     const setupHtml = await (await fetch(`${loop.origin}/__desktop__/setup`)).text()
     assert.match(setupHtml, new RegExp(upstreamUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  })
+})
+
+
+describe('setup page default server address', () => {
+  it('prefills https://portal.hmvic.cn when server URL is empty', async () => {
+    const s = await startLoopbackServer({
+      staticDir: process.cwd(),
+      getServerUrl: () => '',
+      getAppVersion: () => 't',
+      onSaveServerUrl: () => {},
+    })
+    try {
+      const html = await (await fetch(`${s.origin}/__desktop__/setup`)).text()
+      assert.match(html, /value="https:\/\/portal\.hmvic\.cn"/)
+      assert.match(html, /id="resetBtn"/)
+      assert.match(html, /id="backBtn"/)
+    } finally {
+      await s.close()
+    }
   })
 })

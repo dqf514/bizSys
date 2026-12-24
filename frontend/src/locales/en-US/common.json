@@ -374,7 +374,9 @@
   },
   "client": {
     "download": "Desktop app",
-    "downloadTip": "Download the Windows desktop installer"
+    "downloadTip": "Download the Windows desktop installer",
+    "serverSettings": "Server settings",
+    "serverSettingsTip": "Change the server this desktop client connects to"
   },
   "desktop": {
     "notifyTitle": "New task notification",

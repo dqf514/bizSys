@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { Download } from '@element-plus/icons-vue'
+import { Download, Setting } from '@element-plus/icons-vue'
+import { getDesktopBridge } from '@/composables/useDesktopClient'
+import { composeEmail, loadRememberPrefs, saveRememberPrefs, splitEmailByDomains } from './utils/emailLogin'
 import { useAuthStore } from '@/stores/auth'
 import { registerMenuRoutes } from '@/router'
 import { useThemeStore } from '@/stores/theme'
@@ -19,6 +21,11 @@ const auth = useAuthStore()
 const theme = useThemeStore()
 const branding = useBrandingStore()
 const clientDownloadUrl = computed(() => branding.clientDownloadUrl || DEFAULT_CLIENT_DOWNLOAD_URL)
+const isDesktopApp = computed(() => getDesktopBridge() !== null)
+
+function openServerSetup() {
+  void getDesktopBridge()?.openServerSetup?.()
+}
 const router = useRouter()
 const route = useRoute()
 
@@ -112,7 +119,42 @@ function startCountdown(seconds: number) {
 onUnmounted(() => window.clearInterval(countdownTimer))
 
 // ---- B14 邮箱验证码登录（仅品牌接口返回 emailLoginEnabled 时渲染该页签） ----
-const emailForm = reactive({ email: '', code: '' })
+const emailForm = reactive({ code: '' })
+const emailLocal = ref('')
+const emailDomain = ref('')
+const rememberUser = ref(true)
+
+function saveRememberCredentials(source: 'account' | 'email') {
+  try {
+    if (source === 'account') {
+      saveRememberPrefs(localStorage, { rememberUser: rememberUser.value, username: form.username })
+    } else {
+      saveRememberPrefs(localStorage, {
+        rememberUser: rememberUser.value,
+        email: composeEmail(emailLocal.value, emailDomain.value),
+      })
+    }
+  } catch {
+    /* 隐私模式等存储不可写时不影响登录 */
+  }
+}
+
+function onRememberUserChange() {
+  try {
+    saveRememberPrefs(localStorage, { rememberUser: rememberUser.value })
+  } catch {
+    /* ignore */
+  }
+}
+
+function onEmailLocalBlur(e: FocusEvent) {
+  if (!emailLocal.value.includes('@')) return
+  const target = e.target as HTMLInputElement | null
+  const parts = splitEmailByDomains(emailLocal.value, branding.emailDomains)
+  emailLocal.value = parts.local
+  if (parts.domain) emailDomain.value = parts.domain
+  if (target) void nextTick(() => { target.scrollLeft = 0 })
+}
 const emailSending = ref(false)
 const emailLoading = ref(false)
 const emailCountdown = ref(0)
@@ -131,8 +173,8 @@ function startEmailCountdown(seconds: number) {
 onUnmounted(() => window.clearInterval(emailTimer))
 
 async function sendEmailLoginCode() {
-  const email = emailForm.email.trim()
-  if (!email) {
+  const email = composeEmail(emailLocal.value, emailDomain.value)
+  if (!emailLocal.value.trim() || !emailDomain.value || !email) {
     ElMessage.warning(t('auth.login.emailRequired'))
     return
   }
@@ -150,8 +192,8 @@ async function sendEmailLoginCode() {
 }
 
 async function doEmailLogin() {
-  const email = emailForm.email.trim()
-  if (!email) {
+  const email = composeEmail(emailLocal.value, emailDomain.value)
+  if (!emailLocal.value.trim() || !emailDomain.value || !email) {
     ElMessage.warning(t('auth.login.emailRequired'))
     return
   }
@@ -162,6 +204,7 @@ async function doEmailLogin() {
   emailLoading.value = true
   try {
     await auth.doEmailLogin(email, emailForm.code, remember.value)
+    saveRememberCredentials('email')
     // 自助注册的「待开通」账号没有部门与任何权限 → 只进等待开通页
     if (auth.user?.pendingActivation) {
       router.replace('/pending')
@@ -216,6 +259,7 @@ async function doLogin() {
       mfa.debugCode = ''
       return
     }
+    saveRememberCredentials('account')
     await afterLogin()
   } catch {
     /* http notifies；验证码一次性，失败后强制刷新 */
@@ -249,6 +293,7 @@ async function verifyMfa() {
   loading.value = true
   try {
     await auth.doMfaVerify(mfa.token, mfa.code, remember.value)
+    saveRememberCredentials('account')
     await afterLogin()
   } catch {
     /* http notifies；停留在二步验证 */
@@ -298,6 +343,21 @@ async function handleWecomCallback() {
 
 onMounted(async () => {
   await branding.load()
+  try {
+    const saved = loadRememberPrefs(localStorage, branding.emailDomains)
+    rememberUser.value = saved.rememberUser
+    if (saved.username) form.username = saved.username
+    if (saved.emailLocal) emailLocal.value = saved.emailLocal
+    emailDomain.value = branding.emailDomains.includes(saved.emailDomain)
+      ? saved.emailDomain
+      : (branding.emailDomains[0] ?? '')
+  } catch {
+    emailDomain.value = branding.emailDomains[0] ?? ''
+  }
+  const qTab = typeof route.query.tab === 'string' ? route.query.tab : ''
+  if (qTab === 'wecom') activeTab.value = 'wecom'
+  else if (qTab !== 'account' && branding.emailLoginEnabled) activeTab.value = 'email'
+  else activeTab.value = 'account'
   await loadCaptcha()
   await handleWecomCallback()
 })
@@ -310,6 +370,7 @@ function switchLang() {
 <template>
   <div class="login-page">
     <a
+      v-if="!isDesktopApp"
       class="client-download-entry"
       :href="clientDownloadUrl"
       target="_blank"
@@ -320,6 +381,17 @@ function switchLang() {
       <el-icon><Download /></el-icon>
       <span>{{ t('common.client.download') }}</span>
     </a>
+    <button
+      v-else
+      type="button"
+      class="server-settings-entry"
+      :title="t('common.client.serverSettingsTip')"
+      :aria-label="t('common.client.serverSettings')"
+      @click="openServerSetup"
+    >
+      <el-icon><Setting /></el-icon>
+      <span>{{ t('common.client.serverSettings') }}</span>
+    </button>
     <div class="login-main">
       <!-- 左侧品牌区：深色渐变 + 风洞流光场景（Three.js）；WebGL 不可用时回落到插槽里的静态 SVG -->
       <aside class="brand-zone" aria-hidden="false">
@@ -436,6 +508,90 @@ function switchLang() {
 
           <template v-if="kind === 'staff'">
           <el-tabs v-if="!mfa.active" v-model="activeTab" class="login-tabs">
+            <el-tab-pane
+              v-if="branding.emailLoginEnabled"
+              :label="t('auth.login.emailTab')"
+              name="email"
+            >
+              <el-form class="login-form" @submit.prevent="doEmailLogin">
+                <el-form-item class="email-combo-item">
+                  <el-input
+                    v-model="emailLocal"
+                    :placeholder="t('auth.login.emailLocalPlaceholder')"
+                    :aria-label="t('auth.login.email')"
+                    size="large"
+                    inputmode="email"
+                    @blur="onEmailLocalBlur"
+                    @keyup.enter="sendEmailLoginCode"
+                  >
+                    <template #append>
+                      <el-select
+                        v-model="emailDomain"
+                        :placeholder="t('auth.login.emailDomainPlaceholder')"
+                        :aria-label="t('auth.login.emailDomainPlaceholder')"
+                        size="large"
+                        class="email-domain-select"
+                      >
+                        <el-option v-for="d in branding.emailDomains" :key="d" :label="'@' + d" :value="d" />
+                      </el-select>
+                    </template>
+                  </el-input>
+                </el-form-item>
+                <el-form-item>
+                  <div class="mfa-code-row">
+                    <el-input
+                      v-model="emailForm.code"
+                      :placeholder="t('auth.login.emailCodePlaceholder')"
+                      :aria-label="t('auth.login.emailCodePlaceholder')"
+                      size="large"
+                      maxlength="6"
+                      inputmode="numeric"
+                      class="mfa-code-input"
+                      @keyup.enter="doEmailLogin"
+                    />
+                    <el-button
+                      size="large"
+                      :loading="emailSending"
+                      :disabled="emailCountdown > 0"
+                      @click="sendEmailLoginCode"
+                    >
+                      {{
+                        emailCountdown > 0
+                          ? t('auth.login.emailResendAfter', { s: emailCountdown })
+                          : t('auth.login.sendEmailCode')
+                      }}
+                    </el-button>
+                  </div>
+                </el-form-item>
+                <el-form-item>
+                  <div class="remember-row">
+                    <el-checkbox v-model="rememberUser" @change="onRememberUserChange">
+                      {{ t('auth.login.rememberUsername') }}
+                    </el-checkbox>
+                    <el-checkbox v-model="remember" class="remember-box">
+                      {{ t('auth.login.remember') }}
+                    </el-checkbox>
+                  </div>
+                </el-form-item>
+                <el-alert
+                  v-if="emailDebugCode"
+                  type="warning"
+                  :closable="false"
+                  class="mfa-debug"
+                  :title="t('auth.login.emailDebugTip', { code: emailDebugCode })"
+                />
+                <p class="email-tip">{{ t('auth.login.emailTip') }}</p>
+                <el-button
+                  type="primary"
+                  size="large"
+                  class="login-btn"
+                  :loading="emailLoading"
+                  @click="doEmailLogin"
+                >
+                  {{ t('auth.login.emailSubmit') }}
+                </el-button>
+              </el-form>
+            </el-tab-pane>
             <el-tab-pane :label="t('auth.login.username')" name="account">
               <el-form class="login-form" @submit.prevent="doLogin">
                 <el-form-item>
@@ -486,79 +642,18 @@ function switchLang() {
                   </div>
                 </el-form-item>
                 <el-form-item>
-                  <el-checkbox v-model="remember" class="remember-box">
-                    {{ t('auth.login.remember') }}
-                  </el-checkbox>
+                  <div class="remember-row">
+                    <el-checkbox v-model="rememberUser" @change="onRememberUserChange">
+                      {{ t('auth.login.rememberUsername') }}
+                    </el-checkbox>
+                    <el-checkbox v-model="remember" class="remember-box">
+                      {{ t('auth.login.remember') }}
+                    </el-checkbox>
+                  </div>
                   <div class="remember-tip">{{ t('auth.login.rememberTip') }}</div>
                 </el-form-item>
                 <el-button type="primary" size="large" class="login-btn" :loading="loading" @click="doLogin">
                   {{ loading ? t('auth.login.loggingIn') : t('auth.login.submit') }}
-                </el-button>
-              </el-form>
-            </el-tab-pane>
-            <el-tab-pane
-              v-if="branding.emailLoginEnabled"
-              :label="t('auth.login.emailTab')"
-              name="email"
-            >
-              <el-form class="login-form" @submit.prevent="doEmailLogin">
-                <el-form-item>
-                  <el-input
-                    v-model="emailForm.email"
-                    :placeholder="t('auth.login.emailPlaceholder')"
-                    :aria-label="t('auth.login.email')"
-                    size="large"
-                    inputmode="email"
-                    @keyup.enter="sendEmailLoginCode"
-                  />
-                </el-form-item>
-                <el-form-item>
-                  <div class="mfa-code-row">
-                    <el-input
-                      v-model="emailForm.code"
-                      :placeholder="t('auth.login.emailCodePlaceholder')"
-                      :aria-label="t('auth.login.emailCodePlaceholder')"
-                      size="large"
-                      maxlength="6"
-                      inputmode="numeric"
-                      class="mfa-code-input"
-                      @keyup.enter="doEmailLogin"
-                    />
-                    <el-button
-                      size="large"
-                      :loading="emailSending"
-                      :disabled="emailCountdown > 0"
-                      @click="sendEmailLoginCode"
-                    >
-                      {{
-                        emailCountdown > 0
-                          ? t('auth.login.emailResendAfter', { s: emailCountdown })
-                          : t('auth.login.sendEmailCode')
-                      }}
-                    </el-button>
-                  </div>
-                </el-form-item>
-                <el-form-item>
-                  <el-checkbox v-model="remember" class="remember-box">
-                    {{ t('auth.login.remember') }}
-                  </el-checkbox>
-                </el-form-item>
-                <el-alert
-                  v-if="emailDebugCode"
-                  type="warning"
-                  :closable="false"
-                  class="mfa-debug"
-                  :title="t('auth.login.emailDebugTip', { code: emailDebugCode })"
-                />
-                <p class="email-tip">{{ t('auth.login.emailTip') }}</p>
-                <el-button
-                  type="primary"
-                  size="large"
-                  class="login-btn"
-                  :loading="emailLoading"
-                  @click="doEmailLogin"
-                >
-                  {{ t('auth.login.emailSubmit') }}
                 </el-button>
               </el-form>
             </el-tab-pane>
@@ -698,7 +793,8 @@ function switchLang() {
   overflow: auto;
 }
 
-.client-download-entry {
+.client-download-entry,
+.server-settings-entry {
   position: absolute;
   top: var(--bs-space-4);
   right: var(--bs-space-5);
@@ -716,10 +812,12 @@ function switchLang() {
   text-decoration: none;
   box-shadow: var(--bs-shadow-elevation1);
   cursor: pointer;
+  font-family: inherit;
   transition: color var(--bs-motion-base) var(--bs-motion-curve), border-color var(--bs-motion-base) var(--bs-motion-curve);
 }
 
-.client-download-entry:hover {
+.client-download-entry:hover,
+.server-settings-entry:hover {
   color: var(--bs-color-brand-primary);
   border-color: var(--bs-color-brand-primary);
 }
@@ -950,6 +1048,34 @@ function switchLang() {
   font-size: var(--bs-typography-font-size-sm);
 }
 
+.remember-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--bs-space-4);
+  width: 100%;
+}
+
+.remember-row .el-checkbox {
+  margin-right: 0;
+}
+
+.email-combo-item :deep(.el-input-group__append) {
+  padding: 0;
+  flex: none;
+  width: auto;
+}
+
+.email-combo-item :deep(.email-domain-select) {
+  width: 140px;
+  margin: 0;
+  flex: none;
+}
+
+.email-combo-item :deep(.email-domain-select .el-select__wrapper) {
+  box-shadow: none;
+}
+
 .remember-box {
   height: auto;
 }
@@ -1149,7 +1275,8 @@ function switchLang() {
     box-shadow: var(--bs-shadow-elevation2);
   }
 
-  .client-download-entry {
+  .client-download-entry,
+  .server-settings-entry {
     top: var(--bs-space-3);
     right: var(--bs-space-3);
   }

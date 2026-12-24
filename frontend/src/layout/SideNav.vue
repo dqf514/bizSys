@@ -12,6 +12,7 @@ import { collectLeaves, useNavSearch } from './useNavSearch'
 import { usePopoverA11y } from '@/composables/usePopoverA11y'
 import { useCommandPalette } from '@/composables/useHotkeys'
 import { useBrandingStore, DEFAULT_CLIENT_DOWNLOAD_URL } from '@/stores/branding'
+import { getDesktopBridge } from '@/composables/useDesktopClient'
 import type { MenuNode } from '@/api/types'
 
 const props = defineProps<{ collapsed: boolean }>()
@@ -21,6 +22,12 @@ const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const branding = useBrandingStore()
+
+const isDesktopApp = computed(() => getDesktopBridge() !== null)
+
+function openServerSetup() {
+  void getDesktopBridge()?.openServerSetup?.()
+}
 
 function openClientDownload() {
   const url = branding.clientDownloadUrl || DEFAULT_CLIENT_DOWNLOAD_URL
@@ -455,8 +462,9 @@ function systemGroupActive(group: MenuNode) {
       <span class="nav-label">{{ t('common.nav.guide') }}</span>
     </button>
 
-    <!-- 桌面客户端下载入口：固定在左下角「系统指南」下方，外部浏览器打开线上安装包地址 -->
+    <!-- 网页版：客户端下载；App 内：服务器设置（隐藏下载入口） -->
     <button
+      v-if="!isDesktopApp"
       type="button"
       class="nav-guide-btn nav-client-btn"
       :title="t('common.client.downloadTip')"
@@ -465,6 +473,18 @@ function systemGroupActive(group: MenuNode) {
     >
       <ElIcon><Monitor /></ElIcon>
       <span class="nav-label">{{ t('common.client.download') }}</span>
+    </button>
+
+    <button
+      v-if="isDesktopApp"
+      type="button"
+      class="nav-guide-btn nav-server-btn"
+      :title="t('common.client.serverSettingsTip')"
+      :aria-label="t('common.client.serverSettings')"
+      @click="openServerSetup"
+    >
+      <ElIcon><Setting /></ElIcon>
+      <span class="nav-label">{{ t('common.client.serverSettings') }}</span>
     </button>
 
     <div class="nav-footer">

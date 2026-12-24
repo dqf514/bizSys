@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
-import { normalizeServerUrl } from './config'
+import { DEFAULT_SERVER_URL, normalizeServerUrl } from './config'
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -51,7 +51,7 @@ const SETUP_CSP =
   "img-src 'self' data:; form-action 'self'; base-uri 'none'"
 
 function buildSetupHtml(initialUrl: string): string {
-  const safeInitial = initialUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+  const safeInitial = (initialUrl || DEFAULT_SERVER_URL).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -76,20 +76,35 @@ function buildSetupHtml(initialUrl: string): string {
 </style>
 </head>
 <body>
-  <form class="card" id="f">
-    <h1>连接业务服务器</h1>
-    <p class="sub">桌面客户端为瘦客户端，所有数据与审批均在中心服务器上处理。请输入公司内网或公网服务器地址。</p>
-    <label for="url">服务器地址</label>
-    <input id="url" name="url" value="${safeInitial}" placeholder="例如 http://192.168.1.100:18080" autocomplete="off">
-    <div class="hint">支持直接填写 IP 或域名（自动补 http://），也可带端口号；末尾的 /api 会自动忽略。</div>
-    <button type="submit" id="btn">连接并进入系统</button>
+  <div class="card">
+    <form id="f">
+      <h1>服务器设置</h1>
+      <p class="sub">默认连接公司正式服务器。如需切换内网测试环境或其他地址，可在此修改。</p>
+      <label for="url">服务器地址</label>
+      <input id="url" name="url" value="${safeInitial}" placeholder="${DEFAULT_SERVER_URL}" autocomplete="off">
+      <div class="hint">默认地址：${DEFAULT_SERVER_URL}。支持 IP 或域名（自动补协议），末尾的 /api 会自动忽略。</div>
+      <button type="submit" id="btn">保存并连接</button>
+    </form>
+    <button type="button" id="resetBtn" style="margin-top:10px;background:#edeff1;color:#32363a">恢复默认地址</button>
     <div class="msg" id="msg"></div>
-  </form>
+    <button type="button" id="backBtn" style="margin-top:4px;background:transparent;color:#0a6ed1;height:32px">返回系统</button>
+  </div>
 <script>
   const form = document.getElementById('f');
   const input = document.getElementById('url');
   const btn = document.getElementById('btn');
   const msg = document.getElementById('msg');
+  const resetBtn = document.getElementById('resetBtn');
+  const backBtn = document.getElementById('backBtn');
+  resetBtn.addEventListener('click', () => {
+    input.value = "${DEFAULT_SERVER_URL}";
+    msg.className = 'msg';
+    msg.textContent = '';
+    input.focus();
+  });
+  backBtn.addEventListener('click', () => {
+    window.location.href = '/';
+  });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     btn.disabled = true;

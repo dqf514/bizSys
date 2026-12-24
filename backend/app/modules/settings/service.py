@@ -370,8 +370,9 @@ def branding_out(db: Session) -> dict:
         "clientDownloadUrl": get_value(db, KEY_CLIENT_DOWNLOAD_URL, settings.client_download_url),
         "wecomEnabled": wecom_ready(db),
         "showDemoAccounts": get_value(db, KEY_SHOW_DEMO) == "1",
-        # 登录页据此决定是否渲染「邮箱验证码」页签（免登录可读，只暴露一个布尔）
+        # 登录页据此决定是否渲染「邮箱验证码」页签；开启时下发允许的域名后缀供下拉框选择（不可手填）
         "emailLoginEnabled": email_login.enabled(db) and bool(email_login.domains(db)),
+        "emailDomains": email_login.domains(db) if email_login.enabled(db) else [],
     }
 
 

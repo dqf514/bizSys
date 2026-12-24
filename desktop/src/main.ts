@@ -12,7 +12,7 @@ import {
   type IpcMainInvokeEvent,
 } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import { normalizeServerUrl, partitionForServer, parseStoredConfig, type AppConfig } from './config'
+import { DEFAULT_SERVER_URL, normalizeServerUrl, partitionForServer, parseStoredConfig, type AppConfig } from './config'
 import { startLoopbackServer, type RunningLoopback } from './loopback'
 
 app.setName('bizsys-client')
@@ -61,9 +61,9 @@ function readServerUrl(): string {
       if (preset.serverUrl) return normalizeServerUrl(preset.serverUrl)
     }
   } catch {
-    /* 预置非法时走首次配置页 */
+    /* 预置非法时使用默认服务器 */
   }
-  return ''
+  return DEFAULT_SERVER_URL
 }
 
 function saveServerUrl(serverUrl: string): void {
@@ -310,6 +310,12 @@ function registerIpc(): void {
   })
 }
 
+if (process.env.BIZSYS_USER_DATA_DIR) {
+  app.setPath('userData', process.env.BIZSYS_USER_DATA_DIR)
+} else {
+  app.setPath('userData', path.join(app.getPath('appData'), 'bizsys-client'))
+}
+
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
@@ -317,11 +323,6 @@ if (!gotLock) {
   app.on('second-instance', () => showAndFocus())
 
   app.whenReady().then(async () => {
-    if (process.env.BIZSYS_USER_DATA_DIR) {
-      app.setPath('userData', process.env.BIZSYS_USER_DATA_DIR)
-    } else {
-      app.setPath('userData', path.join(app.getPath('appData'), 'bizsys-client'))
-    }
     userConfigFile = path.join(app.getPath('userData'), 'desktop-config.json')
     appIconPath = resolveIconPath()
     currentServerUrl = readServerUrl()

@@ -7,6 +7,7 @@ export interface DesktopBridgeLike {
   isDesktop?: boolean
   showNotification: (p: { title: string; body?: string; route?: string }) => Promise<{ shown: boolean }>
   onNavigate: (callback: (route: string) => void) => () => void
+  openServerSetup?: () => Promise<void>
 }
 
 export function getDesktopBridge(): DesktopBridgeLike | null {

@@ -1,3 +1,4 @@
+export const DEFAULT_SERVER_URL = 'https://portal.hmvic.cn'
 import crypto from 'node:crypto'
 
 /**

@@ -119,7 +119,7 @@
   - `POST /admin/settings/messaging/test`（admin:setting:edit）`{channel:"sms"|"email",target}` →
     `{sent,mode:"real"|"debug"}`（非生产调试通道回显 debugCode；审计 settings_messaging_test）
   - `POST /admin/settings/logo`（admin:setting:edit，multipart file；限 png/jpg/svg/webp ≤2MB）→ `{logoUrl}`
-- 免登录公共接口：`GET /public/branding` → `{siteName,logoUrl,wecomEnabled}` · `GET /public/logo` → Logo 文件流（含 `clientDownloadUrl` 桌面客户端安装包下载地址）
+- 免登录公共接口：`GET /public/branding` → `{siteName,logoUrl,faviconUrl,clientDownloadUrl,wecomEnabled,showDemoAccounts,emailLoginEnabled,emailDomains}`（`clientDownloadUrl` 桌面客户端安装包下载地址；`emailDomains` 邮箱登录允许的后缀域名列表） · `GET /public/logo` → Logo 文件流
 - 站内通知 / 消息中心（登录即可，读自己的）：
   - `GET /admin/notifies?page&size&q&filters[biz_type]&status=unread&sort=create_time:desc`
     → `{items:[{id,title,content,bizType,bizId,link,readFlag,createTime}],total,page,size}`

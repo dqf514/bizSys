@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     )
     # 应用版本号（语义化版本）：必须与 CHANGELOG.md 顶部版本、frontend/package.json、
     # backend/pyproject.toml 三处一致（tests/test_changelog.py 校验）
-    app_version: str = "0.98.0"
+    app_version: str = "0.99.0"
 
     db_url: str = "mysql+pymysql://root:bizsys123@127.0.0.1:3307/bizsys?charset=utf8mb4"
     # MySQL session time_zone：显式指定如 "+08:00"；默认留空跟随 Python 本地时区偏移（与 datetime.now 对齐）

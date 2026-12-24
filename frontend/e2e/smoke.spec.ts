@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 function captchaAnswer(captchaId: string): string {
   const container = process.env.REDIS_CONTAINER || 'bizsys-redis'
-  return execFileSync('docker', ['exec', container, 'redis-cli', 'GET', `captcha:${captchaId}`], {
+  return execFileSync('docker', ['exec', container, 'redis-cli', '-n', process.env.E2E_REDIS_DB || '0', 'GET', `captcha:${captchaId}`], {
     encoding: 'utf-8',
   }).trim()
 }
@@ -22,9 +22,13 @@ async function loginViaUi(page: Page) {
   const capJson = await capResp.json()
   const code = captchaAnswer(capJson.data.captchaId)
 
-  await page.locator('input[placeholder*="账号"]').first().fill('admin')
+  const userInput = page.locator('#pane-account input').first()
+  if (!(await userInput.isVisible())) {
+    await page.locator('#tab-account').click()
+  }
+  await userInput.fill('admin')
   await page.locator('input[type="password"]').first().fill(process.env.E2E_ADMIN_PASSWORD || 'Admin@123456')
-  await page.locator('input[placeholder*="验证码"]').first().fill(code)
+  await page.locator('.captcha-input input').first().fill(code)
   await page.getByRole('button', { name: /^登\s*录$/ }).click()
   await expect(page).not.toHaveURL(/\/login/, { timeout: 30_000 })
   expect(badApi).toEqual([])

@@ -38,6 +38,7 @@ export const useBrandingStore = defineStore('branding', () => {
   const showDemoAccounts = ref(false)
   const emailLoginEnabled = ref(false)
   const clientDownloadUrl = ref(DEFAULT_CLIENT_DOWNLOAD_URL)
+  const emailDomains = ref<string[]>([])
   const loaded = ref(false)
 
   async function load(force = false) {
@@ -51,6 +52,7 @@ export const useBrandingStore = defineStore('branding', () => {
       showDemoAccounts.value = Boolean(b.showDemoAccounts)
       emailLoginEnabled.value = Boolean(b.emailLoginEnabled)
       clientDownloadUrl.value = b.clientDownloadUrl || DEFAULT_CLIENT_DOWNLOAD_URL
+      emailDomains.value = Array.isArray(b.emailDomains) ? b.emailDomains : []
       loaded.value = true
       applyFaviconToDocument(faviconUrl.value)
     } catch {
@@ -66,6 +68,7 @@ export const useBrandingStore = defineStore('branding', () => {
     showDemoAccounts?: boolean
     emailLoginEnabled?: boolean
     clientDownloadUrl?: string
+    emailDomains?: string[]
   }) {
     if (settings.siteName !== undefined) siteName.value = settings.siteName
     if (settings.logoUrl !== undefined) logoUrl.value = settings.logoUrl
@@ -77,6 +80,7 @@ export const useBrandingStore = defineStore('branding', () => {
     if (settings.showDemoAccounts !== undefined) showDemoAccounts.value = settings.showDemoAccounts
     if (settings.emailLoginEnabled !== undefined) emailLoginEnabled.value = settings.emailLoginEnabled
     if (settings.clientDownloadUrl) clientDownloadUrl.value = settings.clientDownloadUrl
+    if (settings.emailDomains) emailDomains.value = settings.emailDomains
   }
 
   return {
@@ -87,6 +91,7 @@ export const useBrandingStore = defineStore('branding', () => {
     showDemoAccounts,
     emailLoginEnabled,
     clientDownloadUrl,
+    emailDomains,
     loaded,
     load,
     apply,

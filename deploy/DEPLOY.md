@@ -296,12 +296,12 @@ proxy_set_header X-Forwarded-Proto $scheme;                     # 容器内 ngin
 
 ## Windows 桌面客户端（Electron 瘦壳）
 
-客户端是现有 Vue SPA 的纯壳封装，**不内嵌后端数据库**：主进程在 `127.0.0.1` 随机端口启动回环服务托管 `frontend/dist`（SPA fallback + 与生产一致的 CSP），并把 `/api/` 流式转发到用户在首次启动页填写的中心服务器地址；不同服务器地址使用独立 Electron `session.partition` 隔离登录 token。
+客户端是现有 Vue SPA 的纯壳封装，**不内嵌后端数据库**（内置默认服务器为 `https://portal.hmvic.cn`，可在首次或后续通过「服务器设置」页更改，设置页提供「恢复默认地址」）：主进程在 `127.0.0.1` 随机端口启动回环服务托管 `frontend/dist`（SPA fallback + 与生产一致的 CSP），并把 `/api/` 流式转发到用户在首次启动页填写的中心服务器地址；不同服务器地址使用独立 Electron `session.partition` 隔离登录 token。
 
 ### 下载入口（线上固定地址）
 
 - 线上固定安装包直链：`https://github.com/dqf514/bizSys/releases/download/desktop-latest/bizSys-Client-Setup.exe`（`dqf514/bizSys` 为公开仓库，匿名可直接下载；每次构建覆盖同名资产）。
-- 界面入口：登录窗口右上角「客户端下载」、登录后左侧导航左下角「系统指南」下方的「客户端下载」。链接来自 `/public/branding` 的 `clientDownloadUrl`，优先级为 `sys_config` 的 `client.download_url` > 环境变量 `CLIENT_DOWNLOAD_URL`（compose 已透传）> 默认 GitHub 地址。若把安装包镜像到内网服务器，改该配置即可，无需重新构建前端。
+- 网页版界面入口：登录窗口右上角「客户端下载」、登录后左侧导航左下角「系统指南」下方的「客户端下载」（桌面 App 内这两处自动隐藏下载入口，原位替换为「服务器设置」按钮，方便随时修改服务器地址）。链接来自 `/public/branding` 的 `clientDownloadUrl`，优先级为 `sys_config` 的 `client.download_url` > 环境变量 `CLIENT_DOWNLOAD_URL`（compose 已透传）> 默认 GitHub 地址。若把安装包镜像到内网服务器，改该配置即可，无需重新构建前端。
 
 ### 打包与发布流程
 
