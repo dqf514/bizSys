@@ -7,6 +7,7 @@
 - `backend/` — FastAPI + SQLAlchemy 2 (sync). One-off demo/backfill scripts live in `backend/scripts/oneoff/` and require explicit `--yes-oneoff` confirmation (guarded by `oneoff_guard.py`). Each domain in `app/modules/<domain>/` follows the quartet `models.py`, `schemas.py`, `service.py`, `router.py`; shared code in `app/core/`, migrations in `alembic/versions/`, seeds in `app/seeds/`.
 - `frontend/` — single-package Vue 3 + TypeScript app (ADR-0003). Domains in `src/modules/<domain>/{pages,components}/`; API clients in `src/api/`, shared UI in `src/components/`, locales in `src/locales/{zh-CN,en-US}/`.
 - `docs/` — API contract and ADRs; keep `docs/api-contract.md` in sync with backend changes. `docs/roadmap-2026-11.md` holds the batch plan for the 2026-11 requirement list (CSV item numbers, dependencies, deliverables) and the fixed path for onboarding a new module.
+- `desktop/` — Electron Windows thin client (`@bizsys/desktop`): main process starts a loopback HTTP server serving `frontend/dist` (SPA fallback) and streaming-proxying `/api` to the configured central server URL; per-server `session.partition` isolates tokens. Main/preload are TypeScript bundled to CJS by esbuild; tests use `node:test` against `dist-test`.
 - `deploy/` — Docker Compose, Dockerfiles, nginx config.
 
 ## Build, Test, and Development Commands
@@ -22,6 +23,8 @@ Root scripts proxy to `frontend` (pnpm 11, Node 24).
 - `pnpm scan:colors` — find hardcoded hex colors outside tokens/allowlist; fails the build.
 - `pnpm token:build` — regenerate `src/styles/tokens.css` from `src/styles/tokens/*.tokens.json`.
 - `pnpm element:sync` / `pnpm element:check` — scan `.vue` templates and regenerate / verify `src/plugins/element-plus.ts` (never edit that file by hand).
+
+Desktop (`desktop/`): `pnpm --filter @bizsys/desktop test` (unit + loopback proxy tests), `pnpm --filter @bizsys/desktop typecheck`, `pnpm --filter @bizsys/desktop build`. CI workflow `.github/workflows/desktop.yml` (Windows runner) runs real Electron Playwright smoke and builds NSIS `bizSys-Client-Setup.exe`.
 
 Backend (`uv`, Python 3.13), from `backend/`: `uv sync`, `uv run alembic upgrade head`, `uv run python -m app.seeds.init_data`, `uv run uvicorn app.main:app --port 8000`, `uv run ruff check app tests`, `uv run pytest -q`.
 

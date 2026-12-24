@@ -22,6 +22,7 @@ logger = logging.getLogger("bizsys.settings")
 
 # ---- 配置键 ----
 KEY_SITE_NAME = "site.name"
+KEY_CLIENT_DOWNLOAD_URL = "client.download_url"
 KEY_SITE_LOGO = "site.logo"
 KEY_SITE_FAVICON = "site.favicon"
 KEY_WECOM_ENABLED = "wecom.enabled"
@@ -366,6 +367,7 @@ def branding_out(db: Session) -> dict:
         "siteName": get_value(db, KEY_SITE_NAME, DEFAULT_SITE_NAME),
         "logoUrl": LOGO_URL if get_value(db, KEY_SITE_LOGO) else "",
         "faviconUrl": FAVICON_URL if get_value(db, KEY_SITE_FAVICON) else "",
+        "clientDownloadUrl": get_value(db, KEY_CLIENT_DOWNLOAD_URL, settings.client_download_url),
         "wecomEnabled": wecom_ready(db),
         "showDemoAccounts": get_value(db, KEY_SHOW_DEMO) == "1",
         # 登录页据此决定是否渲染「邮箱验证码」页签（免登录可读，只暴露一个布尔）

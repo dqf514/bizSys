@@ -291,3 +291,24 @@ proxy_set_header X-Forwarded-Proto $scheme;                     # 容器内 ngin
    `backend/scripts/check_migration_drift.py` 跑出来的清单（`python scripts/check_migration_drift.py`）。
 4. **`backend/app/modules/maintenance/router.py`** —— 暴露备份校验（`verify_backup`）端点，
    让运维能在页面上做恢复前校验。
+
+---
+
+## Windows 桌面客户端（Electron 瘦壳）
+
+客户端是现有 Vue SPA 的纯壳封装，**不内嵌后端数据库**：主进程在 `127.0.0.1` 随机端口启动回环服务托管 `frontend/dist`（SPA fallback + 与生产一致的 CSP），并把 `/api/` 流式转发到用户在首次启动页填写的中心服务器地址；不同服务器地址使用独立 Electron `session.partition` 隔离登录 token。
+
+### 下载入口（线上固定地址）
+
+- 线上固定安装包直链：`https://github.com/dqf514/bizSys/releases/download/desktop-latest/bizSys-Client-Setup.exe`（`dqf514/bizSys` 为公开仓库，匿名可直接下载；每次构建覆盖同名资产）。
+- 界面入口：登录窗口右上角「客户端下载」、登录后左侧导航左下角「系统指南」下方的「客户端下载」。链接来自 `/public/branding` 的 `clientDownloadUrl`，优先级为 `sys_config` 的 `client.download_url` > 环境变量 `CLIENT_DOWNLOAD_URL`（compose 已透传）> 默认 GitHub 地址。若把安装包镜像到内网服务器，改该配置即可，无需重新构建前端。
+
+### 打包与发布流程
+
+- GitHub Actions 工作流 `.github/workflows/desktop.yml`（Windows runner）：
+  - 触发方式：手动运行（Actions → Desktop Client → Run workflow，`publish` 默认开启）或推送标签 `desktop-v*`（例如 `git tag desktop-v1.0.1 && git push origin desktop-v1.0.1`）。
+  - 流程：`pnpm install --frozen-lockfile` → 桌面包 Node 单测/代理测试与 `tsc` → 构建前端 `frontend/dist` → 编译桌面主进程/preload → Playwright `_electron` 真实客户端冒烟（首次设置页流程 + 预置地址直启流程）→ `electron-builder` 打 NSIS 安装包 → 上传 `latest.yml` 和安装包到 Release `desktop-latest`。
+  - 版本号规则：标签触发使用标签版本；手动触发使用 `1.0.<run_number>`（单调递增，保证客户端 `electron-updater` 自动更新能识别新版本）。安装包文件名固定为 `bizSys-Client-Setup.exe`（保证线上直链永不变）。
+  - 代码签名（可选）：在仓库 Secrets 配置 `CSC_LINK`（证书文件或 base64 URL）与 `CSC_KEY_PASSWORD` 后 `electron-builder` 会自动签名；未签名时员工首次运行出现 SmartScreen 提示点击「仍要运行」即可。
+- 本地打包（需 Windows + Node 24 + pnpm）：先 `pnpm --filter frontend build`，再 `pnpm --filter @bizsys/desktop dist`，产物在 `desktop/release/bizSys-Client-Setup.exe`。
+- 预置默认服务器（可选）：在打包前把服务器地址写入 `desktop/resources/server.json`（如 `{"serverUrl":"http://192.168.1.10:18080"}`）并提交，员工安装后首次打开连配置页都不用填；安装包内 `resources/server.json` 也可在安装后修改（用户级配置保存在 `%APPDATA%/bizsys-client/desktop-config.json）。

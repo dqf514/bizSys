@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+# 主 CI 只跑 Web/后端，不下 100MB Electron 二进制（桌面打包在 desktop.yml 单独进行）
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
 # 同一分支的新 push 取消仍在跑的旧 run —— 省 runner，也避免旧结果覆盖新结论
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}

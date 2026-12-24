@@ -1,8 +1,11 @@
 packages:
   - "frontend"
+  - "desktop"
 
 allowBuilds:
   '@logicflow/core': false
   "@parcel/watcher": true
   esbuild: true
+  electron: true
+  electron-winstaller: false
   vue-demi: true

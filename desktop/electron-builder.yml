@@ -1,0 +1,35 @@
+appId: com.hmvic.bizsys
+productName: HMVIC 业务系统
+directories:
+  output: release
+  buildResources: resources
+files:
+  - dist/**
+  - package.json
+extraResources:
+  - from: ../frontend/dist
+    to: frontend-dist
+  - from: resources/icon.png
+    to: icon.png
+  - from: resources/server.json
+    to: server.json
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: bizSys-Client-Setup.exe
+  executableName: bizsys-client
+  icon: resources/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: HMVIC 业务系统
+  uninstallDisplayName: HMVIC 业务系统
+  deleteAppDataOnUninstall: false
+publish:
+  - provider: generic
+    url: https://github.com/dqf514/bizSys/releases/download/desktop-latest

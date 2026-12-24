@@ -371,5 +371,13 @@
     "message": "当前有尚未保存的修改，继续操作后这些内容将丢失。",
     "discard": "放弃修改",
     "stay": "继续编辑"
+  },
+  "client": {
+    "download": "客户端下载",
+    "downloadTip": "下载 Windows 桌面客户端安装包"
+  },
+  "desktop": {
+    "notifyTitle": "新的待办提醒",
+    "notifyBody": "您有 {n} 条未读消息，点击查看待办"
   }
 }

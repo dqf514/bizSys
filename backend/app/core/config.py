@@ -15,9 +15,14 @@ class Settings(BaseSettings):
     log_format: str = "text"
     # 慢请求告警阈值（毫秒）：超过即打 WARNING 日志并计入运行指标
     slow_request_ms: int = 1500
+    # Windows 桌面客户端安装包默认下载地址（GitHub Releases 固定资产名，匿名可下载）
+    # 可被 sys_config 的 client.download_url 覆盖
+    client_download_url: str = (
+        "https://github.com/dqf514/bizSys/releases/download/desktop-latest/bizSys-Client-Setup.exe"
+    )
     # 应用版本号（语义化版本）：必须与 CHANGELOG.md 顶部版本、frontend/package.json、
     # backend/pyproject.toml 三处一致（tests/test_changelog.py 校验）
-    app_version: str = "0.97.0"
+    app_version: str = "0.98.0"
 
     db_url: str = "mysql+pymysql://root:bizsys123@127.0.0.1:3307/bizsys?charset=utf8mb4"
     # MySQL session time_zone：显式指定如 "+08:00"；默认留空跟随 Python 本地时区偏移（与 datetime.now 对齐）

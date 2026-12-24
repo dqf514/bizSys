@@ -83,3 +83,7 @@ frontend/.playwright/
 
 # vue-tsc --noEmit -p tsconfig.node.json（composite:true）产出的增量缓存
 frontend/*.tsbuildinfo
+# Desktop Electron build outputs
+desktop/dist/
+desktop/dist-test/
+desktop/release/

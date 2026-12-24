@@ -1,0 +1,25 @@
+{
+  "name": "@bizsys/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "bizSys Windows desktop client (Electron thin shell over the Vue SPA)",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node scripts/build-test.mjs && node --test test/*.test.mjs",
+    "pack": "pnpm build && electron-builder --dir",
+    "dist": "pnpm build && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "electron": "42.1.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.25.0",
+    "typescript": "5.7.2"
+  }
+}

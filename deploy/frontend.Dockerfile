@@ -4,6 +4,9 @@ RUN corepack enable && corepack prepare pnpm@11 --activate
 WORKDIR /app
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml .npmrc ./
 COPY frontend/package.json frontend/
+COPY desktop/package.json desktop/
+# 桌面客户端二进制不在前端 Web 镜像中使用，禁止 install 时下载 Electron
+ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 RUN pnpm install --frozen-lockfile
 COPY frontend ./frontend
 RUN pnpm build

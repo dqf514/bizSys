@@ -17,6 +17,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { useCommandPalette } from '@/composables/useHotkeys'
 import { useIsMobile } from '@/composables/useIsMobile'
+import { useDesktopClient } from '@/composables/useDesktopClient'
 
 const AsyncAiAssistant = defineAsyncComponent(() => import('@/components/assistant/AiAssistant.vue'))
 
@@ -24,6 +25,7 @@ const auth = useAuthStore()
 const themeStore = useThemeStore()
 const router = useRouter()
 const { t } = useI18n()
+useDesktopClient(router)
 const navCollapsed = ref(localStorage.getItem('bs.navCollapsed') === '1')
 const { commandVisible } = useCommandPalette()
 const danger = useDangerDelete()

@@ -83,14 +83,26 @@ test.describe('UI/UX 与业务回归', () => {
     await loginViaUi(page)
     await page.goto('/crm/customers')
     await expect(page.locator('.bs-page').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle', { timeout: 30_000 })
 
     const headers = page.locator('.el-table__header-wrapper th .cell')
+    await expect(page.locator('.el-table__header-wrapper th .cell').first()).not.toHaveText('')
+
+    // 管理员偏好跨次运行保留：先把已有列配置恢复默认，保证本用例可重复执行且结束时环境干净
+    await page.locator('button[aria-label="列设置"]').first().click()
+    let colPop = page.locator('.column-settings-popper:visible').last()
+    await expect(colPop).toBeVisible()
+    const preReset = colPop.getByRole('button', { name: '恢复默认' })
+    if (await preReset.isEnabled()) {
+      await preReset.click()
+    }
+    await page.keyboard.press('Escape')
+    await page.locator('button[aria-label="列设置"]').first().click()
+    colPop = page.locator('.column-settings-popper:visible').last()
+    await expect(colPop).toBeVisible()
+
     const before = await headers.allInnerTexts()
     expect(before.length).toBeGreaterThan(2)
-
-    await page.locator('button[aria-label="列设置"]').first().click()
-    const colPop = page.locator('.column-settings-popper:visible').last()
-    await expect(colPop).toBeVisible()
     await colPop.locator('.col-settings-row').nth(0).locator('.col-settings-move button').nth(1).click()
     const moved = await headers.allInnerTexts()
     expect(moved).not.toEqual(before)
@@ -116,5 +128,25 @@ test.describe('UI/UX 与业务回归', () => {
     await page.locator('.preset-trigger').first().click()
     await page.locator('.el-popover:visible').last().locator('.preset-apply', { hasText: 'E2E常用视图' }).click()
     await expect(kwInput).toHaveValue('E2E预设关键词123')
+  })
+  test('客户端下载入口位于登录页右上角与侧栏系统指南正下方', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/login')
+    const entry = page.locator('.client-download-entry')
+    await expect(entry).toBeVisible({ timeout: 30_000 })
+    await expect(entry).toHaveText('客户端下载')
+    await expect(entry).toHaveAttribute('href', 'https://github.com/dqf514/bizSys/releases/download/desktop-latest/bizSys-Client-Setup.exe')
+
+    await loginViaUi(page)
+    await page.locator('.nav-client-btn').waitFor({ timeout: 30_000 })
+    const nextOk = await page.locator('button[aria-label="系统指南"]').evaluate(
+      (el) => el.nextElementSibling?.classList.contains('nav-client-btn'),
+    )
+    expect(nextOk).toBe(true)
+
+    await page.evaluate(() => {
+      window.open = () => null
+    })
+    await page.locator('.nav-client-btn').click()
   })
 })

@@ -16,9 +16,13 @@ export async function loginViaUi(
   username = ADMIN_USER,
   password = ADMIN_PWD,
 ): Promise<void> {
+  if (!new URL(page.url()).pathname.endsWith('/login')) {
+    await page.goto('/login')
+  }
+  await page.waitForLoadState('networkidle', { timeout: 30_000 })
   const [capResp] = await Promise.all([
     page.waitForResponse((r) => r.url().includes('/api/v1/auth/captcha') && r.status() === 200),
-    page.goto('/login'),
+    page.locator('.captcha-img').first().click(),
   ])
   const capJson = await capResp.json()
   const code = captchaAnswer(capJson.data.captchaId)

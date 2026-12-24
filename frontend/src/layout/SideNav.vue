@@ -3,7 +3,7 @@ import { computed, h, onMounted, onUnmounted, ref, resolveComponent, watch } fro
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElIcon, ElMenu, ElPopover } from 'element-plus'
-import { ArrowRight, ChatDotRound, Expand, Fold, Grid, Notebook, Search, Setting } from '@element-plus/icons-vue'
+import { ArrowRight, ChatDotRound, Expand, Fold, Grid, Monitor, Notebook, Search, Setting } from '@element-plus/icons-vue'
 import SideNavItem from './SideNavItem.vue'
 import NavSortDialog from './NavSortDialog.vue'
 import FuncNavPanel from './FuncNavPanel.vue'
@@ -11,6 +11,7 @@ import { countZoneItems, useNavZones, zoneHasPath } from './useNavZones'
 import { collectLeaves, useNavSearch } from './useNavSearch'
 import { usePopoverA11y } from '@/composables/usePopoverA11y'
 import { useCommandPalette } from '@/composables/useHotkeys'
+import { useBrandingStore, DEFAULT_CLIENT_DOWNLOAD_URL } from '@/stores/branding'
 import type { MenuNode } from '@/api/types'
 
 const props = defineProps<{ collapsed: boolean }>()
@@ -19,6 +20,12 @@ const emit = defineEmits<{ (e: 'toggle-nav'): void }>()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const branding = useBrandingStore()
+
+function openClientDownload() {
+  const url = branding.clientDownloadUrl || DEFAULT_CLIENT_DOWNLOAD_URL
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
 
 const active = computed(() => route.path)
 
@@ -446,6 +453,18 @@ function systemGroupActive(group: MenuNode) {
     >
       <ElIcon><Notebook /></ElIcon>
       <span class="nav-label">{{ t('common.nav.guide') }}</span>
+    </button>
+
+    <!-- 桌面客户端下载入口：固定在左下角「系统指南」下方，外部浏览器打开线上安装包地址 -->
+    <button
+      type="button"
+      class="nav-guide-btn nav-client-btn"
+      :title="t('common.client.downloadTip')"
+      :aria-label="t('common.client.download')"
+      @click="openClientDownload"
+    >
+      <ElIcon><Monitor /></ElIcon>
+      <span class="nav-label">{{ t('common.client.download') }}</span>
     </button>
 
     <div class="nav-footer">

@@ -1,0 +1,97 @@
+name: Desktop Client（Windows 打包与线上发布）
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 构建后发布/更新到 GitHub Release desktop-latest（固定下载链接）
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "desktop-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Windows 客户端打包、冒烟与发布
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Desktop unit & proxy tests
+        run: pnpm --filter @bizsys/desktop test
+
+      - name: Desktop typecheck
+        run: pnpm --filter @bizsys/desktop typecheck
+
+      - name: Build Vue SPA (renderer payload)
+        run: pnpm --filter frontend build
+
+      - name: Build desktop main & preload bundles
+        run: pnpm --filter @bizsys/desktop build
+
+      - name: Real Electron launch smoke (loopback proxy + setup flow)
+        run: node desktop/scripts/smoke.mjs
+
+      - name: Compute monotonic desktop version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" == desktop-v* ]]; then
+            VER="${GITHUB_REF_NAME#desktop-v}"
+          else
+            VER="1.0.${{ github.run_number }}"
+          fi
+          node -e "const fs=require('fs');const p='desktop/package.json';const d=JSON.parse(fs.readFileSync(p,'utf8'));d.version='${VER}';fs.writeFileSync(p,JSON.stringify(d,null,2)+'\n');console.log('desktop version',d.version);"
+
+      - name: Build NSIS installer
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: pnpm --filter @bizsys/desktop dist
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bizsys-windows-client
+          path: |
+            desktop/release/bizSys-Client-Setup.exe
+            desktop/release/latest.yml
+          if-no-files-found: error
+
+      - name: Publish rolling GitHub Release desktop-latest
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DESKTOP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
+        run: |
+          set -euo pipefail
+          TAG="desktop-latest"
+          URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/bizSys-Client-Setup.exe"
+          NOTES=$(printf '## HMVIC 桌面客户端（Windows x64）\n\n- 版本/构建：`%s`\n- 发布时间：%s\n- 固定下载直链：[%s](%s)\n\n首次启动填写业务服务器地址即可使用；客户端支持托盘常驻、开机自启设置、自动更新与原生待办通知。首次运行如提示 Windows SmartScreen，请点击「仍要运行」（未配置代码签名证书时属预期提示）。\n' "$DESKTOP_VERSION" "$(date -u +'%Y-%m-%d %H:%M UTC')" "$URL" "$URL")
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "HMVIC 桌面客户端（最新版）" --notes "$NOTES"
+          else
+            gh release edit "$TAG" --title "HMVIC 桌面客户端（最新版）" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" desktop/release/bizSys-Client-Setup.exe desktop/release/latest.yml --clobber
+          echo "Published: $URL"

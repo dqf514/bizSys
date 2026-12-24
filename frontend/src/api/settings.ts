@@ -58,6 +58,8 @@ export interface Branding {
   showDemoAccounts: boolean
   /** B14：邮箱验证码登录是否可用（总开关开启且已配域名白名单）—— 登录页据此决定是否渲染邮箱页签 */
   emailLoginEnabled: boolean
+  /** Windows 桌面客户端安装包下载地址（后端 sys_config client.download_url 或默认 GitHub Release） */
+  clientDownloadUrl?: string
 }
 
 export interface SystemSettingsUpdate {

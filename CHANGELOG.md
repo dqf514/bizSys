@@ -1,5 +1,17 @@
 # 变更日志
 
+## [0.98.0] - 2026-12-24
+
+### Added
+- **Windows 桌面客户端（Electron 瘦壳）**：新增 `desktop/`（`@bizsys/desktop`）包，主进程启动本地回环 HTTP 服务托管 `frontend/dist`（SPA history 回退、防路径穿越、带与生产一致的 CSP），并把 `/api/` 流式代理到用户配置的中心服务器（透传鉴权头、查询参数与二进制/导出流，单请求超时 300s 与 nginx 对齐），前端业务代码零分支复用。首次启动提供服务器设置页（地址规范化、`/api/v1/health` 连通自检、不可达不落盘），保存后自动进入系统；不同服务器使用独立 `session.partition` 隔离 token。内置单实例唤起、托盘常驻（关闭最小化到托盘，菜单可显式退出）、开机自启接口、未读消息 60s 静默轮询触发 Windows 原生通知（点击通知站内跳转路由）、打印机枚举/静默打印 IPC、自动更新（`electron-updater` generic 源，启动与定时后台检查、下载完成通知、退出时安装，不强制打断填写表单）。主进程安全基线开启 `contextIsolation` / `sandbox` 并拦截外站导航与外部窗口交由系统浏览器处理。附 HMVIC 品牌多尺寸图标 `icon.ico` / `icon.png` 与 NSIS 配置（非一键安装、允许改目录、固定产物名 `bizSys-Client-Setup.exe`）。
+- **线上安装包发布与两个固定下载入口**：
+  - 新增独立工作流 `.github/workflows/desktop.yml`（`windows-latest`，支持手动触发或 `desktop-v*` 标签触发），执行桌面 Node 测试、`tsc`、前端构建、真实 Electron 冒烟（自带内存桩服务器测首次设置流程与预置地址直启）后打包 NSIS 安装包，上传固定命名产物到公开 GitHub Release `desktop-latest`（直链 `https://github.com/dqf514/bizSys/releases/download/desktop-latest/bizSys-Client-Setup.exe` 永久不变）；手动触发版本号自动取 `1.0.<run_number>` 保证自动更新可递增。
+  - 登录窗口右上角新增「客户端下载」入口链接（含桌面与移动端无重叠适配），登录后左下角「系统指南」正下方新增「客户端下载」按钮（继承导航底部按钮样式、折叠态图标居中一致），均在浏览器新标签/系统浏览器打开线上地址；客户端内部也支持原生待办提醒。地址由 `/public/branding` 新增字段 `clientDownloadUrl` 下发（`sys_config` 的 `client.download_url` > 环境变量 `CLIENT_DOWNLOAD_URL` > 默认 GitHub 直链），管理员改镜像地址无需改前端代码。
+- 测试：桌面包 `node:test` 覆盖地址规范化、分区键、SPA 回退与静态 404、路径穿越拦截、GET/POST/二进制代理透传、不可达服务器拒绝保存共 7 项；前端新增 `useDesktopClient` 纯函数单测与后端 `test_client_download_branding.py`（默认值与覆盖恢复）；Playwright `regressions.e2e.ts` 新增两个下载入口位置与行为断言，列配置用例改为开始前/结束后恢复默认保证跨次重复执行幂等；`e2e/auth.ts` 登录助手改为 `networkidle` 后点击刷新验证码再取响应体，消除导航竞态。
+
+### Changed
+- 工作区 `pnpm-workspace.yaml` 纳入 `desktop` 包并配置 `allowBuilds`（允许 electron 构建、禁用 Squirrel 专用的 electron-winstaller 构建）；`deploy/frontend.Dockerfile` 补 COPY `desktop/package.json` 并设 `ELECTRON_SKIP_BINARY_DOWNLOAD=1`，主 `ci.yml` 设 `ELECTRON_SKIP_BINARY_DOWNLOAD=1`，避免 Web 镜像与日常 Web CI 额外下载约 100MB Electron 二进制。`docker-compose.yml` 与 `.env.example` 透传 `CLIENT_DOWNLOAD_URL`；`deploy/DEPLOY.md` 补「Windows 桌面客户端」打包发布与镜像配置说明。
+
 ## [0.97.0] - 2026-12-24
 
 ### Added

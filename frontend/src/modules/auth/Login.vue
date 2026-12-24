@@ -3,10 +3,11 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref }
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import { Download } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { registerMenuRoutes } from '@/router'
 import { useThemeStore } from '@/stores/theme'
-import { useBrandingStore } from '@/stores/branding'
+import { DEFAULT_CLIENT_DOWNLOAD_URL, useBrandingStore } from '@/stores/branding'
 import { getCaptcha, mfaSend, sendEmailCode, wecomQrUrl } from '@/api/auth'
 import { portalLogin, portalMe } from '@/api/portal'
 import type { MfaChannel } from '@/api/types'
@@ -17,6 +18,7 @@ const { t, locale } = useI18n()
 const auth = useAuthStore()
 const theme = useThemeStore()
 const branding = useBrandingStore()
+const clientDownloadUrl = computed(() => branding.clientDownloadUrl || DEFAULT_CLIENT_DOWNLOAD_URL)
 const router = useRouter()
 const route = useRoute()
 
@@ -307,6 +309,17 @@ function switchLang() {
 
 <template>
   <div class="login-page">
+    <a
+      class="client-download-entry"
+      :href="clientDownloadUrl"
+      target="_blank"
+      rel="noopener noreferrer"
+      :title="t('common.client.downloadTip')"
+      :aria-label="t('common.client.download')"
+    >
+      <el-icon><Download /></el-icon>
+      <span>{{ t('common.client.download') }}</span>
+    </a>
     <div class="login-main">
       <!-- 左侧品牌区：深色渐变 + 风洞流光场景（Three.js）；WebGL 不可用时回落到插槽里的静态 SVG -->
       <aside class="brand-zone" aria-hidden="false">
@@ -683,6 +696,32 @@ function switchLang() {
   flex-direction: column;
   background: var(--bs-color-bg-app);
   overflow: auto;
+}
+
+.client-download-entry {
+  position: absolute;
+  top: var(--bs-space-4);
+  right: var(--bs-space-5);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--bs-color-border-default);
+  border-radius: var(--bs-radius-lg);
+  background: var(--bs-color-bg-surface);
+  color: var(--bs-color-fg-secondary);
+  font-size: var(--bs-typography-font-size-sm);
+  text-decoration: none;
+  box-shadow: var(--bs-shadow-elevation1);
+  cursor: pointer;
+  transition: color var(--bs-motion-base) var(--bs-motion-curve), border-color var(--bs-motion-base) var(--bs-motion-curve);
+}
+
+.client-download-entry:hover {
+  color: var(--bs-color-brand-primary);
+  border-color: var(--bs-color-brand-primary);
 }
 
 .login-main {
@@ -1108,6 +1147,15 @@ function switchLang() {
   .login-card {
     width: 100%;
     box-shadow: var(--bs-shadow-elevation2);
+  }
+
+  .client-download-entry {
+    top: var(--bs-space-3);
+    right: var(--bs-space-3);
+  }
+
+  .brand-strip {
+    margin-top: var(--bs-space-5);
   }
 
   .captcha-img {

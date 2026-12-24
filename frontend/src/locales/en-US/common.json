@@ -371,5 +371,13 @@
     "message": "You have unsaved changes that will be lost if you continue.",
     "discard": "Discard changes",
     "stay": "Keep editing"
+  },
+  "client": {
+    "download": "Desktop app",
+    "downloadTip": "Download the Windows desktop installer"
+  },
+  "desktop": {
+    "notifyTitle": "New task notification",
+    "notifyBody": "You have {n} unread messages. Click to view todo"
   }
 }

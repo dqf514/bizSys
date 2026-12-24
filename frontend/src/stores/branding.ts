@@ -2,6 +2,9 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { getBranding } from '@/api/settings'
 
+export const DEFAULT_CLIENT_DOWNLOAD_URL =
+  'https://github.com/dqf514/bizSys/releases/download/desktop-latest/bizSys-Client-Setup.exe'
+
 const DEFAULT_FAVICON = '/favicon.svg'
 const FAVICON_TYPES: Record<string, string> = {
   ico: 'image/x-icon',
@@ -34,6 +37,7 @@ export const useBrandingStore = defineStore('branding', () => {
   const wecomEnabled = ref(false)
   const showDemoAccounts = ref(false)
   const emailLoginEnabled = ref(false)
+  const clientDownloadUrl = ref(DEFAULT_CLIENT_DOWNLOAD_URL)
   const loaded = ref(false)
 
   async function load(force = false) {
@@ -46,6 +50,7 @@ export const useBrandingStore = defineStore('branding', () => {
       wecomEnabled.value = Boolean(b.wecomEnabled)
       showDemoAccounts.value = Boolean(b.showDemoAccounts)
       emailLoginEnabled.value = Boolean(b.emailLoginEnabled)
+      clientDownloadUrl.value = b.clientDownloadUrl || DEFAULT_CLIENT_DOWNLOAD_URL
       loaded.value = true
       applyFaviconToDocument(faviconUrl.value)
     } catch {
@@ -60,6 +65,7 @@ export const useBrandingStore = defineStore('branding', () => {
     wecomEnabled?: boolean
     showDemoAccounts?: boolean
     emailLoginEnabled?: boolean
+    clientDownloadUrl?: string
   }) {
     if (settings.siteName !== undefined) siteName.value = settings.siteName
     if (settings.logoUrl !== undefined) logoUrl.value = settings.logoUrl
@@ -70,6 +76,7 @@ export const useBrandingStore = defineStore('branding', () => {
     if (settings.wecomEnabled !== undefined) wecomEnabled.value = settings.wecomEnabled
     if (settings.showDemoAccounts !== undefined) showDemoAccounts.value = settings.showDemoAccounts
     if (settings.emailLoginEnabled !== undefined) emailLoginEnabled.value = settings.emailLoginEnabled
+    if (settings.clientDownloadUrl) clientDownloadUrl.value = settings.clientDownloadUrl
   }
 
   return {
@@ -79,6 +86,7 @@ export const useBrandingStore = defineStore('branding', () => {
     wecomEnabled,
     showDemoAccounts,
     emailLoginEnabled,
+    clientDownloadUrl,
     loaded,
     load,
     apply,
