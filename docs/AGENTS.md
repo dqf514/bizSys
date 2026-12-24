@@ -21,6 +21,7 @@ Root scripts proxy to `frontend` (pnpm 11, Node 24).
 - `pnpm scan:literal` — find hardcoded CJK literals; `--strict` fails the build.
 - `pnpm scan:colors` — find hardcoded hex colors outside tokens/allowlist; fails the build.
 - `pnpm token:build` — regenerate `src/styles/tokens.css` from `src/styles/tokens/*.tokens.json`.
+- `pnpm element:sync` / `pnpm element:check` — scan `.vue` templates and regenerate / verify `src/plugins/element-plus.ts` (never edit that file by hand).
 
 Backend (`uv`, Python 3.13), from `backend/`: `uv sync`, `uv run alembic upgrade head`, `uv run python -m app.seeds.init_data`, `uv run uvicorn app.main:app --port 8000`, `uv run ruff check app tests`, `uv run pytest -q`.
 
@@ -34,6 +35,7 @@ Two rules CI enforces:
 
 1. **No hardcoded UI strings.** Use `t('domain.key')`; add keys to both `zh-CN` and `en-US`.
 2. **No hardcoded colors.** Use `--bs-*` tokens — edit `src/styles/tokens/*.tokens.json`, then `pnpm token:build`.
+3. **New `el-*` tags.** Run `pnpm element:sync` so the component and its styles are globally registered; CI fails `pnpm element:check` otherwise.
 
 ## UI Consistency Rules
 

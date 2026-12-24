@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
 
 from app.core import reqctx
 from app.core import response as R
@@ -15,11 +16,12 @@ from app.core.client_ip import client_ip
 from app.core.config import settings
 from app.core.deps import require_perm
 from app.core.exceptions import register_exception_handlers
+from app.core.observability import configure_logging
+from app.core.observability import registry as metrics_registry
 
-logging.basicConfig(
-    level=logging.DEBUG if settings.debug else logging.INFO,
-    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-)
+configure_logging()
+
+logger = logging.getLogger("bizsys.http")
 
 # 客户端可传入的 trace id 格式：16~32 位十六进制（与 sys_audit_log.trace_id VARCHAR(32) 对齐）
 _TRACE_ID_RE = re.compile(r"[0-9a-f]{16,32}")
@@ -86,6 +88,36 @@ async def dry_run_middleware(request: Request, call_next):
     finally:
         if token is not None:
             impact_mod.DRY_RUN.reset(token)
+
+
+@app.middleware("http")
+async def observability_middleware(request: Request, call_next):
+    """请求耗时统计与慢请求日志：/health 探针不计入均值避免刷高基线。"""
+    path = request.url.path
+    if path == "/api/v1/health":
+        return await call_next(request)
+    started = time.perf_counter()
+    metrics_registry.inc_in_flight(1)
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        metrics_registry.inc_in_flight(-1)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        route_obj = request.scope.get("route")
+        route_path = getattr(route_obj, "path", None) or path[:80]
+        metrics_registry.record(request.method, route_path, status_code, elapsed_ms)
+        if elapsed_ms >= settings.slow_request_ms:
+            logger.warning(
+                "slow request %s %s status=%s duration_ms=%.1f trace_id=%s",
+                request.method,
+                route_path,
+                status_code,
+                elapsed_ms,
+                getattr(request.state, "trace_id", ""),
+            )
 
 
 @app.middleware("http")
@@ -200,6 +232,17 @@ def health_detail(user=Depends(require_perm("admin:setting:list"))):
         data["redis"] = f"error: {exc.__class__.__name__}"
     data["status"] = "up" if data["db"] == "ok" else "degraded"
     return R.ok(data)
+
+
+@app.get("/api/v1/metrics/runtime")
+def metrics_runtime(format: str = "json", user=Depends(require_perm("admin:setting:list"))):
+    """进程运行指标（需 `admin:setting:list`）：请求数/状态类别/慢请求/Top 慢路由/连接池占用。
+
+    `format=prometheus` 返回 Prometheus 文本暴露格式，供抓取器定时拉取。
+    """
+    if format == "prometheus":
+        return PlainTextResponse(metrics_registry.prometheus_text(), media_type="text/plain")
+    return R.ok(metrics_registry.snapshot())
 
 
 register_exception_handlers(app)

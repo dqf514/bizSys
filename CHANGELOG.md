@@ -1,5 +1,25 @@
 # 变更日志
 
+## [0.97.0] - 2026-12-24
+
+### Added
+- **权限版本号 `perm_version`（多 worker 权限撤销零延迟）**：新增 `sys_user.perm_version` 列与迁移 `k12b3c4d5e6`；角色编辑/删除、角色菜单分配、用户角色分配、菜单编辑/删除自动对相关用户 `perm_version` 自增（此前 `invalidate_perm_cache` 全后端零调用点、仅靠 5 秒 TTL 自然过期且多进程互不清缓存）。权限缓存改为请求内 memo + 本地 `(user_id, perm_version)` 版本化缓存 + Redis 不可变版本快照（key 带数据库实例命名空间防多测试库串权限，Redis 故障 fail-open 回源 DB）。`user.perm_version` 随每请求本就执行的 `db.get(User)` 带出，零额外 SQL，跨 worker 提交后下一请求立即生效。
+- **应用可观测性**：新增 `LOG_FORMAT=json` 结构化日志（`JsonLogFormatter` 每行含请求 `traceId`，与审计链 trace_id 对齐）、`SLOW_REQUEST_MS`（默认 1500ms）慢请求 WARNING 日志与统计；新增 `GET /api/v1/metrics/runtime`（需 `admin:setting:list`）返回请求总数、状态类别计数、慢请求、平均/最大耗时、Top 15 慢路由与连接池占用，支持 `?format=prometheus` 文本格式；`docker-compose.yml` 与 `.env.example` 已透传配置。
+- **自动化备份恢复演练模块** `app/modules/maintenance/drill.py`：支持 `python -m app.modules.maintenance.drill` 在 backend 生产容器内直接运行（镜像已含 `mysql` 客户端与 `app/`），先 `verify_backup` sha256 预校验，再恢复到随机命名的 `<源库>_drill_<hex>` 隔离临时库，逐表比对 `.meta.json` 行数基线（容差默认千分之一）并检查 `sys_user`/`sys_menu`/`alembic_version` 非空，结束后在 `finally` 自动 DROP 临时库并清理临时凭据文件。支持本机 `mysql` 与宿主机 `--mysql-container` `docker exec -i` 两种模式；`deploy/RESTORE.md` §0.3 与 `DEPLOY.md` 已补操作说明。
+- Element Plus 按需组件自动同步零依赖脚本 `frontend/scripts/sync-element-plus.mjs`（`pnpm element:sync` 生成 / `pnpm element:check` 校验），接入前端 `build` 脚本与 CI 前端独立检查步骤，杜绝新增 `el-*` 标签忘同步组件或样式。
+- 新增后端测试覆盖 `perm_version` 跨会话/跨 worker 缓存存活下即时撤销与真实 HTTP 角色菜单撤销、运行指标权限与两种格式、JSON 日志 traceId、恢复演练行数比对/标识符校验/凭据不进 argv、慢请求 JSON 日志 traceId 中间件顺序回归等；迁移专项 CI job 加跑 `test_perm_version.py`。
+
+### Security
+- 恢复演练数据库密码**不进入任何命令行参数**：本机模式用 `MYSQL_PWD` 环境变量；`docker exec` 容器模式通过 stdin 写入容器内 `umask 077` 的临时 my.cnf（`--defaults-extra-file` 作为 mysql 首个参数），导入完成后 `finally` 删除，单测锁定 argv 不含密码且清理被调用。
+
+### Fixed
+- **严重灾备修复**：`backup.py` 在无 `mysqldump` 主机自动降级使用的内置导出 `_builtin_mysql_dump` 此前用 `SELECT *` 把 **GENERATED 生成列**（`approval_instance.running_key`、`task_process.running_key`）写进 INSERT 列清单，MySQL 禁止给生成列显式插值导致恢复必报 **ERROR 3105 整个库恢复失败**，而 sha256 校验仍显示 `ok=true`（由本次真实恢复演练实测暴露）。已改为经 `information_schema` 过滤非生成列导出并改用 `SSCursor` 服务端游标 `fetchmany(500)` 流式读取，同时消除大表 `fetchall()` 全量进内存的 OOM 风险。已在本地对 204 张表完成「内置备份 → 隔离库恢复 → 行数核对 → 自动清理」端到端实测通过。
+- 修复 `element-plus.ts` 手工维护清单漏掉模板中实际使用的 4 个组件（`el-button-group`、`el-option-group`、`el-result`、`el-scrollbar`）导致其未注册、对应 EP 样式缺失的问题（如列设置弹窗中的 `<el-scrollbar>` 此前是未注册裸标签，320px 滚动框限制不生效；已浏览器实测恢复为真实 `.el-scrollbar` 组件）。角色页 `<el-option-group>`、文档中心 `<el-button-group>`、货运登记成功页 `<el-result>` 同步恢复正常组件渲染。
+- 调整 `observability_middleware` 注册位置使其位于 `trace_middleware` 内层执行（Starlette 装饰器中间件后注册者为外层），避免慢请求日志在 `finally` 中触发时 `reqctx` 已被重置导致 JSON 字段 `traceId` 为空；补回归测试。
+
+### Changed
+- 校准 `docs/roadmap-2026-11.md` 与代码实际进度漂移：B7（营收/产能看板）标为已交付，B6（仅数字孪生未做）、B8、B10-6（quality 域不符合/CAPA/内审等已交付）、B10-7（`data_scope` 已于 0.91.0 落地查询过滤）标为部分交付，移除「备份恢复演练不做」的过时说明；修正 `api-contract.md` 备份附件归档「含审计锚点」的错误描述与 `RESTORE.md` 注释中的 `--force` 笔误。
+
 ## [0.96.0] - 2026-12-24
 
 ### Added

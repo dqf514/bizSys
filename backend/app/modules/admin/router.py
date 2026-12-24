@@ -503,6 +503,7 @@ def update_role(
     for k, v in body.model_dump().items():
         setattr(r, k, v)
     audit(db, user_id=current.id, module="admin", action="role_update", biz_type="role", biz_id=rid)
+    svc.bump_role_users_perm_version(db, rid)
     db.commit()
     return _role_out(db, r)
 
@@ -524,6 +525,7 @@ def delete_role(
     )
     # code 有物理唯一索引，逻辑删后释放编码，避免同名重建触发 500
     r.code = f"{r.code[:50]}#del{r.id}"
+    svc.bump_role_users_perm_version(db, rid)
     db.commit()
     return None
 
@@ -618,6 +620,7 @@ def update_menu(
         raise BizException(R.GENERIC_NOT_FOUND)
     for k, v in body.model_dump().items():
         setattr(m, k, v)
+    svc.bump_all_perm_versions(db)
     db.commit()
     return svc.menu_tree_all(db, include_buttons=True)
 
@@ -634,6 +637,7 @@ def delete_menu(
     if db.scalar(select(Menu).where(Menu.parent_id == mid, Menu.deleted == 0)):
         raise BizException(R.GENERIC_PARAM, "存在子菜单，不能删除")
     recycle.soft_delete(db, Menu, m, user=current, module="admin", resource="Menu")
+    svc.bump_all_perm_versions(db)
     db.commit()
     return None
 

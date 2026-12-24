@@ -240,6 +240,7 @@ jobs:
           tests/test_audit_nda_revoke_trigger.py
           tests/test_b3_visitor.py
           tests/test_visitor_public.py
+          tests/test_perm_version.py
 
   frontend:
     name: 前端（lint / typecheck / i18n / 扫描 / 单测 / 构建）
@@ -257,6 +258,8 @@ jobs:
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
+      - name: Element Plus 按需组件清单同步检查
+        run: pnpm element:check
       - name: Lint
         run: pnpm lint
       - name: Typecheck

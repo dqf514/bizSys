@@ -29,6 +29,13 @@ class User(BaseModel):
     job_level: Mapped[str] = mapped_column(String(32), default="", comment="职级（预留，对接 HR 系统）")
     avatar: Mapped[str] = mapped_column(String(255), default="", comment="头像文件相对路径")
     mfa_enabled: Mapped[int] = mapped_column(Integer, default=0, server_default="0", comment="二步验证（MFA）开关 0/1")
+    perm_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="权限版本号：角色/菜单授权变更自增，权限缓存按版本隔离",
+    )
 
     roles = relationship("Role", secondary="sys_user_role", viewonly=True, lazy="selectin")
 

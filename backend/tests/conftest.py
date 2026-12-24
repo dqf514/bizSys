@@ -102,6 +102,14 @@ def _modify_column(table: str, column: str, ddl: str) -> None:
 
 if not _USE_ALEMBIC:
     _ensure_columns(
+        "sys_user",
+        {
+            "perm_version": "perm_version INT NOT NULL DEFAULT 0 "
+            "COMMENT '权限版本号：角色/菜单授权变更自增，权限缓存按版本隔离'",
+        },
+    )
+if not _USE_ALEMBIC:
+    _ensure_columns(
         "partner_user",
         {
             "account_type": "account_type VARCHAR(16) NULL DEFAULT 'supplier' COMMENT 'customer/supplier'",

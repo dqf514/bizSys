@@ -78,6 +78,24 @@ tar -tzf "${BACKUP_DIR}/${NAME%.sql.gz}.files.tar.gz" > /dev/null && echo "files
 
 ---
 
+### 0.3 自动化恢复演练（恢复到临时隔离库，推荐定期执行）
+
+「sha256 一致」只证明文件没坏，**不证明 SQL 能顺利导完、行数对得上**。上线前和每月例行演练用内置脚本：
+它会先把备份恢复到随机命名的 `<源库>_drill_<hex>` 独立临时库（绝不动生产库），逐表比对 `.meta.json`
+行数基线（默认千分之一容差）并检查 `sys_user` / `sys_menu` / `alembic_version` 非空，结束后自动 DROP 临时库。
+
+```bash
+# 在 backend 容器内直接运行（镜像内已含 mysql 客户端与 app 包；备份根目录默认 /app/backups）
+docker compose -f deploy/docker-compose.yml exec -T   backend python -m app.modules.maintenance.drill
+# 指定某一份：追加 --name bizsys_YYYYMMDD_HHMMSS.sql.gz
+# 人工保留临时库排查：追加 --keep-scratch
+```
+
+退出码 `0` 且输出 JSON 里 `"ok": true`、`"scratchDropped": true` 才算演练通过。
+演练脚本不会重启或触碰生产 backend / 数据库，可在线低峰期执行。
+
+---
+
 ## 1. 决定恢复范围
 
 | 场景 | 做法 |
@@ -108,7 +126,7 @@ ls -l /tmp/pre-restore-*.sql.gz
 # 2.2 停掉会写库的服务（backend 停，mysql / redis 保持运行）
 $COMPOSE stop backend frontend
 
-# 2.3 导入（--force：备份里可能有 DROP TABLE，失败要看得见）
+# 2.3 导入（不加 --force：任何 SQL 出错立即停下并看报错，避免带病跳过）
 gunzip -c "$BACKUP_DIR/$NAME" \
   | $COMPOSE exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 bizsys'
 echo "import exit=$?"

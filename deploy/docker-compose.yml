@@ -107,6 +107,9 @@ services:
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-2}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
+      # 可观测性：LOG_FORMAT=json 输出含 traceId 的结构化日志；慢请求阈值（毫秒）默认 1500
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+      SLOW_REQUEST_MS: ${SLOW_REQUEST_MS:-1500}
       AUDIT_ANCHOR_DIR: /app/data/audit-anchor
     ports:
       - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"

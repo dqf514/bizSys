@@ -92,6 +92,17 @@ def _esc(v: object) -> str:
     return "'" + s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r") + "'"
 
 
+def _non_generated_columns(cur, table: str) -> list[str]:
+    """表的普通（非 GENERATED）列名；内置导出只插这些列，避免恢复生成列报 ERROR 3105。"""
+    cur.execute(
+        "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s "
+        "AND INSTR(EXTRA, 'GENERATED') = 0 ORDER BY ORDINAL_POSITION",
+        (table,),
+    )
+    return [r[0] for r in cur.fetchall()]
+
+
 def _builtin_mysql_dump(url, dest: Path) -> None:
     """纯 Python 逐表导出（DDL + INSERT），不依赖 mysqldump。"""
     import pymysql
@@ -115,19 +126,23 @@ def _builtin_mysql_dump(url, dest: Path) -> None:
                 cur.execute(f"SHOW CREATE TABLE `{table}`")
                 create_sql = cur.fetchone()[1]
                 gz.write(f"\nDROP TABLE IF EXISTS `{table}`;\n{create_sql};\n")
-                cur.execute(f"SELECT * FROM `{table}`")
-                rows = cur.fetchall()
-                if not rows:
+                cols_list = _non_generated_columns(cur, table)
+                if not cols_list:
                     continue
-                cols = ",".join(f"`{d[0]}`" for d in cur.description)
-                batch: list[str] = []
-                for row in rows:
-                    batch.append("(" + ",".join(_esc(v) for v in row) + ")")
-                    if len(batch) >= 500:
-                        gz.write(f"INSERT INTO `{table}` ({cols}) VALUES\n" + ",\n".join(batch) + ";\n")
-                        batch.clear()
-                if batch:
-                    gz.write(f"INSERT INTO `{table}` ({cols}) VALUES\n" + ",\n".join(batch) + ";\n")
+                cols = ",".join(f"`{c}`" for c in cols_list)
+                # SSCursor 服务端游标流式读取，避免大表 fetchall 把内存撑爆；
+                # 跳过 GENERATED 列（MySQL 禁止对生成列显式 INSERT，否则恢复报 3105）
+                ss = conn.cursor(pymysql.cursors.SSCursor)
+                try:
+                    ss.execute(f"SELECT {cols} FROM `{table}`")
+                    while True:
+                        batch = ss.fetchmany(500)
+                        if not batch:
+                            break
+                        values = ",\n".join("(" + ",".join(_esc(v) for v in row) + ")" for row in batch)
+                        gz.write(f"INSERT INTO `{table}` ({cols}) VALUES\n{values};\n")
+                finally:
+                    ss.close()
             gz.write("SET FOREIGN_KEY_CHECKS=1;\n")
     finally:
         conn.rollback()

@@ -207,6 +207,17 @@ $COMPOSE restart backend
 
 ---
 
+
+### 应用内可观测性（结构化日志 / 慢请求 / 运行指标）
+
+- **JSON 结构化日志**：backend 环境变量设 `LOG_FORMAT=json` 后，应用日志按单行 JSON 输出（含 `level`、`logger`、`msg` 与请求 `traceId`，可直接与审计日志 `sys_audit_log.trace_id` 串联）；默认 `text` 保持原格式。
+- **慢请求日志**：超过 `SLOW_REQUEST_MS`（默认 `1500` 毫秒）的请求自动打 `WARNING`（含方法、路由模板、状态码、`duration_ms` 与 `trace_id`），不会把查询串里的敏感参数打进日志。
+- **运行指标端点**：`GET /api/v1/metrics/runtime`（需 `admin:setting:list` 权限）返回累计请求数、状态类别计数、慢请求数、平均/最大耗时、Top 15 慢路由均值与数据库连接池占用（`inFlight` 实时在途数）。加 `?format=prometheus` 返回 Prometheus 文本格式，可由外部抓取器定时拉取。注意多 worker 部署时各进程分别计数，需抓取器按实例聚合。
+
+### 定期恢复演练（不触碰生产库）
+
+备份的 sha256 校验通过只说明文件未损坏；上线前和每月例行应执行一次真实恢复演练（恢复到随机隔离临时库并比对行数基线，完成后自动清理），命令见 [`RESTORE.md`](RESTORE.md) §0.3。
+
 ## 备份与恢复
 
 备份由**三类文件**组成（同名不同后缀）：

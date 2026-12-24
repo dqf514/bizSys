@@ -3,7 +3,8 @@
 import json
 from datetime import date
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
+from sqlalchemy import update as sa_update
 from sqlalchemy.orm import Session
 
 from app.core import response as R
@@ -99,10 +100,49 @@ def _build_tree(menus: list[Menu]) -> list[dict]:
     return roots
 
 
+def bump_user_perm_version(db: Session, user_id: int) -> None:
+    """递增指定用户的权限版本号并清当前进程本地缓存（跨 worker 靠版本号自然隔离）。"""
+    from app.core.deps import invalidate_perm_cache
+
+    db.execute(
+        sa_update(User)
+        .where(User.id == user_id)
+        .values(perm_version=func.coalesce(User.perm_version, 0) + 1)
+        .execution_options(synchronize_session=False)
+    )
+    invalidate_perm_cache(user_id)
+
+
+def bump_role_users_perm_version(db: Session, role_id: int) -> None:
+    from app.core.deps import invalidate_perm_cache
+
+    subq = select(UserRole.user_id).where(UserRole.role_id == role_id, UserRole.deleted == 0)
+    db.execute(
+        sa_update(User)
+        .where(User.id.in_(subq))
+        .values(perm_version=func.coalesce(User.perm_version, 0) + 1)
+        .execution_options(synchronize_session=False)
+    )
+    invalidate_perm_cache()
+
+
+def bump_all_perm_versions(db: Session) -> None:
+    from app.core.deps import invalidate_perm_cache
+
+    db.execute(
+        sa_update(User)
+        .where(User.deleted == 0)
+        .values(perm_version=func.coalesce(User.perm_version, 0) + 1)
+        .execution_options(synchronize_session=False)
+    )
+    invalidate_perm_cache()
+
+
 def set_role_menus(db: Session, role_id: int, menu_ids: list[int]) -> None:
     db.execute(delete(RoleMenu).where(RoleMenu.role_id == role_id))
     for mid in menu_ids:
         db.add(RoleMenu(role_id=role_id, menu_id=mid))
+    bump_role_users_perm_version(db, role_id)
 
 
 def role_menu_ids(db: Session, role_id: int) -> list[int]:
@@ -162,6 +202,7 @@ def set_user_roles(db: Session, user_id: int, role_ids: list[int], operator: Use
     db.execute(delete(UserRole).where(UserRole.user_id == user_id))
     for rid in role_ids:
         db.add(UserRole(user_id=user_id, role_id=rid))
+    bump_user_perm_version(db, user_id)
 
 
 def user_role_ids(db: Session, user_id: int) -> list[int]:

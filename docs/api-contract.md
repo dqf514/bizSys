@@ -102,7 +102,7 @@
   `GET /admin/depts/export`（含停用部门，沿用 admin:dept:list）
 - 数据维护（/admin/maintenance）：备份设置/备份管理/一键清空（略，见系统设置章节）；
   每次备份包含 `bizsys_*.sql.gz`（一致性数据库快照）与 `bizsys_*.files.tar.gz`（上传附件及审计锚点）；
-  `GET /admin/maintenance/backups/{name}/download` 下载数据库，`GET /admin/maintenance/backups/{name}/files/download` 下载附件与审计锚点，删除备份时两类文件一并清理；
+  `GET /admin/maintenance/backups/{name}/download` 下载数据库，`GET /admin/maintenance/backups/{name}/files/download` 下载业务附件归档（不含审计锚点，需 step-up）；`GET /admin/maintenance/backups/{name}/verify`（admin:backup:manage）重算 sha256 与 `.meta.json` 比对，删除备份时两类文件一并清理；
   记录时间修正（admin:maintenance:retime，仅超管）：
   `GET /admin/maintenance/retime/lookup?bizType=&key=` → `{id,label,fields:[{field,fieldLabel,value}]}`
   （bizType ∈ approval_record(按ID)/report(report_no)/settlement/invoice/payment(单号)）
@@ -4948,3 +4948,7 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
   节点选人/邮件收件人/空处理人转交、OA 管理转办、部门成员）统一替换为 UserSelect。
 - `RemoteSelect` 新增 `requireQuery` 属性（默认 false）：打开下拉不先拉一页候选；
   台账 `person` 引用下拉开启，避免打开即列出前 30 个账号。
+
+## 运行指标 /metrics
+- `GET /metrics/runtime`（需 `admin:setting:list`）→ `{version,uptimeSec,totalRequests,byClass,slowRequests,slowThresholdMs,avgDurationMs,maxDurationMs,inFlight,topSlowRoutes,dbPool}`；`?format=prometheus` 返回 Prometheus 文本格式。
+- 日志：`LOG_FORMAT=json` 时输出结构化 JSON 行（含 `traceId`）；请求耗时超过 `SLOW_REQUEST_MS`（默认 1500ms）打 WARNING 慢请求日志。

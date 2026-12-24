@@ -1,12 +1,12 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "0.96.0",
+  "version": "0.97.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "clean:dist": "node scripts/clean-dist.mjs",
-    "build": "pnpm clean:dist && pnpm token:build && pnpm i18n:check && pnpm scan:literal:strict && pnpm scan:colors && vue-tsc --noEmit -p tsconfig.app.json && vite build",
+    "build": "pnpm element:check && pnpm clean:dist && pnpm token:build && pnpm i18n:check && pnpm scan:literal:strict && pnpm scan:colors && vue-tsc --noEmit -p tsconfig.app.json && vite build",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "vue-tsc --noEmit -p tsconfig.app.json",
@@ -16,7 +16,9 @@
     "scan:literal": "node scripts/scan-literal.mjs",
     "scan:literal:strict": "node scripts/scan-literal.mjs --strict",
     "scan:colors": "node scripts/scan-colors.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "element:sync": "node scripts/sync-element-plus.mjs",
+    "element:check": "node scripts/sync-element-plus.mjs --check"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
