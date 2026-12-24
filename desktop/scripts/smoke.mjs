@@ -62,7 +62,7 @@ async function launch(extraEnv = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'bizsys-electron-smoke-'))
   const app = await _electron.launch({
     executablePath: electronExecutable,
-    args: [root],
+    args: [root, '--lang=en-US'],
     cwd: root,
     env: {
       ...process.env,
@@ -95,7 +95,7 @@ try {
       for (const w of first.app.windows()) {
         if (!w.url().includes('/__desktop__/setup') && w.url().startsWith('http://127.0.0.1:')) {
           try {
-            await w.locator('input[placeholder*="账号"]').first().waitFor({ timeout: 3000 })
+            await w.locator('.login-form input').first().waitFor({ timeout: 3000 })
             loginWin = w
             break
           } catch { /* keep polling */ }
@@ -104,7 +104,8 @@ try {
       if (loginWin) break
       await new Promise((r) => setTimeout(r, 500))
     }
-    assert.ok(loginWin, 'setup flow did not reach real SPA login page within 30s')
+    if (!loginWin) console.log('windows urls at timeout:', first.app.windows().map((w) => w.url()))
+  assert.ok(loginWin, 'setup flow did not reach real SPA login page within 30s')
     const bridgeInfo = await loginWin.evaluate(async () => {
       const b = window.bizsysDesktop
       if (!b || !b.isDesktop) return null
@@ -120,7 +121,7 @@ try {
   const second = await launch({ BIZSYS_SERVER_URL: targetServer })
   try {
     const win = await second.app.firstWindow()
-    await win.locator('input[placeholder*="账号"]').first().waitFor({ timeout: 30000 })
+    await win.locator('.login-form input').first().waitFor({ timeout: 30000 })
     assert.ok(win.url().startsWith('http://127.0.0.1:'), `expected loopback URL, got ${win.url()}`)
     await win.locator('.client-download-entry').first().waitFor({ timeout: 10000 })
     console.log('SMOKE 2 OK: preset server URL boots directly into SPA login page with download entry')
