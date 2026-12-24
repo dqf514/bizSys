@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
+from oneoff_guard import enforce_oneoff_guard
 from sqlalchemy import text
 
 from app.core.db import SessionLocal
 
 D = lambda s: datetime.strptime(s, "%Y-%m-%d %H:%M")  # noqa: E731
+
+enforce_oneoff_guard("db", "phase2_backdate.py")
 
 db = SessionLocal()
 try:

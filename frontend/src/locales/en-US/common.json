@@ -89,7 +89,7 @@
     "columnSetting": "Columns",
     "columnSettingsReset": "Reset",
     "columnSettingsWidthPlaceholder": "Default",
-    "columnSettingsHint": "Tick the columns to show and type values to adjust widths. Settings are saved per user and follow you across devices.",
+    "columnSettingsHint": "Toggle visibility, reorder with arrows, and set column width; saved per user across devices.",
     "density": "Density",
     "page": "Page {page}",
     "sizePerPage": "{size} / page",
@@ -358,5 +358,18 @@
     "acknowledge": "I understand the impact and that the row goes to the recycle bin",
     "zoneHint": "Deletion goes to the recycle bin first and can be restored within the retention period",
     "previewFailed": "Impact preview failed; deletion is disabled for safety. Please retry."
+  },
+  "search": {
+    "savedFilters": "Saved views",
+    "presetNamePlaceholder": "Preset name (overwrites same name)",
+    "presetSaved": "Filter preset saved",
+    "presetLimit": "Name is required or preset data exceeds the storage limit (max 8)",
+    "emptyPresets": "No saved filter presets yet"
+  },
+  "guard": {
+    "title": "Unsaved changes",
+    "message": "You have unsaved changes that will be lost if you continue.",
+    "discard": "Discard changes",
+    "stay": "Keep editing"
   }
-}
+}

@@ -1,23 +1,14 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { loginViaUi } from './auth'
 
-async function cancelDialogCleanly(page: Page) {
-  const dialog = page.locator('.el-dialog:visible').last()
-  await dialog.getByRole('button', { name: '取消' }).last().click()
-  const msgBox = page.locator('.el-message-box:visible')
-  if (await msgBox.isVisible({ timeout: 1500 }).catch(() => false)) {
-    await msgBox.locator('.el-button--primary').first().click()
-  }
-}
-
 test.describe('UI/UX 与业务回归', () => {
-  test('往来单位编辑：单位类型与供应分类均为可多选复选框', async ({ page }) => {
+  test('往来单位新增：单位类型与供应分类均为可多选复选框', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await loginViaUi(page)
     await page.goto('/crm/customers')
-    await expect(page.locator('.el-table__body tr').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.bs-page').first()).toBeVisible({ timeout: 30_000 })
 
-    await page.locator('.el-table__body tr').first().locator('button[aria-label="编辑"]').first().click()
+    await page.getByRole('button', { name: '新增往来单位' }).first().click()
     const dialog = page.locator('.el-dialog:visible').last()
     await expect(dialog).toBeVisible()
 
@@ -47,7 +38,12 @@ test.describe('UI/UX 与业务回归', () => {
     await expect(catBoxes.nth(0)).toHaveClass(/is-checked/)
     await expect(catBoxes.nth(1)).toHaveClass(/is-checked/)
 
-    await cancelDialogCleanly(page)
+    // 表单已修改 → 点取消触发未保存确认弹窗 → 选「放弃修改」关闭
+    await dialog.locator('.el-dialog__footer').getByRole('button', { name: '取消' }).click()
+    const msgBox = page.locator('.el-message-box:visible')
+    await expect(msgBox).toBeVisible()
+    await expect(msgBox).toContainText('未保存')
+    await msgBox.getByRole('button', { name: '放弃修改' }).click()
     await expect(dialog).toBeHidden()
   })
 
@@ -81,5 +77,44 @@ test.describe('UI/UX 与业务回归', () => {
 
     const formInput = dialog.locator('.ofd-canvas .fr-item.fr-active :is(input, textarea)').first()
     await expect(formInput).toBeDisabled()
+  })
+  test('列表支持列顺序调整、恢复默认与保存筛选方案', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await loginViaUi(page)
+    await page.goto('/crm/customers')
+    await expect(page.locator('.bs-page').first()).toBeVisible({ timeout: 30_000 })
+
+    const headers = page.locator('.el-table__header-wrapper th .cell')
+    const before = await headers.allInnerTexts()
+    expect(before.length).toBeGreaterThan(2)
+
+    await page.locator('button[aria-label="列设置"]').first().click()
+    const colPop = page.locator('.column-settings-popper:visible').last()
+    await expect(colPop).toBeVisible()
+    await colPop.locator('.col-settings-row').nth(0).locator('.col-settings-move button').nth(1).click()
+    const moved = await headers.allInnerTexts()
+    expect(moved).not.toEqual(before)
+
+    await colPop.getByRole('button', { name: '恢复默认' }).click()
+    const reset = await headers.allInnerTexts()
+    expect(reset).toEqual(before)
+    await page.keyboard.press('Escape')
+
+    const kwInput = page.locator('.search-item input').first()
+    await kwInput.fill('E2E预设关键词123')
+    await page.locator('.preset-trigger').first().click()
+    const pop = page.locator('.el-popover:visible').last()
+    await expect(pop.locator('.preset-save-row input')).toBeVisible()
+    await pop.locator('.preset-save-row input').fill('E2E常用视图')
+    await pop.locator('.preset-save-row button').click()
+    await expect(pop.locator('.preset-apply', { hasText: 'E2E常用视图' })).toBeVisible()
+
+    await page.keyboard.press('Escape')
+    await kwInput.fill('')
+    await expect(kwInput).toHaveValue('')
+
+    await page.locator('.preset-trigger').first().click()
+    await page.locator('.el-popover:visible').last().locator('.preset-apply', { hasText: 'E2E常用视图' }).click()
+    await expect(kwInput).toHaveValue('E2E预设关键词123')
   })
 })

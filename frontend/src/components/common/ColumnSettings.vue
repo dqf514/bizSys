@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /**
  * 数据表「字段设置」popover（FB202612160013 / 视图个性化）：
- * 列显示/隐藏 + 列宽自定义，按用户持久化（useColumnSettings）。
+ * 列显示/隐藏 + 列宽 + 列顺序调整，按用户持久化（useColumnSettings）。
  * 由 ResponsiveTable 在分页条右侧渲染 —— 全站数据表（ListTable / LedgerPage）自动获得。
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Setting } from '@element-plus/icons-vue'
+import { Bottom, Setting, Top } from '@element-plus/icons-vue'
 import type { ListColumn } from '@/components/list/types'
-import type { ColumnSettingsState } from '@/composables/useColumnSettings'
+import { applyColumnSettings, type ColumnSettingsState } from '@/composables/useColumnSettings'
 
 defineOptions({ name: 'ColumnSettings' })
 
@@ -22,6 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'toggle', prop: string): void
   (e: 'setWidth', prop: string, width: number | null | undefined): void
+  (e: 'move', prop: string, delta: number): void
   (e: 'reset'): void
 }>()
 
@@ -29,8 +30,16 @@ const { t } = useI18n()
 
 const hiddenSet = computed(() => new Set(props.state.hidden))
 
+/** 面板行序 = 当前表格实际列序（含隐藏列），上下移动与视觉顺序一致 */
+const orderedColumns = computed<ListColumn[]>(() =>
+  applyColumnSettings(props.columns, {
+    hidden: [],
+    widths: {},
+    ...(props.state.order?.length ? { order: props.state.order } : {}),
+  }),
+)
+
 function labelOf(col: ListColumn) {
-  // labelKey 的译文在组件外解析更省事：这里直接用 t（popover 内容按需渲染）
   return col.labelKey ? t(col.labelKey) : (col.label ?? col.prop)
 }
 
@@ -47,7 +56,7 @@ function widthOf(col: ListColumn): number | null {
 </script>
 
 <template>
-  <el-popover placement="top-end" :width="320" trigger="click" popper-class="column-settings-popper">
+  <el-popover placement="top-end" :width="380" trigger="click" popper-class="column-settings-popper">
     <template #reference>
       <el-button
         size="small"
@@ -68,14 +77,37 @@ function widthOf(col: ListColumn): number | null {
         </el-button>
       </div>
       <el-scrollbar max-height="320px">
-        <div v-for="col in props.columns" :key="col.prop" class="col-settings-row">
+        <div v-for="(col, idx) in orderedColumns" :key="col.prop" class="col-settings-row">
           <el-checkbox
             :model-value="!hiddenSet.has(col.prop)"
             :disabled="!canHide(col)"
+            class="col-settings-check"
             @change="emit('toggle', col.prop)"
           >
             <span class="col-settings-label">{{ labelOf(col) }}</span>
           </el-checkbox>
+          <div class="col-settings-move">
+            <el-button
+              link
+              size="small"
+              :disabled="idx === 0"
+              :aria-label="t('common.action.moveUp')"
+              :title="t('common.action.moveUp')"
+              @click="emit('move', col.prop, -1)"
+            >
+              <el-icon><Top /></el-icon>
+            </el-button>
+            <el-button
+              link
+              size="small"
+              :disabled="idx === orderedColumns.length - 1"
+              :aria-label="t('common.action.moveDown')"
+              :title="t('common.action.moveDown')"
+              @click="emit('move', col.prop, 1)"
+            >
+              <el-icon><Bottom /></el-icon>
+            </el-button>
+          </div>
           <el-input-number
             :model-value="widthOf(col)"
             size="small"
@@ -119,12 +151,32 @@ function widthOf(col: ListColumn): number | null {
   padding: 2px 0;
 }
 
+.col-settings-check {
+  min-width: 0;
+  flex: 1;
+  margin-right: 0;
+  overflow: hidden;
+}
+
 .col-settings-label {
   font-size: var(--bs-typography-font-size-sm);
 }
 
+.col-settings-move {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 0;
+}
+
+.col-settings-move .el-button {
+  margin-left: 0;
+  min-height: 24px;
+  padding: 2px;
+}
+
 .col-settings-width {
-  width: 120px;
+  width: 104px;
   flex: none;
 }
 

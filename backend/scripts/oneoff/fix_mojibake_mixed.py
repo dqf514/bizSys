@@ -89,6 +89,9 @@ def main() -> None:
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--backup", default="")
     args = ap.parse_args()
+    if args.apply:
+        from oneoff_guard import enforce_oneoff_guard
+        enforce_oneoff_guard("db", "fix_mojibake_mixed")
 
     with engine.begin() as conn:
         cols = conn.execute(

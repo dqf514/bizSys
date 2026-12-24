@@ -13,6 +13,7 @@ import StatusTag from '@/components/common/StatusTag.vue'
 import SmartInput from '@/components/form/SmartInput.vue'
 import CustomerDetailDrawer from '../components/CustomerDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
+import { confirmDiscard, useDirtyGuard } from '@/composables/useDirtyGuard'
 import { useDictOptions } from '@/composables/useDict'
 import { recordSmartHistory } from '@/composables/smartInputHistory'
 import {
@@ -256,6 +257,32 @@ onMounted(() => {
 const importVisible = ref(false)
 const importFile = ref<File | null>(null)
 
+function dialogSnapshot() {
+  return {
+    ...form,
+    partnerTypes: [...form.partnerTypes].sort(),
+    supplyCategories: [...(form.supplyCategories ?? [])].sort(),
+  }
+}
+
+const { isDirty: isDialogDirty, markClean: markDialogClean } = useDirtyGuard(
+  () => (dialogVisible.value ? dialogSnapshot() : null),
+)
+
+async function onDialogCancelClick() {
+  if (!isDialogDirty() || (await confirmDiscard())) dialogVisible.value = false
+}
+
+function onDialogBeforeClose(done: () => void) {
+  if (!isDialogDirty()) {
+    done()
+    return
+  }
+  void confirmDiscard().then((ok) => {
+    if (ok) done()
+  })
+}
+
 function openCreate() {
   editingId.value = null
   dialogTitle.value = t('crm.customer.create')
@@ -282,6 +309,7 @@ function openCreate() {
     supplierRating: '',
     remark: '',
   })
+  markDialogClean()
   dialogVisible.value = true
   // FB202612170001 §四.1 残留：重开对话框清除上一次校验错误（否则旧红字残留到再次输入）
   nextTick(() => formRef.value?.clearValidate())
@@ -314,6 +342,7 @@ function openEdit(row: Customer) {
     supplierRating: row.supplierRating ?? '',
     remark: row.remark ?? '',
   })
+  markDialogClean()
   dialogVisible.value = true
   // 同 openCreate：重开时清除上一次校验错误状态
   nextTick(() => formRef.value?.clearValidate())
@@ -341,6 +370,7 @@ async function save() {
     recordSmartHistory('crm.customer.bankName', form.bankName)
     recordSmartHistory('crm.customer.payOrg', form.payOrg)
     ElMessage.success(t('common.message.saveSuccess'))
+    markDialogClean()
     dialogVisible.value = false
     list.refresh()
   } catch {
@@ -485,6 +515,7 @@ async function doImport() {
     :title="dialogTitle"
     width="var(--bs-layout-dialog-md)"
     append-to-body
+    :before-close="onDialogBeforeClose"
   >
     <el-form ref="formRef" :model="form" label-width="120px">
       <el-row :gutter="12">
@@ -651,7 +682,7 @@ async function doImport() {
       </el-row>
     </el-form>
     <template #footer>
-      <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button @click="onDialogCancelClick">{{ t('common.action.cancel') }}</el-button>
       <el-button type="primary" :loading="saving" @click="save">{{
         t('common.action.save')
       }}</el-button>

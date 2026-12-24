@@ -7,10 +7,10 @@
   让列表、审批时间线、报表按自然时间分布（而不是全部落在今天）
 
 用法（backend 容器内执行，需要容器内网 + DB 连接）：
-    docker cp backend/scripts/gen_demo_data.py bizsys-api:/tmp/
+    docker cp backend/scripts/oneoff/gen_demo_data.py bizsys-api:/tmp/
     docker exec -w /app -e PYTHONPATH=/app bizsys-api python /tmp/gen_demo_data.py
     # 第二步：把 00:00:00 / 深夜时间规整到工作时间（见 fix_times.py）
-    docker cp backend/scripts/fix_times.py bizsys-api:/tmp/
+    docker cp backend/scripts/oneoff/fix_times.py bizsys-api:/tmp/
     docker exec -w /app -e PYTHONPATH=/app bizsys-api python /tmp/fix_times.py
 可选参数：
     --customers N --contracts N --tasks N --no-backdate
@@ -31,7 +31,10 @@ import uuid
 import zipfile
 from datetime import date, datetime, timedelta
 
+from oneoff_guard import enforce_oneoff_guard
+
 BASE = "http://127.0.0.1:8000/api/v1"
+
 TODAY = date.today()
 NOW = datetime.now()
 R = random.Random(20261011)
@@ -1590,6 +1593,8 @@ def main() -> None:
     ap.add_argument("--no-backdate", action="store_true")
     ap.add_argument("--check-only", action="store_true", help="只登录并检查是否已有数据")
     args = ap.parse_args()
+    if not args.check_only:
+        enforce_oneoff_guard("http", "gen_demo_data", BASE)
 
     C.login("admin", "Admin@123456")
     C.login("manager1", "Test@123456")

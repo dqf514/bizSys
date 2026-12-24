@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { Delete, Star } from '@element-plus/icons-vue'
 import { useIsMobile } from '@/composables/useIsMobile'
+import { extractPresetValues, mergePresetModel, useFilterPresets, type FilterPreset } from '@/composables/useFilterPresets'
 
 export interface SearchField {
   key: string
@@ -26,7 +30,12 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { isMobile } = useIsMobile()
+const route = useRoute()
 const mobileExpanded = ref(false)
+
+const presetOpen = ref(false)
+const presetName = ref('')
+const { presets, save, remove } = useFilterPresets(computed(() => route.path))
 
 const visibleFields = computed<SearchField[]>(() => {
   if (!isMobile.value || mobileExpanded.value || props.fields.length <= 1) return props.fields
@@ -52,6 +61,23 @@ function placeholderOf(field: SearchField) {
   return field.placeholderKey
     ? t(field.placeholderKey)
     : t('common.form.placeholderInput')
+}
+
+function applyPreset(p: FilterPreset) {
+  emit('update:modelValue', mergePresetModel(props.modelValue, props.fields, p.values))
+  presetOpen.value = false
+  emit('search')
+}
+
+function saveCurrentPreset() {
+  const values = extractPresetValues(props.modelValue, props.fields)
+  const result = save(presetName.value, values)
+  if (result === 'ok') {
+    presetName.value = ''
+    ElMessage.success(t('common.search.presetSaved'))
+  } else {
+    ElMessage.warning(t('common.search.presetLimit'))
+  }
 }
 </script>
 
@@ -117,6 +143,46 @@ function placeholderOf(field: SearchField) {
       <el-form-item class="search-btns">
         <el-button type="primary" @click="emit('search')">{{ t('common.action.search') }}</el-button>
         <el-button @click="emit('reset')">{{ t('common.action.reset') }}</el-button>
+        <el-popover v-model:visible="presetOpen" placement="bottom-start" :width="300" trigger="click">
+          <template #reference>
+            <el-button class="preset-trigger" :aria-label="t('common.search.savedFilters')">
+              <el-icon class="preset-icon"><Star /></el-icon>
+              <span>{{ t('common.search.savedFilters') }}</span>
+            </el-button>
+          </template>
+          <div class="preset-panel">
+            <div v-if="presets.length" class="preset-list">
+              <div v-for="p in presets" :key="p.name" class="preset-row">
+                <button type="button" class="preset-apply" :title="p.name" @click="applyPreset(p)">
+                  {{ p.name }}
+                </button>
+                <el-button
+                  link
+                  size="small"
+                  class="preset-delete"
+                  :aria-label="t('common.action.delete')"
+                  :title="t('common.action.delete')"
+                  @click="remove(p.name)"
+                >
+                  <el-icon><Delete /></el-icon>
+                </el-button>
+              </div>
+            </div>
+            <div v-else class="preset-empty">{{ t('common.search.emptyPresets') }}</div>
+            <div class="preset-save-row">
+              <el-input
+                v-model="presetName"
+                size="small"
+                maxlength="40"
+                :placeholder="t('common.search.presetNamePlaceholder')"
+                @keyup.enter="saveCurrentPreset"
+              />
+              <el-button type="primary" size="small" :disabled="!presetName.trim()" @click="saveCurrentPreset">
+                {{ t('common.action.save') }}
+              </el-button>
+            </div>
+          </div>
+        </el-popover>
         <el-button
           v-if="showMobileToggle"
           link
@@ -164,5 +230,63 @@ function placeholderOf(field: SearchField) {
 
 .search-btns {
   margin-bottom: 0;
+}
+
+.preset-icon {
+  margin-right: 4px;
+}
+
+.preset-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--bs-space-2);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.preset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bs-space-2);
+}
+
+.preset-apply {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--bs-color-fg-default, var(--bs-color-brand-primary));
+  font-size: var(--bs-typography-font-size-sm);
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preset-apply:hover {
+  background: var(--bs-color-bg-inset);
+}
+
+.preset-delete {
+  flex: none;
+  margin-left: 0;
+}
+
+.preset-empty {
+  padding: var(--bs-space-2) 0;
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-sm);
+  text-align: center;
+}
+
+.preset-save-row {
+  display: flex;
+  gap: var(--bs-space-2);
+  margin-top: var(--bs-space-2);
 }
 </style>

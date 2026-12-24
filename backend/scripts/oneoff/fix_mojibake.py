@@ -8,9 +8,9 @@ cp1252 扩展字符，如 š/Ÿ/ˆ，故需逐字符混合编码还原）。
 幂等：已修复为中文的行不再命中，可反复执行。
 
 用法：
-  uv run python scripts/fix_mojibake.py                         # dry-run：只扫描报告，不写库
-  uv run python scripts/fix_mojibake.py --apply                 # 实际修复（单事务提交）
-  uv run python scripts/fix_mojibake.py --apply --backup <path> # 修复前导出 old/new 到 JSONL
+  uv run python scripts/oneoff/fix_mojibake.py                         # dry-run：只扫描报告，不写库
+  uv run python scripts/oneoff/fix_mojibake.py --apply                 # 实际修复（单事务提交）
+  uv run python scripts/oneoff/fix_mojibake.py --apply --backup <path> # 修复前导出 old/new 到 JSONL
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from pathlib import Path
 from sqlalchemy import bindparam, create_engine, text
 
 # 允许从仓库 backend/ 目录直接运行
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import settings  # noqa: E402
 
@@ -70,6 +70,9 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true", help="实际写库（默认 dry-run）")
     ap.add_argument("--backup", default="", help="修复前把 old/new 导出到该 JSONL 文件")
     args = ap.parse_args()
+    if args.apply:
+        from oneoff_guard import enforce_oneoff_guard
+        enforce_oneoff_guard("db", "fix_mojibake")
 
     engine = create_engine(settings.db_url)
     changes: list[dict] = []

@@ -9,7 +9,11 @@ import urllib.error
 import urllib.request
 import uuid
 
+from oneoff_guard import enforce_oneoff_guard
+
 BASE = "http://127.0.0.1:8000/api/v1"
+
+enforce_oneoff_guard("http", "gen_phase2_demo.py", BASE)
 TOK: dict[str, str] = {}
 
 

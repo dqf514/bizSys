@@ -1,5 +1,22 @@
 # 变更日志
 
+## [0.96.0] - 2026-12-24
+
+### Added
+- 列表视图个性化补齐**列顺序自定义**：在既有全站共享的 `ResponsiveTable` → `ColumnSettings` 中新增上移/下移排序按钮（键盘与触屏均可操作），顺序与显隐、列宽一起按用户持久化到服务端偏好，换设备同样生效；调回自然顺序自动清除自定义排序记录。
+- `SearchBar`（覆盖 113 个列表页）内置「筛选方案」：可命名保存当前筛选字段组合（同名覆盖、最多 8 个，防服务端 1024 字符上限溢出），点击方案一键恢复并立即触发查询；只快照 SearchBar 字段、不清除外部状态页签等条件，按用户跨设备同步。
+- 新增通用未保存离开守卫 `useDirtyGuard`（路由离开确认 + 浏览器刷新/关标签页原生确认 + 基线快照比对 `stableStringify`），接入合同编辑页 `ContractEdit`、报价编辑页 `QuotationEdit` 与往来单位编辑弹窗 `CustomerList`（含 `el-dialog` `before-close`、取消按钮与页签切换守卫；保存成功自动更新基线不误拦跳转）。OA 表单填报与表单设计器已有本地草稿自动恢复机制，不叠加弹窗打扰。
+- 补纯逻辑与组件单测：列排序/筛选方案纯函数、列设置兼容解析、`useDirtyGuard` 稳定序列化、`SearchBar` 保存/应用筛选方案组件交互，前端单测增至 236+。
+
+### Changed
+- 将 13 个一次性演示造数/时间回填/编码修复脚本从 `backend/scripts/` 迁入 `backend/scripts/oneoff/`，更新脚本内文档路径与 `fix_mojibake.py` 的 `sys.path` 定位。
+
+### Security
+- 新增 `scripts/oneoff/oneoff_guard.py` 执行守卫并接入全部 13 个一次性脚本：非交互环境未显式传 `--yes-oneoff` 或 `BIZSYS_ONEOFF_CONFIRM=1` 直接拒绝执行（拦截模块顶层直跑脚本被误跑）；目标库名为疑似生产库或非本机/容器内部主机且未设 `BIZSYS_ONEOFF_ALLOW_REMOTE=1` 硬拒绝；自带 `--apply` dry-run 机制的脚本仅在 `--apply` 写库时要求确认，只读干跑不受阻；自动从 `sys.argv` 摘除 `--yes-oneoff` 避免污染子脚本 argparse。附 `test_oneoff_guard.py` 单测。
+
+### Fixed
+- 修复批次 1 E2E「往来单位编辑」在 CI 空种子库（0 条往来单位、无表格行）下超时的问题：改为点击「新增往来单位」打开对话框验证复选框，并顺带验证未保存守卫确认弹窗；新增列排序调整/恢复默认与保存/应用筛选方案的真实浏览器 E2E（本地 8 个 E2E 全绿）。
+
 ## [0.95.0] - 2026-12-24
 
 ### Added

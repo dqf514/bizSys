@@ -72,6 +72,7 @@ const {
   isCustomized: colCustomized,
   toggle: toggleCol,
   setWidth,
+  move: moveCol,
   reset: resetCols,
 } = colSettings
 
@@ -195,6 +196,7 @@ function gotoPage(page: number) {
           :is-customized="colCustomized"
           @toggle="toggleCol"
           @set-width="setWidth"
+          @move="(prop: string, delta: number) => moveCol(prop, delta, props.columns.map((c) => c.prop))"
           @reset="resetCols"
         />
         <!-- 窄屏：紧凑翻页（EP 的翻页条在窄屏会折成三行，把卡片列表区挤没） -->

@@ -44,7 +44,9 @@ def normalize(seq: list[datetime]) -> list[datetime]:
 
 
 def main() -> None:
+    from oneoff_guard import enforce_oneoff_guard
     from sqlalchemy import text
+    enforce_oneoff_guard("db", "fix_times")
 
     from app.core.db import engine
 

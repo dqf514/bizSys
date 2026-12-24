@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useDirtyGuard } from '@/composables/useDirtyGuard'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -82,6 +83,8 @@ const form = reactive({
   version: undefined as number | undefined,
 })
 
+const { markClean: markFormClean, allowLeaveOnce } = useDirtyGuard(() => form)
+
 const attachments = ref<Attachment[]>([])
 // files chosen before the contract is saved — uploaded for real after create
 const pendingFiles = ref<{ localId: string; file: File; category: string }[]>([])
@@ -141,7 +144,10 @@ function onCustomerChange(v: number | string | null, opt?: CustomerOption) {
 
 async function load() {
   const idParam = route.params.id
-  if (!idParam) return
+  if (!idParam) {
+    markFormClean()
+    return
+  }
   isEdit.value = true
   contractId.value = Number(idParam)
   loading.value = true
@@ -171,12 +177,15 @@ async function load() {
     attachments.value = data.attachments ?? []
     if (data.status !== 'draft' && data.status !== 'rejected') {
       ElMessage.warning(t('contract.contract.statusApproving'))
+      markFormClean()
+      allowLeaveOnce()
       router.replace(`/contract/contracts/${contractId.value}`)
     }
   } catch {
     /* http notifies */
   } finally {
     loading.value = false
+    markFormClean()
   }
 }
 
@@ -226,6 +235,7 @@ async function saveDraft() {
   try {
     if ((await persist()) === null) return
     ElMessage.success(t('common.message.saveSuccess'))
+    markFormClean()
     router.push('/contract/contracts')
   } finally {
     savingDraft.value = false
@@ -243,6 +253,7 @@ async function saveAndSubmit() {
     if (id === null) return
     await submitContract(id)
     ElMessage.success(t('common.message.submitSuccess'))
+    markFormClean()
     router.push('/contract/contracts')
   } catch {
     /* http notifies */

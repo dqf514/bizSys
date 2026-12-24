@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from oneoff_guard import enforce_oneoff_guard
 from sqlalchemy import text
 
 from app.core.db import SessionLocal
+
+enforce_oneoff_guard("db", "hr_sales_backdate.py")
 
 db = SessionLocal()
 try:

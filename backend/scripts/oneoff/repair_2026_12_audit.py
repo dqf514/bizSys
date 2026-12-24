@@ -228,6 +228,9 @@ def main() -> int:
     ap.add_argument("--only", choices=ALL_TASKS, action="append", help="只跑指定项，可重复")
     ap.add_argument("--batch", type=int, default=200, help="PII 加密的分批大小")
     args = ap.parse_args()
+    if args.apply:
+        from oneoff_guard import enforce_oneoff_guard
+        enforce_oneoff_guard("db", "repair_2026_12_audit")
 
     if args.apply and args.dry_run:
         print("--apply 与 --dry-run 互斥", file=sys.stderr)

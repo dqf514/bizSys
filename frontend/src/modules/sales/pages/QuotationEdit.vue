@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useDirtyGuard } from '@/composables/useDirtyGuard'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -50,6 +51,8 @@ const form = reactive({
   aiMeta: '',
   items: [] as QuotationItem[],
 })
+
+const { markClean: markFormClean } = useDirtyGuard(() => form)
 
 // AI 生成来源徽标（本地即时状态 + 已保存的 aiMeta）
 const aiSource = ref<'ai' | 'template' | 'history' | ''>('')
@@ -240,6 +243,7 @@ async function save(submitAfter = false) {
       await submitQuotation(saved.id)
       ElMessage.success(t('common.message.submitSuccess'))
     }
+    markFormClean()
     router.push('/sales/quotations')
   } catch {
     /* http notifies */
@@ -249,7 +253,10 @@ async function save(submitAfter = false) {
 }
 
 async function load() {
-  if (!editId) return
+  if (!editId) {
+    markFormClean()
+    return
+  }
   loading.value = true
   try {
     const d = await getQuotation(editId)
@@ -291,6 +298,7 @@ async function load() {
     /* http notifies */
   } finally {
     loading.value = false
+    markFormClean()
   }
 }
 

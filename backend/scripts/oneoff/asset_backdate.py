@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 
+from oneoff_guard import enforce_oneoff_guard
 from sqlalchemy import text
 
 from app.core.db import SessionLocal
+
+enforce_oneoff_guard("db", "asset_backdate.py")
 
 db = SessionLocal()
 try:

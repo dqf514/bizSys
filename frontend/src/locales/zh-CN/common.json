@@ -89,7 +89,7 @@
     "columnSetting": "列设置",
     "columnSettingsReset": "恢复默认",
     "columnSettingsWidthPlaceholder": "默认宽",
-    "columnSettingsHint": "勾选需要显示的列，输入数值调整列宽；设置按用户保存，换设备登录同样生效。",
+    "columnSettingsHint": "勾选控制显隐，上下箭头调整顺序，右侧输入框调列宽；按用户保存，换设备登录同样生效。",
     "density": "密度",
     "page": "第 {page} 页",
     "sizePerPage": "{size} 条/页",
@@ -358,5 +358,18 @@
     "acknowledge": "我已确认上述影响，并知晓删除后进入回收站",
     "zoneHint": "删除会先进回收站，保留期内可恢复",
     "previewFailed": "影响预演失败，无法确认关联引用，已禁止删除（请稍后重试）"
+  },
+  "search": {
+    "savedFilters": "筛选方案",
+    "presetNamePlaceholder": "方案名称（同名覆盖）",
+    "presetSaved": "筛选方案已保存",
+    "presetLimit": "方案名称不能为空，或方案内容超出存储上限（最多 8 个）",
+    "emptyPresets": "暂无已保存的筛选方案"
+  },
+  "guard": {
+    "title": "未保存的修改",
+    "message": "当前有尚未保存的修改，继续操作后这些内容将丢失。",
+    "discard": "放弃修改",
+    "stay": "继续编辑"
   }
-}
+}
