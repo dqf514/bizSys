@@ -513,5 +513,6 @@
     "ownerPlaceholder": "Select system user",
     "originTemplate": "Template",
     "originManual": "Manual/Inserted"
-  }
+  },
+  "ganttResizeHint": "Drag to resize task column; double-click to reset"
 }

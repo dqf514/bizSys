@@ -513,5 +513,6 @@
     "ownerPlaceholder": "请选择系统账号",
     "originTemplate": "模板",
     "originManual": "手工/插入"
-  }
+  },
+  "ganttResizeHint": "拖动调整任务栏宽度，双击恢复默认"
 }
