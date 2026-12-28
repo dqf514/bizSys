@@ -11,24 +11,19 @@ import ActionBar from '@/components/list/ActionBar.vue'
 import type { ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
-import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
-import FlowGraphViewer from '@/components/flow/FlowGraphViewer.vue'
-import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
+import OaInstanceDetailDrawer from '@/modules/oa/components/OaInstanceDetailDrawer.vue'
 import { useListPage } from '@/composables/useListPage'
 import {
   deleteOaDraft,
   exportMyOaInstances,
-  getOaInstance,
   listMyOaInstances,
   myOaInstanceCounts,
   submitOaDraft,
-  withdrawOaInstance,
 } from '@/api/oa'
-import { getInstance } from '@/api/approval'
 import { useDict } from '@/composables/useDict'
 import { useRowBusy } from '@/composables/useRowBusy'
 import { useRouter } from 'vue-router'
-import type { FlowGraphData, OaInstanceDetail, OaInstanceItem } from '@/api/types'
+import type { OaInstanceItem } from '@/api/types'
 
 defineOptions({ name: 'MyInstances' })
 
@@ -106,36 +101,12 @@ function categoryLabel(c: string) {
 
 /* ---------- 详情抽屉 ---------- */
 const drawerVisible = ref(false)
-const detail = ref<OaInstanceDetail | null>(null)
-const processGraph = ref<FlowGraphData | null>(null)
-const currentSeqs = ref<number[]>([])
-const detailLoading = ref(false)
+const detailId = ref<number | null>(null)
 
-async function openDetail(row: OaInstanceItem) {
-  detail.value = null
-  processGraph.value = null
-  currentSeqs.value = []
+function openDetail(row: OaInstanceItem) {
+  detailId.value = row.id
   drawerVisible.value = true
-  detailLoading.value = true
-  try {
-    detail.value = await getOaInstance(row.id)
-    if (detail.value.flowInstanceId) {
-      try {
-        const inst = await getInstance(detail.value.flowInstanceId)
-        processGraph.value = inst.processGraph ?? null
-        currentSeqs.value = inst.currentNodeIds ?? []
-      } catch {
-        processGraph.value = null
-      }
-    }
-  } catch {
-    /* http notifies */
-  } finally {
-    detailLoading.value = false
-  }
 }
-
-const canWithdraw = computed(() => detail.value?.status === 'running')
 
 /* ---------- 草稿操作（FB202612150008 #8③：服务端草稿在「我的申请」可见/续填/提交/删除） ---------- */
 function rowActions(row: OaInstanceItem): ActionItem[] {
@@ -204,22 +175,6 @@ async function doDeleteDraft(row: OaInstanceItem) {
   }
 }
 
-async function doWithdraw() {
-  if (!detail.value) return
-  try {
-    await ElMessageBox.confirm(t('oa.my.withdrawConfirm'), t('common.action.confirm'), { type: 'warning' })
-  } catch {
-    return
-  }
-  try {
-    await withdrawOaInstance(detail.value.id)
-    ElMessage.success(t('oa.my.withdrawDone'))
-    drawerVisible.value = false
-    list.refresh()
-  } catch {
-    /* http notifies */
-  }
-}
 </script>
 
 <template>
@@ -280,49 +235,14 @@ async function doWithdraw() {
     </template>
   </ListPage>
 
-  <el-drawer v-model="drawerVisible" :title="detail ? `${detail.displayNo} ${detail.formName}` : ''" size="var(--bs-layout-drawer-md)">
-    <div v-if="detail" class="drawer-body" v-loading="detailLoading">
-      <el-descriptions :column="2" border>
-        <el-descriptions-item :label="t('oa.my.displayNo')">{{ detail.displayNo }}</el-descriptions-item>
-        <el-descriptions-item :label="t('oa.my.status')">
-          <StatusTag :status="detail.status" i18n-prefix="oa.status" />
-        </el-descriptions-item>
-        <el-descriptions-item :label="t('oa.my.createTime')">{{ detail.createTime }}</el-descriptions-item>
-        <el-descriptions-item :label="t('oa.my.pendingNames')">{{ detail.pendingNames || '-' }}</el-descriptions-item>
-      </el-descriptions>
-
-      <div class="section-title">{{ t('oa.my.formData') }}</div>
-      <FormRenderer :fields="detail.schema?.fields ?? []" :sections="detail.schema?.sections ?? []" :model-value="detail.formData" disabled />
-
-      <template v-if="processGraph?.nodes?.length">
-        <div class="section-title">{{ t('approval.approval.flowGraph') }}</div>
-        <FlowGraphViewer :graph="processGraph" :current-seqs="currentSeqs" />
-      </template>
-
-      <div class="section-title">{{ t('approval.approval.timeline') }}</div>
-      <ApprovalTimeline :records="detail.timeline" :loading="detailLoading" />
-
-      <div v-if="canWithdraw" class="drawer-actions">
-        <el-button type="warning" @click="doWithdraw">{{ t('oa.my.withdraw') }}</el-button>
-      </div>
-    </div>
-  </el-drawer>
+  <OaInstanceDetailDrawer
+    v-model:visible="drawerVisible"
+    :instance-id="detailId"
+    @changed="list.refresh()"
+  />
 </template>
 
 <style scoped>
-.drawer-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--bs-space-3);
-}
 
-.section-title {
-  font-weight: 600;
-  color: var(--bs-color-fg-default);
-}
 
-.drawer-actions {
-  display: flex;
-  justify-content: flex-end;
-}
 </style>

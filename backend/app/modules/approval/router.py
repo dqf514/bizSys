@@ -390,7 +390,7 @@ def preview_route(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return service.preview(db, body.definition_code, body.variables, draft_nodes=body.nodes)
+    return service.preview(db, body.definition_code, body.variables, draft_nodes=body.nodes, user_id=user.id)
 
 
 # --- 流程定义管理（admin:flow:*） ---

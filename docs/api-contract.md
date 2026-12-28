@@ -4949,6 +4949,12 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - `RemoteSelect` 新增 `requireQuery` 属性（默认 false）：打开下拉不先拉一页候选；
   台账 `person` 引用下拉开启，避免打开即列出前 30 个账号。
 
+## OA 新申请页内布局与审批链审批人预览（0.100.2 · 会话内反馈）
+
+- `POST /approval/preview`（登录即可）返回 `route[]` 元素新增可选字段：
+  `approverNames: string[]`（按当前登录人作为发起人、`variables` 作为流程变量调 `_resolve_assignees` 解析出的启用审批人显示名，最多 20 个）、
+  `approverNote: string`（未解析到审批人时的原因说明）。`condition` 节点 `approverNames` 恒为空数组；单个节点解析异常降级为空数组，不影响整体走向预览。
+
 ## OA 表单不停用编辑与版本隔离（0.100.1 · 会话内需求）
 
 - `POST /oa/admin/forms/{form_id}/new-version`（`oa:admin:design`）：同 `key` 已有未删 `draft` 草稿时**幂等返回该草稿**（200/201 信封 `code=0`），否则创建 `max(form_version)+1` 草稿；源表单状态不变（`published` 保持已发布可发起）。

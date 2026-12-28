@@ -1,21 +1,32 @@
 <script setup lang="ts">
-/** OA 新申请：模板目录（按分类分组卡片）→ 全屏弹窗动态表单发起，本地草稿自动保存。 */
-import { computed, onBeforeUnmount, onMounted, ref, resolveComponent, watch } from 'vue'
+/** OA 新申请：模板目录 → 页内表单视图（.bs-page 体系，右栏含可折叠审批链、最近同类提交与相关入口）。 */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, resolveComponent, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, ArrowUp, Expand, Fold, Refresh, Search } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { ElIcon } from 'element-plus'
 import ListPage from '@/components/list/ListPage.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import BackButton from '@/components/common/BackButton.vue'
+import StatusTag from '@/components/common/StatusTag.vue'
 import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
-import { aiPrefillOaForm, applyOa, deleteOaDraft, getOaInstance, listOaCatalog, saveOaDraft, submitOaDraft } from '@/api/oa'
+import OaInstanceDetailDrawer from '@/modules/oa/components/OaInstanceDetailDrawer.vue'
+import {
+  aiPrefillOaForm,
+  applyOa,
+  deleteOaDraft,
+  getOaInstance,
+  listMyOaInstances,
+  listOaCatalog,
+  saveOaDraft,
+  submitOaDraft,
+} from '@/api/oa'
 import { previewFlow } from '@/api/approval'
-import type { FlowPreviewNode } from '@/api/types'
+import type { FlowPreviewNode, OaCatalogGroup, OaForm, OaInstanceItem } from '@/api/types'
 import { useDict } from '@/composables/useDict'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import { useFlowCapability } from '@/composables/useFlowCapability'
 import { useAuthStore } from '@/stores/auth'
-import type { OaCatalogGroup, OaForm } from '@/api/types'
 
 defineOptions({ name: 'ApplyForm' })
 
@@ -30,6 +41,20 @@ const { options: dictOptions } = useDict()
 const groups = ref<OaCatalogGroup[]>([])
 const loading = ref(false)
 const categoryLabels = ref<Record<string, string>>({})
+const keyword = ref('')
+
+const filteredGroups = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  if (!kw) return groups.value
+  return groups.value
+    .map((g) => ({
+      ...g,
+      forms: (g.forms ?? []).filter(
+        (f) => f.name?.toLowerCase().includes(kw) || f.key?.toLowerCase().includes(kw),
+      ),
+    }))
+    .filter((g) => g.forms.length > 0)
+})
 
 function cardDescription(f: OaForm): string {
   const raw = (f.description || '').trim()
@@ -52,7 +77,7 @@ async function load() {
 
 onMounted(() => {
   void load().then(() => {
-    // 工作台「OA 快捷发起」深链：?form=<key> 直接打开发起弹窗
+    // 工作台「OA 快捷发起」深链：?form=<key> 直接打开页内申请表
     const key = String(route.query.form || '')
     if (key) {
       const target = groups.value.flatMap((g) => g.forms ?? []).find((f) => f.key === key)
@@ -101,9 +126,10 @@ async function openDraft(draftId: number) {
       ElMessage.warning(t('oa.form.draftUnavailable'))
       return
     }
-    openApply(target)
+    openApply(target, true)
     formData.value = (detail.formData as Record<string, unknown>) ?? {}
     serverDraftId.value = draftId
+    void loadFlowPreview()
   } catch {
     ElMessage.warning(t('oa.form.draftUnavailable'))
   }
@@ -119,14 +145,18 @@ function iconOf(name: string) {
   return comp ? (comp as never) : null
 }
 
-/* ---------- 发起弹窗 ---------- */
-const dialogVisible = ref(false)
+/* ---------- 页内申请表单 ---------- */
 const currentForm = ref<OaForm | null>(null)
 const formData = ref<Record<string, unknown>>({})
 const rendererRef = ref<InstanceType<typeof FormRenderer> | null>(null)
 const submitting = ref(false)
 /** 服务端草稿行 id（FB202612150008 #8③）：null = 尚未落过服务端草稿 */
 const serverDraftId = ref<number | null>(null)
+
+/* ---------- 右栏（整体 + 卡片级折叠） ---------- */
+const railCollapsed = ref(false)
+const chainOpen = ref(true)
+const recentOpen = ref(true)
 
 /* ---------- 本地草稿自动保存 ---------- */
 const savedAt = ref('')
@@ -165,7 +195,7 @@ function persistDraft() {
 watch(
   formData,
   () => {
-    if (!dialogVisible.value || !currentForm.value) return
+    if (!currentForm.value) return
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(persistDraft, 1500)
   },
@@ -179,31 +209,44 @@ function clearDraft() {
 
 onBeforeUnmount(() => {
   if (saveTimer) clearTimeout(saveTimer)
+  if (previewTimer) clearTimeout(previewTimer)
 })
 
-function openApply(form: OaForm) {
+function openApply(form: OaForm, skipLocalDraft = false) {
   currentForm.value = form
   savedAt.value = ''
   serverDraftId.value = null
   prefilledLabels.value = []
-  const key = `oa.draft.${auth.user?.id ?? 'anon'}.${form.key}`
+  previewNodes.value = []
   let restored = false
-  try {
-    const raw = localStorage.getItem(key)
-    if (raw) {
-      const draft = JSON.parse(raw) as { data?: Record<string, unknown>; savedAt?: number }
-      if (draft.data && Object.keys(draft.data).length) {
-        formData.value = draft.data
-        savedAt.value = draft.savedAt ? hhmmss(new Date(draft.savedAt)) : ''
-        restored = true
+  if (!skipLocalDraft) {
+    const key = `oa.draft.${auth.user?.id ?? 'anon'}.${form.key}`
+    try {
+      const raw = localStorage.getItem(key)
+      if (raw) {
+        const draft = JSON.parse(raw) as { data?: Record<string, unknown>; savedAt?: number }
+        if (draft.data && Object.keys(draft.data).length) {
+          formData.value = draft.data
+          savedAt.value = draft.savedAt ? hhmmss(new Date(draft.savedAt)) : ''
+          restored = true
+        }
       }
+    } catch {
+      /* 草稿损坏时按新单处理 */
     }
-  } catch {
-    /* 草稿损坏时按新单处理 */
   }
   if (!restored) formData.value = defaultData(form)
-  dialogVisible.value = true
+  void nextTick(() => {
+    void loadFlowPreview()
+    void loadRecent()
+  })
   if (restored) ElMessage.info(t('oa.form.draftRestored'))
+}
+
+function closeApply() {
+  if (saveTimer) clearTimeout(saveTimer)
+  persistDraft() /* 退出前把最后一次防抖内的填写落本地缓存，下次打开不丢 */
+  currentForm.value = null
 }
 
 // 清空重填：二次确认后恢复默认值并删除本地草稿（有服务端草稿则一并删除）
@@ -245,7 +288,6 @@ async function saveDraft() {
     })
     serverDraftId.value = saved.id
     ElMessage.success(t('oa.form.draftSaved'))
-    dialogVisible.value = false
   } catch {
     /* http notifies；本地缓存已写，草稿不丢 */
   } finally {
@@ -276,7 +318,7 @@ async function submit() {
     clearDraft()
     serverDraftId.value = null
     ElMessage.success(t('oa.form.submitSuccess'))
-    dialogVisible.value = false
+    currentForm.value = null
     router.push('/oa/my')
   } catch {
     /* http notifies */
@@ -285,30 +327,47 @@ async function submit() {
   }
 }
 
-/* ---------- 审批链预览（FB202612150018 #18①） ---------- */
-const previewVisible = ref(false)
+/* ---------- 审批链（右栏直接展示，随条件字段防抖刷新） ---------- */
 const previewLoading = ref(false)
 const previewNodes = ref<FlowPreviewNode[]>([])
+let previewTimer: ReturnType<typeof setTimeout> | null = null
+let previewSeq = 0
 
-async function openFlowPreview() {
-  if (!currentForm.value?.flowDefinitionCode) return
-  previewVisible.value = true
-  previewLoading.value = true
-  previewNodes.value = []
-  try {
-    // 只传流程变量（exposeVariable 字段）供条件分支推算；其余字段不参与路由
-    const vars: Record<string, unknown> = {}
-    for (const f of currentForm.value.fields ?? []) {
-      if (f.exposeVariable && f.key && formData.value[f.key] !== undefined) {
-        vars[f.key] = formData.value[f.key]
-      }
+const hasFlow = computed(() => Boolean(currentForm.value?.flowDefinitionCode) && flowEnabled('oa'))
+
+const previewVars = computed<Record<string, unknown>>(() => {
+  const vars: Record<string, unknown> = {}
+  for (const f of currentForm.value?.fields ?? []) {
+    if (f.exposeVariable && f.key && formData.value[f.key] !== undefined) {
+      vars[f.key] = formData.value[f.key]
     }
-    const data = await previewFlow(currentForm.value.flowDefinitionCode, vars)
-    previewNodes.value = data.route ?? []
-  } catch {
+  }
+  return vars
+})
+
+const previewVarsKey = computed(() => JSON.stringify(previewVars.value))
+
+watch(previewVarsKey, () => {
+  if (!currentForm.value || !hasFlow.value) return
+  if (previewTimer) clearTimeout(previewTimer)
+  previewTimer = setTimeout(() => void loadFlowPreview(), 500)
+})
+
+async function loadFlowPreview() {
+  const code = currentForm.value?.flowDefinitionCode
+  if (!code || !hasFlow.value) {
     previewNodes.value = []
+    return
+  }
+  const seq = ++previewSeq
+  previewLoading.value = true
+  try {
+    const data = await previewFlow(code, previewVars.value)
+    if (seq === previewSeq) previewNodes.value = data.route ?? []
+  } catch {
+    if (seq === previewSeq) previewNodes.value = []
   } finally {
-    previewLoading.value = false
+    if (seq === previewSeq) previewLoading.value = false
   }
 }
 
@@ -319,6 +378,35 @@ function nodeTypeTag(n: FlowPreviewNode): string {
   if (n.signMode === 'and') return t('oa.form.signAnd')
   if (n.signMode === 'sequential') return t('oa.form.signSeq')
   return t('oa.form.signOr')
+}
+
+/* ---------- 最近提交的同类表单 ---------- */
+const recentLoading = ref(false)
+const recentItems = ref<OaInstanceItem[]>([])
+const detailVisible = ref(false)
+const detailId = ref<number | null>(null)
+
+async function loadRecent() {
+  const form = currentForm.value
+  if (!form) return
+  recentLoading.value = true
+  try {
+    const res = await listMyOaInstances({
+      page: 1,
+      size: 10,
+      filters: { form_key: form.key },
+    })
+    recentItems.value = (res.items ?? []).filter((i) => i.status !== 'draft').slice(0, 5)
+  } catch {
+    recentItems.value = []
+  } finally {
+    recentLoading.value = false
+  }
+}
+
+function openRecent(row: OaInstanceItem) {
+  detailId.value = row.id
+  detailVisible.value = true
 }
 
 // --- AI 表单预填（按本人历史申请生成草稿，人工确认后随正常发起提交） ---
@@ -352,13 +440,21 @@ onMounted(() => void aiCaps.ensureLoaded())
 </script>
 
 <template>
-  <ListPage :title="t('oa.catalog.title')" :loading="loading">
+  <ListPage v-if="!currentForm" :title="t('oa.catalog.title')" :loading="loading">
     <template #actions>
       <el-button @click="load()">{{ t('common.action.refresh') }}</el-button>
     </template>
 
-    <div v-if="groups.length" class="catalog">
-      <div v-for="g in groups" :key="g.category || '_'" class="catalog-group">
+    <div class="catalog-search">
+      <el-input v-model="keyword" clearable :placeholder="t('common.action.search')" style="max-width: 320px">
+        <template #prefix>
+          <el-icon><Search /></el-icon>
+        </template>
+      </el-input>
+    </div>
+
+    <div v-if="filteredGroups.length" class="catalog">
+      <div v-for="g in filteredGroups" :key="g.category || '_'" class="catalog-group">
         <div class="group-title">{{ categoryLabel(g.category) }}</div>
         <div class="card-grid">
           <button v-for="f in g.forms" :key="f.id" type="button" class="form-card" @click="openApply(f)">
@@ -377,103 +473,190 @@ onMounted(() => void aiCaps.ensureLoaded())
     <el-empty v-else-if="!loading" :description="t('oa.catalog.empty')" />
   </ListPage>
 
-  <el-dialog
-    v-model="dialogVisible"
-    fullscreen
-    append-to-body
-    class="oa-apply-dialog"
-    :show-close="false"
-  >
-    <template #header>
-      <PageHeader :title="currentForm?.name">
+  <!-- 申请表单页：遵循 .bs-page--scroll + .bs-page-card 设计体系，不跳出外壳 -->
+  <div v-else class="bs-page bs-page--scroll oa-apply-page">
+    <div class="bs-page-card apply-header-card">
+      <PageHeader :title="currentForm.name">
         <template #actions>
-          <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
-          <!-- FB202612150018 #18①：绑定流程的表单可预览审批链（未绑定 = 直通，无预览意义） -->
-          <el-button v-if="currentForm?.flowDefinitionCode" :loading="previewLoading" @click="openFlowPreview">
-            {{ t('oa.form.flowPreview') }}
-          </el-button>
-          <el-button :loading="draftSaving" @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
-          <el-button v-if="flowEnabled('oa')" type="primary" :loading="submitting" @click="submit">
-            {{ t('common.action.submitApproval') }}
-          </el-button>
+          <el-button
+            circle
+            :icon="railCollapsed ? Expand : Fold"
+            :title="railCollapsed ? t('oa.form.expandRail') : t('oa.form.collapseRail')"
+            :aria-label="railCollapsed ? t('oa.form.expandRail') : t('oa.form.collapseRail')"
+            @click="railCollapsed = !railCollapsed"
+          />
+          <BackButton @click="closeApply" />
         </template>
       </PageHeader>
-    </template>
-    <div class="apply-body bs-page bs-page--scroll">
-      <div class="apply-content bs-page-card">
-        <el-alert
-          v-if="currentForm && !currentForm.flowDefinitionId"
-          type="info"
-          :title="t('oa.form.directPassTip')"
-          :closable="false"
-          class="direct-tip"
-        />
-        <el-alert
-          v-if="prefilledLabels.length"
-          type="warning"
-          :title="t('oa.form.aiPrefillNote', { fields: prefilledLabels.join(t('common.format.listSep')) })"
-          :closable="false"
-          class="direct-tip"
-        />
-        <FormRenderer
-          v-if="dialogVisible && currentForm"
-          ref="rendererRef"
-          v-model="formData"
-          :fields="currentForm.fields ?? []"
-          :sections="currentForm.sections ?? []"
-        />
-      </div>
-    </div>
-    <template #footer>
-      <div class="dialog-footer">
-        <div class="footer-left">
-          <el-button class="clear-btn" @click="resetForm">{{ t('oa.form.clearDraft') }}</el-button>
-          <el-button
-            v-if="prefillOn"
-            plain
-            :loading="prefillLoading"
-            class="ai-prefill-btn"
-            @click="runPrefill"
-          >
-            {{ t('oa.form.aiPrefill') }}
-          </el-button>
-        </div>
+      <div class="apply-meta">
+        <el-tag size="small" effect="plain">v{{ currentForm.formVersion }}</el-tag>
+        <span class="apply-desc">{{ cardDescription(currentForm) }}</span>
         <span v-if="savedAt" class="saved-at">{{ t('oa.form.autoSaved', { time: savedAt }) }}</span>
       </div>
-    </template>
-  </el-dialog>
-
-  <!-- 审批链预览（FB202612150018 #18①）：按当前已填的流程变量实时推算 -->
-  <el-dialog
-    v-model="previewVisible"
-    :title="t('oa.form.flowPreviewTitle')"
-    width="var(--bs-layout-dialog-sm)"
-    append-to-body
-  >
-    <div v-loading="previewLoading" class="preview-body">
-      <el-empty
-        v-if="!previewLoading && !previewNodes.length"
-        :description="t('oa.form.flowPreviewEmpty')"
-        :image-size="60"
-      />
-      <template v-else>
-        <div v-for="n in previewNodes" :key="`${n.seq}-${n.nodeName}`" class="preview-node">
-          <span class="preview-seq">{{ n.seq }}</span>
-          <span class="preview-name">{{ n.nodeName }}</span>
-          <el-tag size="small" effect="plain" :type="n.nodeType === 'approval' ? 'primary' : 'info'">
-            {{ nodeTypeTag(n) }}
-          </el-tag>
-        </div>
-        <div class="preview-note">{{ t('oa.form.flowPreviewNote') }}</div>
-      </template>
     </div>
-    <template #footer>
-      <el-button @click="previewVisible = false">{{ t('common.action.close') }}</el-button>
-    </template>
-  </el-dialog>
+
+    <div class="apply-columns" :class="{ 'is-rail-collapsed': railCollapsed }">
+      <!-- 左：申请表单 -->
+      <div class="apply-main-col">
+        <div class="bs-page-card apply-form-card">
+          <el-alert
+            v-if="!currentForm.flowDefinitionId || !flowEnabled('oa')"
+            type="info"
+            :title="t('oa.form.directPassTip')"
+            :closable="false"
+            class="direct-tip"
+          />
+          <el-alert
+            v-if="prefilledLabels.length"
+            type="warning"
+            :title="t('oa.form.aiPrefillNote', { fields: prefilledLabels.join(t('common.format.listSep')) })"
+            :closable="false"
+            class="direct-tip"
+          />
+          <FormRenderer
+            ref="rendererRef"
+            v-model="formData"
+            :fields="currentForm.fields ?? []"
+            :sections="currentForm.sections ?? []"
+          />
+
+          <div class="apply-actionbar">
+            <div class="actionbar-left">
+              <el-button @click="resetForm">{{ t('oa.form.clearDraft') }}</el-button>
+              <el-button v-if="prefillOn" plain :loading="prefillLoading" @click="runPrefill">
+                {{ t('oa.form.aiPrefill') }}
+              </el-button>
+            </div>
+            <div class="actionbar-right">
+              <el-button :loading="draftSaving" @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
+              <el-button v-if="flowEnabled('oa')" type="primary" :loading="submitting" @click="submit">
+                {{ t('common.action.submitApproval') }}
+              </el-button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右：辅助栏（审批链 + 最近同类提交 + 相关入口） -->
+      <aside v-show="!railCollapsed" class="apply-rail">
+        <section class="bs-page-card rail-card">
+          <div class="rail-card-header" role="button" tabindex="0" @click="chainOpen = !chainOpen" @keydown.enter="chainOpen = !chainOpen">
+            <span class="rail-title">{{ t('oa.form.chainTitle') }}</span>
+            <div class="rail-tools" @click.stop>
+              <el-button
+                v-if="hasFlow"
+                link
+                size="small"
+                :icon="Refresh"
+                :loading="previewLoading"
+                :title="t('oa.form.chainRefresh')"
+                :aria-label="t('oa.form.chainRefresh')"
+                @click="loadFlowPreview"
+              />
+              <el-button link size="small" :icon="chainOpen ? ArrowUp : ArrowDown" @click="chainOpen = !chainOpen" />
+            </div>
+          </div>
+          <div v-show="chainOpen" v-loading="previewLoading" class="rail-body">
+            <template v-if="hasFlow">
+              <el-empty
+                v-if="!previewLoading && !previewNodes.length"
+                :description="t('oa.form.flowPreviewEmpty')"
+                :image-size="56"
+              />
+              <template v-else>
+                <el-timeline class="chain-timeline">
+                  <el-timeline-item
+                    v-for="(n, idx) in previewNodes"
+                    :key="`${n.seq}-${n.nodeName}`"
+                    :type="idx === 0 ? 'primary' : ''"
+                    :hollow="idx !== 0"
+                  >
+                    <div class="chain-node-line">
+                      <span class="chain-node-name">{{ n.nodeName }}</span>
+                      <el-tag size="small" effect="plain" :type="n.nodeType === 'approval' ? 'primary' : 'info'">
+                        {{ nodeTypeTag(n) }}
+                      </el-tag>
+                    </div>
+                    <div v-if="n.approverNames?.length" class="chain-approvers">
+                      {{ n.approverNames.join(t('common.format.listSep')) }}
+                    </div>
+                    <div v-else-if="n.nodeType === 'approval' || n.nodeType === 'executor'" class="chain-approvers is-muted">
+                      {{ n.approverNote || t('oa.form.chainPendingNames') }}
+                    </div>
+                  </el-timeline-item>
+                </el-timeline>
+                <div class="chain-note">{{ t('oa.form.flowPreviewNote') }}</div>
+              </template>
+            </template>
+            <div v-else class="chain-direct">{{ t('oa.form.directPassTip') }}</div>
+          </div>
+        </section>
+
+        <section class="bs-page-card rail-card">
+          <div class="rail-card-header" role="button" tabindex="0" @click="recentOpen = !recentOpen" @keydown.enter="recentOpen = !recentOpen">
+            <div class="rail-title-wrap">
+              <span class="rail-title">{{ t('oa.form.recentTitle') }}</span>
+              <el-tag v-if="recentItems.length" size="small" type="info" round>{{ recentItems.length }}</el-tag>
+            </div>
+            <div class="rail-tools" @click.stop>
+              <el-button
+                link
+                size="small"
+                :icon="Refresh"
+                :loading="recentLoading"
+                :aria-label="t('common.action.refresh')"
+                @click="loadRecent"
+              />
+              <el-button link size="small" :icon="recentOpen ? ArrowUp : ArrowDown" @click="recentOpen = !recentOpen" />
+            </div>
+          </div>
+          <div v-show="recentOpen" v-loading="recentLoading" class="rail-body">
+            <el-empty
+              v-if="!recentLoading && !recentItems.length"
+              :description="t('oa.form.recentEmpty')"
+              :image-size="56"
+            />
+            <div v-else class="recent-list">
+              <button
+                v-for="item in recentItems"
+                :key="item.id"
+                type="button"
+                class="recent-item"
+                @click="openRecent(item)"
+              >
+                <div class="recent-top">
+                  <span class="recent-no">{{ item.displayNo }}</span>
+                  <StatusTag :status="item.status" i18n-prefix="oa.status" />
+                </div>
+                <div class="recent-time">{{ item.createTime }}</div>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="bs-page-card rail-card">
+          <div class="rail-card-header is-static">
+            <span class="rail-title">{{ t('oa.form.relatedTitle') }}</span>
+          </div>
+          <div class="rail-body related-body">
+            <el-button link type="primary" @click="router.push('/oa/my')">{{ t('oa.form.myApplications') }}</el-button>
+            <el-button v-permission="'approval:view'" link type="primary" @click="router.push('/approval')">
+              {{ t('oa.form.approvalTodo') }}
+            </el-button>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <OaInstanceDetailDrawer v-model:visible="detailVisible" :instance-id="detailId" @changed="loadRecent" />
+  </div>
 </template>
 
 <style scoped>
+.catalog-search {
+  margin-bottom: var(--bs-space-3);
+}
+
 .catalog {
   display: flex;
   flex-direction: column;
@@ -553,107 +736,248 @@ onMounted(() => void aiCaps.ensureLoaded())
   overflow: hidden;
 }
 
-.apply-body {
-  width: 100%;
+/* ---------- 申请表单页两栏 ---------- */
+.oa-apply-page {
+  flex-direction: column;
 }
 
-.apply-content {
-  width: 100%;
+.apply-header-card {
+  flex-shrink: 0;
+}
+
+.apply-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--bs-space-2);
+  margin-top: var(--bs-space-1);
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+}
+
+.apply-desc {
+  color: var(--bs-color-fg-secondary);
 }
 
 .saved-at {
+  margin-left: auto;
   color: var(--bs-color-fg-muted);
   font-size: var(--bs-typography-font-size-xs);
 }
 
-/* 审批链预览（FB202612150018 #18①） */
-.preview-body {
+.apply-columns {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--bs-space-3);
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.apply-main-col {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.apply-form-card {
   display: flex;
   flex-direction: column;
-  gap: var(--bs-space-2);
-  min-height: 96px;
 }
 
-.preview-node {
+.apply-actionbar {
+  position: sticky;
+  bottom: calc(-1 * var(--bs-layout-content-padding) - 1px);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--bs-space-2);
+  margin: var(--bs-space-4) calc(-1 * var(--bs-layout-content-padding)) calc(-1 * var(--bs-layout-content-padding));
+  padding: var(--bs-space-3) var(--bs-space-4) calc(var(--bs-space-3) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--bs-color-border-subtle);
+  background: var(--bs-color-bg-surface);
+  border-radius: 0 0 var(--bs-radius-md) var(--bs-radius-md);
+  z-index: 2;
+}
+
+.actionbar-left,
+.actionbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--bs-space-2);
+}
+
+.apply-rail {
+  flex: 0 0 340px;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-3);
+  min-width: 0;
+}
+
+.rail-card {
+  flex-shrink: 0;
+}
+
+.rail-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bs-space-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.rail-card-header.is-static {
+  cursor: default;
+}
+
+.rail-title-wrap {
   display: flex;
   align-items: center;
   gap: var(--bs-space-2);
 }
 
-.preview-seq {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--bs-radius-full);
-  background: var(--bs-color-fill-light);
-  color: var(--bs-color-fg-secondary);
-  font-size: var(--bs-typography-font-size-xs);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.rail-title {
+  font-weight: 600;
+  color: var(--bs-color-fg-default);
+  font-size: var(--bs-typography-font-size-sm);
 }
 
-.preview-name {
-  flex: 1;
-  min-width: 0;
+.rail-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-1);
+}
+
+.rail-body {
+  margin-top: var(--bs-space-3);
+}
+
+.chain-timeline {
+  padding-left: var(--bs-space-1);
+}
+
+.chain-node-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--bs-space-2);
+}
+
+.chain-node-name {
   font-size: var(--bs-typography-font-size-sm);
   color: var(--bs-color-fg-default);
+  font-weight: 500;
 }
 
-.preview-note {
+.chain-approvers {
+  margin-top: var(--bs-space-1);
+  font-size: var(--bs-typography-font-size-xs);
+  color: var(--bs-color-fg-secondary);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.chain-approvers.is-muted {
+  color: var(--bs-color-fg-muted);
+}
+
+.chain-note {
   margin-top: var(--bs-space-2);
   color: var(--bs-color-fg-muted);
   font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.5;
+}
+
+.chain-direct {
+  color: var(--bs-color-fg-secondary);
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.6;
+}
+
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-2);
+}
+
+.recent-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--bs-space-2);
+  border: 1px solid var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-sm);
+  background: var(--bs-color-bg-surface);
+  cursor: pointer;
+  transition: border-color var(--bs-motion-fast) var(--bs-motion-curve);
+}
+
+.recent-item:hover {
+  border-color: var(--bs-color-primary);
+}
+
+.recent-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bs-space-2);
+}
+
+.recent-no {
+  color: var(--bs-color-primary);
+  font-size: var(--bs-typography-font-size-sm);
+  font-weight: 500;
+}
+
+.recent-time {
+  margin-top: var(--bs-space-1);
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+}
+
+.related-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--bs-space-1);
+}
+
+.related-body .el-button + .el-button {
+  margin-left: 0;
 }
 
 .direct-tip {
   margin-bottom: var(--bs-space-3);
 }
 
-.dialog-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
+@media (max-width: 1100px) {
+  .apply-columns {
+    flex-direction: column;
+  }
 
-.footer-left {
-  display: flex;
-  gap: var(--bs-space-2);
-}
-</style>
-
-<style>
-.oa-apply-dialog.is-fullscreen {
-  display: flex;
-  flex-direction: column;
-}
-
-.oa-apply-dialog .el-dialog__header {
-  margin: 0;
-  padding: var(--bs-layout-content-padding);
-  border-bottom: 1px solid var(--bs-color-border-subtle);
-}
-
-.oa-apply-dialog .el-dialog__body {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-}
-
-.oa-apply-dialog .el-dialog__footer {
-  border-top: 1px solid var(--bs-color-border-subtle);
+  .apply-main-col,
+  .apply-rail {
+    width: 100%;
+    flex: 0 0 auto;
+  }
 }
 
 @media (max-width: 767px) {
-  .oa-apply-dialog .bs-page-header,
-  .oa-apply-dialog .bs-page-actions,
-  .oa-apply-dialog .dialog-footer,
-  .oa-apply-dialog .footer-left {
-    flex-wrap: wrap;
+  .apply-actionbar {
+    bottom: calc(-1 * var(--bs-layout-content-padding) - 1px);
   }
 
-  .oa-apply-dialog .bs-page-actions {
+  .actionbar-right,
+  .actionbar-left {
+    width: 100%;
+  }
+
+  .saved-at {
+    margin-left: 0;
     width: 100%;
   }
 }

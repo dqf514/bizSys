@@ -122,7 +122,17 @@
     "receiptApply": "确认并回填",
     "receiptApplied": "票据字段已回填，请继续核对表单",
     "calendarEvents": "{date} 的事项",
-    "calendarEmpty": "当日无同步事项"
+    "calendarEmpty": "当日无同步事项",
+    "chainTitle": "审批链",
+    "chainRefresh": "刷新审批链",
+    "chainPendingNames": "填写相关字段后确定审批人",
+    "recentTitle": "最近提交",
+    "recentEmpty": "暂无同类已提交记录",
+    "relatedTitle": "相关入口",
+    "myApplications": "我的申请",
+    "approvalTodo": "流程待办",
+    "expandRail": "展开右侧栏",
+    "collapseRail": "收起右侧栏"
   },
   "my": {
     "title": "我的申请",

@@ -898,7 +898,36 @@ def delete_definition(db: Session, def_id: int, user: User | None = None) -> boo
     return False
 
 
-def preview(db: Session, definition_code: str, variables: dict, draft_nodes: list[NodeIn] | None = None) -> dict:
+def _enrich_preview_assignees(
+    db: Session, nodes: list[ApprovalNode], route: list[dict], user_id: int, variables: dict
+) -> list[dict]:
+    """给审批链预览节点补充预估审批人姓名（只读解析，失败降级为空名单不影响走向预览）。"""
+    from app.modules.approval.engine import _resolve_assignees
+
+    by_seq = {n.seq: n for n in nodes}
+    for item in route:
+        item.setdefault("approverNames", [])
+        item.setdefault("approverNote", "")
+        node = by_seq.get(item.get("seq"))
+        if node is None or item.get("nodeType") == "condition":
+            continue
+        try:
+            users, notes = _resolve_assignees(db, node, user_id, variables or {})
+            item["approverNames"] = [u.name or u.username for u in users[:20]]
+            item["approverNote"] = "；".join(notes)[:200] if notes else ""
+        except Exception:  # noqa: BLE001 —— 审批人解析失败只降级为未列出名单，不阻断预览
+            continue
+    return route
+
+
+def preview(
+    db: Session,
+    definition_code: str,
+    variables: dict,
+    draft_nodes: list[NodeIn] | None = None,
+    *,
+    user_id: int = 0,
+) -> dict:
     """按 variables 预演分支走向（不建实例）；draft_nodes 传入时预览画布草稿节点。"""
     if draft_nodes is not None:
         nodes = [
@@ -925,7 +954,9 @@ def preview(db: Session, definition_code: str, variables: dict, draft_nodes: lis
         return {
             "definitionCode": definition_code or "(draft)",
             "variables": variables,
-            "route": preview_route(nodes, variables or {}),
+            "route": _enrich_preview_assignees(
+                db, nodes, preview_route(nodes, variables or {}), user_id, variables or {}
+            ),
         }
     d = latest_enabled_definition(db, definition_code)
     if not d:
@@ -934,7 +965,7 @@ def preview(db: Session, definition_code: str, variables: dict, draft_nodes: lis
     return {
         "definitionCode": d.code,
         "variables": variables,
-        "route": preview_route(nodes, variables or {}),
+        "route": _enrich_preview_assignees(db, nodes, preview_route(nodes, variables or {}), user_id, variables or {}),
     }
 
 

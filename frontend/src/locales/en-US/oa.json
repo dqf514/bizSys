@@ -122,7 +122,17 @@
     "receiptApply": "Confirm & Fill Form",
     "receiptApplied": "Receipt fields applied. Continue reviewing the form",
     "calendarEvents": "Events on {date}",
-    "calendarEmpty": "No synchronized events on this day"
+    "calendarEmpty": "No synchronized events on this day",
+    "chainTitle": "Approval Chain",
+    "chainRefresh": "Refresh approval chain",
+    "chainPendingNames": "Approvers resolved after filling fields",
+    "recentTitle": "Recent Submissions",
+    "recentEmpty": "No submitted requests for this form yet",
+    "relatedTitle": "Related Links",
+    "myApplications": "My Requests",
+    "approvalTodo": "Approval To-dos",
+    "expandRail": "Expand side panel",
+    "collapseRail": "Collapse side panel"
   },
   "my": {
     "title": "My Applications",

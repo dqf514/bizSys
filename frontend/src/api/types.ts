@@ -1066,6 +1066,9 @@ export interface FlowPreviewNode {
   nodeName: string
   nodeType: FlowNodeType
   signMode: FlowSignMode
+  /** 按当前发起人 / 条件变量预估的审批人姓名（0.100.2 起后端下发，未解析到时为空） */
+  approverNames?: string[]
+  approverNote?: string
 }
 
 export interface FlowPreviewResult {
