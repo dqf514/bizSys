@@ -12,6 +12,12 @@ import type {
   KnowledgeShareLinkCreated,
   KnowledgeSpace,
   KnowledgeVersion,
+  AclEffectiveResult,
+  AclRuleInput,
+  AclTargetOption,
+  FileHubItem,
+  FileHubOverview,
+  FileHubResourceType,
   ListQuery,
   PageResult,
   PublicShareDocument,
@@ -313,4 +319,97 @@ export function uploadPublicShareFile(token: string, access: string, form: FormD
 /** 外部分享文件下载地址（带 access 令牌，公开） */
 export function publicShareRawUrl(token: string, docId: number, access: string) {
   return `/api/v1/knowledge/public/links/${token}/raw/${docId}?access=${encodeURIComponent(access)}`
+}
+
+
+/* ---------------- 文件管理中枢（0.100.0）：统一文件与统一 ACL ---------------- */
+
+export function getFileHubOverview() {
+  return request<FileHubOverview>({ url: '/knowledge/filehub/overview', method: 'get' })
+}
+
+export function getFileHubItems(params: ListQuery & Record<string, unknown>) {
+  return request<PageResult<FileHubItem>>({
+    url: '/knowledge/filehub/items',
+    method: 'get',
+    params: toQuery(params),
+  })
+}
+
+export function getFileHubCounts(params: Record<string, unknown> = {}) {
+  return request<Record<string, number>>({
+    url: '/knowledge/filehub/counts',
+    method: 'get',
+    params,
+  })
+}
+
+export function lookupAclTargets(type: 'space' | 'folder' | 'document' | 'attachment', q = '') {
+  return request<{ items: AclTargetOption[] }>({
+    url: '/knowledge/filehub/lookup',
+    method: 'get',
+    params: { type, q },
+  })
+}
+
+export function listAclRules(params: ListQuery & Record<string, unknown>) {
+  return request<PageResult<KnowledgePermission>>({
+    url: '/knowledge/acl',
+    method: 'get',
+    params: toQuery(params),
+  })
+}
+
+export function getAclCounts(params: Record<string, unknown> = {}) {
+  return request<Record<string, number>>({
+    url: '/knowledge/acl/counts',
+    method: 'get',
+    params,
+  })
+}
+
+export function createAclRule(data: AclRuleInput) {
+  return request<KnowledgePermission>({ url: '/knowledge/acl', method: 'post', data })
+}
+
+export function updateAclRule(id: number, data: AclRuleInput) {
+  return request<KnowledgePermission>({ url: `/knowledge/acl/${id}`, method: 'put', data })
+}
+
+export function deleteAclRule(id: number) {
+  return request<void>({ url: `/knowledge/acl/${id}`, method: 'delete' })
+}
+
+export function getAclEffective(params: {
+  resourceType: FileHubResourceType
+  resourceId?: number
+  resourceKey?: string
+  userId: number
+}) {
+  return request<AclEffectiveResult>({ url: '/knowledge/acl/effective', method: 'get', params })
+}
+
+export function getAclBySubject(params: {
+  subjectType: 'user' | 'role' | 'dept'
+  subjectId: number
+  page?: number
+  size?: number
+}) {
+  return request<PageResult<KnowledgePermission>>({
+    url: '/knowledge/acl/by-subject',
+    method: 'get',
+    params,
+  })
+}
+
+export function testFileHubStorage(path: string) {
+  return request<{
+    ok: boolean
+    path: string
+    writable: boolean
+    totalGb: number
+    freeGb: number
+    latencyMs: number
+    message: string
+  }>({ url: '/knowledge/settings/storage-test', method: 'post', data: { path } })
 }

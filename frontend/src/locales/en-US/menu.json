@@ -53,12 +53,12 @@
   "entrustList": "Online Entrusts",
   "customerAccounts": "Portal Accounts",
   "partnerStaff": "Partner Staff",
-  "knowledge": "Knowledge Base",
+  "knowledge": "AI Knowledge",
   "knowledgeDocs": "Knowledge & Documents",
-  "knowledgeDocuments": "Document Center",
+  "knowledgeDocuments": "File Center",
   "knowledgeCategories": "Categories",
   "knowledgeSpaces": "Spaces",
-  "knowledgeLinks": "External Share Links",
+  "knowledgeLinks": "External Shares",
   "hrCenter": "HR & Admin",
   "timesheetFill": "Timesheets",
   "timesheetStats": "Hours Stats",
@@ -107,7 +107,7 @@
   "emailLogin": "Email Code Sign-in",
   "changelog": "Changelog",
   "recycle": "Recycle Bin",
-  "knowledgeSettings": "Knowledge Settings",
+  "knowledgeSettings": "File Settings",
   "uploadSettings": "Upload Settings",
   "settings": "Settings",
   "oaAdmin": "OA Admin",
@@ -198,5 +198,7 @@
   "mcOpsBoard": "Operations Board",
   "mcAtlas": "Structure Atlas",
   "meetingRoom": "Meeting Room",
-  "freightRegisters": "Freight Registration"
+  "freightRegisters": "Freight Registration",
+  "fileManagement": "File Management",
+  "filePermissions": "Permissions"
 }

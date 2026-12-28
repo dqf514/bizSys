@@ -279,7 +279,8 @@ from app.modules.hr.org_router import router as hr_org_router  # noqa: E402  组
 from app.modules.hr.router import router as hr_router  # noqa: E402
 from app.modules.integration import notifier as _todo_notifier  # noqa: E402,F401 通知通道（F5 订阅见 wiring）
 from app.modules.integration.router import router as integration_router  # noqa: E402  集成适配（0.38.0）
-from app.modules.knowledge.router import router as knowledge_router  # noqa: E402  知识与文档中心（B11）
+from app.modules.knowledge.filehub_router import router as knowledge_filehub_router  # noqa: E402  知识与文档中心（B11）
+from app.modules.knowledge.router import router as knowledge_router  # noqa: E402
 from app.modules.maintenance.router import router as maintenance_router  # noqa: E402
 from app.modules.mes.router import router as mes_router  # noqa: E402  MES 执行（0.36.0）
 from app.modules.modelcenter.router import router as modelcenter_router  # noqa: E402  模型中心平台层（0.34.0）
@@ -364,6 +365,7 @@ app.include_router(project_closure_router, prefix="/api/v1")
 app.include_router(maintenance_router, prefix="/api/v1")
 app.include_router(recycle_router, prefix="/api/v1")
 app.include_router(knowledge_router, prefix="/api/v1")
+app.include_router(knowledge_filehub_router, prefix="/api/v1")
 app.include_router(safety_router, prefix="/api/v1")
 app.include_router(feedback_router, prefix="/api/v1")
 app.include_router(modelcenter_router, prefix="/api/v1")

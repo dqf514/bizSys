@@ -531,7 +531,7 @@ current: User = Depends(get_current_user)              # 仅登录
 | `kb_category` | **多级可定义**分类树（物化路径 `path=/1/3/`、`level`；改上级整棵子树重算；挂到自己的子孙下 → 94008） |
 | `kb_space` / `kb_folder` | 个人空间 / 共享空间 + 文件夹树（文件夹可单独对外共享） |
 | `kb_document` / `kb_version` / `kb_file` | 文档主表（作者 `owner_id` / 编辑者 `editor_ids`）+ 版本历史 + 物理文件登记 |
-| `kb_permission` | 授权（`user`/`role`/`dept` × `read`/`edit`/`manage`，`is_external` 标外部人员） |
+| `kb_permission` | **全站统一 ACL 授权表**（`resource_type` = space/folder/document/attachment/path + `subject_type` × `effect` allow/deny × `actions` 8 能力 CSV，空按 `perm` 档位展开；`propagate` / `expire_at`；0.100.0 扩 `resource_key` 等 4 列） |
 | `kb_share_link` / `kb_link_log` | 外部分享链接 + 访问上传留痕（`kb_link_log` 是 `AppendOnlyModel`，**只追加**） |
 
 **核心口径**：
@@ -558,6 +558,46 @@ current: User = Depends(get_current_user)              # 仅登录
 - **菜单下线机制**：种子 `init_data.py::REMOVED_MENUS` + `_retire_menus()` —— 逻辑删除菜单并**物理删除 `sys_role_menu`** 后把授权改挂到同权限码的新按钮上（`sys_role_menu` 不按 `deleted` 过滤，软删收不回权限）。**连带子项不区分按钮与页面**：目录下线前必须先迁空（见「导航结构治理（0.42.0）」的 `RETIRE_ONLY_IF_EMPTY`）。
 - 权限码 `knowledge:category:list` / `:edit` / `knowledge:space:list` / `:edit` 改挂在 `menu.knowledgeDocuments` 的**按钮子项**（`knowledge-doc-category-*` / `knowledge-doc-space-*`）。
 - **左右两栏的根容器必须显式 `flex-direction: row`**：页面根同时挂了 `.bs-page`（基类是 `flex-direction: column`）—— scoped 样式虽特异性更高，但**没写到的属性仍继承基类**。漏写会让左栏被纵向排列，且左栏的 `flex: 0 0 240px` 变成**高度**约束（被压成 240px 高、目录挤成一团），主区被挤到左栏下方。左栏内部：搜索 / 页签 / 页脚 `flex: none`，导航区是唯一可滚动段（`flex: 1 1 auto; min-height: 0; overflow-y: auto`）。
+
+
+### 文件管理独立模块与统一 ACL（0.100.0）
+
+> 「知识与文档中心」升级为顶层独立导航分区 **`FileManagement`（文件管理）**：文件中心（`KnowledgeDocuments`）、
+> 权限管理（`FilePermissions` → `/knowledge/acl` → `knowledge/AclCenter`）、外部分享（`KnowledgeLinks`）、文件设置（`KnowledgeSettings`，
+> `component_key` 仍为 `admin/KnowledgeSettings`）。**四个子菜单 `name` 均未改** → 既有角色授权保留；
+> 原空目录 `KnowledgeDocs` 同时进 `REMOVED_MENUS` 与 `RETIRE_ONLY_IF_EMPTY`（迁空后下线）。
+
+- **统一 ACL 引擎 = `app/modules/knowledge/acl.py`**（空间 / 文件夹 / 文档 / 业务附件 / `path` 五类目标共用，
+  **不另建第二张 ACL 表**，`kb_permission` 是唯一存储）：
+  - 8 能力 `browse/preview/download/upload/edit/delete/share/manage`；`row_actions` 在 `actions` 为空时按 `perm` 展开
+    （read=浏览/预览/下载，edit=+上传/编辑，manage=全部）—— **旧规则零迁移兼容**。
+  - 优先级：超管 → Owner（豁免 Deny 防死锁）→ 非 Owner **Deny 一票否决** → `editor_ids` → 就近 Allow（继承链近→远，
+    `propagate=0` 不向下传、`Folder.inherit_perm=0` 切断继承）→ 默认策略（共享空间默认读受 `filehub.shared_default_read` 控制；
+    `path` 与业务附件默认拒绝）。
+  - **`service.py` 的权限函数只是薄封装委托 `acl`**（`visible_document_where` / `perm_of_document` 等），
+    新代码不要再在 `service.py` 或 router 里另写权限判断；文档写操作按能力点检查 `edit` / `upload` / `delete` / `share`，
+    下载检查 `download`（可预览不可下载靠这一条落地），删除权限规则用 `recycle.soft_delete` 进回收站。
+  - **`_excl` / SQL 可见性拼接注意空集**：Deny 集合为空时必须返回 `sqlalchemy.false()`，**别返回原 stmt**
+    （否则 `stmt & ~stmt` 恒假、列表全空）。ACL 查询缓存挂在 `db.info["_acl_user_ctx"]` / `["_acl_rules"]`，
+    增删改规则后必须调 `acl.invalidate_cache(db)`。
+- **业务附件（`sys_attachment`）接入统一文件中心**：`filehub_router.py`（同前缀 `/knowledge`，`main.py` 以
+  `knowledge_filehub_router` 挂载）。`/filehub/items` 用 UNION ALL 合并知识库文档与业务附件（排除 `domain='knowledge'`），
+  可见性 SQL 下推 = 上传者本人 OR 各域查看权限白名单 `ATTACHMENT_VIEW_PERMS` OR 显式 ACL Allow，且统一减去 Deny；
+  预览/下载走 `/filehub/attachments/{domain}/{aid}/preview|download`（校验父单据未删 + `download` 能力）。
+- **`path` 类型预置 NAS 规则**：`resource_key` 存规范化路径（`normalize_acl_path` 拒绝 `..` 与盘符混乱），
+  `path_chain` 按父前缀逐级匹配；权限按路径段继承。接入 NAS 时只需把挂载目录配置到存储根目录，路径规则即刻生效。
+- **存储根目录与双根兼容**：`app/common/attachments.py::current_storage_root(db)` 读 `filehub.storage_root`
+  （缓存 15s + `_known_roots` 记录历史根），`abs_path` 按当前根 → 默认根 → 已知历史根顺序找第一个存在的文件 ——
+  **切 NAS 根目录后老文件不丢下载**。保存设置后 router 调 `att.invalidate_root_cache()`；`POST /knowledge/settings/storage-test`
+  真实写探针文件并 `statvfs` 读容量。
+- **企业设置**（`knowledge/hub_config.py` 读写，全部落 `sys_config` 的 `filehub.*` 键）：存储后端 / 根目录、
+  `shared_default_read`、`allow_external_link`（关 → 94012）、`allow_self_acl`（关 → 非 ACL 管理员授权报 94002）、
+  外链默认有效期与档位（`ShareLinkIn.perm/expire_days` 传 `None` 时由 `create_link` 取此默认值）、
+  个人空间配额 `quota_enabled` + `personal_quota_mb`（超限 94010）、下载/预览审计开关（在 router 下载/预览端点检查）。
+- **权限码与角色**：`knowledge:acl:{list,edit,inspect}` 挂在 `FilePermissions` 及其按钮上（**不要另建菜单重复挂码**）；
+  `biz_user` **不**自动获得 `knowledge:acl:*` 与 `knowledge:setting:*`；新增角色 `file_admin`（`data_scope=all`）。
+- **错误码 `94010`–`94013`** 已双侧登记。测试 `tests/test_filehub_acl.py`（改 `sys_config` 必须在 `finally` 恢复，
+  并走 `settings_svc.set_value` 以失效 Redis 开关缓存）。
 
 ### 全站统一回收站（B11）
 
@@ -1069,7 +1109,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **`modelcenter/refs.py` 的 `resource` 引用同时匹配 `code` 与 `legacy_code`**（0.47.0）：
   新主码与旧业务码都能解析；新增对象域同步时先登记 `legacy_type` / `legacy_code`，否则别名反查不到。
 - **`alembic/env.py` 已统一 import 全部业务模型（含 `oa`/`hr`/`procurement`/`sales`/`aicenter`/`portal`/`knowledge`/`safety`/equipment），autogenerate 可看到全量表；存量数据库与最新模型之间仍可能有索引/字段漂移，生成迁移前必须人工审查 diff，禁止直接执行大规模删表/删索引。
-- 迁移链单线无分支，当前 head = `j12b3c4d5e6_vis_nda_revoke_trigger.py`（← `i12b3c4d5e6_perf_hot_indexes.py` ← `h12b3c4d5e6_fk_model_align.py` ← `a12b3c4d5e6_wbs_feedback.py` ← `z2b3c4d5e6_api_keys.py` ← `y2b3c4d5e6_review_conclusion.py` ← `x2b3c4d5e6_unify_collation.py` 等，完整链以 `uv run alembic heads` 为准）。新迁移用可读递增 id，`down_revision` 指向当前 head。
+- 迁移链单线无分支，当前 head = `l12b3c4d5e6_file_hub_acl.py`（← `i12b3c4d5e6_perf_hot_indexes.py` ← `h12b3c4d5e6_fk_model_align.py` ← `a12b3c4d5e6_wbs_feedback.py` ← `z2b3c4d5e6_api_keys.py` ← `y2b3c4d5e6_review_conclusion.py` ← `x2b3c4d5e6_unify_collation.py` 等，完整链以 `uv run alembic heads` 为准）。新迁移用可读递增 id，`down_revision` 指向当前 head。
 - `SessionLocal(autoflush=False)`：同一事务里新插入的行需要显式 `db.flush()` 才能被后续 SELECT 看到。
 - `db.py::_ensure_utf8mb4` 会强制补 `charset=utf8mb4`（历史上 pymysql 默认 latin1 导致中文乱码）。
 - 事务边界在 router 的 `db.commit()`，service 不 commit（`auth`/`portal` 例外）。
@@ -1598,13 +1638,14 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
 
 ### 导航分区
 
-侧边导航 = **工作台 + 6 个业务分区 + 底部钉住的系统管理**（0.59.4 起「生产资源」「销售中心」拆空下线，子项并入业务中心 / 库存与资产；0.71.0 起「行政人事」并入「流程与办公」并更名「流程与人事」，目录 name 仍为 OaSystem；**0.84.0 起模型中心上移到第二位（业务中心下方）**）：
+侧边导航 = **工作台 + 7 个业务分区 + 底部钉住的系统管理**（0.59.4 起「生产资源」「销售中心」拆空下线，子项并入业务中心 / 库存与资产；0.71.0 起「行政人事」并入「流程与办公」并更名「流程与人事」，目录 name 仍为 OaSystem；**0.84.0 起模型中心上移到第二位（业务中心下方）**）：
 
 ```
 工作台                      业务中心（客户与交易/项目管控/生产交付/财务管理/采购管理 —— 0.72.0 起分组收纳，子菜单不变）
 模型中心（项目/数模刀路/MES/变更/质量/EHS/交付/集成/看板）—— 0.84.0 起排第二位
 库存与资产（资源总控/盘点/进出库/资产财务/设备/样品与物料/资产运维/计量与校准/产能）
-经营与协同（客户自助/在线委托/客户方人员备案/客户自助账号/知识库）    流程与人事（流程待办/新申请/我的申请/作业申请/消息中心/工时填报/工时统计/人员档案/人事事务/组织架构/岗位/人员授权）
+文件管理（文件中心/权限管理/外部分享/文件设置）—— 0.100.0 起独立顶层分区（原知识与文档中心迁入）
+经营与协同（客户自助/在线委托/客户方人员备案/客户自助账号/AI 知识库）    流程与人事（流程待办/新申请/我的申请/作业申请/消息中心/工时填报/工时统计/人员档案/人事事务/组织架构/岗位/人员授权）
 访客与安全（访客/区域/凭证/审计/交接/预警/巡检）
 系统管理（底部固定）
 ```

@@ -28,6 +28,8 @@ from app.core import response as R
 from app.core.config import settings
 from app.core.exceptions import BizException
 from app.modules.auth.models import User
+from app.modules.knowledge import acl as acl_mod
+from app.modules.knowledge import hub_config
 from app.modules.knowledge.models import (
     PERM_EDIT,
     PERM_LEVELS,
@@ -135,6 +137,7 @@ def out_folder(row: Folder) -> dict:
         "parentId": row.parent_id,
         "path": row.path,
         "level": row.level,
+        "inheritPerm": int(row.inherit_perm if row.inherit_perm is not None else 1),
         "description": row.description,
         "status": row.status,
         "createTime": row.create_time.strftime("%Y-%m-%d %H:%M:%S") if row.create_time else "",
@@ -151,6 +154,10 @@ def out_permission(row: Permission) -> dict:
         "subjectName": row.subject_name,
         "perm": row.perm,
         "permLevel": PERM_LEVELS.get(row.perm, PERM_READ),
+        "effect": row.effect or "allow",
+        "actions": sorted(acl_mod.row_actions(row)),
+        "propagate": int(row.propagate if row.propagate is not None else 1),
+        "resourceKey": row.resource_key or "",
         "isExternal": row.is_external,
         "expireAt": row.expire_at.strftime("%Y-%m-%d %H:%M:%S") if row.expire_at else "",
         "createTime": row.create_time.strftime("%Y-%m-%d %H:%M:%S") if row.create_time else "",
@@ -173,7 +180,9 @@ def out_version(row: Version) -> dict:
     }
 
 
-def out_document(row: Document, perm: int = PERM_READ, extra: dict | None = None) -> dict:
+def out_document(
+    row: Document, perm: int = PERM_READ, extra: dict | None = None, caps: list[str] | None = None
+) -> dict:
     data = {
         "id": row.id,
         "code": row.code,
@@ -201,6 +210,7 @@ def out_document(row: Document, perm: int = PERM_READ, extra: dict | None = None
         "createTime": row.create_time.strftime("%Y-%m-%d %H:%M:%S") if row.create_time else "",
         "updateTime": row.update_time.strftime("%Y-%m-%d %H:%M:%S") if row.update_time else "",
     }
+    data["caps"] = list(caps) if caps is not None else []
     if extra:
         data.update(extra)
     return data
@@ -342,10 +352,8 @@ def delete_category(db: Session, row: Category) -> None:
 
 
 def space_visible(db: Session, user: Any) -> list[Space]:
-    """可见空间：共享空间 + 自己拥有的空间（置顶优先）。"""
-    stmt = select(Space).where(Space.deleted == 0, Space.status == "enabled")
-    stmt = stmt.where(or_(Space.type == "shared", Space.owner_id == getattr(user, "id", None)))
-    return list(db.scalars(stmt.order_by(Space.pinned.desc(), Space.type, Space.id)).all())
+    """可见空间（统一 ACL 引擎判定；共享空间是否默认全员可见受企业设置控制）。"""
+    return acl_mod.space_visible_list(db, user)
 
 
 def create_space(db: Session, body: Any, user: Any) -> Space:
@@ -400,19 +408,20 @@ def create_folder(db: Session, body: Any, user: Any) -> Folder:
         raise _err(R.KNOWLEDGE_NOT_FOUND, "空间不存在")
     # 权限码 `knowledge:document:create` 只代表「可以建文件夹」，不代表「可以往
     # 任意空间里建」—— 必须校验调用者对该空间的写权限（owner / 显式 edit 授权）。
-    assert_space_perm(db, user, space, PERM_EDIT)
+    assert_space_upload(db, user, space)
     parent: Folder | None = None
     if body.parent_id:
         parent = db.get(Folder, body.parent_id)
         if not parent or parent.deleted or parent.space_id != body.space_id:
             raise _err(R.KNOWLEDGE_NOT_FOUND, "上级文件夹不存在")
-        assert_folder_perm(db, user, parent, PERM_EDIT)
+        assert_folder_upload(db, user, parent)
     row = Folder(
         name=body.name,
         space_id=body.space_id,
         category_id=body.category_id,
         parent_id=body.parent_id or None,
         level=(parent.level + 1) if parent else 1,
+        inherit_perm=int(body.inherit_perm if getattr(body, "inherit_perm", None) is not None else 1),
         path=f"{parent.path}{parent.id}/" if parent else f"/{body.space_id}/",
         description=body.description,
         status=body.status,
@@ -495,84 +504,23 @@ def _guess_content_type(ext: str) -> str:
     }.get(ext, "application/octet-stream")
 
 
-# ---------------- 权限解析 ----------------
-
-
-def _user_role_ids(db: Session, user_id: int) -> set[int]:
-    from app.modules.admin.models import UserRole
-
-    rows = db.scalars(select(UserRole).where(UserRole.user_id == user_id)).all()
-    return {r.role_id for r in rows}
-
-
-def _user_dept_ids(db: Session, user_id: int) -> set[int]:
-    from app.modules.admin.models import UserDept
-
-    rows = db.scalars(select(UserDept).where(UserDept.user_id == user_id)).all()
-    return {r.dept_id for r in rows if r.dept_id}
-
-
-def _subject_matches(db: Session, perm_row: Permission, user: Any, role_ids: set[int], dept_ids: set[int]) -> bool:
-    if perm_row.subject_type == "user":
-        return perm_row.subject_id == getattr(user, "id", None)
-    if perm_row.subject_type == "role":
-        return bool(perm_row.subject_id) and perm_row.subject_id in role_ids
-    if perm_row.subject_type == "dept":
-        return bool(perm_row.subject_id) and perm_row.subject_id in dept_ids
-    return False
+# ---------------- 权限解析（统一 ACL 引擎 acl.py 薄封装） ----------------
 
 
 def perm_chain(db: Session, doc: Document) -> list[tuple[str, int]]:
-    """文档 → 文件夹 → … → 空间 的授权继承链。"""
-    chain: list[tuple[str, int]] = [("document", doc.id)]
-    folder_id = doc.folder_id
-    guard = 0
-    while folder_id and guard < 20:
-        guard += 1
-        folder = db.get(Folder, folder_id)
-        if not folder or folder.deleted:
-            break
-        chain.append(("folder", folder.id))
-        folder_id = folder.parent_id
-    chain.append(("space", doc.space_id))
-    return chain
+    """文档 → 文件夹 → … → 空间 的作用域链（兼容旧签名）。"""
+    return [(e["rtype"], int(e["rid"])) for e in acl_mod.doc_chain(db, doc)]
 
 
 def perm_of_document(db: Session, user: Any, doc: Document) -> int:
-    """计算某用户对某文档的权限档位（0 = 无权）。"""
-    uid = getattr(user, "id", None)
-    if not uid:
-        return 0
-    if doc.owner_id == uid:
-        return PERM_MANAGE
-    editor_ids = {int(x) for x in (doc.editor_ids or "").split(",") if x.strip()}
-    if uid in editor_ids:
-        return PERM_EDIT
-    role_ids = _user_role_ids(db, uid)
-    dept_ids = _user_dept_ids(db, uid)
-    best = 0
-    now = _now()
-    for rtype, rid in perm_chain(db, doc):
-        rows = db.scalars(
-            select(Permission).where(
-                Permission.deleted == 0,
-                Permission.resource_type == rtype,
-                Permission.resource_id == rid,
-            )
-        ).all()
-        for row in rows:
-            if row.expire_at and row.expire_at < now:
-                continue
-            if not _subject_matches(db, row, user, role_ids, dept_ids):
-                continue
-            best = max(best, PERM_LEVELS.get(row.perm, PERM_READ))
-        if best >= PERM_MANAGE:
-            break
-    if best == 0:
-        space = db.get(Space, doc.space_id)
-        if space and space.deleted == 0 and space.type == "shared":
-            best = PERM_READ
-    return best
+    """当前用户对该文档的权限档位（0 无权 / 1 只读 / 2 可编辑 / 3 管理）。"""
+    level = acl_mod.evaluate_document(db, user, doc).level
+    return {1: PERM_READ, 2: PERM_EDIT, 3: PERM_MANAGE}.get(level, 0)
+
+
+def document_caps(db: Session, user: Any, doc: Document) -> list[str]:
+    """当前用户对该文档的细粒度能力数组（browse/preview/download/upload/edit/delete/share/manage）。"""
+    return sorted(acl_mod.evaluate_document(db, user, doc).caps)
 
 
 def assert_perm(db: Session, user: Any, doc: Document, need: int) -> int:
@@ -582,77 +530,17 @@ def assert_perm(db: Session, user: Any, doc: Document, need: int) -> int:
     return perm
 
 
-def _best_perm_on(db: Session, user: Any, chain: list[tuple[str, int]], role_ids, dept_ids) -> int:
-    """沿授权链取最高档位（不含 owner / 共享空间兜底）。"""
-    best = 0
-    now = _now()
-    for rtype, rid in chain:
-        rows = db.scalars(
-            select(Permission).where(
-                Permission.deleted == 0,
-                Permission.resource_type == rtype,
-                Permission.resource_id == rid,
-            )
-        ).all()
-        for row in rows:
-            if row.expire_at and row.expire_at < now:
-                continue
-            if not _subject_matches(db, row, user, role_ids, dept_ids):
-                continue
-            best = max(best, PERM_LEVELS.get(row.perm, PERM_READ))
-        if best >= PERM_MANAGE:
-            break
-    return best
+def assert_doc_cap(db: Session, user: Any, doc: Document, *caps: str, any_of: bool = True) -> None:
+    """细粒度能力校验（如 preview / download / share / delete）。"""
+    acl_mod.assert_doc_caps(db, user, doc, *caps, any_of=any_of)
 
 
 def perm_of_space(db: Session, user: Any, space: Space) -> int:
-    """某用户对某空间的权限档位（0 = 无权）。
-
-    空间拥有者 = manage；shared 空间对所有人至少 read；其余靠显式授权行。
-    """
-    uid = getattr(user, "id", None)
-    if not uid:
-        return 0
-    if space.owner_id == uid:
-        return PERM_MANAGE
-    role_ids = _user_role_ids(db, uid)
-    dept_ids = _user_dept_ids(db, uid)
-    best = _best_perm_on(db, user, [("space", space.id)], role_ids, dept_ids)
-    if best == 0 and space.type == "shared" and space.deleted == 0:
-        best = PERM_READ
-    return best
+    return acl_mod.evaluate_space(db, user, space).level
 
 
 def perm_of_folder(db: Session, user: Any, folder: Folder) -> int:
-    """某用户对某文件夹的权限档位（0 = 无权）。
-
-    沿「文件夹 → 上级文件夹 → … → 空间」继承，与 `perm_chain` 同口径。
-    """
-    uid = getattr(user, "id", None)
-    if not uid:
-        return 0
-    chain: list[tuple[str, int]] = []
-    fid = folder.id
-    guard = 0
-    while fid and guard < 20:
-        guard += 1
-        node = db.get(Folder, fid)
-        if not node or node.deleted:
-            break
-        chain.append(("folder", node.id))
-        fid = node.parent_id
-    chain.append(("space", folder.space_id))
-    role_ids = _user_role_ids(db, uid)
-    dept_ids = _user_dept_ids(db, uid)
-    best = _best_perm_on(db, user, chain, role_ids, dept_ids)
-    if best == 0:
-        space = db.get(Space, folder.space_id)
-        if space and space.deleted == 0:
-            if space.owner_id == uid:
-                return PERM_MANAGE
-            if space.type == "shared":
-                best = PERM_READ
-    return best
+    return acl_mod.evaluate_folder(db, user, folder).level
 
 
 def assert_folder_perm(db: Session, user: Any, folder: Folder, need: int) -> int:
@@ -669,34 +557,32 @@ def assert_space_perm(db: Session, user: Any, space: Space, need: int) -> int:
     return perm
 
 
+def assert_folder_upload(db: Session, user: Any, folder: Folder) -> None:
+    ev = acl_mod.evaluate_folder(db, user, folder)
+    if not (set(ev.caps) & {acl_mod.CAP_UPLOAD, acl_mod.CAP_EDIT, acl_mod.CAP_MANAGE}):
+        raise _err(R.KNOWLEDGE_PERMISSION_DENIED)
+
+
+def assert_space_upload(db: Session, user: Any, space: Space) -> None:
+    ev = acl_mod.evaluate_space(db, user, space)
+    if not (set(ev.caps) & {acl_mod.CAP_UPLOAD, acl_mod.CAP_EDIT, acl_mod.CAP_MANAGE}):
+        raise _err(R.KNOWLEDGE_PERMISSION_DENIED)
+
+
+def assert_can_set_acl(db: Session, user: Any, target_level: int) -> None:
+    """改权限的人：既要求对目标有管理权（level>=3），又受企业「自助授权」开关约束。"""
+    if target_level < PERM_MANAGE:
+        raise _err(R.KNOWLEDGE_PERMISSION_DENIED)
+    if not hub_config.allow_self_acl(db):
+        from app.core.deps import user_perms
+
+        if "knowledge:acl:edit" not in user_perms(user, db) and "super" not in user_perms(user, db):
+            raise _err(R.KNOWLEDGE_PERMISSION_DENIED, "企业已关闭自助授权，请联系文件管理员调整权限")
+
+
 def visible_document_ids(db: Session, user: Any) -> dict:
-    """当前用户可见范围（供列表 SQL 过滤）。"""
-    uid = getattr(user, "id", None)
-    role_ids = _user_role_ids(db, uid)
-    dept_ids = _user_dept_ids(db, uid)
-    now = _now()
-    perm_rows = db.scalars(select(Permission).where(Permission.deleted == 0)).all()
-    doc_ids: set[int] = set()
-    folder_ids: set[int] = set()
-    space_ids: set[int] = set()
-    for row in perm_rows:
-        if row.expire_at and row.expire_at < now:
-            continue
-        if not _subject_matches(db, row, user, role_ids, dept_ids):
-            continue
-        if row.resource_type == "document":
-            doc_ids.add(row.resource_id)
-        elif row.resource_type == "folder":
-            folder_ids.add(row.resource_id)
-        elif row.resource_type == "space":
-            space_ids.add(row.resource_id)
-    shared_spaces = {s.id for s in db.scalars(select(Space).where(Space.deleted == 0, Space.type == "shared")).all()}
-    return {
-        "docIds": doc_ids,
-        "folderIds": folder_ids,
-        "spaceIds": space_ids | shared_spaces,
-        "ownerId": uid,
-    }
+    """当前用户可见范围（供列表 SQL 过滤，含 Deny 排除集合）。"""
+    return acl_mod.visible_kb_scope(db, user)
 
 
 # ---------------- 文档 ----------------
@@ -708,6 +594,23 @@ def next_document_code(db: Session) -> str:
     like = f"{prefix}{today}"
     count = db.scalar(select(func.count()).select_from(Document).where(Document.code.like(f"{like}%"))) or 0
     return f"{like}{count + 1:04d}"
+
+
+def _assert_personal_quota(db: Session, space: Space, added_bytes: int) -> None:
+    """个人空间配额校验（仅当企业开启配额时生效；只统计未软删文档）。"""
+    if not hub_config.quota_enabled(db) or space.type != "personal":
+        return
+    used = int(
+        db.scalar(
+            select(func.coalesce(func.sum(Document.size), 0)).where(
+                Document.space_id == space.id, Document.deleted == 0
+            )
+        )
+        or 0
+    )
+    limit = hub_config.personal_quota_mb(db) * 1024 * 1024
+    if used + int(added_bytes or 0) > limit:
+        raise _err(R.FILEHUB_QUOTA_EXCEEDED)
 
 
 def create_document(
@@ -748,9 +651,10 @@ def create_document(
             raise _err(R.KNOWLEDGE_INVALID_STATE, "文件夹不属于该空间")
     if user is not None:
         if folder is not None:
-            assert_folder_perm(db, user, folder, PERM_EDIT)
+            assert_folder_upload(db, user, folder)
         else:
-            assert_space_perm(db, user, space, PERM_EDIT)
+            assert_space_upload(db, user, space)
+    _assert_personal_quota(db, space, file_row.size if file_row is not None else 0)
     doc = Document(
         code=next_document_code(db),
         title=title,
@@ -778,6 +682,9 @@ def create_document(
 
 
 def add_version(db: Session, doc: Document, file_row: att.Attachment, user: Any, comment: str = "") -> Version:
+    space = db.get(Space, doc.space_id)
+    if user is not None and space is not None:
+        _assert_personal_quota(db, space, file_row.size if file_row is not None else 0)
     no = (doc.current_version or 0) + 1
     ver = Version(
         document_id=doc.id,
@@ -883,13 +790,7 @@ BROWSE_SORTS = {"name": Document.title, "updateTime": Document.update_time, "siz
 
 def visible_document_where(db: Session, user: Any):
     """当前用户可见文档的 SQL 条件（文档列表与目录浏览共用同一口径）。"""
-    scope = visible_document_ids(db, user)
-    ors = [Document.space_id.in_(scope["spaceIds"]), Document.owner_id == scope["ownerId"]]
-    if scope["docIds"]:
-        ors.append(Document.id.in_(scope["docIds"]))
-    if scope["folderIds"]:
-        ors.append(Document.folder_id.in_(scope["folderIds"]))
-    return or_(*ors), scope
+    return acl_mod.visible_doc_sql_where(db, user)
 
 
 def folder_breadcrumb(db: Session, folder_id: int | None) -> list[dict]:
@@ -1012,9 +913,24 @@ def browse(
         ).all()
     )
     visible_folder_ids = _folder_ancestors(db, set(scope["folderIds"]) | doc_folder_ids)
-    folder_rows = [
-        f for f in folder_rows if f.space_id in visible_space_ids or f.id in visible_folder_ids
-    ]
+    owner_space_ids = (
+        {s.id for s in db.scalars(select(Space).where(Space.owner_id == scope["ownerId"], Space.deleted == 0)).all()}
+        if scope["ownerId"] is not None else set()
+    ) 
+    denied_self = scope.get("deniedFolderSelfIds", set()) | scope.get("deniedFolderTreeIds", set())
+
+    def _folder_ok(f: Folder) -> bool:
+        if not (f.space_id in visible_space_ids or f.id in visible_folder_ids):
+            return False
+        # 空间所有者不被自己的 Deny 锁死（与文档 owner 豁免一致）
+        if (
+            f.space_id not in owner_space_ids
+            and (f.id in denied_self or f.id in scope.get("deniedFolderTreeIds", set()))
+        ):
+            return False
+        return True
+
+    folder_rows = [f for f in folder_rows if _folder_ok(f)]
 
     # ---- 文档 ----
     dstmt = select(Document).where(Document.deleted == 0, doc_where)
@@ -1080,7 +996,7 @@ def browse(
         "documents": {
             "items": [
                 {
-                    **out_document(d, perm_of_document(db, user, d)),
+                    **out_document(d, perm_of_document(db, user, d), caps=document_caps(db, user, d)),
                     "updaterName": updaters.get(d.id, ""),
                     "externalAccess": d.id in ext_docs,
                     "restricted": d.id in res_docs,
@@ -1106,10 +1022,14 @@ LINK_SEND_IP_WINDOW_SEC = 60
 
 
 def create_link(db: Session, body: Any, user: Any) -> ShareLink:
+    if not hub_config.allow_external_link(db):
+        raise _err(R.FILEHUB_SHARE_DISABLED)
     if body.resource_type not in ("folder", "document"):
         raise _err(R.GENERIC_PARAM, "resourceType 只支持 folder / document")
-    if body.perm not in ("read", "upload", "edit"):
+    perm = body.perm or hub_config.link_default_perm(db)
+    if perm not in ("read", "upload", "edit"):
         raise _err(R.GENERIC_PARAM, "perm 只支持 read / upload / edit")
+    expire_days = body.expire_days if body.expire_days is not None else hub_config.link_default_expire_days(db)
     if body.resource_type == "folder":
         folder = db.get(Folder, body.resource_id)
         if not folder or folder.deleted:
@@ -1120,13 +1040,13 @@ def create_link(db: Session, body: Any, user: Any) -> ShareLink:
         if not doc or doc.deleted:
             raise _err(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
         title = doc.title
-    expire_at = _now() + timedelta(days=body.expire_days) if body.expire_days else None
+    expire_at = _now() + timedelta(days=expire_days) if expire_days else None
     row = ShareLink(
         token=uuid.uuid4().hex + secrets.token_hex(4),
         title=title,
         resource_type=body.resource_type,
         resource_id=body.resource_id,
-        perm=body.perm,
+        perm=perm,
         require_phone=1 if body.require_phone else 0,
         expire_at=expire_at,
         max_upload=body.max_upload,

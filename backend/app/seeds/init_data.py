@@ -94,6 +94,7 @@ REMOVED_MENUS = {
     "McDigitalAsset",
     "KnowledgeCategories",
     "KnowledgeSpaces",
+    "KnowledgeDocs",
     "Materials",
     "OaStats",
     "OaRelated",
@@ -106,7 +107,9 @@ REMOVED_MENUS = {
 #: 这些菜单**必须先迁空子页面**才能下线 —— 还有非按钮子菜单时直接跳过（只打印警告），
 #: 绝不连坐软删页面 / 物理删除角色授权。存量库必须先跑 `scripts/migrate_nav_zones.py`
 #: （种子 → reparent → 再种子），单跑 `init_data` 只会跳过、不会破坏。
-RETIRE_ONLY_IF_EMPTY = {"SysOps", "OaAdmin", "Resources", "SalesSystem", "McDigitalAsset", "HrSystem"}
+RETIRE_ONLY_IF_EMPTY = {
+    "SysOps", "OaAdmin", "Resources", "SalesSystem", "McDigitalAsset", "HrSystem", "KnowledgeDocs"
+}
 
 MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashboard", "Odometer", "workbench:view", []),
     # 业务中心：0.72.0 起按业务流程分组 ——
@@ -1810,6 +1813,75 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
             ),
         ],
     ),
+    # 文件管理（企业文件与数字资产中枢）：独立顶层导航分区。
+    # 复用原 KnowledgeDocuments / KnowledgeLinks / KnowledgeSettings 菜单行（name 不变 → 角色授权不丢），
+    # 仅 reparent 到本分区（存量库跑 scripts/migrate_nav_zones.py 自动归位）；原 KnowledgeDocs 子目录迁空后下线。
+    (
+        "menu.fileManagement",
+        "FileManagement",
+        "",
+        "",
+        "FolderOpened",
+        "",
+        [
+            (
+                            "menu.knowledgeDocuments",
+                            "KnowledgeDocuments",
+                            "/knowledge/documents",
+                            "knowledge/DocumentCenter",
+                            "Collection",
+                            "knowledge:document:list",
+                            [
+                                (None, "knowledge-doc-create", "", "", "", "knowledge:document:create", []),
+                                (None, "knowledge-doc-edit", "", "", "", "knowledge:document:edit", []),
+                                (None, "knowledge-doc-delete", "", "", "", "knowledge:document:delete", []),
+                                (None, "knowledge-doc-share", "", "", "", "knowledge:document:share", []),
+                                (None, "knowledge-doc-download", "", "", "", "knowledge:download", []),
+                                (None, "knowledge-doc-preview", "", "", "", "knowledge:preview", []),
+                                # B12：分类 / 空间管理并入文档中心页面，不再作为独立导航入口
+                                (None, "knowledge-doc-category-list", "", "", "", "knowledge:category:list", []),
+                                (None, "knowledge-doc-category-edit", "", "", "", "knowledge:category:edit", []),
+                                (None, "knowledge-doc-space-list", "", "", "", "knowledge:space:list", []),
+                                (None, "knowledge-doc-space-edit", "", "", "", "knowledge:space:edit", []),
+                            ],
+                                ),
+            (
+                "menu.filePermissions",
+                "FilePermissions",
+                "/knowledge/acl",
+                "knowledge/AclCenter",
+                "Key",
+                "knowledge:acl:list",
+                [
+                    (None, "filehub-acl-edit", "", "", "", "knowledge:acl:edit", []),
+                    (None, "filehub-acl-inspect", "", "", "", "knowledge:acl:inspect", []),
+                ],
+            ),
+            (
+                            "menu.knowledgeLinks",
+                            "KnowledgeLinks",
+                            "/knowledge/links",
+                            "knowledge/ShareLinkList",
+                            "Link",
+                            "knowledge:link:list",
+                            [
+                                (None, "knowledge-link-create", "", "", "", "knowledge:link:create", []),
+                                (None, "knowledge-link-delete", "", "", "", "knowledge:link:delete", []),
+                            ],
+                                ),
+            (
+                            "menu.knowledgeSettings",
+                            "KnowledgeSettings",
+                            "/knowledge/settings",
+                            "admin/KnowledgeSettings",
+                            "Setting",
+                            "knowledge:setting:list",
+                            [
+                                (None, "knowledge-setting-edit", "", "", "", "knowledge:setting:edit", []),
+                            ],
+                                ),
+        ],
+    ),
     # 经营与协同：客户自助/在线委托/知识库
     (
         "menu.collaboration",
@@ -1929,49 +2001,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                 "Collection",
                 "ai:knowledge:view",
                 [],
-            ),
-            (
-                "menu.knowledgeDocs",
-                "KnowledgeDocs",
-                "",
-                "",
-                "Notebook",
-                "",
-                [
-                    (
-                        "menu.knowledgeDocuments",
-                        "KnowledgeDocuments",
-                        "/knowledge/documents",
-                        "knowledge/DocumentCenter",
-                        "Collection",
-                        "knowledge:document:list",
-                        [
-                            (None, "knowledge-doc-create", "", "", "", "knowledge:document:create", []),
-                            (None, "knowledge-doc-edit", "", "", "", "knowledge:document:edit", []),
-                            (None, "knowledge-doc-delete", "", "", "", "knowledge:document:delete", []),
-                            (None, "knowledge-doc-share", "", "", "", "knowledge:document:share", []),
-                            (None, "knowledge-doc-download", "", "", "", "knowledge:download", []),
-                            (None, "knowledge-doc-preview", "", "", "", "knowledge:preview", []),
-                            # B12：分类 / 空间管理并入文档中心页面，不再作为独立导航入口
-                            (None, "knowledge-doc-category-list", "", "", "", "knowledge:category:list", []),
-                            (None, "knowledge-doc-category-edit", "", "", "", "knowledge:category:edit", []),
-                            (None, "knowledge-doc-space-list", "", "", "", "knowledge:space:list", []),
-                            (None, "knowledge-doc-space-edit", "", "", "", "knowledge:space:edit", []),
-                        ],
-                    ),
-                    (
-                        "menu.knowledgeLinks",
-                        "KnowledgeLinks",
-                        "/knowledge/links",
-                        "knowledge/ShareLinkList",
-                        "Link",
-                        "knowledge:link:list",
-                        [
-                            (None, "knowledge-link-create", "", "", "", "knowledge:link:create", []),
-                            (None, "knowledge-link-delete", "", "", "", "knowledge:link:delete", []),
-                        ],
-                    ),
-                ],
             ),
         ],
     ),
@@ -2467,18 +2496,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                         "admin:email_login:list",
                         [
                             (None, "email-login-edit", "", "", "", "admin:email_login:edit", []),
-                        ],
-                    ),
-                    # 知识中心设置（B11）：上传格式 / 大小上限（在系统管理区单独设置）
-                    (
-                        "menu.knowledgeSettings",
-                        "KnowledgeSettings",
-                        "/knowledge/settings",
-                        "admin/KnowledgeSettings",
-                        "Setting",
-                        "knowledge:setting:list",
-                        [
-                            (None, "knowledge-setting-edit", "", "", "", "knowledge:setting:edit", []),
                         ],
                     ),
                     # 全站上传设置中心（0.58.0）：总设置 + 分项设置（继承链）
@@ -3808,6 +3825,35 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
         ("workbench:view", "asset:equipment:list"),
         # 前缀展开：全部 asset:metrology* + 既有校准台账（证书库复用 asset:calibration:*）
         ("asset:metrology", "asset:calibration:", "asset:resource"),
+    ),
+    (
+        "file_admin",
+        "文件管理员",
+        "all",
+        # 企业文件与数字资产中枢管理员：只建角色不绑用户（由管理员分配文控/行政岗人员）
+        (
+            "workbench:view",
+            "knowledge:document:list",
+            "knowledge:document:create",
+            "knowledge:document:edit",
+            "knowledge:document:delete",
+            "knowledge:document:share",
+            "knowledge:download",
+            "knowledge:preview",
+            "knowledge:category:list",
+            "knowledge:category:edit",
+            "knowledge:space:list",
+            "knowledge:space:edit",
+            "knowledge:link:list",
+            "knowledge:link:create",
+            "knowledge:link:delete",
+            "knowledge:setting:list",
+            "knowledge:setting:edit",
+            "knowledge:acl:list",
+            "knowledge:acl:edit",
+            "knowledge:acl:inspect",
+        ),
+        ("knowledge:",),
     ),
     (
         "mc_reception",

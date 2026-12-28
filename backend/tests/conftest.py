@@ -110,6 +110,27 @@ if not _USE_ALEMBIC:
     )
 if not _USE_ALEMBIC:
     _ensure_columns(
+        "kb_permission",
+        {
+            "resource_key": "resource_key VARCHAR(512) NOT NULL DEFAULT '' "
+            "COMMENT '扩展资源键（附件domain/NAS路径前缀）'",
+            "effect": "effect VARCHAR(8) NOT NULL DEFAULT 'allow' COMMENT 'allow/deny'",
+            "actions": "actions VARCHAR(255) NOT NULL DEFAULT '' COMMENT '细粒度能力CSV，空按perm档位'",
+            "propagate": "propagate INT NOT NULL DEFAULT 1 COMMENT '是否向下继承 1/0'",
+        },
+    )
+    _ensure_columns(
+        "kb_folder",
+        {
+            "inherit_perm": "inherit_perm INT NOT NULL DEFAULT 1 COMMENT '是否继承上级目录/空间权限 1/0'",
+        },
+    )
+    _ensure_indexes(
+        "kb_permission",
+        {"ix_kb_permission_effect": "CREATE INDEX ix_kb_permission_effect ON kb_permission (effect)"},
+    )
+if not _USE_ALEMBIC:
+    _ensure_columns(
         "partner_user",
         {
             "account_type": "account_type VARCHAR(16) NULL DEFAULT 'supplier' COMMENT 'customer/supplier'",

@@ -1,5 +1,22 @@
 # 变更日志
 
+## [0.100.0] - 2026-12-28
+
+### Added
+- **「文件管理」独立顶层导航模块**：从「经营与协同」拆出，作为全企业文件与数字资产中枢。原「知识与文档」更名为「文件中心」、原「外部分享链接」更名「外部分享」、「知识中心设置」更名「文件设置」并移入本分区；新增「权限管理」页。原菜单行 `name` 不变，既有角色授权全部保留（原空目录 `KnowledgeDocs` 迁空后下线）。
+- **企业统一 ACL 权限引擎（现有文件与未来 NAS 共用）**（`knowledge/acl.py`，**复用唯一授权表 `kb_permission`**）：
+  - **8 个细粒度能力位**：浏览 / 预览 / 下载 / 上传 / 编辑 / 删除 / 分享 / 管理；`actions` 为空时按旧 `read/edit/manage` 档位展开，旧规则零迁移兼容；「可预览不可下载」在下载端点真实拦截。
+  - **判定优先级**：超管 → Owner（防死锁）→ 非 Owner 的 **Deny 一票否决** → `editor_ids` → 就近 Allow（沿空间/文件夹继承链由近及远）→ 企业默认策略；`propagate=0` 仅对当前对象生效，文件夹 `inherit_perm=0` 可切断上级继承；支持规则有效期（过期自动失效）。
+  - **覆盖对象**：空间 / 文件夹 / 文档 / 业务附件（`attachment` 带 `domain` 消歧）/ **NAS 路径前缀（`path`）预置规则**（规范化路径防 `..` 穿越，沿父前缀继承，默认最小权限拒绝）。
+  - **统一文件中心**：「全部文件」视图把知识库文档与各业务域统一附件（合同/报告/计量/OA/反馈等 `sys_attachment`）合并检索，SQL 下推可见性（各域查看权限白名单 + 本人上传 + 显式 ACL 叠加 Deny 否决），统一预览 / 下载鉴权入口与 KPI 统计。
+  - **权限治理工具**：「权限管理」支持按对象/主体/允许拒绝检索、新建/编辑/删除（进回收站）、**按人员/角色/部门反查规则**、**有效权限溯源**（逐能力展示允许/拒绝及命中来源与继承路径）；文档权限抽屉同步升级为允许/拒绝 + 能力多选 + 有效期。
+  - **新端点**：`GET /knowledge/filehub/{overview,counts,items}`、`GET /knowledge/filehub/attachments/{domain}/{aid}/{preview,download}`、`GET /knowledge/filehub/lookup`、`GET /knowledge/acl`、`POST/PUT/DELETE /knowledge/acl`、`GET /knowledge/acl/{counts,effective,by-subject}`、`POST /knowledge/settings/storage-test`。
+- **企业级文件设置（4 个页签，全部服务端真实生效）**：上传与存储（存储后端 local/nas 标记、存储根目录配置 + 写探针与容量测试；切换后旧根目录文件仍可下载）、权限与共享（共享空间默认全员可读、外部分享总开关、自助授权开关、外链默认有效期与默认档位）、配额管理（个人空间容量配额，超限 94010）、审计策略（下载/预览写审计开关）。
+- **角色与权限码**：新增角色 `file_admin`（文件管理员，全量知识库与 ACL 权限，种子只建角色不建用户）；新权限码 `knowledge:acl:{list,edit,inspect}` 登记在 `MENU_TREE` 新菜单与按钮上；`biz_user` 不自动授予 ACL 管理与系统设置权限。
+- **数据库迁移**：`l12b3c4d5e6_file_hub_acl.py`（当前 head）—— `kb_permission` 新增 `resource_key`/`effect`/`actions`/`propagate` 列与索引，`kb_folder` 新增 `inherit_perm` 列。
+- **新错误码 94010–94013**（`FILEHUB_QUOTA_EXCEEDED` / `FILEHUB_ACL_DUPLICATE` / `FILEHUB_SHARE_DISABLED` / `FILEHUB_ACL_INVALID`），前后端双侧登记。
+
+
 ## [0.99.3] - 2026-12-28
 
 ### Fixed

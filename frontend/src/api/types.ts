@@ -583,6 +583,10 @@ export const ERR = {
   KNOWLEDGE_CATEGORY_INVALID: 94008,
   // 验证码错误或已失效
   KNOWLEDGE_LINK_CODE_INVALID: 94009,
+  FILEHUB_QUOTA_EXCEEDED: 94010,
+  FILEHUB_ACL_DUPLICATE: 94011,
+  FILEHUB_SHARE_DISABLED: 94012,
+  FILEHUB_ACL_INVALID: 94013,
 } as const
 
 /** 后端错误码的联合类型（供 `code === ERR.X` 收窄 / 传给错误处理函数） */
@@ -5278,6 +5282,9 @@ export interface KnowledgeSpace {
   /** 归属部门名称（共享空间分组用） */
   deptName: string
   createTime: string
+  usedSize?: number
+  quotaMb?: number
+  permLevel?: number
 }
 
 /** 文件夹（归属空间，可单独对外分享） */
@@ -5319,6 +5326,7 @@ export interface KnowledgeDocument {
   expiredAt: string
   /** 当前用户的权限档位：read / edit / manage */
   perm: string
+  caps?: string[]
   permLevel: number
   createBy: number | null
   createTime: string
@@ -5353,6 +5361,12 @@ export interface KnowledgePermission {
   isExternal: number
   expireAt: string
   createTime: string
+  effect?: string
+  actions?: string[]
+  propagate?: number
+  resourceKey?: string
+  targetLabel?: string
+  expired?: boolean
 }
 
 /** 外部分享链接 */
@@ -5405,6 +5419,95 @@ export interface KnowledgeSettings {
   maxMb: number
   previewMaxChars: number
   defaultAllowedExt: string[]
+  storageBackend?: 'local' | 'nas'
+  storageRoot?: string
+  effectiveStorageRoot?: string
+  sharedDefaultRead?: boolean
+  allowExternalLink?: boolean
+  allowSelfAcl?: boolean
+  linkDefaultExpireDays?: number
+  linkDefaultPerm?: string
+  quotaEnabled?: boolean
+  personalQuotaMb?: number
+  auditDownload?: boolean
+  auditPreview?: boolean
+}
+
+export type FileHubResourceType = 'space' | 'folder' | 'document' | 'attachment' | 'path'
+
+export interface AclRuleInput {
+  resourceType: FileHubResourceType
+  resourceId: number
+  resourceKey: string
+  subjectType: 'user' | 'role' | 'dept'
+  subjectId: number
+  subjectName: string
+  effect: 'allow' | 'deny'
+  perm: 'read' | 'edit' | 'manage'
+  actions: string[]
+  propagate: number
+  expireAt: string | null
+}
+
+export interface FileHubItem {
+  kind: 'kb' | 'attachment'
+  id: number
+  domain: string
+  domainLabel: string
+  title: string
+  ext: string
+  size: number
+  ownerId: number | null
+  ownerName: string
+  spaceId: number | null
+  folderId: number | null
+  code: string
+  docStatus: string
+  currentVersion: number
+  perm: string
+  permLevel: number
+  caps: string[]
+  createTime: string
+  updateTime: string
+}
+
+export interface FileHubOverview {
+  spaceCount: number
+  visibleDocCount: number
+  visibleDocSize: number
+  personalQuotaMb: number
+  storage: { mode: string; root: string; totalGb: number; freeGb: number }
+  canManageAcl: boolean
+  acl: { ruleCount: number; denyCount: number; expiringSoon: number; activeLinks: number } | null
+}
+
+export interface AclTraceItem {
+  allowed: boolean
+  source: string
+  sourceLabel: string
+  ruleId: number
+  viaLabel?: string
+  inherited: boolean
+}
+
+export interface AclEffectiveResult {
+  resourceType: string
+  resourceId: number
+  resourceKey: string
+  targetLabel: string
+  userId: number
+  userName: string
+  caps: string[]
+  level: number
+  perm: string
+  trace: Record<string, AclTraceItem>
+}
+
+export interface AclTargetOption {
+  id: number
+  resourceKey: string
+  label: string
+  sub: string
 }
 
 /** 回收站条目 */

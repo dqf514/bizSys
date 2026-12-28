@@ -4949,6 +4949,64 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - `RemoteSelect` 新增 `requireQuery` 属性（默认 false）：打开下拉不先拉一页候选；
   台账 `person` 引用下拉开启，避免打开即列出前 30 个账号。
 
+## 文件管理独立模块与统一 ACL（0.100.0 · 会话内需求）
+
+> 文件管理成为独立顶层导航分区（`FileManagement`）。权限统一收口在**同一张 `kb_permission` 表**
+> 与同一个判定引擎 `app/modules/knowledge/acl.py`，同时服务知识库文档、业务附件与未来 NAS 路径。
+
+### 数据模型变更（迁移 `l12b3c4d5e6`）
+
+- `kb_folder.inherit_perm`（INT，默认 1）：0 = 该文件夹切断上级 ACL 继承，只看自身与直接授权。
+- `kb_permission` 新列：`resource_key`（VARCHAR(512)，默认 `''`，存附件 `domain` 或 `path` 规则的路径）、
+  `effect`（`allow` / `deny`，默认 `allow`）、`actions`（VARCHAR(255) 能力 CSV，空则按 `perm` 档位展开）、
+  `propagate`（INT 默认 1，0 = 只对当前对象生效、不向子级继承）。索引 `ix_kb_permission_effect`。
+- `resource_type` ∈ `space` / `folder` / `document` / `attachment` / `path`（`path` 时 `resource_id=0`、`resource_key` 为规范化路径前缀）。
+- 能力位 8 个：`browse` `preview` `download` `upload` `edit` `delete` `share` `manage`；
+  档位展开：`read` = 浏览+预览+下载，`edit` = +上传+编辑，`manage` = 全部 8 项。
+
+### 企业文件设置 `GET / PUT /knowledge/settings`
+
+- 既有返回：`allowedExt` / `maxMb` / `previewMaxChars` / `defaultAllowedExt`。
+- 新增返回（PUT 同名字段可选传入，未传 = 不动）：
+  `storageBackend`（`local|nas`）、`storageRoot`（自定义存储根目录，空 = 默认 `uploads`）、
+  `effectiveStorageRoot`（当前实际生效根目录绝对路径，只读）、
+  `sharedDefaultRead`（默认 `true`）、`allowExternalLink`（默认 `true`）、`allowSelfAcl`（默认 `true`）、
+  `linkDefaultExpireDays`（默认 7，0 = 永不过期）、`linkDefaultPerm`（`read|upload|edit`）、
+  `quotaEnabled`（默认 `false`）、`personalQuotaMb`（默认 10240）、
+  `auditDownload`（默认 `true`）、`auditPreview`（默认 `false`）。
+- 全部开关真实生效：关 `allowExternalLink` 后创建外链报 `94012`；关 `allowSelfAcl` 后非 ACL 管理员/超管
+  自行授权报 `94002`；`quotaEnabled` 后超配额上传/新建版本/建文档报 `94010`；外链创建不传 `perm`/`expireDays`
+  时按 `linkDefaultPerm` / `linkDefaultExpireDays` 落库。
+- `POST /knowledge/settings/storage-test`（`knowledge:setting:edit`）：入参 `{storageRoot?}`，
+  对目标目录真实写入并删除探针文件 + `statvfs` 读容量，返回
+  `{ok, path, writable, totalGb, freeGb, latencyMs, message}`。
+
+### 统一文件中心 `/knowledge/filehub/*`
+
+- `GET /knowledge/filehub/overview`（登录）：文档/附件/空间/容量/ACL/外链概览统计，持 `knowledge:acl:list` 额外下发治理指标。
+- `GET /knowledge/filehub/counts`（登录）：`{all, kb, attachment}`。
+- `GET /knowledge/filehub/items`（`knowledge:document:list`）：参数 `source=all|kb|attachment`、
+  `domain`（业务域过滤）、`q`、`page`、`size`。返回 `page_result` 列表项
+  `{rowKey, source, domain, domainLabel, id, title, fileName, ext, size, updateTime, ownerName, pathLabel, documentId?, attachmentDomain?, caps[], perm, permLevel}`。
+- `GET /knowledge/filehub/attachments/{domain}/{aid}/preview` 与 `/download`（登录）：
+  校验父单据未删 + `preview` / `download` 能力（**只给预览权限时下载返回 94002**）；预览返回 JSON 片段（复用 `knowledge/preview.py`），下载返回文件流。
+- `GET /knowledge/filehub/lookup?type=space|folder|document|attachment&q=`（`knowledge:acl:list` 或 `knowledge:document:share`）：
+  ACL 目标候选 `{items: [{id, resourceKey, label, sub}]}`。
+
+### 统一 ACL 管理 `/knowledge/acl*`
+
+- `GET /knowledge/acl`（`knowledge:acl:list`）：分页参数 `page`/`size`/`q`/`resourceType`/`effect`（及 `status=allow|deny`），
+  返回规则列表（含 `targetLabel` / `subjectName` / `actions` / `effect` / `propagate` / `expireAt` / `expired`）。
+- `GET /knowledge/acl/counts`（`knowledge:acl:list`）：`{all, allow, deny}`。
+- `POST /knowledge/acl`（`knowledge:acl:edit`）、`PUT /knowledge/acl/{aid}`（`knowledge:acl:edit`）：
+  入参 `AclRuleIn` `{resourceType, resourceId, resourceKey?, subjectType, subjectId, subjectName?, effect, perm, actions[], propagate, expireAt?}`；
+  重复规则报 `94011`，非法路径/主体报 `94013`（或 `10001`）。
+- `DELETE /knowledge/acl/{aid}`（`knowledge:acl:edit`）：软删进回收站。
+- `GET /knowledge/acl/effective?resourceType=&resourceId=&resourceKey=&userId=`（`knowledge:acl:inspect` 或 `knowledge:acl:list` 或目标 manage 权限）：
+  返回 `{caps, level, perm, targetLabel, userName, trace: {cap: {allowed, sourceLabel, viaLabel, inherited}}}`。
+- `GET /knowledge/acl/by-subject?subjectType=&subjectId=`（`knowledge:acl:list`）：按人员/角色/部门反查授权规则。
+- 文档既有 `GET/PUT /knowledge/documents/{id}/permissions` 升级支持 `effect`/`actions`/`propagate`/`expireAt`，与 ACL 中心同源。
+
 ## 运行指标 /metrics
 - `GET /metrics/runtime`（需 `admin:setting:list`）→ `{version,uptimeSec,totalRequests,byClass,slowRequests,slowThresholdMs,avgDurationMs,maxDurationMs,inFlight,topSlowRoutes,dbPool}`；`?format=prometheus` 返回 Prometheus 文本格式。
 - 日志：`LOG_FORMAT=json` 时输出结构化 JSON 行（含 `traceId`）；请求耗时超过 `SLOW_REQUEST_MS`（默认 1500ms）打 WARNING 慢请求日志。

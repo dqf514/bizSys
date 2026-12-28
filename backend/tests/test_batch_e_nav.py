@@ -27,6 +27,7 @@ TOP_NAMES = [
     # 0.84.0：模型中心上移到业务中心下方（第二位）
     "ModelCenter",
     "StockAsset",
+    "FileManagement",
     "Collaboration",
     "OaSystem",
     "VisitorSafety",
@@ -197,13 +198,15 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "CustomerAccounts",
         "PartnerStaff",
         "KnowledgeBase",
-        "KnowledgeDocs",
     ]
-    # B11 知识与文档中心；B12 改微盘式 —— 分类 / 空间不再作为独立导航入口
-    assert _children(_find(tree, "KnowledgeDocs")) == [
+    # 0.100.0 文件管理独立顶层分区：文件中心 / 权限管理 / 外部分享 / 文件设置；原 KnowledgeDocs 子目录迁空下线
+    assert _children(_find(tree, "FileManagement")) == [
         "KnowledgeDocuments",
+        "FilePermissions",
         "KnowledgeLinks",
+        "KnowledgeSettings",
     ]
+    assert _find(tree, "KnowledgeDocs") is None
     # 流程与人事（0.71.0）：原「行政人事 HrSystem」目录迁空下线，7 个子项并入 OaSystem。
     # 排序：待办优先 → 申请链（发起 → 跟踪 → 专项）→ 消息；人事段：工时 → 档案与事务 → 组织主数据 → 合规。
     # B9-C3：人员授权台账；B10-1：组织架构 / 岗位 / 人事事务。
@@ -254,7 +257,6 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "Settings",
         "Automation",
         "EmailLogin",
-        "KnowledgeSettings",
         "UploadSettings",  # 0.58.0 全站上传设置中心（3b1b3d2 新增；导航断言同步）
     ]
     assert _children(_find(tree, "SysAudit")) == [

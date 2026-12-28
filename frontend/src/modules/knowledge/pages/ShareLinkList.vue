@@ -9,6 +9,7 @@ import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import {
   closeKnowledgeLink,
+  getKnowledgeSettings,
   createKnowledgeLink,
   knowledgeFolderTree,
   listKnowledgeDocuments,
@@ -192,7 +193,7 @@ async function onSpaceChange() {
   }
 }
 
-function openDialog() {
+async function openDialog() {
   form.resourceType = 'folder'
   form.spaceId = spaces.value[0]?.id ?? null
   form.folderId = null
@@ -200,6 +201,13 @@ function openDialog() {
   form.perm = 'read'
   form.requirePhone = 1
   form.expireDays = 7
+  try {
+    const st = await getKnowledgeSettings()
+    form.perm = st.linkDefaultPerm ?? 'read'
+    form.expireDays = st.linkDefaultExpireDays ?? 7
+  } catch {
+    /* 无设置读取权限时用企业默认 7 天只读 */
+  }
   form.maxUpload = 0
   form.remark = ''
   dialogVisible.value = true

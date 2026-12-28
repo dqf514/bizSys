@@ -1,9 +1,7 @@
 <script setup lang="ts">
 /**
- * 权限与分享抽屉（文档级授权）。
- *
- * 抽屉打开时按 `document` 重置授权表单并拉取当前授权列表；增删都走
- * `setKnowledgePermissions`（整体覆盖式提交），所以每次都要带上全量列表。
+ * 文档权限抽屉（统一 ACL 的文档级入口）：
+ * 支持允许 / 拒绝、快捷档位 + 细粒度能力勾选、有效期；与「文件管理 → 权限管理」共用同一张权限表。
  */
 import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -14,14 +12,19 @@ import {
   listKnowledgePermissions,
   setKnowledgePermissions,
 } from '@/api/knowledge'
-import type { KnowledgeDocument, KnowledgePermission } from '@/api/types'
+import type { KnowledgePermission } from '@/api/types'
 
 defineOptions({ name: 'DocumentPermissionDrawer' })
 
 const props = defineProps<{
   visible: boolean
-  document: KnowledgeDocument | null
+  document: KnowledgeDocumentLike | null
 }>()
+
+interface KnowledgeDocumentLike {
+  id: number
+  title: string
+}
 
 const emit = defineEmits<{
   (e: 'update:visible', v: boolean): void
@@ -29,38 +32,55 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const permissions = ref<KnowledgePermission[]>([])
-const permForm = reactive({
-  subjectType: 'user',
-  subjectId: null as number | null,
-  subjectName: '',
-  perm: 'read',
-  isExternal: 0,
-})
-
-/** 授权对象候选：按当前类型（人员 / 角色 / 部门）远程查 */
-function fetchSubjects(q: string): Promise<RemoteOption[]> {
-  return getKnowledgePermissionOptions(permForm.subjectType as 'user' | 'role' | 'dept', q)
+const CAP_LIST = ['browse', 'preview', 'download', 'upload', 'edit', 'delete', 'share', 'manage']
+type PresetKey = 'read' | 'edit' | 'manage'
+const PRESETS: Record<PresetKey, string[]> = {
+  read: ['browse', 'preview', 'download'],
+  edit: ['browse', 'preview', 'download', 'upload', 'edit'],
+  manage: [...CAP_LIST],
 }
 
-/** 选中后同时回填 id 与名称（名称用于列表展示，后端也存一份快照） */
+const permissions = ref<KnowledgePermission[]>([])
+const permForm = reactive({
+  subjectType: 'user' as 'user' | 'role' | 'dept',
+  subjectId: null as number | null,
+  subjectName: '',
+  effect: 'allow' as 'allow' | 'deny',
+  perm: 'read',
+  actions: [...PRESETS.read] as string[],
+  isExternal: 0,
+  expireAt: '',
+})
+
+function fetchSubjects(q: string): Promise<RemoteOption[]> {
+  return getKnowledgePermissionOptions(permForm.subjectType, q).then((rows) =>
+    (rows ?? []).map((x) => ({ id: x.id, label: x.label })),
+  )
+}
+
 function onSubjectChange(value: number | string | null, option?: RemoteOption) {
   permForm.subjectId = value === null ? null : Number(value)
   permForm.subjectName = option?.label ?? ''
 }
 
-/** 切换类型时清空已选对象（人员 id 与角色 id 不是一回事） */
 function onSubjectTypeChange() {
   permForm.subjectId = null
   permForm.subjectName = ''
+}
+
+function onPresetChange(p: string) {
+  permForm.actions = [...(PRESETS[p as PresetKey] ?? PRESETS.read)]
 }
 
 function resetPermForm() {
   permForm.subjectType = 'user'
   permForm.subjectId = null
   permForm.subjectName = ''
+  permForm.effect = 'allow'
   permForm.perm = 'read'
+  permForm.actions = [...PRESETS.read]
   permForm.isExternal = 0
+  permForm.expireAt = ''
 }
 
 async function loadPermissions() {
@@ -73,7 +93,6 @@ async function loadPermissions() {
   }
 }
 
-// 与原 `openPermissions` 等价：置目标 + 打开 + 重置表单 + 拉授权列表
 watch(
   () => [props.visible, props.document] as const,
   ([visible]) => {
@@ -83,51 +102,63 @@ watch(
   },
 )
 
+function toPayload(list: KnowledgePermission[]): Partial<KnowledgePermission>[] {
+  return list.map((p) => ({
+    subjectType: p.subjectType,
+    subjectId: p.subjectId,
+    subjectName: p.subjectName,
+    perm: p.perm,
+    effect: p.effect || 'allow',
+    actions: p.actions || [],
+    propagate: 1,
+    isExternal: p.isExternal,
+    expireAt: p.expireAt || undefined,
+  }))
+}
+
 async function addPermission() {
   if (!props.document || !permForm.subjectId) {
     ElMessage.warning(t('knowledge.perm.add'))
     return
   }
-  const next = [
-    ...permissions.value.map((p) => ({
-      subjectType: p.subjectType,
-      subjectId: p.subjectId,
-      subjectName: p.subjectName,
-      perm: p.perm,
-      isExternal: p.isExternal,
-      expireAt: p.expireAt ? p.expireAt : null,
-    })),
+  const next: Partial<KnowledgePermission>[] = [
+    ...toPayload(permissions.value),
     {
       subjectType: permForm.subjectType,
       subjectId: permForm.subjectId,
       subjectName: permForm.subjectName,
       perm: permForm.perm,
-      isExternal: permForm.isExternal,
-      expireAt: null,
+      effect: permForm.effect,
+      actions: [...permForm.actions],
+      propagate: 1,
+      isExternal: 0, // 内部权限由 ACL 规则表统一表达；外部走分享链接
+      expireAt: permForm.expireAt || undefined,
     },
   ]
-  const res = await setKnowledgePermissions(props.document.id, next as never)
-  permissions.value = res.items ?? []
-  resetPermForm()
-  ElMessage.success(t('knowledge.perm.saved'))
+  try {
+    const res = await setKnowledgePermissions(props.document.id, next)
+    permissions.value = res.items ?? []
+    resetPermForm()
+    ElMessage.success(t('knowledge.perm.saved'))
+  } catch {
+    /* http 层已提示（含企业自助授权策略拦截） */
+  }
 }
 
 async function removePermission(p: KnowledgePermission) {
   if (!props.document) return
-  await setKnowledgePermissions(
+  const res = await setKnowledgePermissions(
     props.document.id,
-    permissions.value
-      .filter((x) => x.id !== p.id)
-      .map((x) => ({
-        subjectType: x.subjectType,
-        subjectId: x.subjectId,
-        subjectName: x.subjectName,
-        perm: x.perm,
-        isExternal: x.isExternal,
-        expireAt: x.expireAt ? x.expireAt : null,
-      })) as never,
+    toPayload(permissions.value.filter((x) => x.id !== p.id)),
   )
+  permissions.value = res.items ?? []
   await loadPermissions()
+}
+
+function permLabel(perm: string) {
+  if (perm === 'manage') return t('knowledge.perm.permManage')
+  if (perm === 'edit') return t('knowledge.perm.permEdit')
+  return t('knowledge.perm.permRead')
 }
 </script>
 
@@ -140,7 +171,7 @@ async function removePermission(p: KnowledgePermission) {
     @update:model-value="emit('update:visible', $event)"
   >
     <el-alert :title="t('knowledge.perm.hint')" type="info" :closable="false" show-icon />
-    <el-form label-position="top" style="margin-top: 12px">
+    <el-form label-position="top" class="perm-form">
       <el-form-item :label="t('knowledge.perm.subjectType')">
         <el-radio-group v-model="permForm.subjectType" @change="onSubjectTypeChange">
           <el-radio value="user">{{ t('knowledge.perm.subjectUser') }}</el-radio>
@@ -157,36 +188,51 @@ async function removePermission(p: KnowledgePermission) {
           @change="onSubjectChange"
         />
       </el-form-item>
+      <el-form-item :label="t('knowledge.perm.effect')">
+        <el-radio-group v-model="permForm.effect">
+          <el-radio value="allow">{{ t('knowledge.perm.allow') }}</el-radio>
+          <el-radio value="deny">{{ t('knowledge.perm.deny') }}</el-radio>
+        </el-radio-group>
+      </el-form-item>
       <el-form-item :label="t('knowledge.perm.perm')">
-        <el-select v-model="permForm.perm" style="width: 160px">
+        <el-select v-model="permForm.perm" style="width: 180px" @change="onPresetChange">
           <el-option :label="t('knowledge.perm.permRead')" value="read" />
           <el-option :label="t('knowledge.perm.permEdit')" value="edit" />
           <el-option :label="t('knowledge.perm.permManage')" value="manage" />
         </el-select>
-        <el-checkbox
-          v-model="permForm.isExternal"
-          :true-value="1"
-          :false-value="0"
-          style="margin-left: 16px"
-        >
-          {{ t('knowledge.perm.external') }}
-        </el-checkbox>
       </el-form-item>
-      <el-button type="primary" @click="addPermission()">{{ t('knowledge.perm.add') }}</el-button>
+      <el-form-item :label="t('knowledge.perm.actions')">
+        <el-checkbox-group v-model="permForm.actions" class="caps-grid">
+          <el-checkbox v-for="c in CAP_LIST" :key="c" :value="c">{{ t(`knowledge.caps.${c}`) }}</el-checkbox>
+        </el-checkbox-group>
+      </el-form-item>
+      <el-form-item :label="t('knowledge.perm.expireAt')">
+        <el-date-picker v-model="permForm.expireAt" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" clearable style="width: 100%" />
+      </el-form-item>
+      <el-button type="primary" @click="addPermission">{{ t('knowledge.perm.add') }}</el-button>
     </el-form>
 
-    <el-table :data="permissions" size="small" style="margin-top: 12px">
-      <el-table-column prop="subjectName" :label="t('knowledge.perm.subject')" min-width="140" />
-      <el-table-column prop="subjectType" :label="t('knowledge.perm.subjectType')" width="110" />
-      <el-table-column prop="perm" :label="t('knowledge.perm.perm')" width="100" />
-      <el-table-column :label="t('knowledge.perm.internal')" width="90" align="center">
+    <el-table :data="permissions" size="small" class="perm-table">
+      <el-table-column prop="subjectName" :label="t('knowledge.perm.subject')" min-width="110" />
+      <el-table-column :label="t('knowledge.perm.effect')" width="85">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.isExternal ? 'warning' : 'info'">
-            {{ row.isExternal ? t('knowledge.perm.external') : t('knowledge.perm.internal') }}
+          <el-tag size="small" :type="row.effect === 'deny' ? 'danger' : 'success'">
+            {{ row.effect === 'deny' ? t('knowledge.perm.deny') : t('knowledge.perm.allow') }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column :label="t('common.action.operate')" width="90" align="center">
+      <el-table-column :label="t('knowledge.perm.actions')" min-width="200">
+        <template #default="{ row }">
+          <div class="perm-tags">
+            <el-tag v-for="a in (row.actions || []).slice(0, 4)" :key="a" size="small" effect="plain">
+              {{ t(`knowledge.caps.${a}`) }}
+            </el-tag>
+            <span v-if="!(row.actions || []).length">{{ permLabel(row.perm) }}</span>
+          </div>
+          <div v-if="row.expireAt" class="perm-exp">{{ row.expireAt }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('common.action.operate')" width="80" align="center">
         <template #default="{ row }">
           <el-button link type="danger" @click="removePermission(row as KnowledgePermission)">
             {{ t('common.action.delete') }}
@@ -196,3 +242,31 @@ async function removePermission(p: KnowledgePermission) {
     </el-table>
   </el-drawer>
 </template>
+
+<style scoped>
+.perm-form {
+  margin-top: var(--bs-space-3);
+}
+
+.caps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+}
+
+.perm-table {
+  margin-top: var(--bs-space-3);
+}
+
+.perm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bs-space-1);
+}
+
+.perm-exp {
+  margin-top: var(--bs-space-1);
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+}
+</style>

@@ -39,6 +39,8 @@ from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.core.upload import read_upload_limited
 from app.modules.auth.models import User
+from app.modules.knowledge import acl as acl_mod
+from app.modules.knowledge import hub_config
 from app.modules.knowledge import service as svc
 from app.modules.knowledge.models import (
     Category,
@@ -147,6 +149,16 @@ def list_spaces(
 
     rows = svc.space_visible(db, current)
     dept_cache: dict[int, str] = {}
+    space_ids = [r.id for r in rows]
+    usage: dict[int, int] = {}
+    if space_ids:
+        for sid, sz in db.execute(
+            select(Document.space_id, func.coalesce(func.sum(Document.size), 0))
+            .where(Document.deleted == 0, Document.space_id.in_(space_ids))
+            .group_by(Document.space_id)
+        ).all():
+            usage[int(sid)] = int(sz or 0)
+    quota_mb = hub_config.personal_quota_mb(db)
     items = []
     for r in rows:
         data = svc.out_space(r)
@@ -157,6 +169,9 @@ def list_spaces(
             data["deptName"] = dept_cache[r.dept_id]
         else:
             data["deptName"] = ""
+        data["usedSize"] = usage.get(r.id, 0)
+        data["permLevel"] = svc.perm_of_space(db, current, r)
+        data["quotaMb"] = quota_mb if (r.type == "personal" and hub_config.quota_enabled(db)) else 0
         items.append(data)
     return {"items": items}
 
@@ -329,6 +344,9 @@ def update_folder(
     row.description = body.description
     row.status = body.status or row.status
     row.category_id = body.category_id if body.category_id is not None else row.category_id
+    if body.inherit_perm is not None and int(body.inherit_perm) != int(row.inherit_perm or 1):
+        svc.assert_folder_perm(db, current, row, svc.PERM_MANAGE)
+        row.inherit_perm = int(body.inherit_perm)
     audit(db, user_id=current.id, module="knowledge", action="folder_update", biz_type="kb_folder", biz_id=fid)
     db.commit()
     return svc.out_folder(row)
@@ -391,7 +409,10 @@ def list_documents(
     stmt = stmt.order_by(Document.update_time.desc(), Document.id.desc()).offset((page - 1) * size).limit(size)
     rows = db.scalars(stmt).all()
     return {
-        "items": [svc.out_document(r, svc.perm_of_document(db, current, r)) for r in rows],
+        "items": [
+            svc.out_document(r, svc.perm_of_document(db, current, r), caps=svc.document_caps(db, current, r))
+            for r in rows
+        ],
         "total": total,
         "page": page,
         "size": size,
@@ -410,7 +431,7 @@ def get_document(
     perm = svc.perm_of_document(db, current, row)
     if perm < svc.PERM_READ:
         raise BizException(R.KNOWLEDGE_PERMISSION_DENIED)
-    return svc.out_document(row, perm)
+    return svc.out_document(row, perm, caps=svc.document_caps(db, current, row))
 
 
 @router.post("/documents")
@@ -494,7 +515,7 @@ def update_document(
     row = db.get(Document, did)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
-    svc.assert_perm(db, current, row, svc.PERM_EDIT)
+    svc.assert_doc_cap(db, current, row, "edit", "upload", any_of=True)
     # 移动文档 = 往目标文件夹写：必须校验目标文件夹存在、属于同一空间、且调用者对它有编辑权
     # （否则可把文档「塞进」别人的文件夹 / 别人的空间）
     if body.folder_id is not None and body.folder_id != row.folder_id:
@@ -515,7 +536,7 @@ def update_document(
     row.update_time = datetime.now()
     audit(db, user_id=current.id, module="knowledge", action="document_update", biz_type="kb_document", biz_id=did)
     db.commit()
-    return svc.out_document(row, svc.perm_of_document(db, current, row))
+    return svc.out_document(row, svc.perm_of_document(db, current, row), caps=svc.document_caps(db, current, row))
 
 
 @router.delete("/documents/{did}")
@@ -527,7 +548,7 @@ def delete_document(
     row = db.get(Document, did)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
-    svc.assert_perm(db, current, row, svc.PERM_MANAGE)
+    svc.assert_doc_cap(db, current, row, "delete", "manage", any_of=True)
     recycle.soft_delete(db, Document, row, user=current, module="knowledge", resource="Document")
     audit(db, user_id=current.id, module="knowledge", action="document_delete", biz_type="kb_document", biz_id=did)
     db.commit()
@@ -543,7 +564,7 @@ def list_versions(
     row = db.get(Document, did)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
-    svc.assert_perm(db, current, row, svc.PERM_READ)
+    svc.assert_doc_cap(db, current, row, "preview", "download", any_of=True)
     return {"items": [svc.out_version(v) for v in svc.versions_of(db, did)]}
 
 
@@ -559,7 +580,7 @@ def add_version(
     row = db.get(Document, did)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
-    svc.assert_perm(db, current, row, svc.PERM_EDIT)
+    svc.assert_doc_cap(db, current, row, "edit", "upload", any_of=True)
     file_row = svc.store_file(db, file.filename or "file", _read_upload(db, file), current.id)
     ver = svc.add_version(db, row, file_row, user=current, comment=comment)
     audit(
@@ -586,7 +607,7 @@ def rollback(
     doc = db.get(Document, did)
     if not doc or doc.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
-    svc.assert_perm(db, current, doc, svc.PERM_EDIT)
+    svc.assert_doc_cap(db, current, doc, "edit", "upload", any_of=True)
     ver = db.get(Version, vid)
     if not ver or ver.deleted or ver.document_id != did:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "版本不存在")
@@ -614,7 +635,10 @@ def preview_document(
     row = db.get(Document, did)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
-    svc.assert_perm(db, current, row, svc.PERM_READ)
+    svc.assert_doc_cap(db, current, row, "preview", any_of=True)
+    if hub_config.audit_preview(db):
+        audit(db, user_id=current.id, module="knowledge", action="document_preview", biz_type="kb_document", biz_id=did)
+        db.commit()
     return svc.document_preview(db, row)
 
 
@@ -636,7 +660,7 @@ def raw_document(
     row = db.get(Document, did)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
-    svc.assert_perm(db, current, row, svc.PERM_READ)
+    svc.assert_doc_cap(db, current, row, "preview", "download", any_of=True)
     return _serve_file(row, db, as_attachment=False)
 
 
@@ -650,9 +674,13 @@ def download_document(
     row = db.get(Document, did)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
-    svc.assert_perm(db, current, row, svc.PERM_READ)
-    audit(db, user_id=current.id, module="knowledge", action="document_download", biz_type="kb_document", biz_id=did)
-    db.commit()
+    svc.assert_doc_cap(db, current, row, "download", any_of=True)
+    if hub_config.audit_download(db):
+        audit(
+            db, user_id=current.id, module="knowledge", action="document_download",
+            biz_type="kb_document", biz_id=did,
+        )
+        db.commit()
     return _serve_file(row, db, as_attachment=True)
 
 
@@ -664,7 +692,7 @@ def permission_options(
     type: str = Query("user", pattern="^(user|role|dept)$"),
     q: str = Query("", max_length=64),
     limit: int = Query(50, ge=1, le=200),
-    current: User = Depends(require_perm("knowledge:document:share")),
+    current: User = Depends(require_any_perm("knowledge:document:share", "knowledge:acl:list")),
     db: Session = Depends(get_db),
 ):
     """授权对象候选（人员 / 角色 / 部门）。
@@ -723,49 +751,59 @@ def set_permissions(
     current: User = Depends(require_perm("knowledge:document:share")),
     db: Session = Depends(get_db),
 ):
-    """整体覆盖文档授权（内部 / 外部，只读 / 可编辑 / 可管理）。"""
+    """整体覆盖文档直接授权（支持 allow/deny 与细粒度能力；与统一 ACL 中心共用 `kb_permission`）。"""
+    from app.modules.knowledge.models import Permission as PermissionModel
+
     row = db.get(Document, did)
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
-    svc.assert_perm(db, current, row, svc.PERM_MANAGE)
+    svc.assert_can_set_acl(db, current, svc.perm_of_document(db, current, row))
     for item in body:
         if item.perm not in svc.PERM_VALUES:
             raise BizException(R.GENERIC_PARAM, "perm 只支持 read / edit / manage")
         if item.subject_type not in ("user", "role", "dept"):
             raise BizException(R.GENERIC_PARAM, "subjectType 只支持 user / role / dept")
+        unknown = [a for a in item.actions if a not in acl_mod.CAP_SET]
+        if unknown:
+            raise BizException(R.FILEHUB_ACL_INVALID, f"未知能力：{','.join(unknown)}")
     old = db.scalars(
-        select(Permission).where(
-            Permission.deleted == 0,
-            Permission.resource_type == "document",
-            Permission.resource_id == did,
+        select(PermissionModel).where(
+            PermissionModel.deleted == 0,
+            PermissionModel.resource_type == "document",
+            PermissionModel.resource_id == did,
+            PermissionModel.resource_key == "",
         )
     ).all()
     for o in old:
-        # P2：走 `recycle.soft_delete`（旧实现裸写 `deleted = 1`，不进回收站、不可恢复）。
-        # 「整体覆盖」语义下旧授权行仍登记进回收站，误覆盖可回滚。
-        recycle.soft_delete(db, Permission, o, user=current, module="knowledge", resource="Permission")
+        recycle.soft_delete(db, PermissionModel, o, user=current, module="knowledge", resource="Permission")
     for item in body:
         db.add(
-            Permission(
+            PermissionModel(
                 resource_type="document",
                 resource_id=did,
+                resource_key="",
                 subject_type=item.subject_type,
                 subject_id=item.subject_id,
                 subject_name=item.subject_name,
                 perm=item.perm,
+                effect=item.effect,
+                actions=",".join(a for a in acl_mod.CAPS if a in set(item.actions)) if item.actions else "",
+                propagate=1 if item.propagate else 0,
                 is_external=item.is_external,
                 expire_at=item.expire_at,
                 create_by=current.id,
             )
         )
     db.flush()
+    acl_mod.invalidate_cache(db)
     audit(db, user_id=current.id, module="knowledge", action="document_permission", biz_type="kb_document", biz_id=did)
     db.commit()
     rows = db.scalars(
-        select(Permission).where(
-            Permission.deleted == 0,
-            Permission.resource_type == "document",
-            Permission.resource_id == did,
+        select(PermissionModel).where(
+            PermissionModel.deleted == 0,
+            PermissionModel.resource_type == "document",
+            PermissionModel.resource_id == did,
+            PermissionModel.resource_key == "",
         )
     ).all()
     return {"items": [svc.out_permission(r) for r in rows]}
@@ -781,6 +819,7 @@ def delete_permission(
     if not row or row.deleted:
         raise BizException(R.KNOWLEDGE_NOT_FOUND, "授权记录不存在")
     recycle.soft_delete(db, Permission, row, user=current, module="knowledge", resource="Permission")
+    acl_mod.invalidate_cache(db)
     audit(db, user_id=current.id, module="knowledge", action="permission_delete", biz_type="kb_permission", biz_id=pid)
     db.commit()
     return None
@@ -873,12 +912,14 @@ def create_link(
         doc = db.get(Document, body.resource_id)
         if not doc or doc.deleted:
             raise BizException(R.KNOWLEDGE_NOT_FOUND, "文档不存在")
-        svc.assert_perm(db, current, doc, svc.PERM_MANAGE)
+        svc.assert_doc_cap(db, current, doc, "share", "manage", any_of=True)
     else:
         folder = db.get(Folder, body.resource_id)
         if not folder or folder.deleted:
             raise BizException(R.KNOWLEDGE_NOT_FOUND, "文件夹不存在")
-        svc.assert_folder_perm(db, current, folder, svc.PERM_MANAGE)
+        f_ev = acl_mod.evaluate_folder(db, current, folder)
+        if not (set(f_ev.caps) & {"share", "manage"}):
+            raise BizException(R.KNOWLEDGE_PERMISSION_DENIED)
     row = svc.create_link(db, body, current)
     audit(db, user_id=current.id, module="knowledge", action="link_create", biz_type="kb_share_link", biz_id=row.id)
     db.commit()
@@ -922,13 +963,8 @@ def get_settings(
     current: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """上传格式 / 大小上限（系统管理区可改）。"""
-    return {
-        "allowedExt": svc.allowed_ext(db),
-        "maxMb": svc.max_mb(db),
-        "previewMaxChars": svc.preview_max_chars(db),
-        "defaultAllowedExt": svc.DEFAULT_ALLOWED_EXT,
-    }
+    """文件管理设置（企业级：上传/存储、权限、配额、审计）。"""
+    return hub_config.settings_dict(db)
 
 
 @router.put("/settings")
@@ -940,24 +976,84 @@ def update_settings(
     from app.modules.settings.service import set_value
 
     exts = [e.strip().lower().lstrip(".") for e in body.allowed_ext if e.strip()]
-    # 空列表 = 清空配置 → 回落系统默认格式（allowed_ext 对空值返回默认）
-    set_value(db, svc.CFG_ALLOWED_EXT, ",".join(exts), current.id, "知识库允许上传的格式")
-    set_value(db, svc.CFG_MAX_MB, str(body.max_mb), current.id, "知识库上传大小上限（MB）")
-    set_value(db, svc.CFG_PREVIEW_CHARS, str(body.preview_max_chars), current.id, "知识库在线预览抽文本上限")
+    set_value(db, svc.CFG_ALLOWED_EXT, ",".join(exts), current.id, "文件中心允许上传的格式")
+    set_value(db, svc.CFG_MAX_MB, str(body.max_mb), current.id, "文件中心上传大小上限（MB）")
+    set_value(db, svc.CFG_PREVIEW_CHARS, str(body.preview_max_chars), current.id, "文件中心在线预览抽文本上限")
+
+    bool_map = {
+        "shared_default_read": (hub_config.CFG_SHARED_DEFAULT_READ, "共享空间默认全员可读"),
+        "allow_external_link": (hub_config.CFG_ALLOW_EXTERNAL_LINK, "允许外部分享链接"),
+        "allow_self_acl": (hub_config.CFG_ALLOW_SELF_ACL, "允许文档管理者自助授权"),
+        "quota_enabled": (hub_config.CFG_QUOTA_ENABLED, "启用个人空间配额"),
+        "audit_download": (hub_config.CFG_AUDIT_DOWNLOAD, "下载写审计日志"),
+        "audit_preview": (hub_config.CFG_AUDIT_PREVIEW, "预览写审计日志"),
+    }
+    for field, (key, label) in bool_map.items():
+        val = getattr(body, field)
+        if val is not None:
+            set_value(db, key, "true" if val else "false", current.id, label)
+    str_map = [
+        ("storage_backend", hub_config.CFG_STORAGE_BACKEND, "存储后端模式"),
+        ("storage_root", hub_config.CFG_STORAGE_ROOT, "文件存储根目录（NAS 挂载目录）"),
+        ("link_default_expire_days", hub_config.CFG_LINK_DEFAULT_DAYS, "外部分享默认有效天数"),
+        ("link_default_perm", hub_config.CFG_LINK_DEFAULT_PERM, "外部分享默认权限"),
+        ("personal_quota_mb", hub_config.CFG_PERSONAL_QUOTA_MB, "个人空间配额（MB）"),
+    ]
+    for field, key, label in str_map:
+        val = getattr(body, field)
+        if val is not None:
+            set_value(db, key, str(val).strip() if isinstance(val, str) else str(val), current.id, label)
+    att.invalidate_root_cache()
     audit(
         db,
         user_id=current.id,
         module="knowledge",
-        action="knowledge_setting_update",
-        detail={"ext": exts, "maxMb": body.max_mb},
+        action="filehub_setting_update",
+        detail={"ext": exts, "maxMb": body.max_mb, "storageRoot": body.storage_root},
     )
     db.commit()
-    return {
-        "allowedExt": svc.allowed_ext(db),
-        "maxMb": svc.max_mb(db),
-        "previewMaxChars": svc.preview_max_chars(db),
-        "defaultAllowedExt": svc.DEFAULT_ALLOWED_EXT,
-    }
+    return hub_config.settings_dict(db)
+
+
+@router.post("/settings/storage-test")
+def test_storage_root(
+    body: dict,
+    current: User = Depends(require_perm("knowledge:setting:edit")),
+    db: Session = Depends(get_db),
+):
+    """测试配置的存储目录：是否存在/可写、可用容量（供 NAS 挂载目录上线前验证）。"""
+    import os
+    import time
+    import uuid as _uuid
+    from pathlib import Path
+
+    raw = str((body or {}).get("path") or "").strip()
+    target_str = raw or str(att.current_storage_root(db))
+    try:
+        t0 = time.monotonic()
+        p = Path(target_str).expanduser().resolve()
+        p.mkdir(parents=True, exist_ok=True)
+        probe = p / f".bizsys_probe_{_uuid.uuid4().hex}.tmp"
+        probe.write_bytes(b"bizsys-probe")
+        ok_read = probe.read_bytes() == b"bizsys-probe"
+        probe.unlink(missing_ok=True)
+        total_gb = free_gb = 0.0
+        if hasattr(os, "statvfs"):
+            st = os.statvfs(str(p))
+            total_gb = round(st.f_blocks * st.f_frsize / (1024 ** 3), 2)
+            free_gb = round(st.f_bavail * st.f_frsize / (1024 ** 3), 2)
+        ms = int((time.monotonic() - t0) * 1000)
+        return {
+            "ok": bool(ok_read),
+            "path": str(p),
+            "writable": True,
+            "totalGb": total_gb,
+            "freeGb": free_gb,
+            "latencyMs": ms,
+            "message": "",
+        }
+    except Exception as exc:  # noqa: BLE001 —— 路径不可写时返回结构化失败给前端展示
+        return {"ok": False, "path": target_str, "writable": False, "message": f"{type(exc).__name__}: {exc}"}
 
 
 # ---------------- 外部分享（无需登录） ----------------

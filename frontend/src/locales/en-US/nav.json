@@ -25,6 +25,9 @@
     "MetrologyTrace": "traceability,trace chain",
     "MetrologyDetection": "detection,report registration",
     "MetrologyImpact": "impact trace",
-    "MetrologyLifecycle": "installation validation,IQ,OQ,PQ,modification"
+    "MetrologyLifecycle": "installation validation,IQ,OQ,PQ,modification",
+    "FilePermissions": "acl,access control,file permission",
+    "KnowledgeDocuments": "files,docs,drive",
+    "KnowledgeLinks": "share,external link"
   }
 }

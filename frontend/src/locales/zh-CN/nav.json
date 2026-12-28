@@ -25,6 +25,9 @@
     "MetrologyTrace": "溯源,溯源链,量值溯源",
     "MetrologyDetection": "检测登记,检测任务,报告登记",
     "MetrologyImpact": "影响追溯,追溯",
-    "MetrologyLifecycle": "安装验证,IQ,OQ,PQ,改装"
+    "MetrologyLifecycle": "安装验证,IQ,OQ,PQ,改装",
+    "FilePermissions": "权限,ACL,文件权限,访问控制",
+    "KnowledgeDocuments": "文档,网盘,云盘,文件中心",
+    "KnowledgeLinks": "外链,分享链接"
   }
 }

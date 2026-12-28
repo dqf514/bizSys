@@ -24,6 +24,11 @@ export interface RelatedRule {
 /* ---------------- 规则（顺序即优先级） ---------------- */
 
 export const RELATED_RULES: RelatedRule[] = [
+  // ---------- 文件管理 ----------
+  {
+    match: ['/knowledge/documents', '/knowledge/acl', '/knowledge/links', '/knowledge/settings'],
+    targets: ['/knowledge/documents', '/knowledge/acl', '/knowledge/links', '/knowledge/settings'],
+  },
   // ---------- 模型中心 ----------
   {
     match: ['/modelcenter/asset-files', '/modelcenter/cam-toolpaths', '/modelcenter/scan-checks'],

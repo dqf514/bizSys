@@ -234,8 +234,62 @@ def policy(allowed_ext: set[str] | frozenset[str], max_mb: int) -> dict:
 # ---------------------------------------------------------------------------
 
 
+# 存储根目录缓存（`filehub.storage_root` 落 sys_config；写配置即失效，另有 15s TTL 兜底多进程）
+_root_cache: tuple[float, Path] | None = None
+_known_roots: set[Path] = set()  # 本进程配置过的所有存储根（切回默认根后仍能找到旧根里的文件）
+_ROOT_CACHE_TTL = 15.0
+
+
+def invalidate_root_cache() -> None:
+    global _root_cache
+    _root_cache = None
+
+
+def current_storage_root(db=None) -> Path:
+    """当前生效的存储根目录（文件管理设置里的 `filehub.storage_root` 优先，空则回落系统 `upload_dir`）。
+
+    为 NAS 接入准备：NAS 挂载到宿主机目录后，管理员在「文件管理 → 文件设置」把存储根目录
+    指到该挂载目录即可让新文件落 NAS；老文件读取时 `abs_path` 会回退默认 `upload_dir` 查找，
+    切换目录不影响存量文件下载。
+    """
+    import time
+
+    global _root_cache
+    now = time.monotonic()
+    if db is None and _root_cache is not None and now - _root_cache[0] < _ROOT_CACHE_TTL:
+        return _root_cache[1]
+    raw = ""
+    try:
+        from app.modules.settings.models import SysConfig
+
+        def _q(session) -> str:
+            return (
+                session.scalar(
+                    select(SysConfig.value).where(
+                        SysConfig.key == "filehub.storage_root", SysConfig.deleted == 0
+                    )
+                )
+                or ""
+            )
+
+        if db is not None:
+            raw = _q(db)
+        else:
+            from app.core.db import SessionLocal
+
+            with SessionLocal() as session:
+                raw = _q(session)
+    except Exception:  # noqa: BLE001 —— 配置读取异常不阻断文件读取，回落默认根
+        raw = ""
+    root = Path(raw.strip()).resolve() if raw.strip() else Path(settings.upload_dir).resolve()
+    _known_roots.add(root)
+    _known_roots.add(Path(settings.upload_dir).resolve())
+    _root_cache = (now, root)
+    return root
+
+
 def upload_root() -> Path:
-    return Path(settings.upload_dir).resolve()
+    return current_storage_root()
 
 
 def new_storage_name(ext: str) -> str:
@@ -254,7 +308,17 @@ def abs_path(row: Attachment) -> Path:
     """附件绝对路径；存储名 / 目录名不合法时直接当「文件不存在」。"""
     if not STORAGE_DIR_RE.fullmatch(row.storage_dir or "") or not STORAGE_NAME_RE.fullmatch(row.storage_name or ""):
         raise BizException(R.GENERIC_NOT_FOUND, "附件文件不存在")
-    return upload_root() / row.storage_dir / row.storage_name
+    cur_root = current_storage_root()
+    roots: list[Path] = []
+    for r in [cur_root, Path(settings.upload_dir).resolve(), *sorted(_known_roots, key=str)]:
+        if r not in roots:
+            roots.append(r)
+    # 切换过存储根目录时优先取新根，找不到再回退默认根（存量文件不因切换根目录而丢失）
+    for r in roots:
+        candidate = r / row.storage_dir / row.storage_name
+        if candidate.is_file():
+            return candidate
+    return roots[0] / row.storage_dir / row.storage_name
 
 
 def sha256_of(data: bytes) -> str:

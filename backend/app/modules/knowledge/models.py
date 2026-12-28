@@ -88,6 +88,9 @@ class Folder(BaseModel):
     name: Mapped[str] = mapped_column(String(128), index=True, comment="文件夹名称")
     path: Mapped[str] = mapped_column(String(255), default="", comment="物化路径")
     level: Mapped[int] = mapped_column(Integer, default=1)
+    inherit_perm: Mapped[int] = mapped_column(
+        Integer, default=1, server_default="1", nullable=False, comment="是否继承上级目录/空间权限 1/0"
+    )
     sort: Mapped[int] = mapped_column(Integer, default=0)
     description: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(16), default="enabled", index=True)
@@ -154,10 +157,28 @@ class Permission(BaseModel):
     __table_args__ = (
         Index("ix_kb_permission_resource", "resource_type", "resource_id"),
         Index("ix_kb_permission_subject", "subject_type", "subject_id"),
+        Index("ix_kb_permission_effect", "effect"),
     )
 
-    resource_type: Mapped[str] = mapped_column(String(16), index=True, comment="document/folder/space")
+    # 资源类型：document / folder / space / attachment（sys_attachment，配 resource_key=domain）/ path（NAS 路径前缀）
+    resource_type: Mapped[str] = mapped_column(String(16), index=True, comment="document/folder/space/attachment/path")
     resource_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    #: 扩展资源键：attachment 时存附件 domain（复合主键 (domain,id) 消歧）；path 时存规范化路径前缀
+    resource_key: Mapped[str] = mapped_column(
+        String(512), default="", server_default="", nullable=False, comment="扩展资源键（附件domain/NAS路径前缀）"
+    )
+    #: allow=允许 / deny=拒绝（Deny 一票否决）
+    effect: Mapped[str] = mapped_column(
+        String(8), default="allow", server_default="allow", nullable=False, comment="allow/deny"
+    )
+    #: 细粒度能力 CSV（browse/preview/download/upload/edit/delete/share/manage）；空 = 按 perm 三档展开
+    actions: Mapped[str] = mapped_column(
+        String(255), default="", server_default="", nullable=False, comment="细粒度能力CSV，空按perm档位"
+    )
+    #: 是否向子目录/子文件向下继承（1=继承 0=仅当前对象）
+    propagate: Mapped[int] = mapped_column(
+        Integer, default=1, server_default="1", nullable=False, comment="是否向下继承 1/0"
+    )
     subject_type: Mapped[str] = mapped_column(String(16), index=True, comment="user/role/dept/link")
     subject_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, index=True, comment="主体 id（link 时为 0）"

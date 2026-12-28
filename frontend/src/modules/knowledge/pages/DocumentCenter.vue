@@ -33,6 +33,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import CategoryManager from '@/modules/knowledge/components/CategoryManager.vue'
 import SpaceManager from '@/modules/knowledge/components/SpaceManager.vue'
 import DocumentPermissionDrawer from '@/modules/knowledge/components/DocumentPermissionDrawer.vue'
+import AclRuleDrawer from '@/modules/knowledge/components/AclRuleDrawer.vue'
 import DocumentPreviewDrawer from '@/modules/knowledge/components/DocumentPreviewDrawer.vue'
 import DocumentVersionDrawer from '@/modules/knowledge/components/DocumentVersionDrawer.vue'
 import NewFolderDialog from '@/modules/knowledge/components/NewFolderDialog.vue'
@@ -52,6 +53,9 @@ import {
   listKnowledgeDocuments,
   listKnowledgeSpaces,
   previewKnowledgeDocument,
+  getFileHubItems,
+  getFileHubCounts,
+  getFileHubOverview,
 } from '@/api/knowledge'
 import { download, http } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
@@ -64,6 +68,9 @@ import type {
   KnowledgeFolder,
   KnowledgePreview,
   KnowledgeSpace,
+  FileHubItem,
+  FileHubOverview,
+  FileHubResourceType,
 } from '@/api/types'
 
 defineOptions({ name: 'DocumentCenter' })
@@ -104,9 +111,9 @@ const {
   canForward,
   goBack,
   goForward,
-  goSpace,
-  goFolder,
-  goCategory,
+  goSpace: baseGoSpace,
+  goFolder: baseGoFolder,
+  goCategory: baseGoCategory,
 } = useDriveNavigation({ load })
 
 /* ---------------- 左栏分组 ---------------- */
@@ -207,7 +214,150 @@ async function loadFolderTree() {
   }
 }
 
+/* ---------------- 统一文件模式（文件中心 + 各业务域附件） ---------------- */
+type HubRow = FileHubItem & { rowKey: string }
+
+const hubMode = ref(false)
+const hubSource = ref<'all' | 'kb' | 'attachment'>('all')
+const hubDomain = ref('')
+const hubRows = ref<HubRow[]>([])
+const hubCounts = ref<Record<string, number>>({})
+const overview = ref<FileHubOverview | null>(null)
+const hubAclVisible = ref(false)
+const hubAclPreset = ref<{
+  resourceType: FileHubResourceType
+  resourceId?: number
+  resourceKey?: string
+  label?: string
+} | null>(null)
+
+const hubColumns: ListColumn[] = [
+  { prop: 'title', labelKey: 'knowledge.drive.fileName', minWidth: 260, slot: 'hubTitle' },
+  { prop: 'domainLabel', labelKey: 'knowledge.hub.domainLabel', width: 150 },
+  { prop: 'size', labelKey: 'knowledge.doc.size', width: 110, align: 'right', formatter: (r) => fmtSize(Number(r.size)) },
+  { prop: 'ownerName', labelKey: 'knowledge.drive.updater', width: 120 },
+  { prop: 'updateTime', labelKey: 'knowledge.drive.lastUpdate', width: 170 },
+  { prop: 'ops', labelKey: 'common.action.operate', width: 210, fixed: 'right', slot: 'hubOps' },
+]
+
+const hubDomainOptions = computed(() => [
+  { value: 'contract', label: t('knowledge.hub.domainContract') },
+  { value: 'report', label: t('knowledge.hub.domainReport') },
+  { value: 'metrology', label: t('knowledge.hub.domainMetrology') },
+  { value: 'oa', label: t('knowledge.hub.domainOa') },
+  { value: 'feedback', label: t('knowledge.hub.domainFeedback') },
+  { value: 'partner', label: t('knowledge.hub.domainPartner') },
+])
+
+function goSpace(s: KnowledgeSpace | null) {
+  hubMode.value = false
+  baseGoSpace(s)
+}
+
+function goFolder(f: KnowledgeBrowseFolder) {
+  hubMode.value = false
+  baseGoFolder(f)
+}
+
+function goCategory(c: KnowledgeCategory) {
+  hubMode.value = false
+  baseGoCategory(c)
+}
+
+function enterHub() {
+  if (view.value !== 'files') view.value = 'files'
+  hubMode.value = true
+  page.value = 1
+  void load()
+}
+
+async function loadHub() {
+  loading.value = true
+  try {
+    const params: Record<string, unknown> = {
+      page: page.value,
+      size: size.value,
+      sort: sort.value,
+      order: order.value,
+      source: hubSource.value,
+    }
+    if (keyword.value) params.q = keyword.value
+    if (hubDomain.value) params.domain = hubDomain.value
+    const [data, counts] = await Promise.all([
+      getFileHubItems(params),
+      getFileHubCounts({ q: keyword.value || undefined, domain: hubDomain.value || undefined }),
+    ])
+    hubRows.value = (data.items ?? []).map((x) => ({ ...x, rowKey: `${x.kind}-${x.id}` }))
+    total.value = data.total ?? 0
+    hubCounts.value = counts ?? {}
+    getFileHubOverview().then((o) => { overview.value = o }).catch(() => {})
+  } catch {
+    hubRows.value = []
+    total.value = 0
+  } finally {
+    loading.value = false
+  }
+}
+
+async function openHubPreview(row: HubRow) {
+  previewTitle.value = row.title
+  previewData.value = null
+  if (previewFileUrl.value) URL.revokeObjectURL(previewFileUrl.value)
+  previewFileUrl.value = ''
+  previewVisible.value = true
+  if (row.kind === 'kb') {
+    await loadPreview(row.id)
+    return
+  }
+  try {
+    const ext = (row.ext || '').toLowerCase()
+    const resp = await http.get(`/knowledge/filehub/attachments/${row.domain}/${row.id}/preview`, {
+      responseType: 'blob',
+    })
+    if (ext === 'pdf') {
+      previewData.value = { kind: 'pdf', ext, text: '', url: '' }
+      previewFileUrl.value = URL.createObjectURL(new Blob([resp.data], { type: 'application/pdf' }))
+    } else if (['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext)) {
+      previewData.value = { kind: 'image', ext, text: '', url: '' }
+      previewFileUrl.value = URL.createObjectURL(new Blob([resp.data], { type: row.ext }))
+    } else if (['txt', 'md', 'csv', 'log', 'json'].includes(ext)) {
+      const text = await (resp.data as Blob).text()
+      previewData.value = { kind: 'text', ext, text: text.slice(0, 20000) }
+    } else {
+      previewData.value = { kind: 'none', text: '', message: t('knowledge.hub.previewFailTip') }
+    }
+  } catch {
+    previewData.value = { kind: 'none', text: '', message: t('knowledge.hub.previewFailTip') }
+  }
+}
+
+async function downloadHub(row: HubRow) {
+  const url = row.kind === 'kb'
+    ? `/knowledge/documents/${row.id}/download`
+    : `/knowledge/filehub/attachments/${row.domain}/${row.id}/download`
+  await download({ url, method: 'get' }, row.title)
+}
+
+function openHubAcl(row: HubRow) {
+  if (row.kind === 'kb') {
+    permRow.value = row as unknown as KnowledgeDocument
+    permVisible.value = true
+    return
+  }
+  hubAclPreset.value = {
+    resourceType: 'attachment',
+    resourceId: row.id,
+    resourceKey: row.domain,
+    label: `${row.title} (${row.domain})`,
+  }
+  hubAclVisible.value = true
+}
+
 async function load() {
+  if (hubMode.value) {
+    await loadHub()
+    return
+  }
   loading.value = true
   try {
     if (view.value === 'categories') {
@@ -265,6 +415,7 @@ function clearSearch() {
 }
 
 function switchView(v: 'files' | 'categories') {
+  hubMode.value = false
   view.value = v
   page.value = 1
   void load()
@@ -299,6 +450,7 @@ const crumbs = computed(() => {
 })
 
 const currentTitle = computed(() => {
+  if (hubMode.value) return t('knowledge.hub.hubTitle')
   if (view.value === 'categories') {
     const cat = categories.value.find((c) => c.id === categoryId.value)
     return cat?.name ?? t('knowledge.drive.allCategories')
@@ -433,12 +585,14 @@ function folderActions(row: DriveRow): ActionItem[] {
 }
 
 function docActions(row: DriveRow): ActionItem[] {
+  const caps = row.document?.caps
+  const hasCap = (c: string) => !caps || caps.includes(c)
   return [
-    { key: 'preview', tip: 'knowledge.doc.preview', icon: 'View', perm: 'knowledge:preview' },
-    { key: 'versions', tip: 'knowledge.doc.versions', icon: 'CopyDocument', perm: 'knowledge:document:list' },
+    ...(hasCap('preview') ? [{ key: 'preview', tip: 'knowledge.doc.preview', icon: 'View', perm: 'knowledge:preview' }] : []),
+    ...(hasCap('preview') ? [{ key: 'versions', tip: 'knowledge.doc.versions', icon: 'CopyDocument', perm: 'knowledge:document:list' }] : []),
     { key: 'perm', tip: 'knowledge.doc.share', icon: 'Lock', perm: 'knowledge:document:share' },
-    { key: 'link', tip: 'knowledge.drive.shareLink', icon: 'Link', perm: 'knowledge:link:create' },
-    { key: 'download', tip: 'knowledge.doc.download', icon: 'Download', perm: 'knowledge:download' },
+    ...(hasCap('share') ? [{ key: 'link', tip: 'knowledge.drive.shareLink', icon: 'Link', perm: 'knowledge:link:create' }] : []),
+    ...(hasCap('download') ? [{ key: 'download', tip: 'knowledge.doc.download', icon: 'Download', perm: 'knowledge:download' }] : []),
     {
       key: 'delete',
       tip: 'knowledge.doc.delete',
@@ -729,7 +883,25 @@ const {
         <section class="drive-group">
           <div
             class="drive-item"
-            :class="{ active: !spaceId && !folderId }"
+            :class="{ active: hubMode }"
+            role="button"
+            tabindex="0"
+            @click="enterHub"
+            @keydown.enter.prevent="enterHub"
+            @keydown.space.prevent="enterHub"
+          >
+            <el-icon class="drive-item-icon"><FolderIcon /></el-icon>
+            <span class="drive-item-text">{{ t('knowledge.hub.unifiedNav') }}</span>
+            <el-tag v-if="hubMode && hubCounts.all !== undefined" size="small" round class="hub-count-tag">
+              {{ hubCounts.all }}
+            </el-tag>
+          </div>
+        </section>
+
+        <section class="drive-group">
+          <div
+            class="drive-item"
+            :class="{ active: !hubMode && !spaceId && !folderId }"
             role="button"
             tabindex="0"
             @click="goSpace(null)"
@@ -905,7 +1077,17 @@ const {
           <span class="drive-title">{{ currentTitle }}</span>
         </div>
         <div class="drive-head-right">
-          <el-dropdown @command="(c: string) => (c === 'single' || c === 'batch') && openUpload(c)">
+          <template v-if="hubMode">
+            <el-radio-group v-model="hubSource" size="small" @change="page = 1; load()">
+              <el-radio-button value="all">{{ t('knowledge.hub.sourceAll') }}</el-radio-button>
+              <el-radio-button value="kb">{{ t('knowledge.hub.sourceKb') }}</el-radio-button>
+              <el-radio-button value="attachment">{{ t('knowledge.hub.sourceAttachment') }}</el-radio-button>
+            </el-radio-group>
+            <el-select v-model="hubDomain" clearable size="small" style="width: 150px" :placeholder="t('knowledge.hub.domainFilter')" @change="page = 1; load()">
+              <el-option v-for="d in hubDomainOptions" :key="d.value" :label="d.label" :value="d.value" />
+            </el-select>
+          </template>
+          <el-dropdown v-else @command="(c: string) => (c === 'single' || c === 'batch') && openUpload(c)">
             <el-button type="primary" :icon="Upload">
               {{ t('knowledge.doc.upload') }}
               <el-icon class="el-icon--right"><ArrowRight /></el-icon>
@@ -917,7 +1099,7 @@ const {
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <el-dropdown @command="onCreateCommand">
+          <el-dropdown v-if="!hubMode" @command="onCreateCommand">
             <el-button :icon="Plus">{{ t('knowledge.drive.create') }}</el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -927,7 +1109,7 @@ const {
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <el-radio-group v-model="viewMode" size="small">
+          <el-radio-group v-if="!hubMode" v-model="viewMode" size="small">
             <el-radio-button value="list" :aria-label="t('knowledge.drive.listMode')">
               <el-icon><List /></el-icon>
             </el-radio-button>
@@ -939,8 +1121,57 @@ const {
       </header>
 
       <div class="drive-body">
+        <template v-if="hubMode">
+          <div v-if="overview" class="hub-kpi">
+            <div class="hub-kpi-item">
+              <span class="hub-kpi-label">{{ t('knowledge.hub.storageLabel') }}</span>
+              <span class="hub-kpi-value">{{ overview.storage.mode.toUpperCase() }}</span>
+            </div>
+            <div v-if="overview.storage.freeGb" class="hub-kpi-item">
+              <span class="hub-kpi-label">{{ t('knowledge.settings.freeSpace') }}</span>
+              <span class="hub-kpi-value">{{ overview.storage.freeGb }} / {{ overview.storage.totalGb }} GB</span>
+            </div>
+            <div v-if="overview.acl" class="hub-kpi-item">
+              <span class="hub-kpi-label">{{ t('knowledge.hub.aclRulesLabel') }}</span>
+              <span class="hub-kpi-value">{{ overview.acl.ruleCount }}</span>
+            </div>
+            <div v-if="overview.acl" class="hub-kpi-item">
+              <span class="hub-kpi-label">{{ t('knowledge.hub.linksLabel') }}</span>
+              <span class="hub-kpi-value">{{ overview.acl.activeLinks }}</span>
+            </div>
+          </div>
+          <ListTable
+            :columns="hubColumns"
+            :data="hubRows"
+            :loading="loading"
+            :total="total"
+            :page="page"
+            :size="size"
+            row-key="rowKey"
+            @update:page="(v: number) => { page = v; load() }"
+            @update:size="(v: number) => { size = v; page = 1; load() }"
+          >
+            <template #hubTitle="{ row }">
+              <el-button link type="primary" @click="openHubPreview(row as HubRow)">{{ row.title }}</el-button>
+            </template>
+            <template #hubOps="{ row }">
+              <div class="hub-ops">
+                <el-button v-if="row.caps?.includes('preview')" link type="primary" size="small" @click="openHubPreview(row as HubRow)">
+                  {{ t('knowledge.hub.preview') }}
+                </el-button>
+                <el-button v-if="row.caps?.includes('download')" link type="primary" size="small" @click="downloadHub(row as HubRow)">
+                  {{ t('knowledge.hub.download') }}
+                </el-button>
+                <el-button link type="primary" size="small" @click="openHubAcl(row as HubRow)">
+                  {{ t('knowledge.hub.configureAcl') }}
+                </el-button>
+              </div>
+            </template>
+          </ListTable>
+        </template>
+
         <ListTable
-          v-if="viewMode === 'list'"
+          v-else-if="viewMode === 'list'"
           :columns="columns"
           :data="rows"
           :loading="loading"
@@ -1109,6 +1340,7 @@ const {
     v-model:visible="permVisible"
     :document="permRow"
   />
+  <AclRuleDrawer v-model:visible="hubAclVisible" :rule="null" :preset-target="hubAclPreset" />
 
   <!-- 分类管理 -->
   <CategoryManager
@@ -1435,5 +1667,40 @@ const {
     padding: var(--bs-space-3);
     min-height: 60vh;
   }
+}
+.hub-kpi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--bs-space-3);
+  margin-bottom: var(--bs-space-2);
+}
+
+.hub-kpi-item {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
+  padding: var(--bs-space-2) var(--bs-space-3);
+  border: 1px solid var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-color-bg-surface);
+  font-size: var(--bs-typography-font-size-xs);
+}
+
+.hub-kpi-label {
+  color: var(--bs-color-fg-muted);
+}
+
+.hub-kpi-value {
+  font-weight: 600;
+  color: var(--bs-color-fg-default);
+}
+
+.hub-ops {
+  display: flex;
+  gap: var(--bs-space-1);
+}
+
+.hub-count-tag {
+  margin-left: auto;
 }
 </style>
