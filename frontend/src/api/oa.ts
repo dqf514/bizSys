@@ -327,6 +327,9 @@ export interface WorkApplyCatalogItem {
   description: string
   icon: string
   fields: OaField[]
+  sections?: OaFormSection[]
+  formVersion?: number
+  flowDefinitionCode?: string
 }
 
 /** 作业申请审批时间线节点 */

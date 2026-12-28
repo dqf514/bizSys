@@ -27,6 +27,7 @@ from app.core.route import EnvelopeRoute
 from app.core.schemas import CamelModel
 from app.modules.approval import service as approval_svc
 from app.modules.approval.graph import parse_json
+from app.modules.approval.models import ApprovalDefinition
 from app.modules.auth.models import User
 from app.modules.oa import service as svc
 from app.modules.oa.models import OaForm, OaInstance
@@ -174,6 +175,19 @@ def work_apply_catalog(
         )
         .order_by(OaForm.sort, OaForm.id)
     ).all()
+    def_ids = {f.flow_definition_id for f in rows if f.flow_definition_id}
+    code_by_id = (
+        {
+            d.id: d.code
+            for d in db.scalars(
+                select(ApprovalDefinition).where(
+                    ApprovalDefinition.id.in_(def_ids), ApprovalDefinition.deleted == 0
+                )
+            ).all()
+        }
+        if def_ids
+        else {}
+    )
     return [
         {
             "id": f.id,
@@ -182,6 +196,9 @@ def work_apply_catalog(
             "description": f.description,
             "icon": f.icon,
             "fields": svc.normalized_fields(f),
+            "sections": svc.normalized_sections(f),
+            "formVersion": f.form_version,
+            "flowDefinitionCode": code_by_id.get(f.flow_definition_id or 0, ""),
         }
         for f in rows
     ]

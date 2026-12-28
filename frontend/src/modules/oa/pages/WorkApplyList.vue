@@ -1,18 +1,20 @@
 <script setup lang="ts">
 /**
  * B8 作业申请流程：作业许可申请（叉车 / 吊装 / 高处 / 动火）。
- * 列表（状态页签 + 检索）→ 发起（选类型 → 动态表单）→ 详情（表单回显 + 审批时间线）→ 撤销。
+ * 列表（状态页签 + 检索）→ 页内发起（选类型卡片 / 左表单 + 右可折叠审批链与最近同类申请）→ 详情抽屉 → 撤销。
  * 单据落在 OA 域（oa_instance，category=work_apply），模板与流程均由 OA 设计器/审批引擎驱动。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, resolveComponent, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, ArrowUp, Expand, Fold, Refresh } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
-import { resolveComponent } from 'vue'
 import ListPage from '@/components/list/ListPage.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
+import PageHeader from '@/components/common/PageHeader.vue'
+import BackButton from '@/components/common/BackButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
 import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
@@ -30,7 +32,8 @@ import {
   type WorkApplyCatalogItem,
   type WorkApplyDetail,
 } from '@/api/oa'
-import type { ApprovalAction, TimelineRecord } from '@/api/types'
+import { previewFlow } from '@/api/approval'
+import type { ApprovalAction, FlowPreviewNode, TimelineRecord } from '@/api/types'
 
 defineOptions({ name: 'WorkApplyList' })
 
@@ -82,7 +85,7 @@ async function loadCounts() {
   }
 }
 
-const searchModel = ref<Record<string, any>>({ q: '', formKey: '' })
+const searchModel = ref<Record<string, string>>({ q: '', formKey: '' })
 
 const searchFields = computed<SearchField[]>(() => [
   {
@@ -108,7 +111,7 @@ const list = useListPage<WorkApply>({
       sort: (params.sort as string) || undefined,
       q: searchModel.value.q || undefined,
       status: activeStatus.value === 'all' ? '' : activeStatus.value,
-      ...(searchModel.value.formKey ? { 'filters[form_key]': searchModel.value.formKey } : {}),
+      ...(searchModel.value.formKey ? { filters: { form_key: searchModel.value.formKey } } : {}),
     })
     return { items: data.items, total: data.total ?? 0 }
   },
@@ -162,23 +165,30 @@ function onRowAction(key: string, row: WorkApply) {
   }
 }
 
-/* ---------- 发起作业申请 ---------- */
-const createVisible = ref(false)
-const createStep = ref<1 | 2>(1)
+/* ---------- 页内发起作业申请（选类型视图 / 表单视图，替代原全屏弹窗） ---------- */
+const view = ref<'list' | 'picker' | 'form'>('list')
 const currentType = ref<WorkApplyCatalogItem | null>(null)
 const formData = ref<Record<string, unknown>>({})
 const rendererRef = ref<InstanceType<typeof FormRenderer> | null>(null)
 const submitting = ref(false)
+const railCollapsed = ref(false)
 
 function draftKeyOf(type: WorkApplyCatalogItem) {
   return `oa.draft.${auth.user?.id ?? 'anon'}.${type.key}`
 }
 
+function persistLocalDraft(type: WorkApplyCatalogItem) {
+  try {
+    localStorage.setItem(draftKeyOf(type), JSON.stringify({ data: formData.value }))
+  } catch {
+    /* storage 不可用时静默跳过 */
+  }
+}
+
 function openCreate() {
-  createStep.value = 1
   currentType.value = null
   formData.value = {}
-  createVisible.value = true
+  view.value = 'picker'
   if (!catalog.value.length) void loadCatalog()
 }
 
@@ -198,13 +208,27 @@ function pickType(item: WorkApplyCatalogItem) {
     /* 草稿损坏时按新单处理 */
   }
   if (!restored) formData.value = { applicant: auth.user?.id }
-  createStep.value = 2
+  previewNodes.value = []
+  view.value = 'form'
+  void nextTick(() => {
+    void loadFlowPreview()
+    void loadRecent()
+  })
 }
 
 function backToTypes() {
-  createStep.value = 1
+  if (currentType.value) persistLocalDraft(currentType.value)
   currentType.value = null
   formData.value = {}
+  view.value = 'picker'
+}
+
+function closeCreate() {
+  if (currentType.value) persistLocalDraft(currentType.value)
+  view.value = 'list'
+  currentType.value = null
+  formData.value = {}
+  void list.refresh()
 }
 
 /** 保存草稿：落到本地（OA 单据无服务端草稿态），下次进入同类型自动恢复 */
@@ -234,17 +258,98 @@ async function submitApply() {
       /* ignore */
     }
     ElMessage.success(t('oa.workApply.submitSuccess'))
-    createVisible.value = false
-    createStep.value = 1
+    view.value = 'list'
     currentType.value = null
     formData.value = {}
     list.refresh()
+    void loadCounts()
   } catch {
     /* http notifies */
   } finally {
     submitting.value = false
   }
 }
+
+/* ---------- 右栏：审批链 ---------- */
+const chainOpen = ref(true)
+const previewLoading = ref(false)
+const previewNodes = ref<FlowPreviewNode[]>([])
+let previewTimer: ReturnType<typeof setTimeout> | null = null
+let previewSeq = 0
+
+const hasFlow = computed(() => Boolean(currentType.value?.flowDefinitionCode) && flowEnabled('oa'))
+
+const previewVars = computed<Record<string, unknown>>(() => {
+  const vars: Record<string, unknown> = {}
+  for (const f of currentType.value?.fields ?? []) {
+    if (f.exposeVariable && f.key && formData.value[f.key] !== undefined) {
+      vars[f.key] = formData.value[f.key]
+    }
+  }
+  return vars
+})
+
+const previewVarsKey = computed(() => JSON.stringify(previewVars.value))
+
+watch(previewVarsKey, () => {
+  if (!currentType.value || !hasFlow.value) return
+  if (previewTimer) clearTimeout(previewTimer)
+  previewTimer = setTimeout(() => void loadFlowPreview(), 500)
+})
+
+async function loadFlowPreview() {
+  const code = currentType.value?.flowDefinitionCode
+  if (!code || !hasFlow.value) {
+    previewNodes.value = []
+    return
+  }
+  const seq = ++previewSeq
+  previewLoading.value = true
+  try {
+    const data = await previewFlow(code, previewVars.value)
+    if (seq === previewSeq) previewNodes.value = data.route ?? []
+  } catch {
+    if (seq === previewSeq) previewNodes.value = []
+  } finally {
+    if (seq === previewSeq) previewLoading.value = false
+  }
+}
+
+function nodeTypeTag(n: FlowPreviewNode): string {
+  if (n.nodeType === 'cc') return t('oa.form.nodeCc')
+  if (n.nodeType === 'condition') return t('oa.form.nodeCondition')
+  if (n.nodeType === 'executor') return t('oa.form.nodeExecutor')
+  if (n.signMode === 'and') return t('oa.form.signAnd')
+  if (n.signMode === 'sequential') return t('oa.form.signSeq')
+  return t('oa.form.signOr')
+}
+
+/* ---------- 右栏：最近提交的同类作业申请 ---------- */
+const recentOpen = ref(true)
+const recentLoading = ref(false)
+const recentItems = ref<WorkApply[]>([])
+
+async function loadRecent() {
+  const type = currentType.value
+  if (!type) return
+  recentLoading.value = true
+  try {
+    const res = await listWorkApplies({
+      page: 1,
+      size: 5,
+      filters: { form_key: type.key },
+    })
+    recentItems.value = res.items ?? []
+  } catch {
+    recentItems.value = []
+  } finally {
+    recentLoading.value = false
+  }
+}
+
+onBeforeUnmount(() => {
+  if (previewTimer) clearTimeout(previewTimer)
+})
 
 /* ---------- 详情抽屉 ---------- */
 const drawerVisible = ref(false)
@@ -287,6 +392,7 @@ async function doCancel(row: WorkApply) {
     ElMessage.success(t('oa.workApply.cancelDone'))
     if (detail.value?.id === row.id) drawerVisible.value = false
     list.refresh()
+    void loadRecent()
   } catch {
     /* http notifies */
   }
@@ -299,7 +405,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <ListPage :title="t('oa.workApply.title')" :loading="list.loading.value">
+  <ListPage v-if="view === 'list'" :title="t('oa.workApply.title')" :loading="list.loading.value">
     <template #actions>
       <el-button v-permission="'oa:workapply:create'" type="primary" @click="openCreate">
         {{ t('oa.workApply.create') }}
@@ -374,9 +480,15 @@ onMounted(() => {
     </template>
   </ListPage>
 
-  <!-- 新建作业申请：选类型 → 填表单 -->
-  <el-dialog v-model="createVisible" :title="t('oa.workApply.createTitle')" fullscreen append-to-body>
-    <div v-if="createStep === 1" class="type-picker">
+  <!-- 页内新建作业申请：遵循 .bs-page 体系，不再用全屏弹窗 -->
+  <div v-else class="bs-page bs-page--scroll wa-create-page">
+    <!-- 第 1 步：选择作业类型 -->
+    <div v-if="view === 'picker'" class="bs-page-card picker-card">
+      <PageHeader :title="t('oa.workApply.createTitle')">
+        <template #actions>
+          <BackButton @click="closeCreate" />
+        </template>
+      </PageHeader>
       <div class="picker-tip">{{ t('oa.workApply.catalogTip') }}</div>
       <div v-if="catalog.length" class="type-grid">
         <div
@@ -400,38 +512,173 @@ onMounted(() => {
       <el-empty v-else :description="t('oa.workApply.noCatalog')" />
     </div>
 
-    <div v-else class="form-body">
-      <div class="form-head">
-        <el-button link @click="backToTypes">{{ t('oa.workApply.prevStep') }}</el-button>
-        <span class="form-title">{{ currentType ? typeName(currentType) : '' }}</span>
+    <!-- 第 2 步：左表单 + 右辅助栏 -->
+    <template v-else-if="currentType">
+      <div class="bs-page-card apply-header-card">
+        <PageHeader :title="typeName(currentType)">
+          <template #actions>
+            <el-button
+              circle
+              :icon="railCollapsed ? Expand : Fold"
+              :title="railCollapsed ? t('oa.form.expandRail') : t('oa.form.collapseRail')"
+              :aria-label="railCollapsed ? t('oa.form.expandRail') : t('oa.form.collapseRail')"
+              @click="railCollapsed = !railCollapsed"
+            />
+            <BackButton @click="closeCreate" />
+          </template>
+        </PageHeader>
+        <div class="apply-meta">
+          <el-tag size="small" effect="plain">{{ t('oa.workApply.formType') }}</el-tag>
+          <span class="apply-desc">{{ currentType.name }}</span>
+        </div>
       </div>
-      <FormRenderer
-        v-if="currentType"
-        ref="rendererRef"
-        v-model="formData"
-        :fields="currentType.fields ?? []"
-      />
-    </div>
 
-    <template #footer>
-      <div class="dialog-footer">
-        <div class="footer-left">
-          <el-button v-if="createStep === 2" @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
+      <div class="apply-columns">
+        <div class="apply-main-col">
+          <div class="bs-page-card apply-form-card">
+            <div class="type-switch-row">
+              <el-button link type="primary" @click="backToTypes">{{ t('oa.workApply.prevStep') }}</el-button>
+            </div>
+            <el-alert
+              v-if="!currentType.flowDefinitionCode || !flowEnabled('oa')"
+              type="info"
+              :title="t('oa.form.directPassTip')"
+              :closable="false"
+              class="direct-tip"
+            />
+            <FormRenderer
+              ref="rendererRef"
+              v-model="formData"
+              :fields="currentType.fields ?? []"
+              :sections="currentType.sections ?? []"
+            />
+            <div class="apply-actionbar">
+              <div class="actionbar-left">
+                <el-button @click="saveDraft">{{ t('common.action.saveDraft') }}</el-button>
+              </div>
+              <div class="actionbar-right">
+                <el-button v-if="flowEnabled('oa')" type="primary" :loading="submitting" @click="submitApply">
+                  {{ t('common.action.submitApproval') }}
+                </el-button>
+              </div>
+            </div>
+          </div>
         </div>
-        <div>
-          <el-button @click="createVisible = false">{{ t('common.action.cancel') }}</el-button>
-          <el-button
-            v-if="createStep === 2 && flowEnabled('oa')"
-            type="primary"
-            :loading="submitting"
-            @click="submitApply"
-          >
-            {{ t('common.action.submitApproval') }}
-          </el-button>
-        </div>
+
+        <aside v-show="!railCollapsed" class="apply-rail">
+          <section class="bs-page-card rail-card">
+            <div
+              class="rail-card-header"
+              role="button"
+              tabindex="0"
+              @click="chainOpen = !chainOpen"
+              @keydown.enter="chainOpen = !chainOpen"
+            >
+              <span class="rail-title">{{ t('oa.form.chainTitle') }}</span>
+              <div class="rail-tools" @click.stop>
+                <el-button
+                  v-if="hasFlow"
+                  link
+                  size="small"
+                  :icon="Refresh"
+                  :loading="previewLoading"
+                  :title="t('oa.form.chainRefresh')"
+                  :aria-label="t('oa.form.chainRefresh')"
+                  @click="loadFlowPreview"
+                />
+                <el-button link size="small" :icon="chainOpen ? ArrowUp : ArrowDown" @click="chainOpen = !chainOpen" />
+              </div>
+            </div>
+            <div v-show="chainOpen" v-loading="previewLoading" class="rail-body">
+              <template v-if="hasFlow">
+                <el-empty
+                  v-if="!previewLoading && !previewNodes.length"
+                  :description="t('oa.form.flowPreviewEmpty')"
+                  :image-size="56"
+                />
+                <template v-else>
+                  <el-timeline class="chain-timeline">
+                    <el-timeline-item
+                      v-for="(n, idx) in previewNodes"
+                      :key="`${n.seq}-${n.nodeName}`"
+                      :type="idx === 0 ? 'primary' : ''"
+                      :hollow="idx !== 0"
+                    >
+                      <div class="chain-node-line">
+                        <span class="chain-node-name">{{ n.nodeName }}</span>
+                        <el-tag size="small" effect="plain" :type="n.nodeType === 'approval' ? 'primary' : 'info'">
+                          {{ nodeTypeTag(n) }}
+                        </el-tag>
+                      </div>
+                      <div v-if="n.approverNames?.length" class="chain-approvers">
+                        {{ n.approverNames.join(t('common.format.listSep')) }}
+                      </div>
+                      <div
+                        v-else-if="n.nodeType === 'approval' || n.nodeType === 'executor'"
+                        class="chain-approvers is-muted"
+                      >
+                        {{ n.approverNote || t('oa.form.chainPendingNames') }}
+                      </div>
+                    </el-timeline-item>
+                  </el-timeline>
+                  <div class="chain-note">{{ t('oa.form.flowPreviewNote') }}</div>
+                </template>
+              </template>
+              <div v-else class="chain-direct">{{ t('oa.form.directPassTip') }}</div>
+            </div>
+          </section>
+
+          <section class="bs-page-card rail-card">
+            <div
+              class="rail-card-header"
+              role="button"
+              tabindex="0"
+              @click="recentOpen = !recentOpen"
+              @keydown.enter="recentOpen = !recentOpen"
+            >
+              <div class="rail-title-wrap">
+                <span class="rail-title">{{ t('oa.form.recentTitle') }}</span>
+                <el-tag v-if="recentItems.length" size="small" type="info" round>{{ recentItems.length }}</el-tag>
+              </div>
+              <div class="rail-tools" @click.stop>
+                <el-button
+                  link
+                  size="small"
+                  :icon="Refresh"
+                  :loading="recentLoading"
+                  :aria-label="t('common.action.refresh')"
+                  @click="loadRecent"
+                />
+                <el-button link size="small" :icon="recentOpen ? ArrowUp : ArrowDown" @click="recentOpen = !recentOpen" />
+              </div>
+            </div>
+            <div v-show="recentOpen" v-loading="recentLoading" class="rail-body">
+              <el-empty
+                v-if="!recentLoading && !recentItems.length"
+                :description="t('oa.form.recentEmpty')"
+                :image-size="56"
+              />
+              <div v-else class="recent-list">
+                <button
+                  v-for="item in recentItems"
+                  :key="item.id"
+                  type="button"
+                  class="recent-item"
+                  @click="openDetail(item)"
+                >
+                  <div class="recent-top">
+                    <span class="recent-no">{{ item.displayNo }}</span>
+                    <StatusTag :status="item.status" i18n-prefix="oa.status" />
+                  </div>
+                  <div class="recent-time">{{ item.createTime }}</div>
+                </button>
+              </div>
+            </div>
+          </section>
+        </aside>
       </div>
     </template>
-  </el-dialog>
+  </div>
 
   <!-- 详情 -->
   <el-drawer
@@ -439,7 +686,7 @@ onMounted(() => {
     :title="detail ? `${detail.displayNo} ${detail.formName}` : t('oa.workApply.detail')"
     size="var(--bs-layout-drawer-md)"
   >
-    <div v-if="detail" class="drawer-body" v-loading="detailLoading">
+    <div v-if="detail" v-loading="detailLoading" class="drawer-body">
       <el-descriptions :column="2" border>
         <el-descriptions-item :label="t('oa.workApply.columns.displayNo')">
           {{ detail.displayNo }}
@@ -475,10 +722,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.type-picker {
-  max-width: var(--bs-layout-content-max-width);
-  margin: 0 auto;
-  width: 100%;
+.wa-create-page {
+  flex-direction: column;
+}
+
+.picker-card {
+  flex-shrink: 0;
 }
 
 .picker-tip {
@@ -502,7 +751,6 @@ onMounted(() => {
   border-radius: var(--bs-radius-md);
   background: var(--bs-color-bg-surface);
   cursor: pointer;
-  /* 动效时长/缓动只引用令牌 —— 裸 ms/cubic-bezier 不受 motion.css 的 reduced-motion kill switch 覆盖 */
   transition:
     border-color var(--bs-motion-fast) var(--bs-motion-curve),
     box-shadow var(--bs-motion-fast) var(--bs-motion-curve);
@@ -543,33 +791,197 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-.form-body {
-  max-width: var(--bs-layout-form-max-width);
-  margin: 0 auto;
-  width: 100%;
+.apply-header-card {
+  flex-shrink: 0;
 }
 
-.form-head {
+.apply-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--bs-space-2);
-  margin-bottom: var(--bs-space-3);
+  margin-top: var(--bs-space-1);
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
 }
 
-.form-title {
-  font-weight: 600;
-  color: var(--bs-color-fg-default);
+.apply-desc {
+  color: var(--bs-color-fg-secondary);
 }
 
-.dialog-footer {
+.apply-columns {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--bs-space-3);
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.apply-main-col {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.apply-form-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.type-switch-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--bs-space-2);
+}
+
+.apply-actionbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: var(--bs-space-2);
+  margin-top: var(--bs-space-4);
+  padding-top: var(--bs-space-3);
+  border-top: 1px solid var(--bs-color-border-subtle);
 }
 
-.footer-left {
+.actionbar-left,
+.actionbar-right {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: var(--bs-space-2);
+}
+
+.apply-rail {
+  flex: 0 0 340px;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-3);
+  min-width: 0;
+}
+
+.rail-card {
+  flex-shrink: 0;
+}
+
+.rail-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bs-space-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.rail-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
+}
+
+.rail-title {
+  font-weight: 600;
+  color: var(--bs-color-fg-default);
+  font-size: var(--bs-typography-font-size-sm);
+}
+
+.rail-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-1);
+}
+
+.rail-body {
+  margin-top: var(--bs-space-3);
+}
+
+.chain-timeline {
+  padding-left: var(--bs-space-1);
+}
+
+.chain-node-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--bs-space-2);
+}
+
+.chain-node-name {
+  font-size: var(--bs-typography-font-size-sm);
+  color: var(--bs-color-fg-default);
+  font-weight: 500;
+}
+
+.chain-approvers {
+  margin-top: var(--bs-space-1);
+  font-size: var(--bs-typography-font-size-xs);
+  color: var(--bs-color-fg-secondary);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.chain-approvers.is-muted {
+  color: var(--bs-color-fg-muted);
+}
+
+.chain-note {
+  margin-top: var(--bs-space-2);
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.5;
+}
+
+.chain-direct {
+  color: var(--bs-color-fg-secondary);
+  font-size: var(--bs-typography-font-size-xs);
+  line-height: 1.6;
+}
+
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-2);
+}
+
+.recent-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--bs-space-2);
+  border: 1px solid var(--bs-color-border-subtle);
+  border-radius: var(--bs-radius-sm);
+  background: var(--bs-color-bg-surface);
+  cursor: pointer;
+  transition: border-color var(--bs-motion-fast) var(--bs-motion-curve);
+}
+
+.recent-item:hover {
+  border-color: var(--bs-color-primary);
+}
+
+.recent-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bs-space-2);
+}
+
+.recent-no {
+  color: var(--bs-color-primary);
+  font-size: var(--bs-typography-font-size-sm);
+  font-weight: 500;
+}
+
+.recent-time {
+  margin-top: var(--bs-space-1);
+  color: var(--bs-color-fg-muted);
+  font-size: var(--bs-typography-font-size-xs);
+}
+
+.direct-tip {
+  margin-bottom: var(--bs-space-3);
 }
 
 .drawer-body {
@@ -592,5 +1004,24 @@ onMounted(() => {
   display: flex;
   justify-content: flex-end;
   padding: var(--bs-space-2) 0;
+}
+
+@media (max-width: 1100px) {
+  .apply-columns {
+    flex-direction: column;
+  }
+
+  .apply-main-col,
+  .apply-rail {
+    width: 100%;
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 767px) {
+  .actionbar-left,
+  .actionbar-right {
+    width: 100%;
+  }
 }
 </style>

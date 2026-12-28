@@ -223,3 +223,18 @@ def test_work_apply_detail_not_found(client, admin_headers):
 
 def test_work_apply_requires_login(client):
     assert client.get(f"{BASE}/work-applies").status_code == 401
+
+
+def test_workapply_catalog_flow_code_for_chain_preview(client, admin_headers):
+    """作业申请目录下发 flowDefinitionCode，供页内右侧审批链直接预览（0.100.3）。"""
+    cat = _ok(client.get(f"{BASE}/work-apply-catalog", headers=admin_headers))
+    codes = [c.get("flowDefinitionCode") for c in cat]
+    assert codes and all(codes)
+    assert "sections" in cat[0] and "formVersion" in cat[0]
+    r = client.post(
+        "/api/v1/approval/preview",
+        headers=admin_headers,
+        json={"definitionCode": codes[0], "variables": {}},
+    ).json()
+    assert r["code"] == 0, r
+    assert r["data"]["route"] and "approverNames" in r["data"]["route"][0]

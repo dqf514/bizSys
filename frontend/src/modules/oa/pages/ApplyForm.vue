@@ -785,19 +785,14 @@ onMounted(() => void aiCaps.ensureLoaded())
 }
 
 .apply-actionbar {
-  position: sticky;
-  bottom: calc(-1 * var(--bs-layout-content-padding) - 1px);
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--bs-space-2);
-  margin: var(--bs-space-4) calc(-1 * var(--bs-layout-content-padding)) calc(-1 * var(--bs-layout-content-padding));
-  padding: var(--bs-space-3) var(--bs-space-4) calc(var(--bs-space-3) + env(safe-area-inset-bottom));
+  margin-top: var(--bs-space-4);
+  padding-top: var(--bs-space-3);
   border-top: 1px solid var(--bs-color-border-subtle);
-  background: var(--bs-color-bg-surface);
-  border-radius: 0 0 var(--bs-radius-md) var(--bs-radius-md);
-  z-index: 2;
 }
 
 .actionbar-left,
@@ -967,10 +962,6 @@ onMounted(() => void aiCaps.ensureLoaded())
 }
 
 @media (max-width: 767px) {
-  .apply-actionbar {
-    bottom: calc(-1 * var(--bs-layout-content-padding) - 1px);
-  }
-
   .actionbar-right,
   .actionbar-left {
     width: 100%;

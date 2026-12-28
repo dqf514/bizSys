@@ -4949,6 +4949,10 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - `RemoteSelect` 新增 `requireQuery` 属性（默认 false）：打开下拉不先拉一页候选；
   台账 `person` 引用下拉开启，避免打开即列出前 30 个账号。
 
+## 作业申请目录补充审批流字段（0.100.3 · 会话内反馈）
+
+- `GET /oa/work-apply-catalog`（`oa:workapply:list`）返回项新增 `flowDefinitionCode: string`（未绑定为空串）、`sections`（标准化分区列表）、`formVersion: number`，供作业申请页内右栏直接预览审批链与渲染表单。发起与权限逻辑不变。
+
 ## OA 新申请页内布局与审批链审批人预览（0.100.2 · 会话内反馈）
 
 - `POST /approval/preview`（登录即可）返回 `route[]` 元素新增可选字段：
