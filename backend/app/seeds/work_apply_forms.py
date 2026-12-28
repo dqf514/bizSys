@@ -473,11 +473,13 @@ def import_work_apply_forms(db: Session) -> dict:
     stats: dict = {"created": 0, "skipped": 0, "forms": [], "definitions": []}
     _ensure_category_dict(db)
     for tpl in WORK_APPLY_TEMPLATES:
-        exists = db.scalar(select(OaForm).where(OaForm.key == tpl["key"], OaForm.deleted == 0).limit(1))
+        # 同时匹配已软删记录：管理员删除的种子模板不应被再次 init_data 复活
+        exists = db.scalar(select(OaForm).where(OaForm.key == tpl["key"]).limit(1))
         if exists is not None:
             stats["skipped"] += 1
             stats["forms"].append(tpl["key"])
-            _repair_existing(db, tpl, exists, stats)
+            if not exists.deleted:
+                _repair_existing(db, tpl, exists, stats)
             continue
         definition = _ensure_definition(db, tpl)
         form = OaForm(

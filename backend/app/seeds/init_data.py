@@ -5005,17 +5005,26 @@ def _seed_flow(db: Session, *, code: str, name: str, biz_type: str, remark: str,
 
 
 def _seed_depts(db: Session) -> None:
-    """部门树幂等种子：缺失补建，已有行同步 parent_id（上下级关系由代码维护）。"""
+    """部门树幂等种子：缺失补建，已有行同步 parent_id（上下级关系由代码维护）。
+
+    已被管理员软删（deleted != 0）的演示部门不再重建，也不把其软删行挂回父级。
+    """
     by_code: dict[str, Dept] = {}
     for name, code, _parent_code in DEPTS:
-        d = db.scalar(select(Dept).where(Dept.code == code, Dept.deleted == 0))
+        d = db.scalar(select(Dept).where(Dept.code == code).limit(1))
         if not d:
             d = Dept(name=name, code=code)
             db.add(d)
             db.flush()
-        by_code[code] = d
+        if not d.deleted:
+            by_code[code] = d
     for _name, code, parent_code in DEPTS:
-        by_code[code].parent_id = by_code[parent_code].id if parent_code else None
+        if code not in by_code:
+            continue
+        if parent_code and parent_code in by_code:
+            by_code[code].parent_id = by_code[parent_code].id
+        elif not parent_code:
+            by_code[code].parent_id = None
     db.flush()
 
 
@@ -5126,7 +5135,8 @@ def _seed_oa_forms(db: Session) -> None:
     from app.modules.oa.models import OaForm  # noqa: PLC0415 避免种子与模块加载循环
 
     for key, name, category, icon, sort, flow_code, description, fields in OA_FORMS:
-        if db.scalar(select(OaForm).where(OaForm.key == key, OaForm.form_version == 1, OaForm.deleted == 0)):
+        # 任意历史版本（含已软删）存在即跳过：管理员删除的种子表单不应被再次 init_data 复活
+        if db.scalar(select(OaForm.id).where(OaForm.key == key).limit(1)):
             continue
         flow_id = db.scalar(
             select(ApprovalDefinition.id).where(

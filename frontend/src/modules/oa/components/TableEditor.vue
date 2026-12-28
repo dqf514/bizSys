@@ -203,6 +203,23 @@ function setCell(idx: number, key: string, v: unknown) {
             style="width: 100%"
             @update:model-value="setCell(ri, c.key, String($event ?? ''))"
           />
+          <el-date-picker
+            v-else-if="c.type === 'datetime'"
+            :model-value="String(cellValue(row, c.key) ?? '')"
+            type="datetime"
+            value-format="YYYY-MM-DD HH:mm:ss"
+            :disabled="props.disabled"
+            style="width: 100%"
+            @update:model-value="setCell(ri, c.key, String($event ?? ''))"
+          />
+          <el-time-picker
+            v-else-if="c.type === 'time'"
+            :model-value="String(cellValue(row, c.key) ?? '')"
+            value-format="HH:mm:ss"
+            :disabled="props.disabled"
+            style="width: 100%"
+            @update:model-value="setCell(ri, c.key, String($event ?? ''))"
+          />
           <el-select
             v-else-if="c.type === 'select'"
             :model-value="String(cellValue(row, c.key) ?? '')"

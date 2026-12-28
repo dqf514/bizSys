@@ -1,5 +1,12 @@
 # 变更日志
 
+## [0.99.3] - 2026-12-28
+
+### Fixed
+- **OA 明细表运行态缺少 datetime/time 单元格控件**：`TableEditor` 设计态已支持 `datetime`/`time` 子列类型，但运行态模板只渲染 text/textarea/number/money/date/select，导致配置为日期时间的明细列（如差旅费报销单的出发时间/到达时间）在填写页显示空白。现补齐 `datetime`（`YYYY-MM-DD HH:mm:ss`）与 `time`（`HH:mm:ss`）选择控件。
+- **软删除的种子 OA 模板会被 `init_data` 重新创建**：`_seed_oa_forms` 与 `import_work_apply_forms` 此前只检查 `deleted == 0`，管理员删除系统示例表单（请假/报销/用章）或作业申请表单后再次执行种子会重新复活。现按 `key` 检查全部历史版本（含软删），已删除模板不再被重建；仍存在的模板继续执行字段/流程安全底线修复。
+- **软删除的演示部门导致 `init_data` 中断**：`_seed_depts` 此前只按 `code + deleted == 0` 查询，管理员停用/软删旧演示部门（D00/D04 等）后再执行种子会触发 `sys_dept.code` 唯一键冲突（1062）并整批回滚。现按 `code` 兼容已软删记录：已删除部门不重建、不改挂软删行父级，演示部门仍存在的环境行为不变。
+
 ## [0.99.2] - 2026-12-28
 
 ### Fixed
