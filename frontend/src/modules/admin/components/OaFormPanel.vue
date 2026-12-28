@@ -111,7 +111,14 @@ const LAYOUT_TYPES: OaFieldType[] = ['divider', 'text_block', 'section_title', '
 
 const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
+const editingStatus = ref<string>('')
+const editingVersion = ref<number>(0)
+const openingDraft = ref(false)
 const saving = ref(false)
+const onlinePublishedRow = computed(() =>
+  form.key ? forms.value.find((f) => f.key === form.key && f.status === 'published') ?? null : null,
+)
+
 const designerTab = ref<'form' | 'preview' | 'print'>('form')
 const previewDevice = ref<'desktop' | 'mobile'>('desktop')
 const previewData = ref<Record<string, unknown>>({})
@@ -248,6 +255,8 @@ async function promptDraftIfAny(key: string): Promise<'restored' | 'fresh'> {
 
 async function openCreate() {
   editingId.value = null
+  editingStatus.value = 'new'
+  editingVersion.value = 0
   savedAt.value = ''
   Object.assign(form, {
     key: '', name: '', category: 'other', icon: 'Document', sort: 0, description: '',
@@ -261,6 +270,8 @@ async function openCreate() {
 
 async function openEdit(row: OaForm) {
   editingId.value = row.id
+  editingStatus.value = row.status
+  editingVersion.value = row.formVersion || 1
   savedAt.value = ''
   Object.assign(form, {
     key: row.key,
@@ -351,11 +362,11 @@ function validateForm(): string | null {
   return null
 }
 
-async function save() {
+async function save(closeDialog = true): Promise<boolean> {
   const err = validateForm()
   if (err) {
     ElMessage.warning(err)
-    return
+    return false
   }
   const payload: OaFormPayload = {
     key: form.key,
@@ -390,12 +401,54 @@ async function save() {
     clearOaFormDesignDraft(draftKey.value) /* 正式保存成功后清除本地草稿 */
     savedAt.value = ''
     ElMessage.success(t('common.message.saveSuccess'))
-    dialogVisible.value = false
+    if (closeDialog) dialogVisible.value = false
+    void load()
+    return true
+  } catch {
+    /* http notifies */
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
+/** 已发布模板点「编辑」= 直接编辑它的新版本草稿（线上版本不停用，原样继续受理新申请） */
+async function openPublishedDraft(row: OaForm) {
+  if (openingDraft.value) return
+  openingDraft.value = true
+  try {
+    const hadDraft = forms.value.some((f) => f.key === row.key && f.status === 'draft')
+    const draft = await newOaFormVersion(row.id)
+    await openEdit(draft)
+    if (hadDraft) ElMessage.info(t('oa.design.draftReuseTip', { ver: draft.formVersion }))
     void load()
   } catch {
     /* http notifies */
   } finally {
-    saving.value = false
+    openingDraft.value = false
+  }
+}
+
+async function saveAndPublish() {
+  if (!editingId.value) return
+  try {
+    await ElMessageBox.confirm(
+      t('oa.design.publishDraftTip', { ver: editingVersion.value }),
+      t('oa.design.saveAndPublish'),
+      { type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  const ok = await save(false)
+  if (!ok || !editingId.value) return
+  try {
+    await publishOaForm(editingId.value)
+    ElMessage.success(t('oa.design.publishDone'))
+    dialogVisible.value = false
+    void load()
+  } catch {
+    /* 已保存草稿保留，http 层提示发布失败原因 */
   }
 }
 
@@ -425,8 +478,8 @@ async function doDisable(row: OaForm) {
 async function doNewVersion(row: OaForm) {
   try {
     await ElMessageBox.confirm(t('oa.design.newVersionConfirm'), t('oa.design.newVersion'), { type: 'info' })
-    await newOaFormVersion(row.id)
-    ElMessage.success(t('oa.design.newVersionDone'))
+    const draft = await newOaFormVersion(row.id)
+    await openEdit(draft)
     void load()
   } catch {
     /* cancel or http notifies */
@@ -444,7 +497,8 @@ async function doDelete(row: OaForm) {
   }
 }
 
-const editable = (row: OaForm) => row.status === 'draft' || row.status === 'disabled'
+// 已发布也可点「编辑」——进入的是它的新版本草稿，不会改动线上正在跑的版本
+const editable = (_row: OaForm) => true
 
 const DESIGN_PERM = 'oa:admin:design'
 
@@ -464,7 +518,10 @@ function rowActions(row: OaForm): ActionItem[] {
 }
 
 function onAction(key: string, row: OaForm) {
-  if (key === 'edit') void openEdit(row)
+  if (key === 'edit') {
+    if (row.status === 'published') void openPublishedDraft(row)
+    else void openEdit(row)
+  }
   else if (key === 'publish') void doPublish(row)
   else if (key === 'disable') void doDisable(row)
   else if (key === 'newVersion') void doNewVersion(row)
@@ -551,15 +608,32 @@ function printPreview() {
       :before-close="beforeClose"
     >
       <template #header>
-        <PageHeader :title="editingId ? t('oa.design.editForm') : t('oa.design.createForm')">
+        <PageHeader :title="editingId ? t('oa.design.editVersionDraft', { ver: editingVersion }) : t('oa.design.createForm')">
           <template #actions>
             <span v-if="savedAt" class="saved-at">{{ t('oa.form.autoSaved', { time: savedAt }) }}</span>
             <el-button @click="onCancelClick">{{ t('common.action.cancel') }}</el-button>
-            <el-button type="primary" :loading="saving" @click="save">{{ t('common.action.save') }}</el-button>
+            <el-button :loading="saving" @click="save(true)">{{ t('common.action.save') }}</el-button>
+            <el-button
+              v-if="editingId && editingStatus === 'draft'"
+              v-permission="'oa:admin:design'"
+              type="primary"
+              :loading="saving"
+              @click="saveAndPublish"
+            >
+              {{ t('oa.design.saveAndPublish') }}
+            </el-button>
           </template>
         </PageHeader>
       </template>
       <div class="designer-shell bs-page bs-page--fill">
+        <el-alert
+          v-if="editingStatus === 'draft' && onlinePublishedRow"
+          type="info"
+          :closable="false"
+          show-icon
+          :title="t('oa.design.draftIsolationTip', { ver: editingVersion, onlineVer: onlinePublishedRow.formVersion })"
+          class="draft-isolation-tip"
+        />
         <div class="designer-topbar bs-page-card">
           <el-form class="topbar-form" label-width="92px" size="default">
             <el-row :gutter="12">

@@ -429,7 +429,12 @@
     "userScopeDept": "Limit to department",
     "userScopeAll": "Any",
     "userScopeTip": "Without a scope, candidates appear only after typing a name, username or department (no full-staff list). Narrow further by role or department (e.g. forklift drivers in a specific role).",
-    "canvasTitle": "Design canvas"
+    "canvasTitle": "Design canvas",
+    "editVersionDraft": "Edit v{ver} Draft",
+    "draftIsolationTip": "You are editing draft v{ver}. Live v{onlineVer} stays available; saving does not affect it. Once published, new requests use v{ver}, while running and past instances keep their original version.",
+    "draftReuseTip": "Opened the existing v{ver} draft of this template",
+    "publishDraftTip": "After publishing v{ver}, new requests use the new version immediately; running and past instances are unaffected. Publish now?",
+    "saveAndPublish": "Save & Publish"
   },
   "formStatus": {
     "draft": "Draft",

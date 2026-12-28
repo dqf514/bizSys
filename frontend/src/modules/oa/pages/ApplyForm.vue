@@ -73,7 +73,30 @@ async function openDraft(draftId: number) {
       ElMessage.warning(t('oa.form.draftUnavailable'))
       return
     }
-    const target = groups.value.flatMap((g) => g.forms ?? []).find((f) => f.id === detail.formId)
+    let target = groups.value.flatMap((g) => g.forms ?? []).find((f) => f.id === detail.formId)
+    if (!target) {
+      // 老数据老办法：草稿绑定的旧模板版本已被新版顶替停用，按草稿快照结构继续编辑提交
+      const snap = detail.schema
+      if (snap?.fields?.length && detail.formId) {
+        target = {
+          id: detail.formId,
+          key: detail.formKey,
+          name: detail.formName,
+          formVersion: detail.formVersion,
+          status: 'disabled',
+          category: detail.category || 'other',
+          icon: 'Document',
+          sort: 0,
+          description: '',
+          flowDefinitionId: null,
+          fields: snap.fields,
+          sections: snap.sections ?? [],
+          print: snap.print,
+          scope: null,
+          flowDefinitionCode: '',
+        } as unknown as OaForm
+      }
+    }
     if (!target) {
       ElMessage.warning(t('oa.form.draftUnavailable'))
       return

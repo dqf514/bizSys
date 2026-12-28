@@ -4949,6 +4949,14 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - `RemoteSelect` 新增 `requireQuery` 属性（默认 false）：打开下拉不先拉一页候选；
   台账 `person` 引用下拉开启，避免打开即列出前 30 个账号。
 
+## OA 表单不停用编辑与版本隔离（0.100.1 · 会话内需求）
+
+- `POST /oa/admin/forms/{form_id}/new-version`（`oa:admin:design`）：同 `key` 已有未删 `draft` 草稿时**幂等返回该草稿**（200/201 信封 `code=0`），否则创建 `max(form_version)+1` 草稿；源表单状态不变（`published` 保持已发布可发起）。
+- `PUT /oa/admin/forms/{form_id}` 仍仅允许编辑 `draft` / `disabled` 行（`published` 直改返回 `62005`）；`POST /oa/admin/forms/{form_id}/publish` 成功后自动将同 `key` 其它 `published` 行置为 `disabled`。
+- `POST /oa/instances/draft`：不传 `id` 新建草稿仍要求 `formId` 为 `published`；传 `id` 更新已有草稿时忽略 `formId` 跳转，钉死 `inst.form_id` 原版本与 `inst.schema_json` 快照，旧版 `disabled` 也可续填。
+- `POST /oa/instances/{id}/submit-draft`：允许绑定版本 `status ∈ {published, disabled}` 且未软删的草稿提交，字段校验按 `inst.schema_json` 快照，流程按该版本 `flow_definition_id` 派发；提交走引擎后 `status` 正确回写为 `running`。
+- 目录 `GET /oa/catalog` 与直接 `POST /oa/instances` 新建申请只认 `published` 版本（旧版直接发起返回 `62001`）。
+
 ## 文件管理独立模块与统一 ACL（0.100.0 · 会话内需求）
 
 > 文件管理成为独立顶层导航分区（`FileManagement`）。权限统一收口在**同一张 `kb_permission` 表**

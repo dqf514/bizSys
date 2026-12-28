@@ -663,6 +663,14 @@ def fields_of(form: OaForm) -> list[FormFieldIn]:
     return [FormFieldIn.model_validate(x) for x in schema_of(form).get("fields") or []]
 
 
+def snapshot_fields(schema_text: str | None, form: OaForm) -> list[FormFieldIn]:
+    """按实例自带 schema 快照解析字段（草稿/在途单据钉死在保存时版本，不随模板改版漂移）。"""
+    raw = (parse_json(schema_text, {}) or {}).get("fields")
+    if raw is None:
+        return fields_of(form)
+    return [FormFieldIn.model_validate(x) for x in raw]
+
+
 def normalized_fields(form: OaForm) -> list[dict]:
     """统一输出 camelCase：种子/历史存量是 snake_case（FormFieldIn 双向兼容），前端只认 camel。"""
     return [f.model_dump(by_alias=True) for f in fields_of(form)]
@@ -774,6 +782,8 @@ def _dispatch_flow(db: Session, inst: OaInstance, form: OaForm, fields: list, da
         variables=_flow_variables(fields, data, form, user),
     )
     inst.flow_instance_id = flow.id
+    inst.status = "running"
+    inst.finished_at = None
     db.flush()
     return inst
 
@@ -821,20 +831,11 @@ def save_draft(db: Session, form_id: int, user: User, data: dict, draft_id: int 
 
     - 草稿与正式单据同一张表（`status='draft'`），「我的申请」可见、可续填、可提交、可删除；
     - 换设备 / 清缓存不丢（此前草稿只写 localStorage）；
-    - 传 `draft_id` = 更新自己的草稿；不传 = 新建（发 OA 号）；
+    - 传 `draft_id` = 更新自己的草稿；不传 = 新建（发 OA 号，仅允许已发布模板）；
+    - **版本钉死（老数据老办法）**：更新已有草稿时仍绑在原 `form_id` 与 `inst.schema_json` 快照上，
+      即使模板已发布新版（旧版自动 `disabled`）也不影响继续保存与提交；
     - 序号 / 金额归一 / 公式重算照常做（保持数据接近可提交态），**必填校验留到提交时**。
     """
-    form = db.get(OaForm, form_id)
-    if not form or form.deleted or form.status != "published":
-        raise BizException(R.OA_FORM_NOT_PUBLISHED)
-    if not _scope_allows(db, _scope_of(form), user):
-        raise BizException(R.AUTH_FORBIDDEN, http_status=403)
-    fields = fields_of(form)
-    data = dict(data or {})
-    serial_no_svc.apply_serial_numbers(db, fields, data, form, user)
-    _normalize_money_values(fields, data)
-    _compute_formulas(fields, data)
-
     inst: OaInstance | None = None
     if draft_id:
         inst = db.get(OaInstance, draft_id)
@@ -844,6 +845,22 @@ def save_draft(db: Session, form_id: int, user: User, data: dict, draft_id: int 
             raise BizException(R.AUTH_FORBIDDEN, http_status=403)
         if inst.status != "draft":
             raise BizException(R.OA_INVALID_STATE, "只有草稿可以更新")
+        form = db.get(OaForm, inst.form_id)
+        if not form or form.deleted or form.status not in ("published", "disabled"):
+            raise BizException(R.OA_FORM_NOT_PUBLISHED)
+        fields = snapshot_fields(inst.schema_json, form)
+    else:
+        form = db.get(OaForm, form_id)
+        if not form or form.deleted or form.status != "published":
+            raise BizException(R.OA_FORM_NOT_PUBLISHED)
+        fields = fields_of(form)
+    if not _scope_allows(db, _scope_of(form), user):
+        raise BizException(R.AUTH_FORBIDDEN, http_status=403)
+    data = dict(data or {})
+    serial_no_svc.apply_serial_numbers(db, fields, data, form, user)
+    _normalize_money_values(fields, data)
+    _compute_formulas(fields, data)
+
     if inst is None:
         inst = OaInstance(
             display_no=next_no(db, "oa"),
@@ -855,16 +872,11 @@ def save_draft(db: Session, form_id: int, user: User, data: dict, draft_id: int 
             applicant_id=user.id,
             applicant_name=user.name or user.username,
             status="draft",
+            schema_json=form.schema_json,
             create_by=user.id,
         )
         db.add(inst)
-    # 表单可能被改过版：草稿每次保存都刷新结构快照与表单冗余列
-    inst.form_id = form.id
-    inst.form_key = form.key
-    inst.form_name = form.name
-    inst.form_version = form.form_version
-    inst.category = form.category
-    inst.schema_json = form.schema_json
+    # 已有草稿保留原 form_id / form_version / schema_json 快照，不随模板改版漂移到新版
     inst.form_data = json.dumps(data or {}, ensure_ascii=False)
     inst.update_time = datetime.now()
     db.flush()
@@ -872,7 +884,11 @@ def save_draft(db: Session, form_id: int, user: User, data: dict, draft_id: int 
 
 
 def submit_draft(db: Session, inst_id: int, user: User) -> OaInstance:
-    """提交服务端草稿：完整校验（与 apply 同口径）→ 绑附件 → 走流程/直通。"""
+    """提交服务端草稿：完整校验（与 apply 同口径，但用草稿自带 schema 快照）→ 绑附件 → 走流程/直通。
+
+    旧版本被新版顶替（status=disabled）后，已保存的草稿仍可按原版本表单与原绑定流程提交（老数据老办法）；
+    只有模板被软删（或本身不再是 published/disabled）时才拒绝。
+    """
     inst = db.get(OaInstance, inst_id)
     if not inst or inst.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
@@ -881,18 +897,19 @@ def submit_draft(db: Session, inst_id: int, user: User) -> OaInstance:
     if inst.status != "draft":
         raise BizException(R.OA_INVALID_STATE, "只有草稿可以提交")
     form = db.get(OaForm, inst.form_id)
-    if not form or form.deleted or form.status != "published":
+    if not form or form.deleted or form.status not in ("published", "disabled"):
         raise BizException(R.OA_FORM_NOT_PUBLISHED)
     if not _scope_allows(db, _scope_of(form), user):
         raise BizException(R.AUTH_FORBIDDEN, http_status=403)
-    fields = fields_of(form)
+    fields = snapshot_fields(inst.schema_json, form)
     data = parse_json(inst.form_data, {}) or {}
     serial_no_svc.apply_serial_numbers(db, fields, data, form, user)
     _normalize_money_values(fields, data)
     _compute_formulas(fields, data)
     validate_data(fields, data)
 
-    inst.schema_json = form.schema_json
+    if not inst.schema_json:
+        inst.schema_json = form.schema_json
     inst.form_data = json.dumps(data, ensure_ascii=False)
     attachment_svc.bind_attachments(db, fields, data, user, inst)
     record_set_svc.sync_personal_records(db, fields, data, user)
@@ -1950,10 +1967,22 @@ def update_form(db: Session, form_id: int, body, user: User) -> dict:
 
 
 def new_version(db: Session, form_id: int, user: User) -> dict:
-    """从现有版本复制出 form_version+1 草稿（改版入口）。"""
+    """从现有版本复制出 form_version+1 草稿（改版入口）。
+
+    幂等：同 key 已有未删除的 draft 草稿时直接返回该草稿（不新建版本号），
+    前端「编辑已发布模板 = 编辑它的新版本草稿」可放心反复点入，不会堆积草稿。
+    """
     src = db.get(OaForm, form_id)
     if not src or src.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    existing_draft = db.scalar(
+        select(OaForm)
+        .where(OaForm.key == src.key, OaForm.status == "draft", OaForm.deleted == 0)
+        .order_by(OaForm.form_version.desc())
+        .limit(1)
+    )
+    if existing_draft is not None:
+        return _form_payload(existing_draft)
     latest = db.scalar(
         select(func.max(OaForm.form_version)).where(OaForm.key == src.key, OaForm.deleted == 0)
     ) or src.form_version
