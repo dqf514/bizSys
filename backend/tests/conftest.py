@@ -824,6 +824,23 @@ if not _USE_ALEMBIC:
     _modify_column("ast_tool_loan", "tool_id", "BIGINT NULL")
     _ensure_columns("ast_maint_order", {"equipment_id": "equipment_id BIGINT NULL"})
     _ensure_columns("ops_action_item", {"quantity": "quantity NUMERIC(18,4) NULL"})
+    _ensure_columns(
+        "mes_kitting",
+        {
+            "task_id": "task_id BIGINT NULL",
+            "manual_note": "manual_note VARCHAR(500) NOT NULL DEFAULT ''",
+            "last_recalc_at": "last_recalc_at DATETIME NULL",
+            "confirm_note": "confirm_note VARCHAR(500) NOT NULL DEFAULT ''",
+        },
+    )
+    _ensure_columns(
+        "task_assignment",
+        {
+            "doc_id": "doc_id BIGINT NULL",
+            "instrument_id": "instrument_id BIGINT NULL",
+            "env_zone": "env_zone VARCHAR(64) NOT NULL DEFAULT ''",
+        },
+    )
 
 @pytest.fixture(autouse=True)
 def _reset_rate_limit_windows():

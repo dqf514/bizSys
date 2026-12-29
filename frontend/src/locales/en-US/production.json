@@ -61,7 +61,17 @@
     "createRevision": "Create Revision",
     "recalcDone": "Recalculation finished; review conflicts before publishing",
     "revisionCreated": "Revision draft {no} created",
-    "partialPublishConfirm": "{n} conflicting rows exist. Continue publishing non-conflicting rows only?"
+    "partialPublishConfirm": "{n} conflicting rows exist. Continue publishing non-conflicting rows only?",
+    "sixMTab": "6M Check",
+    "sixMRun": "Run 6M Check",
+    "sixMHint": "Checks Man/Machine/Material/Method/Environment/Measurement. Unconfigured items show Pending instead of Pass.",
+    "sixMEmpty": "No related tasks or check not run yet",
+    "sixMStatus": {
+      "pass": "Pass",
+      "warn": "Warn",
+      "unknown": "Pending",
+      "fail": "Fail"
+    }
   },
   "status": {
     "draft": "Draft",

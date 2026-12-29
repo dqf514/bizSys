@@ -89,7 +89,7 @@ def occupied_map(
     for mo in m_rows:
         eq_id = mo.equipment_id
         if not eq_id:
-            from app.modules.asset.models import Equipment
+            from app.modules.asset.equipment_models import Equipment
 
             eq = db.scalar(select(Equipment).where(Equipment.equipment_no == mo.equipment_no, Equipment.deleted == 0))
             eq_id = eq.id if eq else None

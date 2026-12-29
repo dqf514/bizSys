@@ -256,3 +256,17 @@ def get_calibration(
     if row is None or row.deleted:
         raise BizException(R.ASSET_MAINT_NOT_FOUND)
     return svc.calibration_out(row)
+
+
+@maint_router.post("/maint-orders/auto-plan")
+def maint_order_auto_plan(
+    current: User = Depends(require_perm("asset:maintOrder:create")),
+    db: Session = Depends(get_db),
+):
+    """按设备保养周期与下次保养日预生成保养工单（幂等跳过已有未关闭保养单）。"""
+    from app.modules.asset.maint_jobs import auto_generate_maint_plans
+
+    res = auto_generate_maint_plans(db)
+    db.commit()
+    return res
+

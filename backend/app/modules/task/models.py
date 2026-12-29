@@ -194,6 +194,9 @@ class TaskAssignment(BaseModel):
         BigInteger, nullable=True, index=True, comment="样车 ast_prototype.id"
     )
     qty: Mapped[float] = mapped_column(Numeric(12, 2), default=0, comment="需求量", nullable=True)
+    doc_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="法：关联受控文件 id")
+    instrument_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="测：关联计量器具 id")
+    env_zone: Mapped[str] = mapped_column(String(64), default="", comment="环：环境区域/点位编码")
     unit: Mapped[str] = mapped_column(String(16), default="", nullable=True)
     status: Mapped[str] = mapped_column(
         String(16), default="pending", index=True, comment="pending/allocated/confirmed/rejected", nullable=True

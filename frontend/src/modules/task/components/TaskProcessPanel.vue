@@ -11,6 +11,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
+import { controlledDocApi } from '@/api/quality'
+import { getInstrumentOptions } from '@/api/metrology'
 import RemoteSelect, { type RemoteOption } from '@/components/form/RemoteSelect.vue'
 import { useDictOptions } from '@/composables/useDict'
 import {
@@ -226,6 +228,9 @@ const assignForm = reactive({
   status: 'pending' as TaskAssignment['status'],
   plannedAt: '',
   remark: '',
+  docId: null as number | null,
+  instrumentId: null as number | null,
+  envZone: '',
 })
 
 const isMasterDim = computed(() => MASTER_DIMS.includes(assignForm.dimension))
@@ -260,7 +265,12 @@ function openAssign(row?: TaskAssignment) {
   assignForm.status = row?.status ?? 'pending'
   assignForm.plannedAt = row?.plannedAt ? row.plannedAt.slice(0, 19).replace(' ', 'T') : ''
   assignForm.remark = row?.remark ?? ''
+  assignForm.docId = row?.docId ?? null
+  assignForm.instrumentId = row?.instrumentId ?? null
+  assignForm.envZone = row?.envZone ?? ''
   assignDialog.id = row?.id ?? 0
+  void loadDocOpts('')
+  void loadInstOpts('')
   assignDialog.visible = true
 }
 
@@ -282,6 +292,9 @@ async function saveAssign() {
     // 东八区整体早 8 小时落库。后端全仓无 utcnow/tzinfo，收发都是 naive 本地串。
     plannedAt: assignForm.plannedAt || undefined,
     remark: assignForm.remark,
+    docId: assignForm.dimension === 'method' ? assignForm.docId : null,
+    instrumentId: assignForm.instrumentId || null,
+    envZone: assignForm.envZone || undefined,
   }
   try {
     if (assignDialog.id) await updateAssignment(assignDialog.id, payload)
@@ -374,6 +387,31 @@ function assignTagType(status: string): 'success' | 'warning' | 'info' | 'danger
   if (status === 'rejected') return 'danger'
   return 'warning'
 }
+
+const docOpts = ref<{ id: number; label: string }[]>([])
+const instOpts = ref<{ id: number; label: string }[]>([])
+
+async function loadDocOpts(q: string) {
+  try {
+    const r = await controlledDocApi.list({ page: 1, size: 30, q })
+    docOpts.value = (r.items || []).map((it: Record<string, unknown>) => ({
+      id: Number(it.id),
+      label: `${String(it.docNo || '')} ${String(it.docName || '')}`.trim(),
+    }))
+  } catch {
+    docOpts.value = []
+  }
+}
+
+async function loadInstOpts(q: string) {
+  try {
+    const r = await getInstrumentOptions(q || '')
+    instOpts.value = (r.items || []).map((it) => ({ id: it.id, label: `${it.code} · ${it.name}` }))
+  } catch {
+    instOpts.value = []
+  }
+}
+
 </script>
 
 <template>
@@ -685,7 +723,27 @@ function assignTagType(status: string): 'success' | 'warning' | 'info' | 'danger
                 <el-input v-model="assignForm.resourceCode" />
               </el-form-item>
             </el-col>
-          </template>
+                      <el-col v-if="assignForm.dimension === 'method'" :span="24">
+              <el-form-item :label="t('task.process.bindControlledDoc')">
+                <el-select v-model="assignForm.docId" filterable remote clearable :remote-method="loadDocOpts" style="width: 100%">
+                  <el-option v-for="o in docOpts" :key="o.id" :label="o.label" :value="o.id" />
+                </el-select>
+                <div class="resource-tip">{{ t('task.process.docTip') }}</div>
+              </el-form-item>
+            </el-col>
+            <el-col v-if="assignForm.dimension === 'env'" :span="12">
+              <el-form-item :label="t('task.process.envZoneLabel')">
+                <el-input v-model="assignForm.envZone" maxlength="64" :placeholder="t('task.process.envZonePlaceholder')" />
+              </el-form-item>
+            </el-col>
+            <el-col v-if="assignForm.dimension === 'test' || assignForm.dimension === 'method'" :span="24">
+              <el-form-item :label="t('task.process.bindInstrument')">
+                <el-select v-model="assignForm.instrumentId" filterable remote clearable :remote-method="loadInstOpts" style="width: 100%">
+                  <el-option v-for="o in instOpts" :key="o.id" :label="o.label" :value="o.id" />
+                </el-select>
+              </el-form-item>
+            </el-col>
+</template>
           <el-col :span="8">
             <el-form-item :label="t('task.process.qty')">
               <el-input-number v-model="assignForm.qty" :min="0" style="width: 100%" />

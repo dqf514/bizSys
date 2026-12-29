@@ -121,6 +121,15 @@ def run_daily() -> dict | None:
         except Exception:  # noqa: BLE001
             db.rollback()
             logger.exception("工具/仪器借用逾期扫描失败（不影响主扫描结果）")
+        try:
+            from app.modules.asset.maint_jobs import auto_generate_maint_plans
+
+            mp_res = auto_generate_maint_plans(db)
+            db.commit()
+            logger.info("设备保养预生成完成：新建 %s / 跳过 %s", mp_res["created"], mp_res["skipped"])
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            logger.exception("设备保养计划预生成失败（不影响主扫描结果）")
         logger.info(
             "每日扫描完成：新增 %s 条 / 跳过 %s 条 / 通知 %s 人",
             result["created"],

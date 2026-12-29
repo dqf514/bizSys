@@ -34,3 +34,47 @@ export function submitChangeRequest(id: number): Promise<LedgerRow> {
     method: 'post',
   })
 }
+
+
+export interface KittingLineItem {
+  id: number
+  kittingId: number
+  checkDim: string
+  checkDimLabel: string
+  refId?: number | null
+  refCode: string
+  refName: string
+  requiredQty?: number | null
+  availableQty?: number | null
+  unit: string
+  checkResult: string
+  source: string
+  reason: string
+  manualNote: string
+}
+
+export function listKittingLines(id: number) {
+  return request<{ items: KittingLineItem[] }>({ url: `/mes/kittings/${id}/lines`, method: 'get' })
+}
+
+export function recalcKitting(id: number) {
+  return request<{ kitting: Record<string, unknown>; result: { pass: number; fail: number; unknown: number; summary: string; status: string } }>({
+    url: `/mes/kittings/${id}/recalc`,
+    method: 'post',
+  })
+}
+
+export function confirmKitting(id: number, data: { acknowledgeUnknown?: boolean; note?: string }) {
+  return request<Record<string, unknown>>({ url: `/mes/kittings/${id}/confirm-kit`, method: 'post', data })
+}
+
+export function updateKittingContext(id: number, data: { taskId?: number | null; manualNote?: string }) {
+  return request<Record<string, unknown>>({ url: `/mes/kittings/${id}/context`, method: 'put', data })
+}
+
+export function addKittingManualLine(
+  id: number,
+  data: { checkDim: string; refId?: number | null; refName: string; requiredQty?: number | null; manualNote?: string },
+) {
+  return request<KittingLineItem>({ url: `/mes/kittings/${id}/lines`, method: 'post', data })
+}

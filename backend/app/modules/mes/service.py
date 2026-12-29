@@ -359,6 +359,12 @@ def kitting_out(row: Kitting) -> dict:
             "planNo": row.plan_no or "",
             "projectNo": row.project_no or "",
             "shortageList": row.shortage_list or "",
+            "taskId": row.task_id,
+            "manualNote": getattr(row, "manual_note", "") or "",
+            "confirmNote": getattr(row, "confirm_note", "") or "",
+            "lastRecalcAt": (
+                row.last_recalc_at.strftime("%Y-%m-%d %H:%M:%S") if getattr(row, "last_recalc_at", None) else ""
+            ),
             "checker": row.checker or "",
             "checkDate": _d(row.check_date),
             "remark": row.remark or "",

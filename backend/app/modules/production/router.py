@@ -1061,3 +1061,22 @@ def recalc_plan(
     data["schedules"] = [_schedule_out(r) for r in rows]
     data["recalcNotes"] = notes
     return data
+
+
+@router.post("/six-m-check")
+def check_six_m(
+    body: dict,
+    user: User = Depends(require_perm("production:schedule:list")),
+    db: Session = Depends(get_db),
+):
+    """人机料法环测六维校核（只读计算）：返回各维度 pass/warn/fail/unknown 与逐项原因。"""
+    from app.modules.production import six_m
+
+    raw_ids = body.get("taskIds") or []
+    tids = [int(x) for x in raw_ids if str(x).isdigit()][:50]
+    out = []
+    for tid in tids:
+        t = db.get(Task, tid)
+        if t and not t.deleted:
+            out.append(six_m.check_task_six_m(db, t))
+    return {"items": out}

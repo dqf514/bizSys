@@ -304,6 +304,11 @@
     "computeNodes": "节点数",
     "ownerSuggestion": "建议负责人",
     "ownerSuggestionEmpty": "该任务类型未配置默认负责人规则",
-    "assignHint": "排程按「人 / 机 / 样车」时段独占与「料」数量占用读取本表"
+    "assignHint": "排程按「人 / 机 / 样车」时段独占与「料」数量占用读取本表",
+    "bindControlledDoc": "绑定受控文件（法）",
+    "docTip": "绑定批准有效的受控文件后，六维校核与齐套自动检查其版本与有效期",
+    "envZoneLabel": "监测区域编码（环）",
+    "envZonePlaceholder": "填写 EHS 环境监测区域 zone",
+    "bindInstrument": "关联计量器具（测）"
   }
 }

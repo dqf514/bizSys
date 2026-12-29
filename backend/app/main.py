@@ -388,6 +388,9 @@ app.include_router(opsitem_router, prefix="/api/v1")
 from app.modules.asset.material_req_router import router as material_req_router  # noqa: E402
 
 app.include_router(material_req_router, prefix="/api/v1")
+from app.modules.mes.kitting_ops_router import router as kitting_ops_router  # noqa: E402
+
+app.include_router(kitting_ops_router, prefix="/api/v1")
 
 # F5：流程与事件订阅的**显式装配**。
 # 以前各域在 service.py 模块级 subscribe()，靠上面那些 noqa import 才会生效 ——

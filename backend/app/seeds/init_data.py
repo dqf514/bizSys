@@ -773,6 +773,7 @@ MENU_TREE = [    (
                             (None, "mes-kt-transition", "", "", "", "mes:kitting:transition", []),
                             (None, "mes-kt-confirm", "", "", "", "mes:kitting:confirm", []),
                             (None, "mes-kt-shortage", "", "", "", "mes:kitting:shortage", []),
+                            (None, "kitting-recalc", "", "", "", "mes:kitting:recalc", []),
                         ],
                     ),
                     (

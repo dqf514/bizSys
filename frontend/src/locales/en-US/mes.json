@@ -356,5 +356,42 @@
         "pending": "Pending"
       }
     }
+  },
+  "kittingOps": {
+    "hubButton": "Auto Kitting Hub",
+    "hubTitle": "Kitting Auto Check & Manual Unlock",
+    "readyText": "Ready",
+    "shortageText": "Shortage",
+    "recalcButton": "Recalculate",
+    "recalcDone": "Recalc done: {fail} failed, {unknown} pending/unknown",
+    "contextTitle": "Related Task & Manual Note",
+    "bindTaskPlaceholder": "Select related task (pulls material/method/person/instrument needs)",
+    "manualNotePlaceholder": "Manual note (not overwritten by auto check)",
+    "colDim": "Dim",
+    "colName": "Item",
+    "colReq": "Required",
+    "colAvail": "Available",
+    "colResult": "Result",
+    "colReason": "Reason / Note",
+    "result": {
+      "pass": "Pass",
+      "fail": "Fail",
+      "unknown": "Unknown",
+      "warn": "Warn"
+    },
+    "dimOpt": {
+      "material": "Material",
+      "tool": "Tool",
+      "instrument": "Instrument",
+      "permit": "Permit"
+    },
+    "manualNamePlaceholder": "Manual check item name",
+    "manualNameRequired": "Please enter manual check item name",
+    "addManualItem": "Add Manual Item",
+    "confirmUnlock": "Confirm & Unlock",
+    "confirmTip": "System recalculates with latest stock, loan and calibration data. Hard failures always block; unknown/unconfigured items require explicit acknowledgement. Manual unlock only (B-04).",
+    "ackUnknown": "I acknowledge the unconfigured/pending items and accept responsibility",
+    "confirmNotePlaceholder": "Confirmation note (written to audit log)",
+    "confirmDone": "Kitting confirmed and unlocked"
   }
 }

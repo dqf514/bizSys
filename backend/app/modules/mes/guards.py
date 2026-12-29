@@ -160,7 +160,65 @@ def kitting_no_shortage(db: Session, obj: Any, user: Any, values: Mapping[str, A
     `shortage_list` 与 `status` 零约束。齐套是开料/派工的放行依据，清单与状态必须一致；
     确有问题先走「标记缺件」边回 shortage 解决后再确认。
     """
+    # 0.104.0 起：若已有明细行则以自动核算明细为准（通用 transition 边同样安全受控）
+    if table_exists(db, "mes_kitting_line"):
+        from app.modules.mes.models import KittingLine
+
+        lines = list(
+            db.scalars(
+                sa.select(KittingLine).where(KittingLine.kitting_id == obj.id, KittingLine.deleted == 0)
+            ).all()
+        )
+        if lines:
+            fails = [x for x in lines if x.check_result == "fail"]
+            if fails:
+                names = "、".join(x.ref_name for x in fails[:4])
+                return f"仍有 {len(fails)} 项物料/资源不满足齐套条件（{names}），不能确认齐套"
+            unknowns = [x for x in lines if x.check_result == "unknown"]
+            if unknowns and not values.get("acknowledgeUnknown") and not values.get("acknowledge_unknown"):
+                return f"存在 {len(unknowns)} 项未配置/待核条件，请走齐套确认弹窗勾选知情确认后解锁"
+            return None
     shortage = str(values.get("shortage_list", getattr(obj, "shortage_list", "")) or "").strip()
     if shortage:
         return "缺件清单未清空，不能确认齐套；请先解决缺件（或标记缺件后走采购/领用）"
+    return None
+
+
+def work_order_start_guard(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
+    """工单开工复合守卫：机台计量校核 + 可选齐套解锁门禁 + 可选安全许可联锁（开关控制，默认仅原计量门禁）。"""
+    block = calibration_valid(db, obj, user, values)
+    if block:
+        return block
+
+    from app.modules.settings import service as settings_svc
+
+    if settings_svc.flag(db, "mes.workorder.require_kitting", False) and table_exists(db, "mes_kitting"):
+        from sqlalchemy import or_
+
+        from app.modules.mes.models import Kitting
+
+        conds = []
+        tid = getattr(obj, "task_id", None)
+        pno = getattr(obj, "project_no", "") or ""
+        if tid:
+            conds.append(Kitting.task_id == int(tid))
+        if pno:
+            conds.append(Kitting.project_no == pno)
+        if conds:
+            stmt = sa.select(Kitting).where(or_(*conds), Kitting.deleted == 0).limit(10)
+            kits = list(db.scalars(stmt).all())
+            if kits and not any(k.status == "ready" for k in kits):
+                return "关联齐套单尚未确认解锁，不能开工（请先完成齐套人工确认）"
+
+    if settings_svc.flag(db, "safety.clearance_gate_enabled", False):
+        from app.modules.safety import clearance
+
+        zone = str(values.get("env_zone", "") or "")
+        permit_key = str(values.get("permitKey", "") or "")
+        if zone or permit_key:
+            res = clearance.check_operation_clearance(
+                db, zone=zone, permit_key=permit_key, check_hazard=bool(zone), check_permit=bool(permit_key)
+            )
+            if res["status"] == "fail":
+                return "；".join(i["reason"] for i in res["items"] if i["status"] == "fail")
     return None

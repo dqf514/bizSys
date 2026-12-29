@@ -432,6 +432,9 @@ def assignment_out(a: TaskAssignment) -> dict:
         "plannedAt": a.planned_at.strftime("%Y-%m-%d %H:%M:%S") if a.planned_at else "",
         "confirmedAt": a.confirmed_at.strftime("%Y-%m-%d %H:%M:%S") if a.confirmed_at else "",
         "remark": a.remark,
+        "docId": getattr(a, "doc_id", None),
+        "instrumentId": getattr(a, "instrument_id", None),
+        "envZone": getattr(a, "env_zone", "") or "",
     }
 
 

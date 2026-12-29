@@ -5057,3 +5057,11 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - **工具/仪器借用**：`ToolLoanIn` 新增 `targetType(tool|instrument)`/`instrumentId`/`taskId`/`projectId`/`planId`，`toolId` 在仪器借用时可空；`LoanReturnIn` 新增 `returnCondition`；新增 `POST /asset/tool-loans/scan-overdue`（权限 `asset:toolLoan:edit`）；列表 `filter_cols` 增 `target_type/task_id/instrument_id`。每日 08:00 调度自动追加借用扫描。
 - 新菜单 `MaterialRequisition`（`/asset/material-reqs`，挂在 `StockManagement` 分组下）；迁移 head `n12b3c4d5e6`。
 
+---
+
+## 0.104.0 齐套自动核算、六维校核与维保自动计划
+
+- **齐套**：`mes_kitting` 增 `task_id`/`manual_note`/`confirmNote`/`lastRecalcAt` 出参；新接口 `GET /mes/kittings/{kid}/lines`、`POST /mes/kittings/{kid}/recalc`（权限 `mes:kitting:recalc` 或 `mes:kitting:edit`）、`POST /mes/kittings/{kid}/confirm-kit`（body `{acknowledgeUnknown, note}`，权限 `mes:kitting:confirm`）、`PUT /mes/kittings/{kid}/context`（body `{taskId, manualNote}`）、`POST /mes/kittings/{kid}/lines`（人工补充检查行）。
+- **六维校核**：`POST /production/six-m-check`（权限 `production:schedule:list`，body `{taskIds:[...]}`，≤50 个），返回 `{items: [{taskId, taskNo, taskName, overall, dimensions:[{key, label, status, checks:[{name, status, reason}]}]}]}`；分配接口 `AssignmentIn` 增 `docId`/`instrumentId`/`envZone` 入参及出参。
+- **维保**：`POST /asset/maint-orders/auto-plan`（权限 `asset:maintOrder:create`）幂等预生成保养工单；保养完工钩子自动更新设备 `last_maintain_date`/`next_maintain_date`；工单开工 `mes_work_order` start 边使用复合守卫 `work_order_start_guard`。迁移 head `o12b3c4d5e6`。
+

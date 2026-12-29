@@ -123,6 +123,13 @@ def update_process(
         row.dept_name = body.dept_name
     if body.remark is not None:
         row.remark = body.remark
+    if body.doc_id is not None or body.instrument_id is not None or body.env_zone is not None:
+        _apply_six_m_extras(
+            db, row,
+            body.doc_id if body.doc_id is not None else row.doc_id,
+            body.instrument_id if body.instrument_id is not None else row.instrument_id,
+            body.env_zone if body.env_zone is not None else row.env_zone,
+        )
     db.flush()
     audit(
         db, user_id=current.id, module="task", action="process_update",
@@ -278,6 +285,29 @@ def assignment_options(
     return ext.assignment_resource_options(db, dimension, q.strip())
 
 
+def _apply_six_m_extras(db: Session, row: TaskAssignment, doc_id, instrument_id, env_zone) -> None:
+    """法/环/测扩展关联列校验与写入（不干扰 apply_resource 的 dimension 主数据约束）。"""
+    if doc_id:
+        from app.modules.quality.models import ControlledDoc
+
+        doc = db.get(ControlledDoc, int(doc_id))
+        if not doc or doc.deleted or doc.status == "void":
+            raise BizException(R.GENERIC_PARAM, "关联的受控文件不存在或已作废")
+        row.doc_id = doc.id
+    else:
+        row.doc_id = None
+    if instrument_id:
+        from app.modules.asset.metrology_models import MetrologyInstrument
+
+        inst = db.get(MetrologyInstrument, int(instrument_id))
+        if not inst or inst.deleted:
+            raise BizException(R.GENERIC_PARAM, "关联的计量器具不存在")
+        row.instrument_id = inst.id
+    else:
+        row.instrument_id = None
+    row.env_zone = (env_zone or "").strip()[:64]
+
+
 @router.post("/tasks/{tid}/assignments", status_code=201)
 def create_assignment(
     tid: int,
@@ -301,6 +331,7 @@ def create_assignment(
     )
     # 资源引用：主数据维度校验存在性并派生编码 / 名称，其余维度只落文本
     ext.apply_resource(db, row, body.resource_id, body.resource_name, body.resource_code)
+    _apply_six_m_extras(db, row, body.doc_id, body.instrument_id, body.env_zone)
     _assert_assignment_auth(db, task, row, current)
     db.add(row)
     db.flush()

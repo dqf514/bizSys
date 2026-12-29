@@ -1639,6 +1639,12 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
 
 **不得令牌化的"承重"像素**：`AiUsage` 的图表容器高度（ECharts 初始化时读容器高度且无 `ResizeObserver`，改成变量高度会塌陷）、`QuotationPrint` 的整块打印样式（物理尺寸语义）、`TaskEdit` 的 `scroll-margin-top: 72px`（sticky 头锚点）、`TaskEdit` 的 220px 固定侧栏、`TaskList` 的 `size="70%"` 抽屉、门户自有体系。
 
+### 0.104.0 齐套解锁、六维校核与维保周期口径
+
+- 齐套解锁遵守 **B-04 人工确认并留痕**：专用端点 `POST /mes/kittings/{id}/confirm-kit`（`kitting_service.confirm_kit`）确认前会实时重算，`fail` 恒拦，`unknown` 需 `acknowledgeUnknown`（`kitting.strict_unknown` 为 True 时连 ack 也不放）。确认后走 `ready` 状态并 `publish(DocumentStatusChanged(to_status='ready'))` 复用 `_on_kitting_ready` 建工单，**不要绕过它直接插工单**。自动核算的 `auto` 明细行每次重算物理替换，`manual` 行保留；`shortage_list` 只存系统缺件摘要（齐套后为空），人工备注存 `manual_note` 列。
+- 受控文件「现行有效」状态值是 **`approved`**（不是 effective）；EHS 环境监测正常/异常值是 **`normal` / `abnormal`**；维保工单类型字典值是 **`maintain` / `repair` / `overhaul`**；区域隐患联锁查 `SafetyInspection.target_area`（不是 area）。写新守卫/校核前先核对枚举常量，**禁止用宽 `except Exception: return None` 把代码笔误吞成放行**（本批已踩过一次并清理）。
+- `mes_work_order` `start` 边守卫为 `mes/guards.py::work_order_start_guard`（内含 `calibration_valid` + 开关式齐套/安全门禁），改工单开工规则改这里；`task_assignment` 法/环/测扩展关联列为 `doc_id` / `instrument_id` / `env_zone`（与 `apply_resource` 的主数据列独立）。
+
 ### 0.103.0 排程日历、物料预留与申领发料闭环口径
 
 - 物料可用量唯一口径 = `app/modules/asset/material_service.py::available_stock(db, item_id, exclude_plan_id=...)`（`item_stock` 在库结存 − 其它方案 `ast_stock_reservation` 有效预留），**排程/齐套核算不要再用裸 `on_hand_map` 判断可用量**。预留只在方案发布时生效，取消方案/停止任务/发料出库时释放或核销；**出库确认核销预留时必须与扣库存同事务**（防双扣）。

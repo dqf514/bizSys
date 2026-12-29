@@ -307,3 +307,33 @@ export function getCapacityEquipment(id: number, params?: { from?: string; to?: 
     params,
   })
 }
+
+
+export interface SixMCheckItem {
+  name: string
+  status: string
+  reason: string
+}
+
+export interface SixMDimResult {
+  key: string
+  label: string
+  status: string
+  checks: SixMCheckItem[]
+}
+
+export interface SixMResult {
+  taskId: number
+  taskNo: string
+  taskName: string
+  overall: string
+  dimensions: SixMDimResult[]
+}
+
+export function checkSixM(taskIds: number[]) {
+  return request<{ items: SixMResult[] }>({
+    url: '/production/six-m-check',
+    method: 'post',
+    data: { taskIds },
+  })
+}

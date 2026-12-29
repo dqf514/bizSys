@@ -304,6 +304,11 @@
     "computeNodes": "Nodes",
     "ownerSuggestion": "Suggested Owner",
     "ownerSuggestionEmpty": "No default owner rule configured for this task type",
-    "assignHint": "Scheduling reads this table for person / equipment / vehicle time exclusivity and material quantity occupancy"
+    "assignHint": "Scheduling reads this table for person / equipment / vehicle time exclusivity and material quantity occupancy",
+    "bindControlledDoc": "Bind Controlled Doc (Method)",
+    "docTip": "After binding an approved controlled doc, 6M check validates its status and validity",
+    "envZoneLabel": "Env Zone Code",
+    "envZonePlaceholder": "Enter EHS monitoring zone code",
+    "bindInstrument": "Link Instrument"
   }
 }

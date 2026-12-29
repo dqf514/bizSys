@@ -22,6 +22,7 @@ from app.modules.mes.guards import (
     iqc_passed,
     kitting_no_shortage,
     spray_permit_passed,
+    work_order_start_guard,
 )
 
 CLAY_BATCH_FLOW = Flow(
@@ -134,7 +135,7 @@ WORK_ORDER_FLOW = Flow(
             perm="mes:workOrder:start",
             need=("start_time",),
             need_labels={"start_time": "开工时间"},
-            guard=calibration_valid,
+            guard=work_order_start_guard,
             guard_code=R.MES_GUARD_BLOCKED,
         ),
         Edge(

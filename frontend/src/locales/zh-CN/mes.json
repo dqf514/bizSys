@@ -356,5 +356,42 @@
         "pending": "待检"
       }
     }
+  },
+  "kittingOps": {
+    "hubButton": "齐套自动核算台",
+    "hubTitle": "齐套自动核算与人工确认解锁",
+    "readyText": "齐套",
+    "shortageText": "缺件",
+    "recalcButton": "自动核算重算",
+    "recalcDone": "重算完成：不满足 {fail} 项，待核 {unknown} 项",
+    "contextTitle": "关联任务与人工补充说明",
+    "bindTaskPlaceholder": "选择关联任务（自动取任务物料/方法/人员/仪器需求）",
+    "manualNotePlaceholder": "人工补充说明（不会被自动核算覆盖）",
+    "colDim": "维度",
+    "colName": "检查对象",
+    "colReq": "需求",
+    "colAvail": "可用",
+    "colResult": "核算结果",
+    "colReason": "原因 / 说明",
+    "result": {
+      "pass": "满足",
+      "fail": "不满足",
+      "unknown": "待核/未配",
+      "warn": "提醒"
+    },
+    "dimOpt": {
+      "material": "物料",
+      "tool": "工具",
+      "instrument": "仪器计量",
+      "permit": "作业许可"
+    },
+    "manualNamePlaceholder": "人工补充对象名称（填齐套检查说明）",
+    "manualNameRequired": "请填写人工补充检查项名称",
+    "addManualItem": "添加人工项",
+    "confirmUnlock": "人工确认齐套解锁",
+    "confirmTip": "点击确认后系统会按最新库存、领用、计量状态重新核算：有明确不满足项一律拒绝；未配置/待核项须勾选下方知情确认。齐套确认仍须人工操作并留痕（B-04）。",
+    "ackUnknown": "本人已知悉上述未配置参数/待核项，并愿意对人工放行负责",
+    "confirmNotePlaceholder": "填写确认意见（选填，记入审计日志）",
+    "confirmDone": "齐套确认解锁成功"
   }
 }

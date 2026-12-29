@@ -1,8 +1,8 @@
 """MES 执行域模型（模型中心 0.36.0）。"""
 
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Date, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Date, DateTime, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.models import BaseModel
@@ -185,10 +185,14 @@ class Kitting(BaseModel):
     __table_args__ = (UniqueConstraint("kitting_no", "deleted", name="uq_mes_kitting_no"),)
 
     kitting_no: Mapped[str] = mapped_column(String(32), index=True, comment="齐套单号 KT-…")
+    task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联任务 task_task.id")
     plan_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="排程方案号（prd_plan.plan_no）")
     project_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="所属项目编号")
     status: Mapped[str] = mapped_column(String(16), default="shortage", index=True, comment="见 KITTING_FLOW")
     shortage_list: Mapped[str | None] = mapped_column(Text, nullable=True, comment="缺件清单")
+    manual_note: Mapped[str] = mapped_column(String(500), default="", comment="人工补充缺件/说明")
+    last_recalc_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="最近自动重算时间")
+    confirm_note: Mapped[str] = mapped_column(String(500), default="", comment="齐套确认解锁备注")
     checker: Mapped[str] = mapped_column(String(64), default="", comment="检查人账号")
     check_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="检查日期")
     remark: Mapped[str] = mapped_column(String(500), default="")
@@ -212,3 +216,22 @@ class Outsourcing(BaseModel):
     iqc_result: Mapped[str] = mapped_column(String(16), default="", comment="pass/concession/return/pending")
     status: Mapped[str] = mapped_column(String(16), default="ordered", index=True, comment="见 OUTSOURCING_FLOW")
     remark: Mapped[str] = mapped_column(String(500), default="")
+
+class KittingLine(BaseModel):
+    """齐套自动核算明细行（source=auto 每次重算替换，source=manual 人工补充行保留）。"""
+
+    __tablename__ = "mes_kitting_line"
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    kitting_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True, comment="mes_kitting.id")
+    check_dim: Mapped[str] = mapped_column(String(20), nullable=False, default="material", index=True)
+    ref_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    ref_code: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    ref_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    required_qty: Mapped[float | None] = mapped_column(Numeric(18, 4), nullable=True)
+    available_qty: Mapped[float | None] = mapped_column(Numeric(18, 4), nullable=True)
+    unit: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    check_result: Mapped[str] = mapped_column(String(16), nullable=False, default="pass")
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")
+    reason: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    manual_note: Mapped[str] = mapped_column(String(500), nullable=False, default="")

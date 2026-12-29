@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -742,6 +743,28 @@ def _on_maint_order_done(event: DocumentStatusChanged) -> None:
     # FB202612160002：保养完成 → 设备台账回 `idle`（尽力而为：本订阅非 critical，
     # 失败由 publish 的 SAVEPOINT 隔离并留日志，不回滚工单业务——镜像状态可人工修正）
     _sync_maint_equipment_status(event, "idle")
+    # G-11：保养类工单完工后回写设备上次/下次保养日期（按保养周期天数推算，避免下次保养日不更新）
+    if (getattr(row, "order_type", "") or "") == "maintain":
+        try:
+            from datetime import date as _date
+            from datetime import timedelta as _td
+
+            from app.modules.asset.equipment_models import Equipment as _Eq
+
+            eq = None
+            if getattr(row, "equipment_id", None):
+                eq = event.db.get(_Eq, row.equipment_id)
+            if eq is None:
+                eq = event.db.scalar(sa.select(_Eq).where(_Eq.equipment_no == row.equipment_no, _Eq.deleted == 0))
+            if eq is not None and not eq.deleted:
+                done_day = row.end_date if isinstance(getattr(row, "end_date", None), _date) else _date.today()
+                eq.last_maintain_date = done_day
+                cycle = int(eq.maintain_cycle_days or 0)
+                if cycle > 0:
+                    eq.next_maintain_date = done_day + _td(days=cycle)
+                event.db.flush()
+        except Exception:  # noqa: BLE001 — 回写日期失败不回滚已提交前主事务（SAVEPOINT 隔离）
+            logger.exception("保养完工回写设备下次保养日失败")
     _notify(
         event.db,
         ROLE_EQUIPMENT,

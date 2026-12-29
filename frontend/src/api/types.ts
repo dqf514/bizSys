@@ -1368,6 +1368,9 @@ export interface TaskAssignment {
   assignerName: string
   plannedAt: string
   confirmedAt: string
+  docId?: number | null
+  instrumentId?: number | null
+  envZone?: string
   remark: string
 }
 

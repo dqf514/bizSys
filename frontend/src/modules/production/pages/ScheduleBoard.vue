@@ -38,6 +38,7 @@ import {
   updateSchedule,
 } from '@/api/production'
 import { listProjects } from '@/api/project'
+import { checkSixM, type SixMResult } from '@/api/production'
 import { listTasks } from '@/api/task'
 import RemoteSelect from '@/components/form/RemoteSelect.vue'
 import type { ProdPlan, ProdSchedule, Project, ResourceOccupancy } from '@/api/types'
@@ -586,6 +587,34 @@ async function saveCalendar() {
   }
 }
 
+
+const sixmLoading = ref(false)
+const sixmResults = ref<SixMResult[]>([])
+
+function sixmTagType(status: string): 'success' | 'danger' | 'warning' | 'info' {
+  if (status === 'pass') return 'success'
+  if (status === 'fail') return 'danger'
+  if (status === 'warn' || status === 'unknown') return 'warning'
+  return 'info'
+}
+
+async function runSixMCheck() {
+  const tids = [...new Set(schedules.value.map((s) => s.taskId).filter((x): x is number => typeof x === 'number'))]
+  if (!tids.length) {
+    sixmResults.value = []
+    return
+  }
+  sixmLoading.value = true
+  try {
+    const r = await checkSixM(tids.slice(0, 50))
+    sixmResults.value = r.items || []
+  } catch {
+    /* http notifies */
+  } finally {
+    sixmLoading.value = false
+  }
+}
+
 </script>
 
 <template>
@@ -809,7 +838,38 @@ async function saveCalendar() {
             <el-table-column :label="t('production.schedule.windowCount')" prop="taskCount" width="100" />
           </el-table>
         </el-tab-pane>
-      </el-tabs>
+              <el-tab-pane :label="t('production.schedule.sixMTab')" name="sixm">
+          <div class="sixm-pane">
+            <div class="sixm-toolbar">
+              <el-button size="small" type="primary" :loading="sixmLoading" @click="runSixMCheck">
+                {{ t('production.schedule.sixMRun') }}
+              </el-button>
+              <span class="sixm-hint">{{ t('production.schedule.sixMHint') }}</span>
+            </div>
+            <el-empty v-if="!sixmResults.length" :description="t('production.schedule.sixMEmpty')" />
+            <el-card v-for="r in sixmResults" :key="r.taskId" shadow="never" class="sixm-card">
+              <template #header>
+                <div class="sixm-card-head">
+                  <span>{{ r.taskNo || r.taskId }} · {{ r.taskName }}</span>
+                  <el-tag :type="sixmTagType(r.overall)" size="small">{{ t(`production.schedule.sixMStatus.${r.overall}`) }}</el-tag>
+                </div>
+              </template>
+              <div class="sixm-grid">
+                <div v-for="dim in r.dimensions" :key="dim.key" class="sixm-dim-box">
+                  <div class="sixm-dim-title">
+                    <span>{{ dim.label }}</span>
+                    <el-tag :type="sixmTagType(dim.status)" size="small">{{ t(`production.schedule.sixMStatus.${dim.status}`) }}</el-tag>
+                  </div>
+                  <div v-for="(ck, i) in dim.checks" :key="i" class="sixm-check-line">
+                    <div class="sixm-check-name">{{ ck.name }}</div>
+                    <div v-if="ck.reason" class="sixm-check-reason">{{ ck.reason }}</div>
+                  </div>
+                </div>
+              </div>
+            </el-card>
+          </div>
+        </el-tab-pane>
+</el-tabs>
     </div>
   </el-drawer>
 
@@ -1012,6 +1072,15 @@ async function saveCalendar() {
 </template>
 
 <style scoped>
+.sixm-toolbar { display: flex; align-items: center; gap: var(--bs-space-3); margin-bottom: var(--bs-space-3); }
+.sixm-hint { font-size: 12px; color: var(--bs-color-fg-default); }
+.sixm-card { margin-bottom: var(--bs-space-3); }
+.sixm-card-head { display: flex; justify-content: space-between; align-items: center; }
+.sixm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--bs-space-3); }
+.sixm-dim-box { border: 1px solid var(--bs-color-border-default); border-radius: var(--bs-radius-md); padding: var(--bs-space-2); }
+.sixm-dim-title { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: var(--bs-space-2); }
+.sixm-check-line { font-size: 12px; margin-bottom: 4px; }
+.sixm-check-reason { color: var(--bs-color-fg-default); opacity: 0.8; }
 .plan-detail {
   display: flex;
   flex-direction: column;

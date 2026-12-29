@@ -1,5 +1,24 @@
 # 变更日志
 
+## [0.104.0] - 2026-12-29
+
+### Added
+- **G-05 齐套自动核算与人工确认解锁（严格遵守 B-04「人工确认解锁并留痕」批复）**：
+  - 新表 `mes_kitting_line`（检查明细行：`source='auto'` 每次重算替换，`source='manual'` 人工补充行保留并同步刷新实物状态），`mes_kitting` 主表新增 `task_id`（关联任务）、`manual_note`（人工补充说明，独立于系统缺件清单 `shortage_list` 不被覆盖）、`last_recalc_at`、`confirm_note` 列；新按钮权限 `mes:kitting:recalc` 挂在 `Kittings` 菜单下。
+  - 自动核算 `mes/kitting_service.py::recalc_kitting` 覆盖：**物料**（任务物料分配 / 排程物料行 / 项目生效 BOM 需求 × 损耗，按「在库 − 他人预留」含本任务预留口径比对）、**人员**（复用 B9 `hr_authorization` 按任务依据标准授权校验规则）、**仪器计量**（`task_assignment.instrument_id` 关联器具状态与有效期覆盖计划完成日）、**方法**（`doc_id` 关联受控文件状态须 `approved` 且 `expire_date` 有效；纯文本方法标 `unknown` 不冒充合格）、**环境**（`env_zone` 关联 EHS 近期环境监测 `normal/abnormal` 结果）、**前置与父任务状态**。`unknown`（未配置参数/未绑版本）明确单独计数展示。
+  - 新接口（prefix `/mes`）：`GET /mes/kittings/{id}/lines`（`mes:kitting:list`）、`POST /mes/kittings/{id}/recalc`（`mes:kitting:recalc` 或 `mes:kitting:edit`）、`POST /mes/kittings/{id}/confirm-kit`（`mes:kitting:confirm`）、`PUT /mes/kittings/{id}/context`（`mes:kitting:edit` 关联任务与人工备注）、`POST /mes/kittings/{id}/lines`（人工补充检查项）。`kitting_out` 同步返回新增字段。
+  - 人工解锁语义：点击「确认解锁」时**执行前实时重算最新资源**，存在 `fail` 硬不满足一律拒绝（`MES_GUARD_BLOCKED`）；存在 `unknown` 时须显式勾选「已知悉未校核项」并人工确认（可配 `kitting.strict_unknown` 严格模式一律先补参数）；通过后状态置 `ready` 并发布 `DocumentStatusChanged(to_status='ready')`，**原有「齐套就绪按 BOM 自动建工单草稿与通知」联动无缝复用**，同时 `strict=True` 写审计与关闭缺件协调事项。
+  - **齐套失效回退**：原 `ready` 齐套单重算出现 `fail`（如库存被其它任务出库、仪器状态变化）自动退回 `shortage` 并通知任务负责人；工单「开工」边升级为复合守卫 `work_order_start_guard`（保留原机台计量超期守卫，追加开关 `mes.workorder.require_kitting` 控制的齐套未解锁拦截，默认 `false` 灰度开启；原有 `/transition` 上的 `kitting_no_shortage` 守卫同步兼容明细行检查，原无明细老单行为完全不变）。
+  - 前端「齐套检查」页头新增「齐套自动核算台」抽屉：选择齐套单、绑定关联任务与人工补充说明、一键自动核算重算、彩色标签展示各分项满足/不满足/待核结果与原因、添加人工检查项、打开人工确认解锁窗口。
+- **G-03 法/环/测/安六维校核与任务分配扩展关联**：
+  - `task_assignment` 新增 `doc_id`（法：受控文件）、`instrument_id`（测：计量器具）、`env_zone`（环：监测区域编码）列；`AssignmentIn`/`AssignmentUpdateIn`/`assignment_out` 同步支持（保持 `apply_resource` 原维度主数据约束不变，服务端校验受控文件非作废、器具存在）。前端任务「七维分配」编辑弹窗在法维度新增受控文件绑定下拉、环维度新增监测区域编码、测/法维度新增计量器具关联下拉。
+  - 新增只读六维校核服务 `production/six_m.py` 与端点 `POST /production/six-m-check`（`production:schedule:list`，body `{taskIds}` 单次最多 50 条）：按「人 / 机 / 料 / 法 / 环 / 测」六维返回 `pass / warn / fail / unknown` 状态与逐项原因（人按上岗授权、机按设备状态、料按含预留可用量、法按受控文件有效性、环按区域监测、测按器具校准覆盖计划完成日；未配置参数项一律 `unknown`）。前端排程详情抽屉新增「六维校核」Tab 可视化展示六维结果网格。
+- **F03 安全许可与隐患联锁只读检查**：新增 `safety/clearance.py::check_operation_clearance`（区域高/特高未闭环隐患检查、OA 作业许可 `work_apply` 批准单与表单日期区间覆盖计划时段匹配；未识别日期或规则未配时返回 `unknown` 转人工核对）。开工复合守卫预留 `safety.clearance_gate_enabled` 开关（默认 `false`）接入点。
+- **F07（G-11）设备维护保养自动计划与周期回写**：
+  - 新增 `asset/maint_jobs.py::auto_generate_maint_plans`：按设备 `maintain_cycle_days` 与 `next_maintain_date`（提前期 `asset.maint.plan_lead_days` 默认 7 天可配）预生成 `order_type='maintain'` 保养工单（**同设备已有未关闭保养工单时幂等跳过**）并通知设备责任人；挂入每日 08:00 调度（独立事务不影响主扫描）并新增手动端点 `POST /asset/maint-orders/auto-plan`（权限 `asset:maintOrder:create`）。
+  - 保养类工单完工（`done`）钩子现在自动回写设备台账 `last_maintain_date` 并按周期天数推算更新 `next_maintain_date`（维修/大修单不改保养周期）；维保备件申领直接复用 G-04 物料申领单（`source_type='maintenance'`, `source_id=工单ID`）走统一出库账。
+
+
 ## [0.103.0] - 2026-12-29
 
 ### Added

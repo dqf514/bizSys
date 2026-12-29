@@ -178,6 +178,7 @@ from app.modules.mes.models import (
     ClayMaterial,
     CoatJob,
     Kitting,
+    KittingLine,
     Outsourcing,
     WorkOrder,
 )
@@ -322,6 +323,7 @@ _PURGE_TABLES = [
     AssetFile,
     AmJob,
     CoatJob,
+    KittingLine,
     Kitting,
     Outsourcing,
     WorkOrder,

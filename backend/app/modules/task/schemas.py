@@ -109,6 +109,9 @@ class AssignmentIn(CamelModel):
     status: str = Field("pending", max_length=16)
     planned_at: datetime | None = None
     remark: str = Field("", max_length=500)
+    doc_id: int | None = None
+    instrument_id: int | None = None
+    env_zone: str = Field("", max_length=64)
 
 
 class AssignmentUpdateIn(CamelModel):
@@ -120,6 +123,9 @@ class AssignmentUpdateIn(CamelModel):
     unit: str | None = Field(None, max_length=16)
     status: str | None = Field(None, max_length=16)
     planned_at: datetime | None = None
+    doc_id: int | None = None
+    instrument_id: int | None = None
+    env_zone: str | None = None
     remark: str | None = Field(None, max_length=500)
 
 

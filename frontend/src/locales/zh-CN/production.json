@@ -61,7 +61,17 @@
     "createRevision": "创建修订版",
     "recalcDone": "重算完成，请核对冲突后发布",
     "revisionCreated": "已生成修订草稿 {no}，可在列表中继续调整发布",
-    "partialPublishConfirm": "方案内存在 {n} 项排程冲突，继续将只发布无冲突行并提醒未排入任务负责人。是否继续？"
+    "partialPublishConfirm": "方案内存在 {n} 项排程冲突，继续将只发布无冲突行并提醒未排入任务负责人。是否继续？",
+    "sixMTab": "六维校核",
+    "sixMRun": "运行六维校核",
+    "sixMHint": "按人/机/料/法/环/测校核当前方案任务；未配置参数或纯文本未绑定文件的项标为「待确认」，不自动判满足。",
+    "sixMEmpty": "方案内暂无关联任务，或尚未运行校核",
+    "sixMStatus": {
+      "pass": "满足",
+      "warn": "提醒",
+      "unknown": "待确认",
+      "fail": "不满足"
+    }
   },
   "status": {
     "draft": "草稿",
