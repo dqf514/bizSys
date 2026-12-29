@@ -124,7 +124,8 @@ def test_menu_tree_biz_group(client, admin_headers):
     biz = find(tree, "BizSystem")
     assert biz and biz["menuType"] == "dir", biz
     child_names = [c["name"] for c in biz["children"]]
-    assert child_names == ["BizDeals", "BizProjects", "BizDelivery", "Finance", "Procurement"], child_names
+    assert child_names == ["BizDeals", "BizDelivery", "Finance", "Procurement"], child_names
+    assert find(tree, "BizProjects")["parentId"] == find(tree, "ModelCenter")["id"]
     deals = [c["name"] for c in find(tree, "BizDeals")["children"]]
     assert deals == ["Customers", "Quotations", "QuoteTemplates", "Contracts", "SalesRevenue"], deals
     projects = [c["name"] for c in find(tree, "BizProjects")["children"]]

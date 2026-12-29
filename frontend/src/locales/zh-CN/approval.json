@@ -104,6 +104,36 @@
     "bizOa": "OA申请",
     "bizTenderAward": "定标审批",
     "bizSalesQuotation": "报价审批",
-    "flowGraphMobileHint": "窄屏下流程图默认折叠，点击展开查看"
+    "flowGraphMobileHint": "窄屏下流程图默认折叠，点击展开查看",
+    "bizTypes": {
+      "contract": "合同",
+      "task": "任务",
+      "report": "报告",
+      "invoice": "开票申请",
+      "settlement": "结算单",
+      "oa": "OA申请",
+      "sales_quotation": "报价审批",
+      "purchase_request": "采购申请",
+      "purchase_contract": "采购合同",
+      "tender_award": "定标审批",
+      "project": "项目立项",
+      "timesheet": "工时填报",
+      "asset_disposal": "资产处置",
+      "asset_receipt": "到货验收",
+      "payment": "回款复核",
+      "report_seal": "报告用章",
+      "hr_authorization": "人员授权",
+      "hr_employment": "人事事务",
+      "visitor_visit": "访客预约",
+      "project_quote": "项目报价",
+      "mc_project_closure": "项目结项",
+      "mc_change_request": "工程变更",
+      "mc_controlled_doc": "受控文件",
+      "mc_destroy_record": "销毁审批",
+      "metrology_cert_review": "计量证书复核",
+      "material_req": "物料申领",
+      "supplier_admit": "供应商准入",
+      "supplier_audit": "供应商审核"
+    }
   }
 }

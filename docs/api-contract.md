@@ -5028,3 +5028,14 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 ## 运行指标 /metrics
 - `GET /metrics/runtime`（需 `admin:setting:list`）→ `{version,uptimeSec,totalRequests,byClass,slowRequests,slowThresholdMs,avgDurationMs,maxDurationMs,inFlight,topSlowRoutes,dbPool}`；`?format=prometheus` 返回 Prometheus 文本格式。
 - 日志：`LOG_FORMAT=json` 时输出结构化 JSON 行（含 `traceId`）；请求耗时超过 `SLOW_REQUEST_MS`（默认 1500ms）打 WARNING 慢请求日志。
+
+---
+
+## 0.101.0 项目管控导航迁移与审批业务类型目录
+
+- **新增** `GET /api/v1/approval/biz-types`（仅需登录，权限 `get_current_user`）：返回 `[{value, label}]`，覆盖全部 `registry.BINDINGS` 的 `biz_type` 与 `oa`，按常用类型优先排序；用于流程待办业务类型下拉与导出标签。
+- `POST /api/v1/production/plans/{pid}/publish`：发布时新增发布 `SchedulePlanPublished` 事件（参数契约与响应不变）。
+- 任务 `POST /api/v1/task/tasks/{tid}/finish`：完成时发布 `TaskCompleted` 事件（参数契约与响应不变）。
+- 采购出入库上限校验 `POST/PUT /procurement/stock-orders` 入库（`order_type=in` 且挂 `contract_id`）：累计已入量同时计入关联 `ast_receipt` 已验收合格数量，超上限报 `95003`（`PROCUREMENT_INVALID_STATE`，沿用原错误码）。
+- 菜单结构：`BizProjects`（项目管控）父目录由 `BizSystem` 改为 `ModelCenter`（位于 `McProject` 之后），子菜单与权限码不变；存量库跑 `scripts/migrate_nav_zones.py` 迁移。
+

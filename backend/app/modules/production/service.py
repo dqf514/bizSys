@@ -20,6 +20,8 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.common import notify as notify_svc
+from app.common.events import SchedulePlanPublished, subscribe, switch_key
 from app.modules.asset.models import Item, StockLedger
 from app.modules.production.models import ProdPlan, ProdSchedule
 from app.modules.task.models import Task, TaskAssignment
@@ -340,6 +342,57 @@ def detect_conflicts(rows: list[ProdSchedule]) -> list[str]:
                     f"{rtype}:{rid} {cur.task_name or cur.task_no} 与 {prev.task_name or prev.task_no} 时段重叠"
                 )
     return problems
+
+
+def _notify_plan_published(event: SchedulePlanPublished) -> None:
+    """排程方案发布 → 站内通知涉及任务的负责人（非 critical，带流程开关，去重通知）。"""
+    db: Session = event.db
+    if db is None or not event.plan_id:
+        return
+    task_ids = [
+        tid
+        for (tid,) in db.execute(
+            select(ProdSchedule.task_id).where(
+                ProdSchedule.plan_id == event.plan_id,
+                ProdSchedule.deleted == 0,
+                ProdSchedule.status.in_(("published", "confirmed")),
+            )
+        ).all()
+        if tid
+    ]
+    if not task_ids:
+        return
+    owners = {
+        uid
+        for (uid,) in db.execute(
+            select(Task.owner_id).where(Task.id.in_(set(task_ids)), Task.deleted == 0)
+        ).all()
+        if uid
+    }
+    if not owners:
+        return
+    notify_svc.notify(
+        db,
+        list(owners),
+        f"排程方案已发布：{event.plan_name or event.plan_no}",
+        f"方案 {event.plan_no} 已发布（{event.schedule_count} 行排期），您负责的任务计划时间已更新，请及时查看确认。",
+        biz_type="prod_plan",
+        biz_id=event.plan_id,
+        link=f"/production/schedule?planId={event.plan_id}",
+        exclude_user_id=event.operator_id or None,
+        create_by=event.operator_id or None,
+    )
+
+
+def register_flow_handlers() -> None:
+    """排程域事件订阅（由 approval/wiring.py::install() 显式装配）。"""
+    subscribe(
+        SchedulePlanPublished,
+        _notify_plan_published,
+        key=switch_key("SchedulePlanPublished", "notify.plan"),
+        critical=False,
+        name="notify.plan",
+    )
 
 
 def write_back_task_dates(db: Session, rows: list[ProdSchedule]) -> None:

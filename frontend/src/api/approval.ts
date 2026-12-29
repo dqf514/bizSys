@@ -13,6 +13,13 @@ import type {
 
 export type ApprovalTab = 'todo' | 'done' | 'initiated'
 
+export function listApprovalBizTypes() {
+  return request<{ value: string; label: string }[]>({
+    url: '/approval/biz-types',
+    method: 'get',
+  })
+}
+
 export function listApprovalTasks(tab: ApprovalTab, params: ListQuery) {
   return request<PageResult<ApprovalTask>>({
     url: '/approval/tasks',

@@ -113,8 +113,8 @@ RETIRE_ONLY_IF_EMPTY = {
 
 MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashboard", "Odometer", "workbench:view", []),
     # 业务中心：0.72.0 起按业务流程分组 ——
-    # 客户与交易（往来单位/报价/报价模板/合同/营收分析）→ 项目管控（项目/项目报价/费率卡/
-    # 工艺模板/评审/成本归集/项目结项）→ 生产交付（任务/报告/排程甘特）→ 财务管理 → 采购管理。
+    # 客户与交易（往来单位/报价/报价模板/合同/营收分析）→ 生产交付（任务/报告/排程甘特）→ 财务管理 → 采购管理。
+    # 0.101.0：项目管控（BizProjects 分组）整体迁入模型中心，紧随「项目中心」之后。
     # 分组目录是纯导航容器（permission 为空；menu_tree_for_user 自动补齐祖先目录，无需重新授权）；
     # 子菜单 name / path / 权限码全部未动。财务分组按业务顺序：结算→开票→到账。
     (
@@ -202,131 +202,6 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                     "TrendCharts",
                     "sales:revenue:view",
                     [],
-                ),
-                ],
-            ),
-            (
-                "menu.bizProjects",
-                "BizProjects",
-                "",
-                "",
-                "Files",
-                "",
-                [
-                (
-                    "menu.project",
-                    "Projects",
-                    "/projects",
-                    "project/ProjectList",
-                    "Files",
-                    "project:list",
-                    [
-                        (None, "project-create", "", "", "", "project:create", []),
-                        (None, "project-submit", "", "", "", "project:submit", []),
-                        (None, "project-edit", "", "", "", "project:edit", []),
-                        (None, "project-delete", "", "", "", "project:delete", []),
-                        (None, "project-export", "", "", "", "project:list:export", []),
-                        # 模型中心（0.35.0）：WBS 进度录入（甘特行进度日志）
-                        (None, "project-progress-edit", "", "", "", "project:progress:edit", []),
-                    ],
-                ),
-                # —— 模型中心（0.34.0）：项目报价 / 费率卡 / 工艺模板 ——
-                # 0.72.0 起与「项目管理」同挂「项目管控」（BizProjects）分组目录下；Projects 仍是
-                # leaf 菜单（未改成 dir），角色 `sys_role_menu` 授权指向的行不变 —— 分组目录只是
-                # 导航容器（permission 为空），`menu_tree_for_user` 自动补齐祖先目录，无需重新授权。
-                (
-                    "menu.projectQuote",
-                    "ProjectQuotes",
-                    "/project/quotes",
-                    "project/QuoteList",
-                    "Tickets",
-                    "project:quote:list",
-                    [
-                        (None, "project-quote-create", "", "", "", "project:quote:create", []),
-                        (None, "project-quote-edit", "", "", "", "project:quote:edit", []),
-                        (None, "project-quote-delete", "", "", "", "project:quote:delete", []),
-                        (None, "project-quote-export", "", "", "", "project:quote:export", []),
-                        (None, "project-quote-transition", "", "", "", "project:quote:transition", []),
-                        (None, "project-quote-submit", "", "", "", "project:quote:submit", []),
-                        (None, "project-quote-approve", "", "", "", "project:quote:approve", []),
-                        (None, "project-quote-void", "", "", "", "project:quote:void", []),
-                    ],
-                ),
-                (
-                    "menu.rateCard",
-                    "RateCards",
-                    "/project/rate-cards",
-                    "project/RateCardList",
-                    "Money",
-                    "project:rateCard:list",
-                    [
-                        (None, "rate-card-edit", "", "", "", "project:rateCard:edit", []),
-                    ],
-                ),
-                (
-                    "menu.processTemplate",
-                    "ProcessTemplates",
-                    "/project/templates",
-                    "project/TemplateList",
-                    "List",
-                    "project:template:list",
-                    [
-                        # 模型中心（0.35.0）：套用模板到项目 / 触发 WBS 自动单据
-                        (None, "project-template-apply", "", "", "", "project:template:apply", []),
-                        (None, "project-template-autodoc", "", "", "", "project:template:autodoc", []),
-                    ],
-                ),
-                # —— 模型中心（0.35.0）：评审 / 成本归集 / 结项 ——
-                (
-                    "menu.projectReview",
-                    "ProjectReviews",
-                    "/project/reviews",
-                    "project/ReviewList",
-                    "ChatDotRound",
-                    "project:review:list",
-                    [
-                        (None, "project-review-create", "", "", "", "project:review:create", []),
-                        (None, "project-review-edit", "", "", "", "project:review:edit", []),
-                        (None, "project-review-delete", "", "", "", "project:review:delete", []),
-                        (None, "project-review-close", "", "", "", "project:review:close", []),
-                        (None, "project-review-transition", "", "", "", "project:review:transition", []),
-                        (None, "project-review-item-create", "", "", "", "project:reviewItem:create", []),
-                        (None, "project-review-item-edit", "", "", "", "project:reviewItem:edit", []),
-                        (None, "project-review-item-delete", "", "", "", "project:reviewItem:delete", []),
-                        (None, "project-review-item-close", "", "", "", "project:reviewItem:close", []),
-                    ],
-                ),
-                (
-                    "menu.costLedger",
-                    "CostLedger",
-                    "/project/costs",
-                    "project/CostLedgerList",
-                    "Coin",
-                    "project:cost:list",
-                    [
-                        (None, "project-cost-create", "", "", "", "project:cost:create", []),
-                        (None, "project-cost-edit", "", "", "", "project:cost:edit", []),
-                        (None, "project-cost-delete", "", "", "", "project:cost:delete", []),
-                        (None, "project-cost-export", "", "", "", "project:cost:export", []),
-                        # 0.39.0：模型中心成本看板的「重算」按钮（POST /modelcenter/bi/cost/recalc）
-                        (None, "project-cost-recalc", "", "", "", "project:cost:recalc", []),
-                    ],
-                ),
-                (
-                    "menu.projectClosure",
-                    "ProjectClosures",
-                    "/project/closures",
-                    "project/ClosureList",
-                    "Stamp",
-                    "project:closure:list",
-                    [
-                        (None, "project-closure-create", "", "", "", "project:closure:create", []),
-                        (None, "project-closure-edit", "", "", "", "project:closure:edit", []),
-                        (None, "project-closure-delete", "", "", "", "project:closure:delete", []),
-                        (None, "project-closure-submit", "", "", "", "project:closure:submit", []),
-                        (None, "project-closure-approve", "", "", "", "project:closure:approve", []),
-                        (None, "project-closure-transition", "", "", "", "project:closure:transition", []),
-                    ],
                 ),
                 ],
             ),
@@ -582,6 +457,132 @@ MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashbo
                         "project:center:atlas",
                         [],
                     ),
+                ],
+            ),
+            # 0.101.0：项目管控（原业务中心分组，菜单 name / path / 权限码不变）迁入模型中心紧随项目中心。
+            (
+                "menu.bizProjects",
+                "BizProjects",
+                "",
+                "",
+                "FolderOpened",
+                "",
+                [
+                (
+                    "menu.project",
+                    "Projects",
+                    "/projects",
+                    "project/ProjectList",
+                    "Files",
+                    "project:list",
+                    [
+                        (None, "project-create", "", "", "", "project:create", []),
+                        (None, "project-submit", "", "", "", "project:submit", []),
+                        (None, "project-edit", "", "", "", "project:edit", []),
+                        (None, "project-delete", "", "", "", "project:delete", []),
+                        (None, "project-export", "", "", "", "project:list:export", []),
+                        # 模型中心（0.35.0）：WBS 进度录入（甘特行进度日志）
+                        (None, "project-progress-edit", "", "", "", "project:progress:edit", []),
+                    ],
+                ),
+                # —— 模型中心（0.34.0）：项目报价 / 费率卡 / 工艺模板 ——
+                # 0.72.0 起与「项目管理」同挂「项目管控」（BizProjects）分组目录下；Projects 仍是
+                # leaf 菜单（未改成 dir），角色 `sys_role_menu` 授权指向的行不变 —— 分组目录只是
+                # 导航容器（permission 为空），`menu_tree_for_user` 自动补齐祖先目录，无需重新授权。
+                (
+                    "menu.projectQuote",
+                    "ProjectQuotes",
+                    "/project/quotes",
+                    "project/QuoteList",
+                    "Tickets",
+                    "project:quote:list",
+                    [
+                        (None, "project-quote-create", "", "", "", "project:quote:create", []),
+                        (None, "project-quote-edit", "", "", "", "project:quote:edit", []),
+                        (None, "project-quote-delete", "", "", "", "project:quote:delete", []),
+                        (None, "project-quote-export", "", "", "", "project:quote:export", []),
+                        (None, "project-quote-transition", "", "", "", "project:quote:transition", []),
+                        (None, "project-quote-submit", "", "", "", "project:quote:submit", []),
+                        (None, "project-quote-approve", "", "", "", "project:quote:approve", []),
+                        (None, "project-quote-void", "", "", "", "project:quote:void", []),
+                    ],
+                ),
+                (
+                    "menu.rateCard",
+                    "RateCards",
+                    "/project/rate-cards",
+                    "project/RateCardList",
+                    "Money",
+                    "project:rateCard:list",
+                    [
+                        (None, "rate-card-edit", "", "", "", "project:rateCard:edit", []),
+                    ],
+                ),
+                (
+                    "menu.processTemplate",
+                    "ProcessTemplates",
+                    "/project/templates",
+                    "project/TemplateList",
+                    "List",
+                    "project:template:list",
+                    [
+                        # 模型中心（0.35.0）：套用模板到项目 / 触发 WBS 自动单据
+                        (None, "project-template-apply", "", "", "", "project:template:apply", []),
+                        (None, "project-template-autodoc", "", "", "", "project:template:autodoc", []),
+                    ],
+                ),
+                # —— 模型中心（0.35.0）：评审 / 成本归集 / 结项 ——
+                (
+                    "menu.projectReview",
+                    "ProjectReviews",
+                    "/project/reviews",
+                    "project/ReviewList",
+                    "ChatDotRound",
+                    "project:review:list",
+                    [
+                        (None, "project-review-create", "", "", "", "project:review:create", []),
+                        (None, "project-review-edit", "", "", "", "project:review:edit", []),
+                        (None, "project-review-delete", "", "", "", "project:review:delete", []),
+                        (None, "project-review-close", "", "", "", "project:review:close", []),
+                        (None, "project-review-transition", "", "", "", "project:review:transition", []),
+                        (None, "project-review-item-create", "", "", "", "project:reviewItem:create", []),
+                        (None, "project-review-item-edit", "", "", "", "project:reviewItem:edit", []),
+                        (None, "project-review-item-delete", "", "", "", "project:reviewItem:delete", []),
+                        (None, "project-review-item-close", "", "", "", "project:reviewItem:close", []),
+                    ],
+                ),
+                (
+                    "menu.costLedger",
+                    "CostLedger",
+                    "/project/costs",
+                    "project/CostLedgerList",
+                    "Coin",
+                    "project:cost:list",
+                    [
+                        (None, "project-cost-create", "", "", "", "project:cost:create", []),
+                        (None, "project-cost-edit", "", "", "", "project:cost:edit", []),
+                        (None, "project-cost-delete", "", "", "", "project:cost:delete", []),
+                        (None, "project-cost-export", "", "", "", "project:cost:export", []),
+                        # 0.39.0：模型中心成本看板的「重算」按钮（POST /modelcenter/bi/cost/recalc）
+                        (None, "project-cost-recalc", "", "", "", "project:cost:recalc", []),
+                    ],
+                ),
+                (
+                    "menu.projectClosure",
+                    "ProjectClosures",
+                    "/project/closures",
+                    "project/ClosureList",
+                    "Stamp",
+                    "project:closure:list",
+                    [
+                        (None, "project-closure-create", "", "", "", "project:closure:create", []),
+                        (None, "project-closure-edit", "", "", "", "project:closure:edit", []),
+                        (None, "project-closure-delete", "", "", "", "project:closure:delete", []),
+                        (None, "project-closure-submit", "", "", "", "project:closure:submit", []),
+                        (None, "project-closure-approve", "", "", "", "project:closure:approve", []),
+                        (None, "project-closure-transition", "", "", "", "project:closure:transition", []),
+                    ],
+                ),
                 ],
             ),
             # —— 0.59.5 导航拆分（FB202612150006 #6，规格书《数模与刀路管控》v1.1 边界）——

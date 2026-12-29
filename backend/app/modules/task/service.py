@@ -13,8 +13,10 @@ from app.common.events import (
     ApprovalRejected,
     ApprovalWithdrawn,
     TaskAssigned,
+    TaskCompleted,
     publish,
     subscribe,
+    switch_key,
 )
 from app.core import response as R
 from app.core.exceptions import BizException
@@ -92,6 +94,15 @@ def transition(db: Session, task: Task, action: str, user: User) -> Task:
         from app.modules.task import entrust as entrust_svc
 
         entrust_svc.close_by_task(db, task.id)
+        publish(
+            TaskCompleted(
+                task_id=task.id,
+                task_no=task.task_no or "",
+                task_name=task.task_name or "",
+                operator_id=user.id,
+                db=db,
+            )
+        )
     return task
 
 
@@ -230,6 +241,42 @@ def register_flow_handlers() -> None:
     subscribe(ApprovalCompleted, _handle_completed)
     subscribe(ApprovalRejected, _handle_rejected)
     subscribe(ApprovalWithdrawn, _handle_withdrawn)
+    subscribe(
+        TaskCompleted,
+        _on_task_completed,
+        key=switch_key("TaskCompleted", "notify.done"),
+        critical=False,
+        name="notify.done",
+    )
+
+
+def _on_task_completed(event: TaskCompleted) -> None:
+    """任务完成事件：通知负责人与父任务负责人（消除死开关，开关在流程与事件开关面板可控）。"""
+    db: Session = event.db
+    if db is None or not event.task_id:
+        return
+    t = db.get(Task, event.task_id)
+    if not t or t.deleted:
+        return
+    recipients = {uid for uid in (t.owner_id, t.create_by) if uid}
+    parent_id = getattr(t, "parent_task_id", None)
+    if parent_id:
+        pt = db.get(Task, parent_id)
+        if pt and not pt.deleted and pt.owner_id:
+            recipients.add(pt.owner_id)
+    if not recipients:
+        return
+    notify_svc.notify(
+        db,
+        list(recipients),
+        f"任务已完成：{t.task_no or ''} {t.task_name or ''}".strip(),
+        f"任务 {t.task_no or event.task_id}（{t.task_name or ''}）已完成，相关前置与来源单据状态已同步。",
+        biz_type="task",
+        biz_id=t.id,
+        link="/task/tasks",
+        exclude_user_id=event.operator_id or None,
+        create_by=event.operator_id or None,
+    )
 
 
 

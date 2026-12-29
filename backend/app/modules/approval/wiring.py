@@ -58,6 +58,7 @@ def install() -> None:
     from app.modules.integration.notifier import register_flow_handlers as _notifier_handlers
     from app.modules.oa.service import register_flow_handlers as _oa_handlers
     from app.modules.procurement.service import register_flow_handlers as _procurement_handlers
+    from app.modules.production.service import register_flow_handlers as _production_handlers
     from app.modules.project.flow_handlers import register_flow_handlers as _project_handlers
     from app.modules.report.service import register_flow_handlers as _report_handlers
     from app.modules.sales.service import register_flow_handlers as _sales_handlers
@@ -73,6 +74,7 @@ def install() -> None:
         _task_handlers,
         _notifier_handlers,
         _project_handlers,
+        _production_handlers,
     ):
         fn()
 

@@ -38,7 +38,7 @@ import type {
 defineOptions({ name: 'ResourceConsole' })
 
 const NS = 'asset.resource'
-const { t } = useI18n()
+const { t, te } = useI18n()
 const { isMobile } = useIsMobile()
 const router = useRouter()
 
@@ -80,13 +80,24 @@ const searchFields: SearchField[] = [
 ]
 
 const searchModel = ref<Record<string, unknown>>({ q: '' })
-const statusTabs = ref<StatusTabItem[]>([
-  { value: 'all', label: t('common.action.all'), count: 0 },
-  { value: 'in_use', label: t(`${NS}.status.in_use`), count: 0 },
-  { value: 'idle', label: t(`${NS}.status.idle`), count: 0 },
-  { value: 'repairing', label: t(`${NS}.status.repairing`), count: 0 },
-  { value: 'scrapped', label: t(`${NS}.status.scrapped`), count: 0 },
-])
+const STATUS_ORDER = ['in_use', 'idle', 'repairing', 'to_repair', 'sealed', 'scrapped']
+
+function buildTabs(byStatus: Record<string, number> = {}, all = 0): StatusTabItem[] {
+  const extra = Object.keys(byStatus)
+    .filter((k) => k && k !== 'all' && !STATUS_ORDER.includes(k) && Number(byStatus[k] || 0) > 0)
+    .sort()
+  const values = [...STATUS_ORDER, ...extra]
+  return [
+    { value: 'all', label: t('common.action.all'), count: all },
+    ...values.map((v) => ({
+      value: v,
+      label: te(`${NS}.status.${v}`) ? t(`${NS}.status.${v}`) : v,
+      count: Number(byStatus[v] || 0),
+    })),
+  ]
+}
+
+const statusTabs = ref<StatusTabItem[]>(buildTabs())
 
 const list = useListPage<ResourceRow>({
   fetch: async (params) => {
@@ -101,10 +112,7 @@ const { loading, items, query, pagination } = list
 async function refreshCounts() {
   try {
     const counts = await getResourceCounts()
-    statusTabs.value = statusTabs.value.map((tab) => ({
-      ...tab,
-      count: tab.value === 'all' ? counts.all : counts.byStatus[tab.value] || 0,
-    }))
+    statusTabs.value = buildTabs(counts.byStatus || {}, Number(counts.all || 0))
   } catch {
     /* 统计失败不影响列表 */
   }
@@ -419,7 +427,7 @@ onUnmounted(() => {
       <el-form-item :label="t(`${NS}.field.custodian`)"><el-input v-model="editForm.custodianName" :maxlength="64" /></el-form-item>
       <el-form-item :label="t(`${NS}.field.status`)">
         <el-select v-model="editForm.status" style="width: 100%">
-          <el-option v-for="s in ['in_use', 'idle', 'repairing', 'sealed', 'scrapped']" :key="s" :label="t(`${NS}.status.${s}`)" :value="s" />
+          <el-option v-for="s in STATUS_ORDER" :key="s" :label="t(`${NS}.status.${s}`)" :value="s" />
         </el-select>
       </el-form-item>
       <el-form-item :label="t(`${NS}.field.remark`)"><el-input v-model="editForm.remark" type="textarea" :rows="2" :maxlength="500" /></el-form-item>

@@ -104,6 +104,36 @@
     "bizOa": "OA Request",
     "bizTenderAward": "Tender Award",
     "bizSalesQuotation": "Quotation Approval",
-    "flowGraphMobileHint": "The flow chart is collapsed on small screens; tap to expand"
+    "flowGraphMobileHint": "The flow chart is collapsed on small screens; tap to expand",
+    "bizTypes": {
+      "contract": "Contract",
+      "task": "Task",
+      "report": "Report",
+      "invoice": "Invoice Request",
+      "settlement": "Settlement",
+      "oa": "OA Request",
+      "sales_quotation": "Quotation Approval",
+      "purchase_request": "Purchase Request",
+      "purchase_contract": "Purchase Contract",
+      "tender_award": "Bid Award",
+      "project": "Project Initiation",
+      "timesheet": "Timesheet",
+      "asset_disposal": "Asset Disposal",
+      "asset_receipt": "Goods Receipt",
+      "payment": "Payment Review",
+      "report_seal": "Report Seal",
+      "hr_authorization": "Staff Authorization",
+      "hr_employment": "HR Employment",
+      "visitor_visit": "Visitor Appointment",
+      "project_quote": "Project Quote",
+      "mc_project_closure": "Project Closure",
+      "mc_change_request": "Engineering Change",
+      "mc_controlled_doc": "Controlled Document",
+      "mc_destroy_record": "Destruction Approval",
+      "metrology_cert_review": "Calibration Certificate Review",
+      "material_req": "Material Requisition",
+      "supplier_admit": "Supplier Admission",
+      "supplier_audit": "Supplier Audit"
+    }
   }
 }

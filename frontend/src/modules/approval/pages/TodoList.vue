@@ -23,6 +23,7 @@ import {
   exportApprovalTasks,
   getInstance,
   getTimeline,
+  listApprovalBizTypes,
   listApprovalTasks,
   listCcItems,
   markCcRead,
@@ -42,9 +43,12 @@ defineOptions({ name: 'TodoList' })
 
 type CenterTab = ApprovalTab | 'cc'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const route = useRoute()
 const router = useRouter()
+
+const serverBizTypes = ref<{ value: string; label: string }[]>([])
+const serverBizLabelMap = ref<Record<string, string>>({})
 
 const searchModel = ref<Record<string, any>>({
   q: '',
@@ -74,7 +78,9 @@ const searchFields = computed<SearchField[]>(() => [
     width: 160,
     options: [
       { label: t('approval.approval.bizTypeAll'), value: '' },
-      ...BIZ_TYPE_OPTIONS.map((v) => ({ label: bizTypeLabel(v), value: v })),
+      ...(serverBizTypes.value.length
+        ? serverBizTypes.value.map((o) => ({ label: bizTypeLabel(o.value), value: o.value }))
+        : BIZ_TYPE_OPTIONS.map((v) => ({ label: bizTypeLabel(v), value: v }))),
     ],
   },
 ])
@@ -318,6 +324,8 @@ function onDone() {
 }
 
 function bizTypeLabel(bt: string) {
+  const dictKey = `approval.approval.bizTypes.${bt}`
+  if (te(dictKey)) return t(dictKey)
   if (bt === 'contract') return t('approval.approval.bizContract')
   if (bt === 'task') return t('approval.approval.bizTask')
   if (bt === 'report') return t('approval.approval.bizReport')
@@ -327,7 +335,17 @@ function bizTypeLabel(bt: string) {
   if (bt === 'purchase_contract') return t('approval.approval.bizPurchaseContract')
   if (bt === 'tender_award') return t('approval.approval.bizTenderAward')
   if (bt === 'sales_quotation') return t('approval.approval.bizSalesQuotation')
-  return bt
+  return serverBizLabelMap.value[bt] || bt
+}
+
+async function loadBizTypes() {
+  try {
+    const items = await listApprovalBizTypes()
+    serverBizTypes.value = items
+    serverBizLabelMap.value = Object.fromEntries(items.map((x) => [x.value, x.label]))
+  } catch {
+    /* 接口不可用时回落本地 9 项兜底 */
+  }
 }
 
 const canAct = computed(() => activeTab.value === 'todo' && current.value?.status === 'pending')
@@ -393,6 +411,7 @@ async function openDeepLinkedTodo() {
 }
 
 onMounted(() => {
+  void loadBizTypes()
   list.refresh()
   void refreshTabCounts()
   void aiCaps.ensureLoaded()

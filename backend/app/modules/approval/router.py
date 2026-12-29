@@ -76,6 +76,31 @@ def _user_or_404(db: Session, user_id: int) -> User:
 # --- 待办 / 时间线（登录即可用，页签按本人过滤） ---
 
 
+def _biz_type_label_map() -> dict[str, str]:
+    labels: dict[str, str] = {"oa": "OA申请"}
+    for b in registry.BINDINGS:
+        labels[b.biz_type] = b.label
+    labels.update(_BIZ_TYPE_CN)
+    labels["oa"] = "OA申请"
+    return labels
+
+
+@router.get("/biz-types")
+def list_biz_types(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """审批业务类型下拉目录（覆盖全部已登记 FlowBinding 业务类型，不再写死 9 类）。"""
+    labels = _biz_type_label_map()
+    preferred = [
+        "oa", "contract", "task", "report", "invoice", "purchase_request",
+        "purchase_contract", "tender_award", "sales_quotation",
+    ]
+    ordered = [k for k in preferred if k in labels]
+    ordered += sorted((k for k in labels if k not in preferred), key=lambda k: labels[k])
+    return [{"value": k, "label": labels[k]} for k in ordered]
+
+
 @router.get("/tasks")
 def list_tasks(
     tab: str = Query("todo", pattern="^(todo|done|initiated)$"),
@@ -124,7 +149,7 @@ def export_tasks(
     rows = []
     for item in data["items"]:
         item = dict(item)
-        item["bizType"] = _BIZ_TYPE_CN.get(item["bizType"], item["bizType"])
+        item["bizType"] = _biz_type_label_map().get(item["bizType"], item["bizType"])
         if tab == "todo":
             item["status"] = item.get("statusText") or "待审批"
         elif tab == "done":

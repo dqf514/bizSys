@@ -101,7 +101,6 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     biz = _find(tree, "BizSystem")
     assert _children(biz) == [
         "BizDeals",
-        "BizProjects",
         "BizDelivery",
         "Finance",
         "Procurement",
@@ -275,6 +274,8 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
     assert _children(mc) == [
         # 0.51.0 项目中心（项目是主干，排在最前）
         "McProject",
+        # 0.101.0：项目管控（原业务中心分组）迁入模型中心紧随项目中心
+        "BizProjects",
         # 0.59.5（FB202612150006 #6）：原 McDigitalAsset 拆为 数模管控 / CAM 刀路，
         # 扫描比对并入 McQuality
         "McModelFiles",

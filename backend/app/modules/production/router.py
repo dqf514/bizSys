@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.common import recycle
 from app.common.audit import record as audit
+from app.common.events import SchedulePlanPublished, publish
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
@@ -387,6 +388,18 @@ def publish_plan(
     plan.published_at = now
     plan.published_by_name = current.name or ""
     svc.write_back_task_dates(db, rows)
+    published_cnt = sum(1 for r in rows if r.status in ("published", "confirmed"))
+    publish(
+        SchedulePlanPublished(
+            plan_id=plan.id,
+            plan_no=plan.plan_no or "",
+            plan_name=plan.name or "",
+            schedule_count=published_cnt,
+            conflict_count=int(plan.conflict_count or 0),
+            operator_id=current.id,
+            db=db,
+        )
+    )
     audit(
         db, user_id=current.id, module="production", action="plan_publish",
         biz_type="prod_plan", biz_id=plan.id, detail={"planNo": plan.plan_no, "rows": len(rows)},

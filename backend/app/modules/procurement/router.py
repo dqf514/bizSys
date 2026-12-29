@@ -954,6 +954,33 @@ def _assert_stock_in_within_contract(db: Session, o: StockOrder, body: S.StockOr
     done: dict[tuple[str, str], float] = {
         ((n or "").strip(), (s or "").strip()): float(q or 0) for n, s, q in rows
     }
+    # 跨入口防重复入库（0.101.0）：同一采购合同若同时走过资产线「到货验收」合格入库（ast_receipt），
+    # 已合格入库数量同样占用采购量上限，避免「采购管理出入库」再入一次导致库存翻倍。
+    from app.modules.asset.models import PurchaseOrder as AssetPurchaseOrder
+    from app.modules.asset.models import Receipt, ReceiptItem
+
+    receipt_rows = db.execute(
+        select(
+            ReceiptItem.item_name,
+            ReceiptItem.spec,
+            func.coalesce(func.sum(ReceiptItem.qualified_qty), 0),
+        )
+        .select_from(ReceiptItem)
+        .join(Receipt, Receipt.id == ReceiptItem.receipt_id)
+        .join(AssetPurchaseOrder, AssetPurchaseOrder.id == Receipt.order_id)
+        .where(
+            AssetPurchaseOrder.contract_id == c.id,
+            AssetPurchaseOrder.deleted == 0,
+            Receipt.deleted == 0,
+            Receipt.status.in_(("accepted", "partial")),
+            ReceiptItem.deleted == 0,
+        )
+        .group_by(ReceiptItem.item_name, ReceiptItem.spec)
+    ).all()
+    for n, spec_txt, qty in receipt_rows:
+        key = ((n or "").strip(), (spec_txt or "").strip())
+        if key in limits:
+            done[key] = done.get(key, 0.0) + float(qty or 0.0)
     if o.id:
         # 编辑场景：本单旧明细此刻还在库里，先减掉再叠加新值
         for it in o.items or []:
@@ -972,7 +999,7 @@ def _assert_stock_in_within_contract(db: Session, o: StockOrder, body: S.StockOr
             label = key[0] + (f" / {key[1]}" if key[1] else "")
             raise BizException(
                 R.PROCUREMENT_INVALID_STATE,
-                f"累计入库量超过采购量（{label}：累计 {total} > 采购 {round(limit, 2)}）",
+                f"累计入库量（含到货验收已入库）超过采购量（{label}：累计 {total} > 采购 {round(limit, 2)}）",
             )
 
 
