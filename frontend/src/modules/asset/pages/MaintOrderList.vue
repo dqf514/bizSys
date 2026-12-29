@@ -8,6 +8,7 @@ import { computed } from 'vue'
 import LedgerPage from '@/components/ledger/LedgerPage.vue'
 import { useLedgerOptions } from '@/components/ledger/options'
 import { maintOrderApi } from '@/api/asset'
+import MaintSparePanel from '../components/MaintSparePanel.vue'
 import type { ListColumn } from '@/components/list/types'
 import type { SearchField } from '@/components/list/SearchBar.vue'
 
@@ -52,5 +53,15 @@ const searchFields = computed<SearchField[]>(() => [
     doc-no-prop="orderNo"
     related-kind="ast_maint_order"
     :system-fields="['order_no']"
-  />
+  >
+    <template #formExtra="{ row, mode, reload }">
+      <MaintSparePanel
+        v-if="row && mode === 'view' && row.id"
+        :key="String(row.id)"
+        :row="row"
+        :reload="reload"
+      />
+    </template>
+  </LedgerPage>
+
 </template>

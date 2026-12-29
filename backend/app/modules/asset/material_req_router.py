@@ -40,7 +40,7 @@ def list_material_reqs(
         db,
         PageParams(page=page, size=size),
         search_cols=["req_no", "task_no", "project_no", "applicant_name", "remark"],
-        filter_cols={"status", "task_id", "project_id", "center", "applicant_id", "source_type"},
+        filter_cols={"status", "task_id", "project_id", "center", "applicant_id", "source_type", "source_id"},
         range_cols={"create_time"},
         sort_cols={"update_time", "create_time", "id", "req_no", "status"},
         default_sort=("id", "desc"),

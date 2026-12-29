@@ -12,6 +12,7 @@ from fastapi import APIRouter
 from app.core import response as R
 from app.core.route import EnvelopeRoute
 from app.modules.modelcenter.ledger import Ledger, register_routes
+from app.modules.project import shipment_ext as s_ext
 from app.modules.project import shipment_service as svc
 from app.modules.project.flows import SHIPMENT_FLOW
 from app.modules.project.models import ProjectShipment
@@ -28,6 +29,7 @@ _SHIPMENT_LEDGER = Ledger(
     not_found=R.PROJECT_SHIPMENT_NOT_FOUND,
     invalid_state=R.PROJECT_SHIPMENT_INVALID_STATE,
     out=svc.shipment_out,
+    enrich=s_ext.enrich_shipments,
     fields=svc.SHIPMENT_FIELDS,
     create=svc.create_shipment,
     update=svc.update_shipment,

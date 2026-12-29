@@ -1777,5 +1777,21 @@
       "rejected": "已驳回",
       "cancelled": "已取消"
     }
+  },
+  "maintSpare": {
+    "tip": "备件领用直接走统一物料申领单（source=维保工单），库房审批出库后只写一本库存账（ast_ledger）并回写已发数量，不重复扣料。",
+    "reqNo": "申领单号",
+    "itemCode": "物料编码",
+    "itemName": "备件名称",
+    "reqQty": "申领数量",
+    "issuedQty": "已发数量",
+    "reqStatus": "申领单状态",
+    "createDraft": "生成备件申领草稿",
+    "recalcCost": "按已出库流水核算材料费",
+    "goMaterialReq": "前往物料申领单提交/出库",
+    "pickItemTip": "请选择备件物料并填写正整数数量",
+    "createdTip": "已生成物料申领草稿；请到「物料申领」提交审批并由库房确认出库",
+    "costDoneTip": "已按已确认出库流水重算材料费：{old} → {cost} 元（幂等不累加）",
+    "summaryNote": "关联申领单 {reqs} 张；物料在库与已发数量均由统一申领出库模块维护。"
   }
 }

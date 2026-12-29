@@ -5109,3 +5109,14 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
   - `outsourcing` 范围：`GET /outsourcing` · `POST /outsourcing/{oid}/progress`（body `{nodeCode, note, progressPct, expectedFinishDate?}`）· `POST /outsourcing/{oid}/handovers/{hid}/confirm`（只确认供应商方）。
 - 供应商门户账号管理：`POST /api/v1/procurement/partners` 与 `PUT /partners/{pid}` 支持可选 `permScope`（仅 `tender`/`visit`/`supplier_profile`/`outsourcing`；协同 scope 必须已绑 `customerId`；变更即吊销该账号门户会话），出参新增 `permScope`。
 
+## 0.109.0 发运运单段/轨迹与维保备件
+
+- 发运扩展（前缀 `/api/v1/project`，权限复用 `project:shipment:list` 查询 / `project:shipment:edit` 操作）：
+  - `GET /shipments/{sid}/legs` · `POST /shipments/{sid}/legs` · `POST /shipments/{sid}/legs/{leg_id}/status`（body `{status, locationText?, description?, quantity?, exceptionType?: damage|reject, happenAt?}`）。
+  - `GET /shipments/{sid}/events` · `POST /shipments/{sid}/events`（只读 + 只追加，**无 PUT/DELETE**；body `{eventType, refEventId?, legId?, happenAt?, locationText?, quantity?, description?, operatorName?}`）。`exception_resolved` 必须传 `refEventId` 指向本发运单未闭环的 `reject/damage` 事件。
+  - `GET /shipments/{sid}/relations` → `{freights, sampleHandovers, prototypeLoans}`（白名单只读，不自动核销借还）· `POST /shipments/{sid}/freights/link`（body `{freightId, legId?}`）。
+  - 发运九件套出参经 `enrich` 新增 `kittingTotal`/`kittingReady`/`taskCompletion`/`unresolvedExceptionCount`/`legCount`/`freightCount`；开关 `shipment.strict_sign_gate` / `shipment.ready_gate_enabled` 默认 false。
+- 维保备件（前缀 `/api/v1/asset`）：
+  - `GET /maint-orders/{mid}/spare-reqs`（`asset:maintOrder:list`）· `POST /maint-orders/{mid}/spare-reqs`（`asset:maintOrder:edit`，body `{warehouseId?, items:[{itemId, reqQty, purpose?}]}`，创建 `source_type='maintenance'` 物料申领草稿）· `POST /maint-orders/{mid}/recalc-cost`（`asset:maintOrder:edit`，按已确认出库流水重算 `cost`）。
+  - 物料申领列表 `/asset/material-reqs` 的 `filter_cols` 新增 `source_id`。
+

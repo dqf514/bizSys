@@ -1777,5 +1777,21 @@
       "rejected": "Rejected",
       "cancelled": "Cancelled"
     }
+  },
+  "maintSpare": {
+    "tip": "Spare parts use the unified material requisition flow (source = maintenance order); warehouse confirmation writes ast_ledger once and updates issued quantities.",
+    "reqNo": "Requisition No",
+    "itemCode": "Item Code",
+    "itemName": "Spare Part Name",
+    "reqQty": "Requested Qty",
+    "issuedQty": "Issued Qty",
+    "reqStatus": "Requisition Status",
+    "createDraft": "Create Spare Requisition Draft",
+    "recalcCost": "Recalc Cost from Outbound Ledger",
+    "goMaterialReq": "Open Material Requisitions",
+    "pickItemTip": "Select a spare item and a positive quantity",
+    "createdTip": "Draft requisition created; submit and confirm outbound in Material Requisitions",
+    "costDoneTip": "Material cost recalculated from outbound ledger: {old} → {cost} (idempotent)",
+    "summaryNote": "{reqs} linked requisition(s); stock and issued quantities are maintained by the unified requisition module."
   }
 }

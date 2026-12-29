@@ -223,6 +223,20 @@ CLOSURE_FLOW = Flow(
 #:
 #: **不接审批引擎** —— 发运是对客户的交付动作，签收即闭环；需要审批的是它之后的
 #: 项目结项（`prj_closure`，其门禁 `shipment_signed` 就是读本表）。
+def _shipment_readiness_guard(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
+    """发运前齐套就绪守卫（开关 shipment.ready_gate_enabled 默认 False）。"""
+    from app.modules.project.shipment_ext import shipment_ship_readiness_guard
+
+    return shipment_ship_readiness_guard(db, obj, user, dict(values))
+
+
+def _shipment_sign_guard(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
+    """签收异常闭环与部分签收数量守卫（开关 shipment.strict_sign_gate 默认 False）。"""
+    from app.modules.project.shipment_ext import shipment_sign_guard
+
+    return shipment_sign_guard(db, obj, user, dict(values))
+
+
 SHIPMENT_FLOW = Flow(
     code="prj_shipment",
     model="ProjectShipment",
@@ -238,6 +252,8 @@ SHIPMENT_FLOW = Flow(
             label="发运",
             label_key="project.shipment.action.ship",
             perm="project:shipment:ship",
+            guard=_shipment_readiness_guard,
+            guard_code=R.PROJECT_SHIPMENT_INVALID_STATE,
             need=("ship_date",),
             need_labels={"ship_date": "实际发运日期"},
         ),
@@ -248,6 +264,8 @@ SHIPMENT_FLOW = Flow(
             label="客户签收",
             label_key="project.shipment.action.sign",
             perm="project:shipment:sign",
+            guard=_shipment_sign_guard,
+            guard_code=R.PROJECT_SHIPMENT_INVALID_STATE,
             need=("sign_date", "signer"),
             need_labels={"sign_date": "签收日期", "signer": "签收人"},
         ),

@@ -539,3 +539,45 @@ export function transitionClosure(id: number, action: string, values: Record<str
  * 结项门禁 `shipment_signed` 读这张表。
  */
 export const shipmentApi = createLedgerApi('/project/shipments', 'shipments')
+
+/* ---------------- 发运运单段/轨迹/关联（G-10，0.109.0） ---------------- */
+
+export function getShipmentLegs(id: number) {
+  return request<{ items: Record<string, unknown>[] }>({ url: `/project/shipments/${id}/legs`, method: 'get' })
+}
+
+export function addShipmentLeg(id: number, data: Record<string, unknown>) {
+  return request<Record<string, unknown>>({ url: `/project/shipments/${id}/legs`, method: 'post', data })
+}
+
+export function setShipmentLegStatus(id: number, legId: number, data: Record<string, unknown>) {
+  return request<Record<string, unknown>>({
+    url: `/project/shipments/${id}/legs/${legId}/status`,
+    method: 'post',
+    data,
+  })
+}
+
+export function getShipmentEvents(id: number) {
+  return request<{ items: Record<string, unknown>[] }>({ url: `/project/shipments/${id}/events`, method: 'get' })
+}
+
+export function addShipmentEvent(id: number, data: Record<string, unknown>) {
+  return request<Record<string, unknown>>({ url: `/project/shipments/${id}/events`, method: 'post', data })
+}
+
+export function getShipmentRelations(id: number) {
+  return request<{
+    freights: Record<string, unknown>[]
+    sampleHandovers: Record<string, unknown>[]
+    prototypeLoans: Record<string, unknown>[]
+  }>({ url: `/project/shipments/${id}/relations`, method: 'get' })
+}
+
+export function linkShipmentFreight(id: number, freightId: number) {
+  return request<{ ok: boolean }>({
+    url: `/project/shipments/${id}/freights/link`,
+    method: 'post',
+    data: { freightId },
+  })
+}

@@ -927,3 +927,28 @@ export const softwareLicenseApi = createLedgerApi('/asset/software-licenses', 's
 export const plateLogApi = createLedgerApi('/asset/plate-logs', 'plate-logs')
 /** 转台作业（`ast_turntable_job`） */
 export const turntableJobApi = createLedgerApi('/asset/turntable-jobs', 'turntable-jobs')
+
+/* ---------------- 维保备件（复用 G-04 物料申领，0.109.0） ---------------- */
+
+export function getMaintSpareReqs(id: number) {
+  return request<{
+    reqs: { id: number; reqNo: string; status: string }[]
+    items: Record<string, unknown>[]
+  }>({ url: `/asset/maint-orders/${id}/spare-reqs`, method: 'get' })
+}
+
+export function createMaintSpareReq(id: number, data: { items: { itemId: number; reqQty: number; purpose?: string }[] }) {
+  return request<Record<string, unknown>>({
+    url: `/asset/maint-orders/${id}/spare-reqs`,
+    method: 'post',
+    data,
+  })
+}
+
+export function recalcMaintSpareCost(id: number) {
+  return request<{ cost: number; previousCost: number; ledgerLines: number }>({
+    url: `/asset/maint-orders/${id}/recalc-cost`,
+    method: 'post',
+    data: {},
+  })
+}

@@ -304,6 +304,7 @@ from app.modules.project.cost_router import router as project_cost_router  # noq
 from app.modules.project.quote_router import router as project_quote_router  # noqa: E402  报价/费率卡/模板（0.34.0）
 from app.modules.project.review_router import router as project_review_router  # noqa: E402  评审/意见（0.35.0）
 from app.modules.project.router import router as project_router  # noqa: E402  项目与甘特（B5）
+from app.modules.project.shipment_ext_router import router as project_shipment_ext_router  # noqa: E402
 from app.modules.project.shipment_router import router as project_shipment_router  # noqa: E402  项目发运（0.38.0）
 from app.modules.project.wbs_router import router as project_wbs_router  # noqa: E402  套用模板/进度/自动单据（0.35.0）
 from app.modules.quality.router import router as quality_router  # noqa: E402  质量体系（0.37.0）
@@ -389,6 +390,7 @@ app.include_router(project_center_router, prefix="/api/v1")
 app.include_router(compliance_router, prefix="/api/v1")
 app.include_router(ehs_router, prefix="/api/v1")
 app.include_router(project_shipment_router, prefix="/api/v1")
+app.include_router(project_shipment_ext_router, prefix="/api/v1")
 app.include_router(integration_router, prefix="/api/v1")
 app.include_router(workbench_router, prefix="/api/v1")
 from app.modules.opsitem.router import router as opsitem_router  # noqa: E402

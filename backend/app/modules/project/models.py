@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.common.models import BaseModel
+from app.common.models import AppendOnlyModel, BaseModel
 
 
 class Project(BaseModel):
@@ -462,3 +462,46 @@ class ProjectTaskChangeLog(BaseModel):
     summary: Mapped[str] = mapped_column(String(500), default="", comment="可读摘要")
     operator_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="操作人 sys_user.id")
     operator_name: Mapped[str] = mapped_column(String(64), default="", comment="操作人姓名")
+
+
+class ProjectShipmentLeg(BaseModel):
+    """发运运单段（`prj_shipment_leg`）：一单多车/多承运商运输子表，行状态独立不动主单 4 态。"""
+
+    __tablename__ = "prj_shipment_leg"
+    __table_args__ = (UniqueConstraint("leg_no", "deleted", name="uq_prj_shipment_leg_no"),)
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    leg_no: Mapped[str] = mapped_column(String(32), index=True)
+    shipment_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    leg_seq: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    origin: Mapped[str] = mapped_column(String(255), default="")
+    destination: Mapped[str] = mapped_column(String(255), default="")
+    carrier: Mapped[str] = mapped_column(String(64), default="")
+    tracking_no: Mapped[str] = mapped_column(String(64), default="")
+    vehicle_no: Mapped[str] = mapped_column(String(32), default="")
+    driver_name: Mapped[str] = mapped_column(String(64), default="")
+    driver_phone: Mapped[str] = mapped_column(String(32), default="")
+    plan_depart_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    actual_depart_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    eta: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False, index=True)
+    remark: Mapped[str] = mapped_column(String(500), default="")
+
+
+class ProjectShipmentEvent(AppendOnlyModel):
+    """发运在途/签收/异常事件（`prj_shipment_event`）：**只追加**，不改删、不进一键清空。
+
+    异常闭环用纯追加方式：`exception_resolved` 事件的 `ref_event_id` 指向原 `reject`/`damage` 事件 id。
+    """
+
+    __tablename__ = "prj_shipment_event"
+
+    shipment_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    leg_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    ref_event_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    happen_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+    location_text: Mapped[str] = mapped_column(String(255), default="")
+    quantity: Mapped[float | None] = mapped_column(sa.Numeric(12, 2), nullable=True)
+    description: Mapped[str] = mapped_column(String(1000), default="")
+    operator_name: Mapped[str] = mapped_column(String(64), default="")

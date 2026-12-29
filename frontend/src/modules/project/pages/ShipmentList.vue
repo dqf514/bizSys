@@ -8,6 +8,7 @@
 import { computed } from 'vue'
 import LedgerPage from '@/components/ledger/LedgerPage.vue'
 import { shipmentApi } from '@/api/project'
+import ShipmentDetailPanel from '../components/ShipmentDetailPanel.vue'
 import type { ListColumn } from '@/components/list/types'
 import type { SearchField } from '@/components/list/SearchBar.vue'
 
@@ -50,5 +51,15 @@ const searchFields = computed<SearchField[]>(() => [
     :locked-states="['signed', 'void']"
     doc-no-prop="shipmentNo"
     :system-fields="['shipment_no']"
-  />
+  >
+    <template #formExtra="{ row, mode, reload }">
+      <ShipmentDetailPanel
+        v-if="row && mode === 'view' && row.id"
+        :key="String(row.id)"
+        :row="row"
+        :reload="reload"
+      />
+    </template>
+  </LedgerPage>
+
 </template>

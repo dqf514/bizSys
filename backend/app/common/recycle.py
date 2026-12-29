@@ -134,6 +134,7 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
         "ehs_waste_record",  # (waste_no, deleted)
         "ehs_energy_record",  # (energy_no, deleted)
         "ehs_destroy_record",  # (destroy_no, deleted)
+        "prj_shipment_leg",  # (leg_no, deleted)
         "prj_shipment",  # (shipment_no, deleted)
         "intg_link",  # (link_key, deleted)
     }
@@ -142,6 +143,8 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
 # 彻底删除时**禁止级联清理**的子表（只追加的合规留痕 / 审计表，删了就是毁灭证据）
 PURGE_PROTECTED_TABLES: frozenset[str] = frozenset(
     {
+        "prj_shipment_event",  # 只追加在途/异常轨迹留痕，不进一键清空
+
         "crm_supplier_list_snapshot",  # 合格名录签名快照：证据防篡改保留
 
         "sys_audit_log",

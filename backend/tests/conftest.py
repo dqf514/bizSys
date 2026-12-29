@@ -263,6 +263,8 @@ if not _USE_ALEMBIC:
             "subcontract_note": "subcontract_note VARCHAR(1000) NOT NULL DEFAULT ''",
         },
     )
+    _ensure_columns("vis_freight", {"shipment_id": "shipment_id BIGINT NULL", "leg_id": "leg_id BIGINT NULL"})
+    _ensure_columns("vis_sample_handover", {"shipment_id": "shipment_id BIGINT NULL"})
 
 if not _USE_ALEMBIC:
     _ensure_columns(

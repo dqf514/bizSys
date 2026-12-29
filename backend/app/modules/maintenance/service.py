@@ -219,6 +219,8 @@ from app.modules.project.models import (
     ProjectReview,
     ProjectReviewItem,
     ProjectShipment,
+    ProjectShipmentEvent,
+    ProjectShipmentLeg,
     ProjectTask,
     ProjectTaskChangeLog,
     ProjectTaskProgressLog,
@@ -324,6 +326,7 @@ _PURGE_TABLES = [
     ProjectCostLedger,
     ProjectClosure,
     # 模型中心（0.38.0）：发运单对 prj_project 有外键，必须排在 Project 之前
+    ProjectShipmentLeg,
     ProjectShipment,
     ProjectTask,
     Project,
@@ -547,6 +550,7 @@ RETAINED_AUDIT_TABLES = (
     # 0.54.0 API Key 调用历史（只追加的接口调用证据，清空不可恢复）
     ApiKeyCallLog,
     SupplierListSnapshot,
+    ProjectShipmentEvent,
 )
 
 # uploads 下属于业务数据的子目录（branding 等品牌文件保留）
@@ -729,8 +733,8 @@ def purge(
     except Exception as exc:  # noqa: BLE001 备份失败默认阻止清空
         if not force_backup_skip:
             raise BizException(
-                R.GENERIC_PARAM, f"清空前自动备份失败（{exc.__class__.__name__}），已阻止操作；"
-                "如确认跳过备份请勾选 forceBackupSkip"
+                R.GENERIC_PARAM,
+                f"清空前自动备份失败（{exc.__class__.__name__}），已阻止操作；如确认跳过备份请勾选 forceBackupSkip",
             ) from exc
 
     counts: dict[str, int] = {}

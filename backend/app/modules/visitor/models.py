@@ -368,6 +368,7 @@ class VisitorSampleHandover(BaseModel):
     prototype_code: Mapped[str] = mapped_column(String(64), default="", comment="样件编号冗余")
     status: Mapped[str] = mapped_column(String(16), default="done", comment="done/returned", nullable=True)
     remark: Mapped[str] = mapped_column(Text, default="", comment="备注", nullable=True)
+    shipment_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联发运单")
 
 
 class VipIdNo(EncryptedIdNo):
@@ -497,3 +498,5 @@ class VisitorFreight(BaseModel):
         comment="发货人查询令牌（bearer 凭证，不进日志/列表出参；非唯一索引避免空串撞键）",
     )
     remark: Mapped[str] = mapped_column(Text, default="", comment="备注")
+    shipment_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联项目发运单")
+    leg_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联运单段")

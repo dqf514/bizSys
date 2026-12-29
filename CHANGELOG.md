@@ -1,5 +1,17 @@
 # 变更日志
 
+## [0.109.0] - 2026-12-29
+
+### Added
+
+- **项目发运运单段（G-10 / F06，主表 4 态与结项门禁完全不动）**：新子表 `prj_shipment_leg`（`leg_no` 自动发 `YD` 单号，规则与标签已双登记），承载一单拆多车/多承运商的起点、目的地、承运商、运单号、车牌、司机姓名电话、计划发车/实际发车/预计到达时间与独立行状态 `draft/dispatched/in_transit/delivered/exception/cancelled`；按行状态允许流转表校验推进，**不改 `prj_shipment.status` 的 `pending/shipped/signed/void` 四态**，因此 `project/gates.py` 的 `shipment_signed` 结项门禁与门户发运口径完全不受影响；只有一条未取消运单段时自动把承运商与运单号镜像回主表既有列方便旧列表与导出查看。
+- **在途轨迹与异常只追加事件表 `prj_shipment_event`**（`AppendOnlyModel`）：事件类型 `depart/arrive_node/sign/partial_sign/reject/damage/return/exception_resolved`，记录发生时间、地点、数量、说明与记录人；运单段状态推进自动生成对应轨迹事件；**接口层只提供 GET 与 POST（无 PUT/PATCH/DELETE）**，登记进 `RETAINED_AUDIT_TABLES` 与 `recycle.PURGE_PROTECTED_TABLES` 不进一键清空；**异常闭环也是纯追加**（新增 `exception_resolved` 事件通过 `ref_event_id` 指向原 `reject/damage` 事件 id，不改写原异常记录，重复闭环校验拒绝）。
+- **部分签收与异常闭环签收门禁（B-20 开关分层）**：`SHIPMENT_FLOW` 的 `sign` 边新增守卫 `shipment_sign_guard`：开关 `shipment.strict_sign_gate`（默认 `false`）打开时，存在未闭环拒收/破损异常事件，或主单 `qty` 已知且已登记部分签收数量合计不足 `qty` 时，**拦截置为 `signed`**（部分签收不认定全部完成）；关闭时保持既有签收行为不变（已有 30+ 发运/结项/自动单据回归测试全绿）。
+- **发运前齐套与任务完成提示**：`Ledger.enrich` 批量富化发运出参只读提示字段 `kittingTotal/kittingReady`（项目 `mes_kitting` 是否有人工确认解锁 `ready` 单）与 `taskCompletion`（项目任务完成百分比）以及 `unresolvedExceptionCount/legCount/freightCount`；`ship` 边守卫受开关 `shipment.ready_gate_enabled`（默认 `false`）控制，开启后项目有齐套单但未完成人工解锁时提示拦截（B-04 人工确认解锁口径）。
+- **货运进园车辆与样品交接关联（不重建数据）**：`vis_freight` 加 `shipment_id`/`leg_id` 可空关联列，`vis_sample_handover` 加 `shipment_id` 可空列；新增发运关联查询与关联接口（`GET /project/shipments/{sid}/relations` 聚合关联进园车辆、样品交接记录和**项目关联样件借还单**，`POST .../freights/link` 把已有货运单关联到发运单）——关联车辆只读展示证件/手机留存状态，**车辆进园仍独立走门岗审批核验**；**运输签收绝不自动核销 `ast_prototype_loan` 样件借还记录**，仅提供只读列表与提示供跳转核对。
+- **维保备件领用闭环（G-11 深化，不另建 `ast_maint_part` 平行明细表）**：直接复用 0.103 已建成的物料申领单（`ast_material_req` 新增按 `source_id` 筛选支持，`source_type='maintenance'`、`source_id=维保工单 id`）与其明细的 `req_qty/issued_qty` 唯一真相。在维保工单详情新增「备件领用」区：本域权限 `asset:maintOrder:edit` 下直接生成备件申领草稿（`POST /asset/maint-orders/{id}/spare-reqs` 内部调 `material_service.create_material_req`，不要求维保人员另持物料域权限），提交审批与库房确认出库走原 G-04 流程自动写 `ast_ledger` 并回写已发数量；新增 `POST /asset/maint-orders/{id}/recalc-cost` 按关联已确认出库单对应的 `ast_ledger` 出库流水金额**幂等重算**工单材料费 `cost`（重复计算不累加、不重复写库存流水、不编造单价）并写字段级审计。
+- **前端详情扩展面板**：项目发运详情抽屉新增 `ShipmentDetailPanel.vue`（运单段多车管理与状态推进 / 只追加轨迹与异常登记闭环 / 关联进园车辆与样品借还三 Tab）；维保工单详情抽屉新增 `MaintSparePanel.vue`（备件申领草稿生成、已发进度与一键去物料申领提交出库、按流水重算材料费）。
+
 ## [0.108.0] - 2026-12-29
 
 ### Added
