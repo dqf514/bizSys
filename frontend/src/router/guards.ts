@@ -22,6 +22,7 @@ const PORTAL_AUTH_REQUIRED = [
   '/portal/reports',
   '/portal/billing',
   '/portal/handovers',
+  '/portal/supplier-collab',
 ]
 // 合作方门户 shell 内的路径（独立认证体系，公开浏览）
 const PORTAL_SHELL_PATHS = [

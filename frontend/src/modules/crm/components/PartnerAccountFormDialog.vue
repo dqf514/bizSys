@@ -25,6 +25,7 @@ const form = reactive({
   phone: '',
   email: '',
   customerId: null as number | null,
+  permScopeList: ['tender'] as string[],
 })
 /** 编辑回显：当前绑定单位名称（仅展示用） */
 const bindLabel = ref('')
@@ -42,6 +43,7 @@ watch(
       phone: a?.phone ?? '',
       email: a?.email ?? '',
       customerId: a?.customerId ?? null,
+      permScopeList: a?.permScope ? a.permScope.split(',').filter(Boolean) : a ? [] : ['tender'],
     })
     bindLabel.value = a?.customerName ?? ''
   },
@@ -89,6 +91,7 @@ async function submit() {
         phone: form.phone,
         email: form.email,
         customerId: form.customerId,
+        permScope: form.permScopeList.join(','),
       })
     } else {
       await createPartnerAccount({
@@ -99,6 +102,7 @@ async function submit() {
         phone: form.phone,
         email: form.email,
         customerId: form.customerId ?? undefined,
+        permScope: form.permScopeList.join(','),
       })
     }
     ElMessage.success(t('common.message.saveSuccess'))
@@ -127,6 +131,15 @@ async function submit() {
       </el-form-item>
       <el-form-item v-if="!isEdit" :label="t('crm.account.initPassword')" prop="password">
         <el-input v-model="form.password" type="password" show-password :maxlength="64" />
+      </el-form-item>
+      <el-form-item :label="t('crm.account.permScopeLabel')">
+        <el-select v-model="form.permScopeList" multiple clearable style="width: 100%">
+          <el-option :label="t('crm.account.scopeTender')" value="tender" />
+          <el-option :label="t('crm.account.scopeVisit')" value="visit" />
+          <el-option :label="t('crm.account.scopeSupplierProfile')" value="supplier_profile" />
+          <el-option :label="t('crm.account.scopeOutsourcing')" value="outsourcing" />
+        </el-select>
+        <p class="muted form-tip">{{ t('crm.account.permScopeCollabTip') }}</p>
       </el-form-item>
       <el-form-item :label="t('crm.account.companyName')" prop="companyName">
         <el-input v-model="form.companyName" :maxlength="255" />

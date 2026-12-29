@@ -61,6 +61,7 @@ class PartnerCreateIn(CamelModel):
     phone: str = Field(default="", max_length=32)
     email: str = Field(default="", max_length=128)
     customer_id: int | None = None
+    perm_scope: str | None = Field(default=None, max_length=128)
 
 
 class PartnerUpdateIn(CamelModel):
@@ -71,6 +72,7 @@ class PartnerUpdateIn(CamelModel):
     phone: str = Field(default="", max_length=32)
     email: str = Field(default="", max_length=128)
     customer_id: int | None = None
+    perm_scope: str | None = Field(default=None, max_length=128)
 
 
 class PartnerPasswordResetIn(CamelModel):

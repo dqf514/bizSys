@@ -187,6 +187,7 @@ export interface PartnerAccountPayload {
   email?: string
   /** 编辑时始终显式发送：number=改绑，null=解绑；新建时可省略 */
   customerId?: number | null
+  permScope?: string
 }
 
 export function createPartnerAccount(

@@ -54,6 +54,11 @@
     "sealAt": "签章时间",
     "sealContentHash": "内容哈希",
     "sealReason": "结论说明",
-    "sealVerifyEmpty": "未获取到验签结果"
+    "sealVerifyEmpty": "未获取到验签结果",
+    "subcontractTab": "分包声明",
+    "hasSubcontractLabel": "本报告包含分包项目",
+    "subcontractNoteLabel": "分包声明说明文本",
+    "subcontractEditTip": "签章时系统会把分包声明自动写入最终 PDF 并参与内容哈希与签章签名。开启分包签章门禁开关后，关联分包任务必须已取得委托人同意书且分包结果已验收才能签章。",
+    "saveSubcontract": "保存分包声明"
   }
 }

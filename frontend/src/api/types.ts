@@ -174,6 +174,8 @@ export const ERR = {
   REPORT_SEALED_LOCKED: 61003,
   // 报告签章签名或内容哈希校验失败
   REPORT_SIGNATURE_INVALID: 61004,
+  // 报告含分包但同意书或分包验收未完成，禁止签章
+  REPORT_SUBCONTRACT_GATE: 61005,
 
   /* ---------- 7xxx 审批 ---------- */
   // 无待办
@@ -417,6 +419,8 @@ export const ERR = {
   TASK_ASSIGNMENT_REF_UNSUPPORTED: 60024,
   // 报告输出节点必须关联本任务下真实存在的报告
   TASK_TRACE_REPORT_NOT_FOUND: 60025,
+  // 分包方/能力/委托人同意门禁未满足
+  TASK_SUBCONTRACT_GATE: 60026,
 
   /* ---------- 99xxx 生产排程 / 项目 ---------- */
   // 当前排程单据状态不允许该操作
@@ -1784,6 +1788,8 @@ export interface Report {
 
 export interface ReportDetail extends Report {
   timeline?: TimelineRecord[]
+  hasSubcontract?: number
+  subcontractNote?: string
 }
 
 export interface ReportItemOption {
@@ -2363,6 +2369,7 @@ export interface PartnerAccount {
   username: string
   /** supplier 供应商投标账号 / customer 客户自助账号 */
   accountType?: 'supplier' | 'customer'
+  permScope?: string
   companyName: string
   contactName: string
   phone: string

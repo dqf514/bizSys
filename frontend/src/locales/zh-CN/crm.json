@@ -135,7 +135,13 @@
     "delete": "删除",
     "deleteConfirm": "确认删除账号「{name}」？已有报名/投标记录的账号不能删除，只能停用",
     "portalRegisterTip": "合作方门户注册地址",
-    "emptyTip": "暂无绑定的门户账号。合作方可从门户注册后，在往来单位「合作方账号」视图中审核并绑定。"
+    "emptyTip": "暂无绑定的门户账号。合作方可从门户注册后，在往来单位「合作方账号」视图中审核并绑定。",
+    "permScopeLabel": "门户权限范围",
+    "scopeTender": "招投标",
+    "scopeVisit": "访客预约",
+    "scopeSupplierProfile": "资料/整改协同",
+    "scopeOutsourcing": "外协进度协同",
+    "permScopeCollabTip": "「资料/整改协同」与「外协进度协同」默认关闭；勾选前必须先绑定供应商往来单位。保存权限调整后该账号旧会话会立即失效，需重新登录门户生效。"
   },
   "staff": {
     "title": "客户方人员备案",

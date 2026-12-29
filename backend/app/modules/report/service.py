@@ -308,6 +308,7 @@ def sign_seal(db: Session, r: Report, sealed_by_name: str) -> None:
     from app.modules.asset.compliance_service import assert_report_usable  # noqa: PLC0415
 
     assert_report_usable(db, r.report_no or "")
+    assert_subcontract_sign_allowed(db, r)
     r.seal_by_name = sealed_by_name or ""
     r.seal_content_hash = compute_content_hash(db, r)
     r.seal_signature = signature.sign(seal_sign_payload(r), signature.REPORT_SEAL_FIELDS)
@@ -824,3 +825,156 @@ def update_conclusion(db: Session, r: Report, conclusion: str, user: User) -> Re
     r.update_time = datetime.now()
     db.flush()
     return r
+
+
+# ---------------- F11 报告分包声明与签发门禁（0.108.0） ----------------
+
+
+def report_subcontract_tasks(db: Session, r: Report) -> list:
+    """报告关联的分包任务：报告自身任务标记了分包方，或其下挂的带 `subcontract_supplier_id` 子任务。"""
+    from app.modules.task.models import Task
+
+    out = []
+    seen: set[int] = set()
+    t = (
+        db.scalar(select(Task).where(Task.id == r.task_id).execution_options(populate_existing=True))
+        if r.task_id
+        else None
+    )
+    if t is not None and not t.deleted and t.subcontract_supplier_id:
+        out.append(t)
+        seen.add(int(t.id))
+    if r.task_id:
+        for ch in db.scalars(
+            select(Task)
+            .where(
+                Task.parent_task_id == r.task_id,
+                Task.subcontract_supplier_id.is_not(None),
+                Task.deleted == 0,
+            )
+            .execution_options(populate_existing=True)
+        ).all():
+            if int(ch.id) not in seen:
+                out.append(ch)
+                seen.add(int(ch.id))
+    return out
+
+
+def prefill_subcontract_fields(db: Session, r: Report) -> None:
+    """有关联分包任务时自动补齐 `has_subcontract=1` 与默认声明草稿（不覆盖人工已填说明）。"""
+    from app.modules.crm.models import Customer
+
+    subs = report_subcontract_tasks(db, r)
+    if not subs:
+        return
+    r.has_subcontract = 1
+    if not (r.subcontract_note or "").strip():
+        parts: list[str] = []
+        for st in subs:
+            c = db.get(Customer, int(st.subcontract_supplier_id)) if st.subcontract_supplier_id else None
+            nm = c.name if c else f"单位ID {st.subcontract_supplier_id}"
+            extra = f"（分包协议 {st.subcontract_agreement_no}）" if st.subcontract_agreement_no else ""
+            parts.append(f"{nm}{extra}")
+        r.subcontract_note = f"本报告中部分项目由以下分包方分包完成：{'；'.join(parts)}。"[:1000]
+    db.flush()
+
+
+def update_subcontract_note(db: Session, r: Report, data: dict, user) -> None:
+    assert_report_editable(db, r)
+    if "hasSubcontract" in data:
+        r.has_subcontract = 1 if data.get("hasSubcontract") else 0
+    if "subcontractNote" in data:
+        r.subcontract_note = str(data.get("subcontractNote") or "")[:1000]
+    r.update_by = user.id
+    db.flush()
+
+
+def inject_subcontract_statement(db: Session, r: Report) -> bool:
+    """在签章水印之前把分包声明作为一页 PDF 写入最终 PDF 文件，并更新 `pdf_file_id`。
+
+    调用顺序铁律（B9）：原 PDF → 注入分包声明页（PDF-A）→ `apply_seal_watermark`（PDF-B）→
+    `compute_content_hash`（PDF-B 字节）→ HMAC 签名 → `verify_seal` 验签与内容比对。
+    全程 SAVEPOINT 保护，注入失败只记日志与 remark 留痕，不毒化业务事务（由 `sign_seal` 门禁把关）。
+    """
+    prefill_subcontract_fields(db, r)
+    if not r.has_subcontract or r.status == "sealed":
+        return False
+    note = (r.subcontract_note or "").strip()
+    if not note:
+        return False
+    try:
+        from pypdf import PdfReader, PdfWriter
+        from pypdf.annotations import FreeText
+    except ImportError:
+        logger.warning("pypdf 不可用，跳过分包声明 PDF 注入 report_id=%s", r.id)
+        return False
+    fid = r.pdf_file_id or r.file_id
+    f = load_file(db, fid)
+    if f is None or not _is_pdf(f):
+        return False
+    path = file_path(f)
+    if not path.exists():
+        return False
+    try:
+        reader = PdfReader(str(path))
+        writer = PdfWriter()
+        writer.append(reader)
+        writer.add_blank_page(width=595, height=842)
+        text_block = (
+            f"分包声明\n\n{note}\n\n"
+            f"报告编号：{r.report_no or ''}\n声明日期：{datetime.now():%Y-%m-%d}"
+        )
+        stamp = FreeText(
+            text=text_block,
+            rect=(40, 700, 555, 320),
+            font="Helv",
+            font_size="11pt",
+            font_color="222222",
+            border_color="222222",
+        )
+        writer.add_annotation(page_number=len(writer.pages) - 1, annotation=stamp)
+        buf = io.BytesIO()
+        writer.write(buf)
+        with db.begin_nested():
+            nf = save_file(
+                db,
+                buf.getvalue(),
+                f.file_name or f"{r.report_no}.pdf",
+                "application/pdf",
+                uploader=db.get(User, r.seal_by) if r.seal_by else None,
+                owner_id=r.id,
+                category="subcontract_statement",
+            )
+            new_id = nf.id
+        r.pdf_file_id = new_id
+        db.flush()
+        return True
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("报告分包声明 PDF 注入失败 report_id=%s: %s", r.id, exc)
+        return False
+
+
+def assert_subcontract_sign_allowed(db: Session, r: Report) -> None:
+    """签章前分包门禁：开关 `subcontract.sign_gate_enabled` 打开后硬阻断未同意/未验收分包报告（61005）。"""
+    from app.modules.settings import service as settings_svc
+
+    sub_tasks = report_subcontract_tasks(db, r)
+    prefill_subcontract_fields(db, r)
+    if not r.has_subcontract and not sub_tasks:
+        return
+    if not settings_svc.flag(db, "subcontract.sign_gate_enabled", False):
+        return
+    if not sub_tasks:
+        raise BizException(
+            R.REPORT_SUBCONTRACT_GATE,
+            "报告已标记含分包，但未关联任何带分包方的任务，无法核验委托人同意书与分包结果验收记录",
+        )
+    failures: list[str] = []
+    for st in sub_tasks:
+        from app.modules.task import subcontract_service as sub_svc
+
+        miss = sub_svc.missing_requirements(db, st, for_sign=True)
+        if miss:
+            failures.append(f"{st.task_no}: " + "；".join(miss))
+    if failures:
+        raise BizException(R.REPORT_SUBCONTRACT_GATE, "报告分包签章门禁未通过（61005）：" + " | ".join(failures))

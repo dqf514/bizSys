@@ -292,6 +292,7 @@ from app.modules.oa.router import router as oa_router  # noqa: E402  OA 审批�
 from app.modules.oa.workapply_router import router as oa_workapply_router  # noqa: E402  作业申请流程（B8）
 from app.modules.portal.experience_router import router as portal_exp_router  # noqa: E402  门户对外能力（F6）
 from app.modules.portal.router import router as portal_router  # noqa: E402  合作方门户（独立认证）
+from app.modules.portal.supplier_router import router as portal_supplier_router  # noqa: E402
 from app.modules.portal.visit_router import router as portal_visit_router  # noqa: E402  门户访客预约（F6）
 from app.modules.procurement.router import router as procurement_router  # noqa: E402  采购审批（F5 订阅见 wiring）
 from app.modules.procurement.tender_router import router as tender_router  # noqa: E402
@@ -315,6 +316,7 @@ from app.modules.settings.router import router as settings_router  # noqa: E402
 from app.modules.task.entrust_router import router as task_entrust_router  # noqa: E402  在线任务委托（B2）
 from app.modules.task.process_router import router as task_process_router  # noqa: E402  工序/分配/追溯（B5）
 from app.modules.task.router import router as task_router  # noqa: E402
+from app.modules.task.subcontract_router import router as task_subcontract_router  # noqa: E402
 from app.modules.visitor.freight_public_router import router as freight_public_router  # noqa: E402  免登录货运登记
 from app.modules.visitor.public_router import router as visitor_public_router  # noqa: E402  免登录自助预约
 from app.modules.visitor.router import router as visitor_router  # noqa: E402  访客与安全（B3）
@@ -334,6 +336,7 @@ app.include_router(contract_router, prefix="/api/v1")
 app.include_router(task_router, prefix="/api/v1")
 app.include_router(task_process_router, prefix="/api/v1")
 app.include_router(task_entrust_router, prefix="/api/v1")
+app.include_router(task_subcontract_router, prefix="/api/v1")
 app.include_router(visitor_router, prefix="/api/v1")
 app.include_router(visitor_public_router, prefix="/api/v1")
 app.include_router(freight_public_router, prefix="/api/v1")
@@ -357,6 +360,7 @@ app.include_router(asset_bom_router, prefix="/api/v1")
 app.include_router(asset_finance_router, prefix="/api/v1")
 app.include_router(equipment_router, prefix="/api/v1")
 app.include_router(portal_router, prefix="/api/v1")
+app.include_router(portal_supplier_router, prefix="/api/v1")
 app.include_router(portal_visit_router, prefix="/api/v1")
 app.include_router(portal_exp_router, prefix="/api/v1")
 app.include_router(production_router, prefix="/api/v1")

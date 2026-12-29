@@ -5097,3 +5097,15 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - 绩效卡：`GET/POST /scorecards`（`POST` 需 `crm:supplierCert:scorecard`）。
 - 往来单位列表/详情出参新增 `admitStatus/cooperationStatus/admitStage/riskLevel/lifecycleState`，`filter_cols` 新增 `admit_status/cooperation_status`。审批类型新增 `supplier_audit`（业务类型目录与流程开关面板自动出现）。
 
+## 0.108.0 分包协同与外部供应商门户
+
+- 内部任务分包端点（前缀 `/api/v1/task`，权限见括号）：
+  - `GET /tasks/{tid}/subcontract`（`task:list`）· `PUT /tasks/{tid}/subcontract`（`task:subcontract:edit`，body `{subcontractSupplierId, subcontractAgreementNo, subcontractScopeConfirmed}`）。
+  - `POST /tasks/{tid}/subcontract/consent-attachment`（multipart `file`，`task:subcontract:consent`）· `GET .../consent-attachment/{aid}/download`（`task:list`）· `POST .../consent`（body `{clientConsentStatus, clientConsentBy, note}`，`task:subcontract:consent`）。
+  - `POST .../confirm`（body `{overrideNote?}`，硬门禁开关关闭时有缺项必填 `overrideNote`）· `POST .../result`（body `{resultStatus: received|accepted|rejected, note}`，`accepted/rejected` 时 `note` 必填）· `POST .../sample-out`（body `{sampleIds:[], note}`）。
+- 报告：`PUT /api/v1/report/reports/{rid}/subcontract`（`report:create`，body `{hasSubcontract?: bool, subcontractNote?: string}`）；报告详情/列表出参新增 `hasSubcontract`/`subcontractNote`；签章接口自动在叠章前注入分包声明 PDF 并按开关校验门禁。新错误码：`60026 TASK_SUBCONTRACT_GATE`、`61005 REPORT_SUBCONTRACT_GATE`（双侧登记）。
+- 外部供应商门户（前缀 `/api/v1/portal/supplier`，认证为门户 `Bearer token`，按 `perm_scope` 守卫）：
+  - `supplier_profile` 范围：`GET /profile` · `PUT /profile/contact` · `GET /certs` · `POST /certs` · `PUT /certs/{cid}` · `POST /certs/{cid}/attachment` · `GET /certs/{cid}/attachment/{aid}/download` · `GET /rectifications` · `POST /rectifications/{ncr_id}/submit`（body `{containment, rootCause, corrective}` 三必填）。
+  - `outsourcing` 范围：`GET /outsourcing` · `POST /outsourcing/{oid}/progress`（body `{nodeCode, note, progressPct, expectedFinishDate?}`）· `POST /outsourcing/{oid}/handovers/{hid}/confirm`（只确认供应商方）。
+- 供应商门户账号管理：`POST /api/v1/procurement/partners` 与 `PUT /partners/{pid}` 支持可选 `permScope`（仅 `tender`/`visit`/`supplier_profile`/`outsourcing`；协同 scope 必须已绑 `customerId`；变更即吊销该账号门户会话），出参新增 `permScope`。
+

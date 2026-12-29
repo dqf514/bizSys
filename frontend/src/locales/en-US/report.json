@@ -54,6 +54,11 @@
     "sealAt": "Sealed At",
     "sealContentHash": "Content Hash",
     "sealReason": "Verdict Detail",
-    "sealVerifyEmpty": "No verification result available"
+    "sealVerifyEmpty": "No verification result available",
+    "subcontractTab": "Subcontract Note",
+    "hasSubcontractLabel": "Report Contains Subcontracted Items",
+    "subcontractNoteLabel": "Subcontract Statement Text",
+    "subcontractEditTip": "On sealing, the subcontract statement is injected into the final PDF before hash and signature. When sign gate switch is enabled, all linked subcontract tasks must have client consent and accepted results.",
+    "saveSubcontract": "Save Statement"
   }
 }

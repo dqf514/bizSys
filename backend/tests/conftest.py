@@ -244,6 +244,25 @@ if not _USE_ALEMBIC:
     )
     _ensure_columns("qms_nonconformity", {"supplier_audit_id": "supplier_audit_id BIGINT NULL"})
     _ensure_columns("qms_capa", {"supplier_audit_id": "supplier_audit_id BIGINT NULL"})
+    _ensure_columns(
+        "task_task",
+        {
+            "subcontract_supplier_id": "subcontract_supplier_id BIGINT NULL",
+            "client_consent_status": "client_consent_status VARCHAR(16) NOT NULL DEFAULT ''",
+            "client_consent_at": "client_consent_at DATETIME NULL",
+            "client_consent_by": "client_consent_by VARCHAR(128) NOT NULL DEFAULT ''",
+            "subcontract_agreement_no": "subcontract_agreement_no VARCHAR(64) NOT NULL DEFAULT ''",
+            "subcontract_result_status": "subcontract_result_status VARCHAR(16) NOT NULL DEFAULT ''",
+            "subcontract_scope_confirmed": "subcontract_scope_confirmed INT NOT NULL DEFAULT 0",
+        },
+    )
+    _ensure_columns(
+        "rpt_report",
+        {
+            "has_subcontract": "has_subcontract INT NOT NULL DEFAULT 0",
+            "subcontract_note": "subcontract_note VARCHAR(1000) NOT NULL DEFAULT ''",
+        },
+    )
 
 if not _USE_ALEMBIC:
     _ensure_columns(

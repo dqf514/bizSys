@@ -61,6 +61,15 @@ CI（`.github/workflows/ci.yml`）：backend job = MySQL 8.4 + Redis 7 → ruff 
 
 ## 后端架构
 
+### 0.108.0 分包协同 + 外部供应商门户（P4-D / P4-E）
+
+- **F11 分包列与路由**：`task_task` 扩 7 列（`subcontract_supplier_id` 等，迁移 `s12b3c4d5e6`），`client_consent_status` / `subcontract_result_status` 是**独立子状态**，不改 `Task.status` 主状态机。服务 `task/subcontract_service.py`、路由 `task/subcontract_router.py`（prefix `/task`，挂在 `/task/tasks/{tid}/subcontract...`）。同意凭证走 `sys_attachment`（`domain='subcontract_consent'`，`owner_type='task'`，`owner_id=tid`，`category='client_consent'`）；`consented` 校验必须有该类别附件。权限码 `task:subcontract:edit` / `task:subcontract:consent` 挂在 `Tasks` 菜单按钮子项，已授给 `biz_user` 与 `mc_director`。样品外发只写 `task_sample_flow`（`action='out'`）不写 `ast_ledger`。
+- **B-20 开关全部默认 `false`**：`subcontract.consent_gate_enabled`（分包确认硬阻断 60026）、`subcontract.scope_strict`（证书能力项硬比对，未开时需人工勾选 `subcontractScopeConfirmed`）、`subcontract.not_required_allowed`、`subcontract.sign_gate_enabled`（报告签章硬阻断 61005）。**开硬门禁后不认 `overrideNote`**；关软门禁时有缺项必须填 `overrideNote` 且写 `strict=True` 审计。
+- **报告声明 PDF 与哈希铁律**：`rpt_report` 加 `has_subcontract`/`subcontract_note`；签章调用顺序在 `report/router.py` 为 `inject_subcontract_statement`（新增声明页 PDF）→ `apply_seal_watermark` → `sign_seal`（内部先调 `assert_subcontract_sign_allowed` 再算 `compute_content_hash` 和签名）。**顺序绝不能颠倒**。编辑端点 `PUT /report/reports/{rid}/subcontract`（`report:create` 权限，走 `assert_report_editable`）。报告关联分包口径 = 自身任务或 `parent_task_id` 直接子任务带 `subcontract_supplier_id`（查询用 `populate_existing=True` 防会话缓存）。
+- **F12 供应商门户**：`portal/supplier_router.py`（prefix `/portal/supplier`，挂 `/api/v1`）通过 `_supplier_guard(scope)` 要求 `perm_scope` 含 `supplier_profile` 或 `outsourcing` **且** `account_type='supplier'` 且 `customer_id` 非空。`crm_supplier_cert` 状态新增 `'pending_review'`（门户提交初始值；`capability_covers` 只认 `valid` 所以待审证照不算有效资质）。门户附件上传/下载在 `/portal/supplier/certs/{cid}/attachment...`，下载必查 `owner_type='supplier_cert'` 与 `owner_id=cid` 归属。整改只改文本列不改 NCR/CAPA 状态；外协出参**无 `price`**，交接只调 `confirm_handover(..., 'supplier', actor)` 固定供应商方。
+- **账号 `permScope` 管理**：`PartnerCreateIn`/`PartnerUpdateIn` 加可选 `perm_scope`；`tender_router.py::_validate_supplier_perm_scope` 白名单校验 + 未绑单位拒授协同 scope；`update_partner` 在 `perm_scope` 变化时 `strict=True` 审计并在 commit 后调 `portal_service.revoke_sessions(p.id)` 吊销旧会话。`_partner_out` 已补 `permScope` 字段（**编辑弹窗总是提交 `permScope`，后端必须回传此字段防误清空**）；`PartnerAccount` TS 类型含 `permScope?`。
+- **前端**：`SubcontractPanel.vue` 挂进 `TaskDetailPanel.vue` 第 8 个页签 `subcontract`；`ReportDetailDrawer.vue` 加 `subcontract` 页签；门户页 `portal/pages/PortalSupplierCollab.vue` 路由 `/portal/supplier-collab` 已加进 `guards.ts` 的 `PORTAL_SHELL_PATHS` 与 `PORTAL_AUTH_REQUIRED` 两个数组（**漏加会被 `isPortalShellPath` 当员工页跳内部登录**），`PortalLayout.vue` 用 `hasScope` 显示入口。新错误码 `60026`/`61005` 已双侧登记（`response.py` 与 `types.ts`）。
+
 ### 0.107.0 供应商准入/证照/名录快照 + 考察审核 8D（P4-B/C）
 
 - **主数据不建 `supplier_master`**：全部供应商档案仍是 `crm_customer`（`partner_type IN ('supplier','both')`）。门禁字段唯一看 `admit_status`（`pending/qualified/limited/disabled`）与 `cooperation_status`（`active/suspended/terminated`）；13 态 `lifecycleState` 由 `supplier_service.lifecycle_of` 用 `admit_stage` + 上述两列**实时计算映射**，不建孤立 13 态列。

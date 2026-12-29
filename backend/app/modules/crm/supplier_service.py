@@ -174,7 +174,7 @@ def create_cert(db: Session, data: dict[str, Any], user: User) -> SupplierCert:
         create_by=user.id,
         update_by=user.id,
     )
-    if row.status not in ("valid", "suspended", "revoked"):
+    if row.status not in ("valid", "suspended", "revoked", "pending_review"):
         raise BizException(R.GENERIC_PARAM, "证照状态只能是 valid / suspended / revoked")
     db.add(row)
     db.flush()
@@ -200,7 +200,7 @@ def update_cert(db: Session, row: SupplierCert, data: dict[str, Any], user: User
     if "validTo" in data:
         row.valid_to = _to_date(data["validTo"])
     if "status" in data:
-        if data["status"] not in ("valid", "suspended", "revoked"):
+        if data["status"] not in ("valid", "suspended", "revoked", "pending_review"):
             raise BizException(R.GENERIC_PARAM, "证照状态只能是 valid / suspended / revoked")
         row.status = data["status"]
     if "scopeItems" in data:

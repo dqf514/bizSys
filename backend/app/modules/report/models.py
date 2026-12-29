@@ -32,6 +32,8 @@ class Report(BaseModel):
     pdf_file_id: Mapped[int | None] = mapped_column(
         BigInteger, nullable=True, comment="转换后 / 签章后 PDF 的 sys_attachment.id"
     )
+    has_subcontract: Mapped[int] = mapped_column(sa.Integer, default=0, nullable=False, comment="报告含分包 0/1")
+    subcontract_note: Mapped[str] = mapped_column(String(1000), default="", comment="分包声明文本（签章前写 PDF）")
     seal_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="签章人")
     seal_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="签章时间")
     # —— B9 签章密码学绑定 + 三级审核角色 ——

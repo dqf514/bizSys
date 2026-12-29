@@ -124,7 +124,40 @@
     "cancelStock": "取消登记",
     "cancelStockTip": "确认取消该出入库登记？对应单据将被删除，样品保持当前状态。",
     "stockRegisterSuccess": "已登记，待出入库确认",
-    "stockPendingTip": "存在待确认的出入库单，库存状态由单据确认后自动更新"
+    "stockPendingTip": "存在待确认的出入库单，库存状态由单据确认后自动更新",
+    "subcontractTab": "分包协同",
+    "subcontract": {
+      "missingTitle": "分包前置门禁未全部满足的事项",
+      "cfgTitle": "分包方与范围核对",
+      "supplier": "分包方（供应商单位）",
+      "agreementNo": "分包协议/委托书编号",
+      "scopeConfirmed": "已人工核对分包方能力范围可覆盖本次任务",
+      "saveCfg": "保存分包设置",
+      "consentTitle": "委托人同意书与凭证",
+      "uploadConsent": "上传书面同意书附件",
+      "consentStatus": "委托人同意状态",
+      "consentMap": {
+        "pending": "待取得同意",
+        "consented": "已取得同意",
+        "rejected": "不同意分包",
+        "not_required": "约定无需同意"
+      },
+      "consentBy": "同意人/确认方式说明",
+      "noteLabel": "确认说明（写严格审计）",
+      "saveConsent": "登记同意信息",
+      "execTitle": "分包执行与结果验收",
+      "resultStatus": "分包结果状态",
+      "confirmBtn": "确认分包执行/外发",
+      "resultLabel": "验收结果",
+      "resultNote": "验收结论说明",
+      "saveResult": "登记验收结果",
+      "sampleOutTitle": "样品发往分包方",
+      "selectSampleTip": "选择本任务要发出的样品",
+      "sampleOutNote": "运输/交接备注",
+      "sampleOutBtn": "登记样品外发",
+      "allMetTip": "所有分包门禁条件均已满足",
+      "overrideNoteTip": "未开启硬门禁时，请填写转人工确认说明（开关打开后此处不可豁免）"
+    }
   },
   "sample": {
     "title": "样品管理",

@@ -135,7 +135,13 @@
     "delete": "Delete",
     "deleteConfirm": "Delete account \"{name}\"? Accounts with registration/bid records cannot be deleted, only disabled",
     "portalRegisterTip": "Portal sign-up URL",
-    "emptyTip": "No linked portal accounts. Partners register on the portal and are reviewed & linked under the Portal Accounts view."
+    "emptyTip": "No linked portal accounts. Partners register on the portal and are reviewed & linked under the Portal Accounts view.",
+    "permScopeLabel": "Portal Scopes",
+    "scopeTender": "Tenders",
+    "scopeVisit": "Visits",
+    "scopeSupplierProfile": "Profile & Rectification",
+    "scopeOutsourcing": "Outsourcing Progress",
+    "permScopeCollabTip": "Profile and outsourcing scopes are off by default and require a bound supplier partner. Changing scopes revokes existing portal sessions."
   },
   "staff": {
     "title": "Partner Staff Records",

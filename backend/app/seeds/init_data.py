@@ -246,6 +246,8 @@ MENU_TREE = [    (
                         (None, "task-group-model", "", "", "", "task:group:model", []),
                         (None, "task-group-test", "", "", "", "task:group:test", []),
                         (None, "task-group-outsource", "", "", "", "task:group:outsource", []),
+                        (None, "task-subcontract-edit", "", "", "", "task:subcontract:edit", []),
+                        (None, "task-subcontract-consent", "", "", "", "task:subcontract:consent", []),
                     ],
                 ),
                 (
@@ -3869,7 +3871,7 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
         ("workbench:view", "project:list", "hr:timesheet:stats"),
         (
             "project:", "modelcenter:", "digitalasset:", "mes:", "quality:",
-            "ehs:", "integration:", "crm:supplierAudit:", "crm:supplierCert:",
+            "ehs:", "integration:", "crm:supplierAudit:", "crm:supplierCert:", "task:subcontract:",
         ),
     ),
     (
@@ -4083,6 +4085,8 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
         "task:edit",
         "task:assign",
         "task:submit",
+        "task:subcontract:edit",
+        "task:subcontract:consent",
         "task:list:export",
         "task:sample:list",
         "task:sample:list:export",

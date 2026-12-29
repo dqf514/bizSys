@@ -94,6 +94,22 @@ class Task(BaseModel):
     processes = relationship(
         "TaskProcess", foreign_keys="TaskProcess.task_id", cascade="all, delete-orphan", lazy="selectin"
     )
+    # 0.108.0 F11 分包协同（独立业务子状态，不动任务 status 主状态机）
+    subcontract_supplier_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="分包方 crm_customer.id"
+    )
+    client_consent_status: Mapped[str] = mapped_column(
+        String(16), default="", nullable=False, index=True, comment="委托人同意状态"
+    )
+    client_consent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="委托人同意时间")
+    client_consent_by: Mapped[str] = mapped_column(String(128), default="", comment="同意人/确认方式说明")
+    subcontract_agreement_no: Mapped[str] = mapped_column(String(64), default="", comment="分包协议/委托书编号")
+    subcontract_result_status: Mapped[str] = mapped_column(
+        String(16), default="", comment="分包结果状态 pending/in_progress/received/accepted/rejected"
+    )
+    subcontract_scope_confirmed: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False, comment="分包能力范围已人工核对确认 0/1"
+    )
 
 
 class TaskProcess(BaseModel):

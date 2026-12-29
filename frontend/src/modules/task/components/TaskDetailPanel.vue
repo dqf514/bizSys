@@ -12,6 +12,7 @@ import TaskDetailReportsTab from './TaskDetailReportsTab.vue'
 import TaskDetailProgressTab from './TaskDetailProgressTab.vue'
 import TaskDetailLogsTab from './TaskDetailLogsTab.vue'
 import TaskDetailFlowTab from './TaskDetailFlowTab.vue'
+import SubcontractPanel from './SubcontractPanel.vue'
 import { useTaskDetail } from '../composables/useTaskDetail'
 import { deleteTask, taskAction, type TaskAction } from '@/api/task'
 import type { Task, TaskStatus } from '@/api/types'
@@ -247,6 +248,9 @@ function onReportUploaded() {
         </template>
         <TaskProcessPanel :task-id="taskId" @changed="load" />
       </el-tab-pane>
+        <el-tab-pane :label="t('task.task.subcontractTab')" name="subcontract" lazy>
+          <SubcontractPanel :task-id="taskId" :samples="samples" />
+        </el-tab-pane>
     </el-tabs>
   </div>
 </template>

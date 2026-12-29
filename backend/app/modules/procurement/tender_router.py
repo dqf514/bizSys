@@ -646,6 +646,7 @@ def _partner_out(p: PartnerUser, db: Session | None = None) -> dict:
         "id": p.id,
         "username": p.username,
         "accountType": p.account_type,
+        "permScope": p.perm_scope or "",
         "companyName": p.company_name,
         "contactName": p.contact_name,
         "phone": p.phone,
@@ -710,6 +711,26 @@ def _gen_password() -> str:
             return pwd
 
 
+_SUPPLIER_PORTAL_SCOPES = {"tender", "visit", "supplier_profile", "outsourcing"}
+_SUPPLIER_EXTRA_SCOPES = {"supplier_profile", "outsourcing"}
+
+
+def _validate_supplier_perm_scope(db: Session, raw: str | None, customer_id: int | None) -> str | None:
+    """供应商门户权限范围白名单校验（B-19：supplier_profile/outsourcing 默认关闭，开通须绑供应商单位）。"""
+    if raw is None:
+        return None
+    tokens = [x.strip() for x in str(raw).split(",") if x.strip()]
+    bad = [x for x in tokens if x not in _SUPPLIER_PORTAL_SCOPES]
+    if bad:
+        raise BizException(R.GENERIC_PARAM, f"供应商门户不支持的权限范围：{', '.join(bad)}")
+    tokens = list(dict.fromkeys(tokens))
+    if _SUPPLIER_EXTRA_SCOPES & set(tokens):
+        if not customer_id:
+            raise BizException(R.GENERIC_PARAM, "开通「资料协同 / 外协同」门户权限前必须先绑定供应商往来单位")
+        svc.load_supplier_name(db, customer_id)
+    return ",".join(tokens)
+
+
 @router.post("/partners", status_code=201)
 def create_partner(
     body: PartnerCreateIn,
@@ -736,6 +757,7 @@ def create_partner(
         review_name=current.name or current.username,
         review_at=datetime.now(),
         review_comment="管理侧新建",
+        perm_scope=_validate_supplier_perm_scope(db, body.perm_scope, body.customer_id) or "tender",
     )
     db.add(p)
     db.flush()
@@ -770,10 +792,20 @@ def update_partner(
         else:
             p.customer_id = None
             bind_change = None
+    scope_changed = False
+    if "perm_scope" in body.model_fields_set and body.perm_scope is not None:
+        validated = _validate_supplier_perm_scope(db, body.perm_scope, p.customer_id) or ""
+        scope_changed = validated != (p.perm_scope or "")
+        p.perm_scope = validated
     audit(db, user_id=current.id, module="procurement", action="partner_update",
           biz_type="partner_user", biz_id=pid,
-          detail={"username": p.username, "bindChange": bind_change})
+          detail={"username": p.username, "bindChange": bind_change, "permScope": p.perm_scope},
+          strict=scope_changed, reason="门户权限范围调整" if scope_changed else None)
     db.commit()
+    if scope_changed:
+        from app.modules.portal import service as portal_service
+
+        portal_service.revoke_sessions(p.id)
     return _partner_out(p, db)
 
 

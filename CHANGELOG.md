@@ -1,5 +1,23 @@
 # 变更日志
 
+## [0.108.0] - 2026-12-29
+
+### Added
+
+- **委托—分包协同业务子状态与确认门禁（P4-D / F11，复用 `task_task` 不建孤立单据体系）**：`task_task` 新增 `subcontract_supplier_id`（分包方指向 `crm_customer` 供应商单位，保存时校验 `partner_type ∈ (supplier,both)`）、`client_consent_status`（`pending/consented/rejected/not_required` 独立子状态，不改任务主 `status` 状态机）、`client_consent_at`、`client_consent_by`、`subcontract_agreement_no`、`subcontract_result_status`（`in_progress/received/accepted/rejected`）与 `subcontract_scope_confirmed`；分包方首次设置或变更时自动将委托人同意状态重置为 `pending` 防旧同意书串用。新增同前缀路由 `task/subcontract_router.py`（`/task/tasks/{tid}/subcontract...`）支撑分包设置、同意凭证上传与下载（统一附件 `domain='subcontract_consent'`、`category='client_consent'` 归属本任务）、登记同意（写 `strict=True` 不可篡改审计）、确认分包执行、登记结果验收（验收结论必填并写严格审计）和样品发往分包方（写 `task_sample_flow` 出库流水与 `in_stock='out'`，按既有口径不写物料账 `ast_ledger`）。
+- **分包门禁 B-20 开关分层与硬门禁原则不设豁免**：分包执行确认前汇总三类缺项——①分包方是否为准入合格且合作中状态（`admit_status='qualified'` 且 `cooperation_status` 非暂停/终止）；②能力范围覆盖（开关 `subcontract.scope_strict=true` 时调用供应商有效证照 `scope_items`/`scope_text` 硬比对分包条目标准与名称关键词；默认未开启时需勾选「已人工核对范围」）；③委托人同意（状态 `consented` 且存在 `category='client_consent'` 凭证附件，或开关 `subcontract.not_required_allowed=true` 且明确约定无需同意）。未开启硬门禁（`subcontract.consent_gate_enabled=false` 默认）时存在缺项须填写「转人工确认说明」并写严格审计放行；**开启硬门禁后缺项直接报 `60026` 硬阻断，即便携带豁免说明也不放行**。权限码 `task:subcontract:edit` 与 `task:subcontract:consent` 挂在「任务列表」菜单按钮子项（`task:list` 用于读取）。
+- **报告分包声明注入最终 PDF 与签发前门禁（F11.03，严守 C2 哈希顺序）**：`rpt_report` 新增 `has_subcontract` 与 `subcontract_note` 列；报告详情抽屉新增「分包声明」页签（`PUT /report/reports/{rid}/subcontract` 编辑，复用 `assert_report_editable` 签章后锁定）；报告关联任务（自身或 `parent_task_id` 子任务中含分包方的任务）有分包时自动补 `has_subcontract=1` 与默认声明草稿（不覆盖人工修改）。签章端点在 `apply_seal_watermark` **之前**插入 `inject_subcontract_statement`（pypdf 追加声明页写入新 PDF 文件并更新 `pdf_file_id`，SAVEPOINT 保护失败不毒化事务），形成「原 PDF → 分包声明页 PDF → 签章水印 PDF → `compute_content_hash`（最终 PDF 字节）→ HMAC 签名」顺序，验签 `signatureValid` 与 `contentMatch` 实测一致。`sign_seal` 内新增 `assert_subcontract_sign_allowed`：开关 `subcontract.sign_gate_enabled`（默认 false）打开时，含分包报告未关联可核验的分包任务、或分包同意书缺失/分包结果未验收（`accepted`），一律报新错误码 `61005`（双侧登记）拒绝盖章；关闭时不阻断，仅补齐声明字段。
+- **外部供应商门户协同（P4-E / F12，复用 `partner_user` 与门户外壳）**：`perm_scope` 扩展两个新值 `supplier_profile`（资料/证照/整改协同）与 `outsourcing`（外协进度/交接协同），**默认任何账号均不携带这两个范围**，管理员在「门户账号」供应商账号新建/编辑弹窗勾选后保存生效。新增 `portal/supplier_router.py`（前缀 `/api/v1/portal/supplier`）：每个端点走 `_supplier_guard(scope)` 同时校验门户范围、`account_type='supplier'` 与 `customer_id` 非空；所有数据按当前账号 `customer_id` 强隔离，跨单位查询或修改一律返回 `10002`（不泄露他单位记录存在性）；门户 token 与内部 token 继续保持双向隔离。
+  - **资料与证照**：门户只回白名单字段（不含内部评分细则与内部定性评语），允许供应商维护本单位联系人与电话；门户提交证照强制归属本单位且初始状态为 `pending_review`（`crm_supplier_cert` 新增该状态值，`capability_covers` 只统计 `valid` 证书故**未审核证照不计入有效能力证明**，内部审核改为 `valid` 才生效），支持上传证照扫描件（上传策略模块 `supplier_cert`）与下载本企业证照附件（`owner_type`/`owner_id` 归属校验）。
+  - **整改协同**：仅列出本单位审核关联的 NCR 整改要求（白名单字段），供应商可提交「临时遏制/根本原因/纠正措施」三段说明（同步写入 NCR 与对应 `qms_capa` 的 D3/D4/D5 内容列），但**绝不改变 NCR/CAPA 的验证与关闭状态**——闭环仍由内部质量人员操作，提交后站内通知质量岗。
+  - **外协协同**：仅列出归属本供应商的外协单，**白名单刻意不含 `price` 金额与内部成本字段**，只回数量/交期/状态与节点进度；供应商只能填报节点进度说明/百分比（不改主表价格、数量与主状态）与三方交接单中**「供应商确认」一栏**（忽略任何伪造的 `part` 参数，不能代填项目或仓库确认）。
+- **账号权限变更即时失效旧会话**：`PartnerUpdateIn` 新增可选 `perm_scope`，`update_partner` 校验白名单（`tender/visit/supplier_profile/outsourcing`，不支持的范围直接拒绝；勾选供应商协同范围但未绑定供应商单位也直接拒绝）后，写严格审计并在 commit 后调用 `portal_service.revoke_sessions` 吊销该账号全部旧门户会话（强制重新登录拿最新权限）；新建接口 `PartnerCreateIn` 同步支持 `perm_scope`；供应商账号出参 `_partner_out` 补 `permScope` 保证编辑回显准确不误清空。
+
+### Security
+
+- 供应商门户数据访问全部采用显式字段白名单序列化与归属校验（单位维度强过滤 + 附件归属复核 + 跨租户统一 `10002`），默认关闭两个新增 `perm_scope` 值，杜绝默认放权与跨供应商横向越权。
+
+
 ## [0.107.0] - 2026-12-29
 
 ### Added

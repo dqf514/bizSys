@@ -4,7 +4,7 @@ import logging
 from datetime import datetime
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, Form, Query, Request, Response, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -104,6 +104,8 @@ def _out(r: Report, items: dict, tasks: dict, users: dict[int, str]) -> dict:
         "sealTime": _t(r.seal_time),
         "remark": r.remark or "",
         "conclusion": r.conclusion or "",
+        "hasSubcontract": int(r.has_subcontract or 0),
+        "subcontractNote": r.subcontract_note or "",
         "approvalInstanceId": r.approval_instance_id,
         "sealFlowInstanceId": r.seal_flow_instance_id,
         "createBy": users.get(r.create_by, "") if r.create_by else "",
@@ -351,6 +353,7 @@ def seal_report(
     r.seal_time = datetime.now().replace(microsecond=0)
     r.version += 1
     r.update_time = datetime.now()
+    svc.inject_subcontract_statement(db, r)
     stamped = svc.apply_seal_watermark(db, r, current.name or current.username)
     if stamped:
         r.remark = svc._append_remark(r.remark, "已叠加签章水印(占位)")
@@ -541,6 +544,29 @@ def ai_assist(
           detail={"kind": body.kind})
     db.commit()
     return data
+
+
+@router.put("/reports/{rid}/subcontract")
+def put_subcontract_note(
+    rid: int,
+    payload: dict = Body(default_factory=dict),
+    current: User = Depends(require_perm("report:create")),
+    db: Session = Depends(get_db),
+):
+    """编辑报告分包声明与是否含分包标记：仅草稿/驳回等未锁状态可改（`assert_report_editable` 把关）。"""
+    r = _load_report(db, rid)
+    svc.update_subcontract_note(db, r, payload, current)
+    audit(
+        db,
+        user_id=current.id,
+        module="report",
+        action="report_subcontract_note_update",
+        biz_type="report",
+        biz_id=rid,
+        detail={"hasSubcontract": r.has_subcontract, "noteLength": len(r.subcontract_note or "")},
+    )
+    db.commit()
+    return {"id": r.id, "hasSubcontract": r.has_subcontract, "subcontractNote": r.subcontract_note or ""}
 
 
 @router.put("/reports/{rid}/conclusion")

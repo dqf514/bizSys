@@ -463,6 +463,12 @@ const router = createRouter({
           meta: { tabless: true, titleKey: 'portal.portal.home.title' },
         },
         {
+          path: 'supplier-collab',
+          name: 'PortalSupplierCollab',
+          component: () => import('@/modules/portal/pages/PortalSupplierCollab.vue'),
+          meta: { tabless: true, titleKey: 'portal.portal.supplierCollab.title' },
+        },
+        {
           path: 'register',
           name: 'PortalRegister',
           component: () => import('@/modules/portal/pages/PortalRegister.vue'),

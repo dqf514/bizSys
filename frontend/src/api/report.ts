@@ -84,3 +84,11 @@ export function exportReports(params: ListQuery) {
 export function verifyReportSeal(id: number) {
   return request<SealVerifyResult>({ url: `/report/reports/${id}/seal/verify`, method: 'get' })
 }
+
+export function updateReportSubcontract(id: number, data: { hasSubcontract?: boolean; subcontractNote?: string }) {
+  return request<{ id: number; hasSubcontract: number; subcontractNote: string }>({
+    url: `/report/reports/${id}/subcontract`,
+    method: 'put',
+    data,
+  })
+}

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { CircleCheckFilled, InfoFilled, WarningFilled } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ApprovalTimeline from '@/components/approval/ApprovalTimeline.vue'
-import { getReport } from '@/api/report'
+import { getReport, updateReportSubcontract } from '@/api/report'
 import { aiReportAssist, aiReportSummary, updateReportConclusion, updateReportRemark } from '@/api/ai'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import type { ReportAssistCheckItem, ReportAssistIssue, ReportAssistKind, ReportDetail } from '@/api/types'
@@ -39,11 +39,30 @@ const loading = ref(false)
 const detail = ref<ReportDetail | null>(null)
 /** 当前 Tab（0.76.0 列表查看统一：相关内容平铺陈列 —— 基本信息 / 签批时间线） */
 const activeTab = ref('basic')
+const subForm = reactive({ hasSubcontract: false, subcontractNote: '' })
+const subSaving = ref(false)
+
+async function saveSubcontract() {
+  if (!detail.value) return
+  subSaving.value = true
+  try {
+    await updateReportSubcontract(detail.value.id, { hasSubcontract: subForm.hasSubcontract, subcontractNote: subForm.subcontractNote })
+    ElMessage.success(t('common.message.saveSuccess'))
+    detail.value.hasSubcontract = subForm.hasSubcontract ? 1 : 0
+    detail.value.subcontractNote = subForm.subcontractNote
+  } catch {
+    /* http notified */
+  } finally {
+    subSaving.value = false
+  }
+}
 
 async function load(id: number) {
   loading.value = true
   try {
     detail.value = await getReport(id)
+    subForm.hasSubcontract = Boolean(detail.value.hasSubcontract)
+    subForm.subcontractNote = String(detail.value.subcontractNote || '')
   } catch {
     detail.value = null
   } finally {
@@ -226,6 +245,22 @@ async function adoptConclusion() {
                 {{ detail.conclusion || '-' }}
               </el-descriptions-item>
             </el-descriptions>
+          </el-tab-pane>
+
+          <el-tab-pane name="subcontract">
+            <template #label>{{ t('report.report.subcontractTab') }}</template>
+            <el-alert :title="t('report.report.subcontractEditTip')" type="info" :closable="false" class="sub-report-alert" />
+            <el-form label-position="top" :disabled="!remarkEditable">
+              <el-form-item>
+                <el-checkbox v-model="subForm.hasSubcontract">{{ t('report.report.hasSubcontractLabel') }}</el-checkbox>
+              </el-form-item>
+              <el-form-item :label="t('report.report.subcontractNoteLabel')">
+                <el-input v-model="subForm.subcontractNote" type="textarea" :rows="5" maxlength="1000" />
+              </el-form-item>
+              <el-button v-if="remarkEditable" v-permission="'report:create'" type="primary" size="small" :loading="subSaving" @click="saveSubcontract">
+                {{ t('report.report.saveSubcontract') }}
+              </el-button>
+            </el-form>
           </el-tab-pane>
 
           <el-tab-pane name="timeline">

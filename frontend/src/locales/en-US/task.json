@@ -124,7 +124,40 @@
     "cancelStock": "Cancel Registration",
     "cancelStockTip": "Cancel this stock registration? The order will be deleted and the sample keeps its current state.",
     "stockRegisterSuccess": "Registered, pending stock confirmation",
-    "stockPendingTip": "A stock order is pending confirmation; stock status updates automatically upon confirmation"
+    "stockPendingTip": "A stock order is pending confirmation; stock status updates automatically upon confirmation",
+    "subcontractTab": "Subcontract",
+    "subcontract": {
+      "missingTitle": "Unmet subcontract prerequisites",
+      "cfgTitle": "Subcontract Supplier & Scope",
+      "supplier": "Subcontract Supplier",
+      "agreementNo": "Subcontract Agreement No",
+      "scopeConfirmed": "Capability scope manually verified for this task",
+      "saveCfg": "Save Settings",
+      "consentTitle": "Client Consent & Evidence",
+      "uploadConsent": "Upload Signed Consent Letter",
+      "consentStatus": "Client Consent Status",
+      "consentMap": {
+        "pending": "Pending",
+        "consented": "Consented",
+        "rejected": "Rejected",
+        "not_required": "Not Required"
+      },
+      "consentBy": "Approver / Confirmation Method",
+      "noteLabel": "Note (strict audit)",
+      "saveConsent": "Save Consent Info",
+      "execTitle": "Execution & Result Acceptance",
+      "resultStatus": "Result Status",
+      "confirmBtn": "Confirm Subcontract Execution",
+      "resultLabel": "Result",
+      "resultNote": "Acceptance Note",
+      "saveResult": "Save Result Status",
+      "sampleOutTitle": "Send Samples to Subcontractor",
+      "selectSampleTip": "Select samples of this task",
+      "sampleOutNote": "Shipment / handover note",
+      "sampleOutBtn": "Record Sample Outbound",
+      "allMetTip": "All subcontract gate requirements are met",
+      "overrideNoteTip": "Manual confirmation note required when hard gate switch is off"
+    }
   },
   "sample": {
     "title": "Samples",
