@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 流程中心：我的待办 / 我发起的（未读进度角标） / 抄送我的 / 已办。 */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -18,6 +18,7 @@ import FormRenderer from '@/modules/oa/components/FormRenderer.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useAiCapabilities } from '@/composables/useAiCapabilities'
 import { aiApprovalAssist } from '@/api/ai'
+import { useDictOptions } from '@/composables/useDict'
 import {
   approvalTaskCounts,
   exportApprovalTasks,
@@ -50,8 +51,12 @@ const router = useRouter()
 const serverBizTypes = ref<{ value: string; label: string }[]>([])
 const serverBizLabelMap = ref<Record<string, string>>({})
 
+const { opts: bizBlockOpts } = useDictOptions('biz_block')
+const viewScope = ref<'mine' | 'center'>(typeof route.query.viewScope === 'string' && route.query.viewScope === 'center' ? 'center' : 'mine')
+
 const searchModel = ref<Record<string, any>>({
   q: '',
+  bizBlock: typeof route.query.bizBlock === 'string' ? route.query.bizBlock : '',
   // 深链 /approval?bizType=oa（原 OA「与我相关」页并入本筛选）
   bizType: typeof route.query.bizType === 'string' ? route.query.bizType : '',
 })
@@ -83,6 +88,13 @@ const searchFields = computed<SearchField[]>(() => [
         : BIZ_TYPE_OPTIONS.map((v) => ({ label: bizTypeLabel(v), value: v }))),
     ],
   },
+  {
+    key: 'bizBlock',
+    labelKey: 'approval.approval.bizBlock',
+    type: 'select',
+    width: 170,
+    options: [{ label: t('approval.approval.bizBlockAll'), value: '' }, ...bizBlockOpts.value],
+  },
 ])
 
 /** 把当前筛选同步到地址栏，便于收藏 / 分享深链（保留 tab） */
@@ -90,6 +102,8 @@ function syncQuery() {
   const query: Record<string, string> = {}
   if (activeTab.value !== 'todo') query.tab = activeTab.value
   if (searchModel.value.bizType) query.bizType = String(searchModel.value.bizType)
+  if (searchModel.value.bizBlock) query.bizBlock = String(searchModel.value.bizBlock)
+  if (viewScope.value === 'center') query.viewScope = 'center'
   router.replace({ query })
 }
 
@@ -117,15 +131,21 @@ const list = useListPage<Row>({
         unread: ccUnreadOnly.value ? 1 : 0,
         q: searchModel.value.q || undefined,
         bizType: searchModel.value.bizType || undefined,
+        bizBlock: searchModel.value.bizBlock || undefined,
       })
       return { items: data.items as unknown as Row[], total: data.total ?? 0 }
     }
-    const data = await listApprovalTasks(activeTab.value as ApprovalTab, {
-      ...params,
-      status: undefined,
-      q: searchModel.value.q || undefined,
-      bizType: searchModel.value.bizType || undefined,
-    })
+    const data = await listApprovalTasks(
+      viewScope.value === 'center' ? 'todo' : (activeTab.value as ApprovalTab),
+      {
+        ...params,
+        status: undefined,
+        q: searchModel.value.q || undefined,
+        bizType: searchModel.value.bizType || undefined,
+        bizBlock: searchModel.value.bizBlock || undefined,
+        viewScope: viewScope.value,
+      } as Record<string, unknown>,
+    )
     return { items: data.items as unknown as Row[], total: data.total ?? 0 }
   },
   defaultStatus: 'todo',
@@ -140,6 +160,9 @@ const ccUnreadOnly = ref(false)
 const baseColumns: ListColumn[] = [
   { prop: 'title', labelKey: 'approval.approval.titleField', minWidth: 220, fixed: 'left', sortable: 'title' },
   { prop: 'bizType', labelKey: 'approval.approval.bizType', width: 100 },
+  { prop: 'bizBlockLabel', labelKey: 'approval.approval.bizBlock', width: 120 },
+  { prop: 'slaLevel', labelKey: 'approval.approval.slaLabel', width: 140, slot: 'slaLevel' },
+  { prop: 'rejectReason', labelKey: 'approval.approval.rejectReason', width: 160, showOverflowTooltip: true },
   { prop: 'nodeName', labelKey: 'approval.approval.nodeName', width: 120 },
   { prop: 'status', labelKey: 'approval.approval.status', width: 100, sortable: 'status' },
   { prop: 'initiatorName', labelKey: 'approval.approval.initiatorName', width: 110 },
@@ -158,15 +181,29 @@ const ccColumns: ListColumn[] = [
   { prop: 'createTime', labelKey: 'approval.approval.createTime', width: 160, sortable: 'create_time' },
 ]
 
-const columns = computed<ListColumn[]>(() => (activeTab.value === 'cc' ? ccColumns : baseColumns))
+const columns = computed<ListColumn[]>(() =>
+  activeTab.value === 'cc' && viewScope.value !== 'center' ? ccColumns : baseColumns,
+)
 
 async function refreshTabCounts() {
   try {
-    counts.value = (await approvalTaskCounts(searchModel.value.bizType || undefined)) ?? {}
+    counts.value =
+      viewScope.value === 'mine'
+        ? (await approvalTaskCounts(
+            searchModel.value.bizType || undefined,
+            searchModel.value.bizBlock || undefined,
+          )) ?? {}
+        : {}
   } catch {
     counts.value = {}
   }
 }
+
+watch(viewScope, () => {
+  syncQuery()
+  list.query.page = 1
+  list.refresh()
+})
 
 function switchTab(tab: string) {
   activeTab.value = tab as CenterTab
@@ -187,6 +224,7 @@ const urgeLoading = ref(false)
 
 function rowActions(row: Row): ActionItem[] {
   const acts: ActionItem[] = [{ key: 'detail', tip: 'common.action.detail' }]
+  if (viewScope.value === 'center') return acts
   // initiated 页签的 status 就是实例状态（running 才可催；服务端再校验发起人身份）
   if (activeTab.value === 'initiated' && row.status === 'running') {
     acts.push({
@@ -348,7 +386,9 @@ async function loadBizTypes() {
   }
 }
 
-const canAct = computed(() => activeTab.value === 'todo' && current.value?.status === 'pending')
+const canAct = computed(
+  () => viewScope.value !== 'center' && activeTab.value === 'todo' && current.value?.status === 'pending',
+)
 const canWithdraw = computed(() => activeTab.value === 'initiated' && current.value?.status === 'running')
 /** 当前待办节点允许编辑表单字段时，审批动作才带上表单数据 */
 const canEditForm = computed(
@@ -422,6 +462,10 @@ onMounted(() => {
 <template>
   <ListPage :title="t('approval.approval.title')" :loading="list.loading.value">
     <template #actions>
+      <el-radio-group v-model="viewScope" class="view-scope-switch">
+        <el-radio-button value="mine">{{ t('approval.approval.viewMine') }}</el-radio-button>
+        <el-radio-button value="center">{{ t('approval.approval.viewCenter') }}</el-radio-button>
+      </el-radio-group>
       <el-switch
         v-if="activeTab === 'cc'"
         :model-value="ccUnreadOnly"
@@ -437,6 +481,7 @@ onMounted(() => {
               activeTab as ApprovalTab,
               searchModel.q || undefined,
               searchModel.bizType || undefined,
+              searchModel.bizBlock || undefined,
             )
         "
       />
@@ -448,11 +493,11 @@ onMounted(() => {
         v-model="searchModel"
         :fields="searchFields"
         @search="syncQuery(); list.search()"
-        @reset="searchModel = { q: '', bizType: '' }; syncQuery(); list.reset()"
+        @reset="searchModel = { q: '', bizType: '', bizBlock: '' }; syncQuery(); list.reset()"
       />
     </template>
 
-    <template #statusTabs>
+    <template v-if="viewScope === 'mine'" #statusTabs>
       <StatusTabs
         :tabs="statusTabs"
         :model-value="activeTab"
@@ -474,6 +519,14 @@ onMounted(() => {
         @sort-change="list.onSortChange"
       >
         <template #bizType="{ row }">{{ bizTypeLabel(String(row.bizType)) }}</template>
+        <template #slaLevel="{ row }">
+          <template v-if="row.pendingHours !== null && row.pendingHours !== undefined">
+            <el-tag size="small" effect="light" :type="row.slaLevel === 'overdue' ? 'danger' : row.slaLevel === 'warn' ? 'warning' : 'success'">
+              {{ t(`approval.approval.slaLevel.${row.slaLevel || 'normal'}`) }} · {{ row.pendingHours }}h
+            </el-tag>
+          </template>
+          <span v-else>-</span>
+        </template>
         <template #status="{ row }">
           <StatusTag :status="String(row.status)" i18n-prefix="approval.approval.status" />
         </template>
@@ -523,6 +576,12 @@ onMounted(() => {
         <el-descriptions-item :label="t('approval.approval.titleField')">{{ current.title }}</el-descriptions-item>
         <el-descriptions-item :label="t('approval.approval.bizType')">
           {{ bizTypeLabel(String(current.bizType)) }}
+        </el-descriptions-item>
+        <el-descriptions-item v-if="current.bizBlockLabel" :label="t('approval.approval.bizBlock')">
+          {{ current.bizBlockLabel }}
+        </el-descriptions-item>
+        <el-descriptions-item v-if="current.rejectReason" :label="t('approval.approval.rejectReason')">
+          {{ current.rejectReason }}
         </el-descriptions-item>
         <el-descriptions-item :label="t('approval.approval.nodeName')">{{ current.nodeName }}</el-descriptions-item>
         <el-descriptions-item :label="t('approval.approval.initiatorName')">{{ current.initiatorName }}</el-descriptions-item>

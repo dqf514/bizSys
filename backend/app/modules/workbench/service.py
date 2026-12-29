@@ -88,3 +88,95 @@ def my_work_sections(db: Session, user: Any) -> dict:
         )
 
     return {"sections": sections, "total": sum(s["count"] for s in sections)}
+
+
+def ops_metrics(db: Session, center: str = "") -> dict:
+    """运营概览指标聚合：center 传 biz_center 中心码（wt/mc/cfd）时按对应 biz_block 过滤。"""
+    from datetime import date
+
+    from sqlalchemy import func, select
+
+    from app.modules.asset.models import ToolLoan
+    from app.modules.contract.models import Contract
+    from app.modules.mes.models import Kitting
+    from app.modules.opsitem.models import OpsActionItem
+    from app.modules.settings import service as settings_svc
+    from app.modules.task.models import Task
+    from app.services.biz_routing import center_map
+
+    bb = ""
+    center_label = ""
+    if center:
+        info = center_map(db).get(center) or {}
+        bb = info.get("bizBlock") or ""
+        center_label = info.get("label") or center
+
+    t_base = select(func.count()).select_from(Task).where(Task.deleted == 0)
+    if bb:
+        t_base = t_base.where(Task.biz_block == bb)
+    task_in_progress = db.scalar(t_base.where(Task.status == "in_progress")) or 0
+    task_draft = db.scalar(t_base.where(Task.status == "draft")) or 0
+    task_overdue = (
+        db.scalar(
+            t_base.where(
+                Task.status == "in_progress", Task.plan_finish_date.is_not(None), Task.plan_finish_date < date.today()
+            )
+        )
+        or 0
+    )
+
+    c_stmt = select(func.count()).select_from(Contract).where(Contract.deleted == 0)
+    if center:
+        c_stmt = c_stmt.where((Contract.lead_center == center) | (Contract.biz_block == bb))
+    contract_approving = db.scalar(c_stmt.where(Contract.status == "approving")) or 0
+
+    item_stmt = (
+        select(func.count())
+        .select_from(OpsActionItem)
+        .where(OpsActionItem.deleted == 0, OpsActionItem.status.in_(("open", "processing")))
+    )
+    if center:
+        item_stmt = item_stmt.where(OpsActionItem.center == center)
+    open_items = db.scalar(item_stmt) or 0
+    shortage_items = db.scalar(item_stmt.where(OpsActionItem.item_type == "material_shortage")) or 0
+
+    kit_q = select(func.count()).select_from(Kitting).where(Kitting.deleted == 0, Kitting.status == "shortage")
+    tool_overdue = (
+        db.scalar(
+            select(func.count())
+            .select_from(ToolLoan)
+            .where(
+                ToolLoan.deleted == 0,
+                ToolLoan.status == "borrowed",
+                ToolLoan.due_date.is_not(None),
+                ToolLoan.due_date < date.today(),
+            )
+        )
+        or 0
+    )
+
+    # 审批中实例（按中心 biz_block 过滤；全局含 NULL 通用审批）
+    from app.modules.approval.models import ApprovalInstance
+
+    ap_stmt = (
+        select(func.count())
+        .select_from(ApprovalInstance)
+        .where(ApprovalInstance.deleted == 0, ApprovalInstance.status == "running")
+    )
+    if bb:
+        ap_stmt = ap_stmt.where(ApprovalInstance.biz_block == bb)
+
+    return {
+        "center": center,
+        "centerLabel": center_label or settings_svc.get_value(db, "site.name") or "",
+        "bizBlock": bb,
+        "taskInProgress": int(task_in_progress),
+        "taskDraft": int(task_draft),
+        "taskOverdue": int(task_overdue),
+        "contractApproving": int(contract_approving),
+        "openOpsItems": int(open_items),
+        "materialShortageItems": int(shortage_items),
+        "kittingShortage": int(db.scalar(kit_q) or 0) if not bb else 0,
+        "toolLoanOverdue": int(tool_overdue) if not center else int(tool_overdue),
+        "runningApprovals": int(db.scalar(ap_stmt) or 0),
+    }

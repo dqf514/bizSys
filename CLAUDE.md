@@ -61,6 +61,21 @@ CI（`.github/workflows/ci.yml`）：backend job = MySQL 8.4 + Redis 7 → ruff 
 
 ## 后端架构
 
+### 0.105.0 集成真实通道 + Outbox 队列 + 审批中心视图（P3）
+
+- **集成通道真值表**（`integration/channels.py`）：只有 `wecom` 与 `email` 有真实适配器实现（`adapterRegistered=True`）；`usable = linkEnabled && configReady`。企微 `url` 为空时发纯文本或取 `wecom.callback_url`/`portal.base_url` 拼接，**不再用 `example.invalid`**。
+- **执行器与队列**（`integration/executor.py` + `outbox.py` + `worker.py`）：
+  - `perform_job_sync` 供手动重试：失败写 `status='failed'`/`error_kind` 后由 router `commit()` 再抛（**保留原「失败也留痕」契约**）；SMTP 返回 `'debug'` 视为未真实投递（抛 `ChannelError('config', …)`）。
+  - `run_queued_jobs` 短 session `FOR UPDATE SKIP LOCKED` 抢占后立即 commit 释放锁，外部 HTTP/SMTP 在锁外执行；连接停用/凭据未就绪退回 `queued` **退回多扣的 attempt**（10 分钟后重试）；`network` 未超限按 `integration.retry.backoff_minutes`（默认 `2,10,30`）退避；`ReadTimeout` / 未知异常标 `failed` + `error_kind='uncertain'` **绝不自动重发**，并写 `intg_failed` 事项（`dedupe_key=f'job:{job.id}'`）。
+  - `outbox.enqueue(..., force=False)` 受 `integration.auto_enqueue.enabled`（默认 False）控制；未就绪按 `integration.unready_policy`（`skip`/`queue`）处理；`(link_key, idempotency_key)` 唯一索引（MySQL 多 NULL 不冲突），撞键走 SAVEPOINT 返回已有行。
+  - `worker.py` 每 60s 轮询，Redis 锁 `intg:worker:tick`；测试环境 `conftest.py` 在 import 前设 `BIZSYS_DISABLE_INTG_WORKER=1` 禁用后台偷跑。生产环境 `stub` 默认禁用（`integration.allow_stub_in_prod`）且写 `is_stub=1`。
+  - 测试发送端点 `POST /integration/links/{lid}/test`（`integration:link:edit`）：直接真实发测试消息、**不落 `intg_job`**，写 `intg_link.last_test_at/last_test_result` 与审计 `integration_link_test` 后 commit（失败再 raise）。
+- **G-09 审批中心维度与中心视图**：
+  - `approval_instance.biz_block`（迁移 `p12b3c4d5e6`）由 `approval/center_resolver.py` 在 `engine.start` 时解析（变量优先 → `_builtin_resolve` 业务单据映射）。
+  - `list_tasks`/`task_counts`/`list_cc`/`export_tasks` 支持 `biz_block`（router query `bizBlock`）；`_enrich_approval_items` 批量补 `bizBlockLabel`/`rejectReason`/`pendingHours`/`slaLevel`。
+  - **`viewScope=center`**：按角色 `sys_role.center_scope`（存**中心码**如 `wt,mc`，`user_center_scope_codes` 翻译成 `biz_block` 值）过滤全部实例，**未配置角色返回空集**（超管返回全部映射板块），条目 `canAct=False` 且前端隐藏审批动作与页签。注意 `task_counts` 合并 join 条件一次完成，**不要分两次 join `approval_instance`**（会报 table already in FROM clause）。
+- **运营指标**：`GET /workbench/ops-metrics?center=`（`workbench/service.py::ops_metrics` 只读聚合，workbench **不建表**）；工作台 `datasets.ts` 新增 `companyOps`/`centerOps` widget；`/center-ops` 走 `extraRoutes`（`CenterOpsBoard.vue`）不占菜单。
+
 ### 分层与模块
 
 `app/core/`（跨域基建，不含业务知识）：`config`（pydantic-settings，读 `.env`）、`db`（同步 Engine/Session）、`security`（bcrypt + JWT）、`crypto`（AES-GCM 加密 sys_config 密钥）、`redis`、`deps`（当前用户/权限点）、`exceptions`（`BizException` + 异常处理器）、`response`（响应信封 + 错误码注册表）、`route`（`EnvelopeRoute`）、`schemas`（`CamelModel` 基类）。

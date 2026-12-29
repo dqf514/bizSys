@@ -134,6 +134,17 @@
       "material_req": "Material Requisition",
       "supplier_admit": "Supplier Admission",
       "supplier_audit": "Supplier Audit"
+    },
+    "bizBlock": "Center / Block",
+    "bizBlockAll": "All Centers",
+    "slaLabel": "SLA Pending",
+    "rejectReason": "Last Reject Reason",
+    "viewMine": "My View",
+    "viewCenter": "Center View",
+    "slaLevel": {
+      "normal": "Normal",
+      "warn": "Due Soon",
+      "overdue": "Overdue"
     }
   }
 }

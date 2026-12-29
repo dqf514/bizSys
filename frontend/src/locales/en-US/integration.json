@@ -25,8 +25,24 @@
       "endpoint": "Endpoint",
       "adapter_ready": "Adapter",
       "last_sync_at": "Last Sync",
-      "remark": "Remark"
-    }
+      "remark": "Remark",
+      "usable": "Channel",
+      "last_test": "Last Test Result",
+      "toEmail": "Recipient Email",
+      "userId": "Recipient User"
+    },
+    "testSend": "Test Send",
+    "usableYes": "Ready",
+    "usableNo": "Not Ready",
+    "testDialogTitle": "Channel Test Send",
+    "testEmailTip": "Sends a real test email via SMTP immediately (bypasses queue; SMTP and email link must be enabled in System Settings).",
+    "testWecomTip": "Sends a WeCom app message to the selected user (WeCom credentials and link must be enabled and user must have wecom_userid bound).",
+    "testNeedEmail": "Please enter recipient email",
+    "testNeedUser": "Please select recipient user",
+    "testOk": "Test message sent",
+    "sendTest": "Send Now",
+    "emailPlaceholder": "name@example.com",
+    "lastTestLabel": "Last Test"
   },
   "job": {
     "title": "Integration Jobs",
@@ -34,7 +50,7 @@
     "detail": "Job Detail",
     "searchLabel": "Keyword",
     "searchPlaceholder": "Link key / biz type / biz no / requester / error",
-    "createTip": "A registered job stays queued; execution only happens on retry. When the adapter is not connected, retry always fails and the error is recorded.",
+    "createTip": "Jobs enter queue on create; background worker polls every 60s when enabled, or click Retry for immediate execution. Stub execution is for integration testing only.",
     "retry": "Retry",
     "stub": "Stub Run",
     "stubConfirm": "A stub run marks the job as done explicitly (the result carries a stub flag) and is for integration testing only. Continue?",
@@ -60,7 +76,17 @@
       "last_error": "Last Error",
       "result": "Result",
       "requested_by": "Requested By",
-      "finished_at": "Finished At"
+      "finished_at": "Finished At",
+      "error_kind": "Error Kind",
+      "next_retry_at": "Next Retry At"
+    },
+    "isStubTag": "Simulated",
+    "errorKind": {
+      "network": "Network",
+      "config": "Config Not Ready",
+      "param": "Invalid Payload",
+      "external": "External Error",
+      "uncertain": "Unconfirmed Result"
     }
   }
 }

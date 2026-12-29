@@ -612,6 +612,12 @@ def _walk(db: Session, instance: ApprovalInstance, nodes: list[ApprovalNode], se
     _finish(db, instance, operator)
 
 
+def _resolve_biz_block_safe(db, biz_type: str, biz_id: int, variables):
+    from app.modules.approval.center_resolver import resolve_biz_block
+
+    return resolve_biz_block(db, biz_type, biz_id, variables)
+
+
 def start(
     db: Session,
     *,
@@ -691,6 +697,7 @@ def start(
         initiator_name=initiator.name or initiator.username,
         form_snapshot=json.dumps(form_snapshot, ensure_ascii=False) if form_snapshot else None,
         variables=json.dumps(variables, ensure_ascii=False) if variables else None,
+        biz_block=_resolve_biz_block_safe(db, biz_type, biz_id, variables),
     )
     db.add(instance)
     db.flush()

@@ -27,6 +27,8 @@ import AiQueryCard from './components/AiQueryCard.vue'
 import DigestCard from './components/DigestCard.vue'
 import FinanceOverview from './components/FinanceOverview.vue'
 import NavAtlas from './components/NavAtlas.vue'
+import CompanyOpsCard from './components/CompanyOpsCard.vue'
+import CenterOpsCard from './components/CenterOpsCard.vue'
 import { getOpsBoard, listReviews, shipmentApi } from '@/api/project'
 import { getMetrologyAlerts } from '@/api/metrology'
 import { listEquipmentAlerts, listItems } from '@/api/asset'
@@ -84,6 +86,20 @@ function rowsOf(data: unknown, ...keys: string[]): Record<string, unknown>[] {
 const NS = 'workbench.dataset'
 
 export const DATASETS: DatasetDef[] = [
+  {
+    key: 'companyOps',
+    labelKey: `${NS}.companyOps`,
+    kind: 'widget',
+    span: 6,
+    component: CompanyOpsCard,
+  },
+  {
+    key: 'centerOps',
+    labelKey: `${NS}.centerOps`,
+    kind: 'widget',
+    span: 6,
+    component: CenterOpsCard,
+  },
   /* ---------------- 既有工作台卡片 ---------------- */
   { key: 'myWork', labelKey: `workbench.widget.myWork`, kind: 'widget', span: 4, component: MyWorkCard },
   { key: 'navAtlas', labelKey: `workbench.widget.navAtlas`, kind: 'widget', span: 8, component: NavAtlas },
@@ -297,7 +313,7 @@ export function permittedDatasets(hasPerm: (perm: string) => boolean): DatasetDe
 /** 默认看板的卡片（用户从没自定义过时用） */
 export function defaultCards(hasPerm: (perm: string) => boolean) {
   const allowed = new Set(permittedDatasets(hasPerm).map((d) => d.key))
-  return ['myWork', 'opsItemsMine', 'stats', 'approvalTodo', 'navAtlas', 'myInitiated', 'notify', 'quickLinks']
+  return ['myWork', 'companyOps', 'centerOps', 'opsItemsMine', 'stats', 'approvalTodo', 'navAtlas', 'myInitiated', 'notify', 'quickLinks']
     .filter((k) => allowed.has(k))
     .map((k) => ({ dataset: k, span: DATASET_MAP[k]!.span }))
 }

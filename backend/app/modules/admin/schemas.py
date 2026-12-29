@@ -71,6 +71,7 @@ class RoleIn(CamelModel):
     status: str = "enabled"
     # 访客预约资格（0.85.0）：all=可预约 / no_vehicle=不可作开车访客预约人 / none=不可预约
     visit_book_scope: str = "all"
+    center_scope: str = Field("", max_length=128)
     remark: str = ""
 
     @field_validator("data_scope")

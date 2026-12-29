@@ -55,7 +55,10 @@
     "bookScopeNone": "Cannot book",
     "dataScopeTip": "Applies to customers, contracts, tasks, finance, quotes, procurement, projects and timesheets: all / department (incl. sub-departments and own items) / self only.",
     "scopeEnabledText": "Enabled",
-    "scopeDisabledText": "Disabled"
+    "scopeDisabledText": "Disabled",
+    "centerScope": "Center Approval Scope",
+    "centerScopePlaceholder": "Empty = no center view data",
+    "centerScopeTip": "Business center approvals visible in read-only Center View in Approval Center; super admin sees all."
   },
   "menu": {
     "title": "Menus",

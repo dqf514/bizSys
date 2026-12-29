@@ -8,6 +8,7 @@ import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import { useListPage } from '@/composables/useListPage'
+import { useDictOptions } from '@/composables/useDict'
 import {
   listRoles,
   createRole,
@@ -23,6 +24,7 @@ import type { MenuNode, Role } from '@/api/types'
 defineOptions({ name: 'RoleList' })
 
 const { t } = useI18n()
+const { opts: centerDictOpts } = useDictOptions('biz_center')
 
 const searchModel = ref<Record<string, any>>({ q: '' })
 const searchFields: SearchField[] = [{ key: 'q', labelKey: 'admin.role.name', width: 200 }]
@@ -40,6 +42,7 @@ const columns: ListColumn[] = [
   { prop: 'dataScope', labelKey: 'admin.role.dataScope', width: 120 },
   // 访客预约资格（0.85.0）：公司访客逻辑「商务人员不可作开车访客预约人」按角色识别
   { prop: 'visitBookScope', labelKey: 'admin.role.visitBookScope', width: 130, slot: 'visitBookScope' },
+  { prop: 'centerScope', labelKey: 'admin.role.centerScope', minWidth: 150, slot: 'centerScope' },
   { prop: 'status', labelKey: 'common.form.status', width: 100, sortable: 'status' },
   { prop: 'remark', labelKey: 'admin.role.remark', minWidth: 160 },
   { prop: 'createTime', labelKey: 'common.form.createTime', width: 160, sortable: 'create_time' },
@@ -89,7 +92,28 @@ const dialogTitle = ref('')
 const formRef = ref<FormInstance>()
 const saving = ref(false)
 const editingId = ref<number | null>(null)
-const form = reactive({ code: '', name: '', dataScope: 'all', status: 'enabled', visitBookScope: 'all', remark: '' })
+const form = reactive({
+  code: '',
+  name: '',
+  dataScope: 'all',
+  status: 'enabled',
+  visitBookScope: 'all',
+  centerScopeList: [] as string[],
+  remark: '',
+})
+
+function centerScopeLabels(csv?: string): string {
+  const codes = (csv || '').split(',').filter(Boolean)
+  if (!codes.length) return '-'
+  return codes
+    .map((c) => centerDictOpts.value.find((o) => o.value === c)?.label || c)
+    .join(', ')
+}
+
+function rolePayload() {
+  const { centerScopeList, ...rest } = form
+  return { ...rest, centerScope: centerScopeList.join(',') }
+}
 
 const menuTreeData = ref<MenuNode[]>([])
 const checkedMenuIds = ref<number[]>([])
@@ -98,7 +122,7 @@ const grantRoleId = ref<number | null>(null)
 function openCreate() {
   editingId.value = null
   dialogTitle.value = t('admin.role.create')
-  Object.assign(form, { code: '', name: '', dataScope: 'all', status: 'enabled', visitBookScope: 'all', remark: '' })
+  Object.assign(form, { code: '', name: '', dataScope: 'all', status: 'enabled', visitBookScope: 'all', centerScopeList: [], remark: '' })
   dialogVisible.value = true
 }
 
@@ -111,6 +135,7 @@ function openEdit(row: Role) {
     dataScope: row.dataScope,
     status: row.status,
     visitBookScope: row.visitBookScope || 'all',
+    centerScopeList: (row.centerScope || '').split(',').filter(Boolean),
     remark: row.remark ?? '',
   })
   dialogVisible.value = true
@@ -122,8 +147,8 @@ async function save() {
   if (!ok) return
   saving.value = true
   try {
-    if (editingId.value) await updateRole(editingId.value, { ...form })
-    else await createRole({ ...form })
+    if (editingId.value) await updateRole(editingId.value, rolePayload())
+    else await createRole(rolePayload())
     ElMessage.success(t('common.message.saveSuccess'))
     dialogVisible.value = false
     list.refresh()
@@ -309,6 +334,9 @@ async function savePreset() {
         <template #visitBookScope="{ row }">
           {{ bookScopeLabel(row.visitBookScope) }}
         </template>
+        <template #centerScope="{ row }">
+          {{ centerScopeLabels(row.centerScope) }}
+        </template>
       </ListTable>
     </template>
   </ListPage>
@@ -336,6 +364,19 @@ async function savePreset() {
           <el-option :label="t('admin.role.bookScopeNone')" value="none" />
         </el-select>
         <div class="preset-empty">{{ t('admin.role.visitBookScopeTip') }}</div>
+      </el-form-item>
+      <el-form-item :label="t('admin.role.centerScope')">
+        <el-select
+          v-model="form.centerScopeList"
+          multiple
+          clearable
+          collapse-tags
+          :placeholder="t('admin.role.centerScopePlaceholder')"
+          style="width: 100%"
+        >
+          <el-option v-for="o in centerDictOpts" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
+        <div class="preset-empty">{{ t('admin.role.centerScopeTip') }}</div>
       </el-form-item>
       <el-form-item :label="t('common.form.status')">
         <el-radio-group v-model="form.status">

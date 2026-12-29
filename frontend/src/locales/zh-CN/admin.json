@@ -55,7 +55,10 @@
     "bookScopeNone": "不可预约",
     "dataScopeTip": "对往来单位、合同、任务、结算/回款、报价、采购、项目、工时等业务数据生效：全部数据 / 本部门（含下级与本人经办）/ 仅本人（本人创建或负责）。",
     "scopeEnabledText": "启用",
-    "scopeDisabledText": "停用"
+    "scopeDisabledText": "停用",
+    "centerScope": "中心审批可见范围",
+    "centerScopePlaceholder": "不选则看不到中心视图数据",
+    "centerScopeTip": "在流程中心切换到「中心视图」时可见的业务中心审批单（只读，不含审批操作权限）；超管默认全部中心。"
   },
   "menu": {
     "title": "菜单管理",

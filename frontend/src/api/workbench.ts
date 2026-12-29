@@ -36,3 +36,26 @@ export function markAllNotifiesRead() {
 export function getMyWork() {
   return request<MyWork>({ url: '/workbench/my-work', method: 'get' })
 }
+
+export interface OpsMetrics {
+  center: string
+  centerLabel: string
+  bizBlock: string
+  taskInProgress: number
+  taskDraft: number
+  taskOverdue: number
+  contractApproving: number
+  openOpsItems: number
+  materialShortageItems: number
+  kittingShortage: number
+  toolLoanOverdue: number
+  runningApprovals: number
+}
+
+export function getOpsMetrics(center = '') {
+  return request<OpsMetrics>({
+    url: '/workbench/ops-metrics',
+    method: 'get',
+    params: { center: center || undefined },
+  })
+}

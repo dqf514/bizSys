@@ -31,20 +31,20 @@ export function listApprovalTasks(tab: ApprovalTab, params: ListQuery) {
 /**
  * 审批页签计数；`bizType` 限定业务类型（原 OA「与我相关」页已并入流程中心的业务类型筛选）。
  */
-export function approvalTaskCounts(bizType?: string) {
+export function approvalTaskCounts(bizType?: string, bizBlock?: string) {
   return request<Record<string, number>>({
     url: '/approval/tasks/counts',
     method: 'get',
-    params: { bizType: bizType || undefined },
+    params: { bizType: bizType || undefined, bizBlock: bizBlock || undefined },
   })
 }
 
-export function exportApprovalTasks(tab: ApprovalTab, q?: string, bizType?: string) {
+export function exportApprovalTasks(tab: ApprovalTab, q?: string, bizType?: string, bizBlock?: string) {
   return download(
     {
       url: '/approval/tasks/export',
       method: 'get',
-      params: { tab, q: q || undefined, bizType: bizType || undefined },
+      params: { tab, q: q || undefined, bizType: bizType || undefined, bizBlock: bizBlock || undefined },
     },
     `approval_${tab}.xlsx`,
   )
@@ -123,7 +123,7 @@ export function getInstanceTimeline(instanceId: number) {
   })
 }
 
-export function listCcItems(params: ListQuery & { unread?: number; bizType?: string }) {
+export function listCcItems(params: ListQuery & { unread?: number; bizType?: string; bizBlock?: string }) {
   return request<PageResult<ApprovalCcItem>>({
     url: '/approval/cc',
     method: 'get',

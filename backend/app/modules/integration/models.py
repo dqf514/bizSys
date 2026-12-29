@@ -16,7 +16,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.models import BaseModel
@@ -31,11 +31,11 @@ class IntgLink(BaseModel):
     link_key: Mapped[str] = mapped_column(String(64), index=True, comment="连接键（wecom / email / wtcs …）")
     name: Mapped[str] = mapped_column(String(128), default="", comment="名称")
     system: Mapped[str] = mapped_column(String(32), default="", index=True, comment="对接系统类型")
-    direction: Mapped[str] = mapped_column(
-        String(16), default="outbound", comment="inbound / outbound / bidirectional"
-    )
+    direction: Mapped[str] = mapped_column(String(16), default="outbound", comment="inbound / outbound / bidirectional")
     endpoint: Mapped[str] = mapped_column(String(255), default="", comment="对端地址（可空）")
     status: Mapped[str] = mapped_column(String(16), default="disabled", index=True, comment="active / disabled")
+    last_test_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="最近测试发送时间")
+    last_test_result: Mapped[str] = mapped_column(String(500), default="", comment="最近测试发送结果说明")
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="最近一次成功执行时间")
     remark: Mapped[str] = mapped_column(String(500), default="")
 
@@ -51,6 +51,7 @@ class IntgJob(BaseModel):
     """
 
     __tablename__ = "intg_job"
+    __table_args__ = (Index("uq_intg_job_idem", "link_key", "idempotency_key", unique=True),)
 
     link_key: Mapped[str] = mapped_column(String(64), index=True, comment="连接键（软引用 intg_link.link_key）")
     direction: Mapped[str] = mapped_column(String(16), default="outbound", comment="inbound / outbound")
@@ -64,6 +65,14 @@ class IntgJob(BaseModel):
     )
     attempt: Mapped[int] = mapped_column(Integer, default=0, comment="已尝试次数")
     max_attempts: Mapped[int] = mapped_column(Integer, default=3, comment="最大尝试次数")
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, comment="幂等键(同 link_key 唯一, NULL 不限)"
+    )
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True, comment="下次自动重试时间"
+    )
+    error_kind: Mapped[str] = mapped_column(String(24), default="", comment="network/config/param/external/uncertain")
+    is_stub: Mapped[int] = mapped_column(Integer, default=0, comment="是否桩模拟执行 1/0")
     last_error: Mapped[str] = mapped_column(String(500), default="", comment="最近一次失败原因")
     result: Mapped[str | None] = mapped_column(Text, nullable=True, comment="执行结果（JSON 文本）")
     requested_by: Mapped[str] = mapped_column(String(64), default="", comment="发起人账号")

@@ -32,6 +32,7 @@ async def lifespan(app: FastAPI):
     # 启动时可做探活/预热；迁移与种子走 alembic / scripts
     from app.modules.approval import scheduler as approval_scheduler
     from app.modules.asset import metrology_scheduler
+    from app.modules.integration import worker as intg_worker
     from app.modules.maintenance import scheduler as backup_scheduler
     from app.modules.modelcenter import scheduler as mc_scheduler
     from app.modules.recycle import scheduler as recycle_scheduler
@@ -45,9 +46,11 @@ async def lifespan(app: FastAPI):
     recycle_scheduler.start()
     # 审批 SLA 每日扫描（0.62.0）：超时提醒 + 升级通知（FB202612170001 §2.5）
     approval_scheduler.start()
+    intg_worker.start()
     try:
         yield
     finally:
+        intg_worker.shutdown()
         approval_scheduler.shutdown()
         recycle_scheduler.shutdown()
         metrology_scheduler.shutdown()

@@ -39,6 +39,7 @@ os.environ["BACKUP_ROOT_DIR"] = tempfile.gettempdir()
 # access token 下必然中途过期（20001 登录已过期，setup/后置用例连环挂）——
 # 测试 token 统一放宽到 4 小时（仅测试进程生效，不动生产口径）。
 os.environ["ACCESS_TOKEN_EXPIRE_MINUTES"] = "240"
+os.environ["BIZSYS_DISABLE_INTG_WORKER"] = "1"
 # Redis 与生产隔离到 db15（同一实例不同 DB）：限流计数 / 验证码 / MFA 码 / 刷新令牌
 # 若与生产共库，整套跑几百次登录会把 auth_login 20/60s 窗口打爆（20015 连环失败），
 # 同时测试也会清掉真实用户的限流计数。
@@ -99,6 +100,123 @@ def _modify_column(table: str, column: str, ddl: str) -> None:
     with engine.begin() as conn:
         conn.execute(text(f"ALTER TABLE {table} MODIFY COLUMN {column} {ddl}"))
 
+
+if not _USE_ALEMBIC:
+    if not _USE_ALEMBIC:
+        _ensure_columns(
+            "ctr_contract",
+            {
+                "final_task_type": "final_task_type VARCHAR(32) NOT NULL DEFAULT ''",
+                "biz_block": "biz_block VARCHAR(32) NOT NULL DEFAULT ''",
+                "lead_center": "lead_center VARCHAR(32) NOT NULL DEFAULT ''",
+                "is_subcontract": "is_subcontract INT NOT NULL DEFAULT 0",
+                "subcontract_scope": "subcontract_scope VARCHAR(500) NOT NULL DEFAULT ''",
+            },
+        )
+        _ensure_columns(
+            "task_task",
+            {
+                "entrust_id": "entrust_id BIGINT NULL",
+                "parent_task_id": "parent_task_id BIGINT NULL",
+                "project_id": "project_id BIGINT NULL",
+                "deliverable_id": "deliverable_id BIGINT NULL",
+                "executor_id": "executor_id BIGINT NULL",
+                "executor_name": "executor_name VARCHAR(64) NOT NULL DEFAULT ''",
+                "route_source": "route_source VARCHAR(16) NOT NULL DEFAULT ''",
+                "route_request_id": "route_request_id VARCHAR(64) NOT NULL DEFAULT ''",
+            },
+        )
+        _ensure_columns("task_item", {"entrust_item_id": "entrust_item_id BIGINT NULL"})
+        _ensure_columns(
+            "prj_process_template_item",
+            {
+                "task_type": "task_type VARCHAR(32) NOT NULL DEFAULT ''",
+                "biz_block": "biz_block VARCHAR(32) NOT NULL DEFAULT ''",
+                "center": "center VARCHAR(32) NOT NULL DEFAULT ''",
+            },
+        )
+
+        _ensure_columns(
+            "prd_plan",
+            {
+                "base_plan_id": "base_plan_id BIGINT NULL",
+                "revision_no": "revision_no INT NOT NULL DEFAULT 1",
+                "change_reason": "change_reason VARCHAR(500) NOT NULL DEFAULT ''",
+                "dirty_flag": "dirty_flag INT NOT NULL DEFAULT 0",
+                "calendar_snapshot": "calendar_snapshot TEXT NULL",
+            },
+        )
+        _ensure_columns(
+            "prd_schedule",
+            {
+                "wbs_id": "wbs_id BIGINT NULL",
+                "process_id": "process_id BIGINT NULL",
+            },
+        )
+        _ensure_columns(
+            "ast_tool_loan",
+            {
+                "target_type": "target_type VARCHAR(16) NOT NULL DEFAULT 'tool'",
+                "instrument_id": "instrument_id BIGINT NULL",
+                "task_id": "task_id BIGINT NULL",
+                "task_no": "task_no VARCHAR(32) NOT NULL DEFAULT ''",
+                "project_id": "project_id BIGINT NULL",
+                "project_no": "project_no VARCHAR(32) NOT NULL DEFAULT ''",
+                "plan_id": "plan_id BIGINT NULL",
+                "return_condition": "return_condition VARCHAR(16) NOT NULL DEFAULT ''",
+            },
+        )
+        _modify_column("ast_tool_loan", "tool_id", "BIGINT NULL")
+        _ensure_columns("ast_maint_order", {"equipment_id": "equipment_id BIGINT NULL"})
+        _ensure_columns("ops_action_item", {"quantity": "quantity NUMERIC(18,4) NULL"})
+        _ensure_columns(
+            "mes_kitting",
+            {
+                "task_id": "task_id BIGINT NULL",
+                "manual_note": "manual_note VARCHAR(500) NOT NULL DEFAULT ''",
+                "last_recalc_at": "last_recalc_at DATETIME NULL",
+                "confirm_note": "confirm_note VARCHAR(500) NOT NULL DEFAULT ''",
+            },
+        )
+        _ensure_columns(
+            "task_assignment",
+            {
+                "doc_id": "doc_id BIGINT NULL",
+                "instrument_id": "instrument_id BIGINT NULL",
+                "env_zone": "env_zone VARCHAR(64) NOT NULL DEFAULT ''",
+            },
+        )
+
+        _ensure_columns(
+            "intg_link",
+            {
+                "last_test_at": "last_test_at DATETIME NULL",
+                "last_test_result": "last_test_result VARCHAR(500) NOT NULL DEFAULT ''",
+            },
+        )
+        _ensure_columns(
+            "intg_job",
+            {
+                "idempotency_key": "idempotency_key VARCHAR(128) NULL",
+                "next_retry_at": "next_retry_at DATETIME NULL",
+                "error_kind": "error_kind VARCHAR(24) NOT NULL DEFAULT ''",
+                "is_stub": "is_stub INT NOT NULL DEFAULT 0",
+            },
+        )
+        _ensure_indexes(
+            "intg_job",
+            {"uq_intg_job_idem": "CREATE UNIQUE INDEX uq_intg_job_idem ON intg_job (link_key, idempotency_key)"},
+        )
+        _ensure_columns("approval_instance", {"biz_block": "biz_block VARCHAR(32) NULL"})
+        _ensure_indexes(
+            "approval_instance",
+            {
+                "ix_approval_instance_biz_block": (
+                    "CREATE INDEX ix_approval_instance_biz_block ON approval_instance (biz_block)"
+                )
+            },
+        )
+        _ensure_columns("sys_role", {"center_scope": "center_scope VARCHAR(128) NOT NULL DEFAULT ''"})
 
 if not _USE_ALEMBIC:
     _ensure_columns(
@@ -433,7 +551,7 @@ if not _USE_ALEMBIC:
         "sys_dept",
         {
             "dept_type": "dept_type VARCHAR(16) NOT NULL DEFAULT 'dept' "
-                "COMMENT '层级 site/company/division/dept/lab/team'",
+            "COMMENT '层级 site/company/division/dept/lab/team'",
             "site_code": "site_code VARCHAR(32) NOT NULL DEFAULT '' COMMENT '场所编码'",
             "address": "address VARCHAR(255) NOT NULL DEFAULT '' COMMENT '办公地址'",
             "manager_id": "manager_id BIGINT NULL COMMENT '部门负责人 sys_user.id'",
@@ -626,7 +744,7 @@ if not _USE_ALEMBIC:
             "project_id": "project_id BIGINT NULL COMMENT '所属项目 prj_project.id'",
             "check_item": "check_item TEXT NULL COMMENT '齐套/产能检查项 JSON 文本'",
             "check_result": "check_result VARCHAR(16) NOT NULL DEFAULT '' "
-                "COMMENT '字典 mc_check_result（pass/fail/warn）'",
+            "COMMENT '字典 mc_check_result（pass/fail/warn）'",
             "check_detail": "check_detail TEXT NULL COMMENT '检查明细'",
         },
     )
@@ -657,7 +775,7 @@ if not _USE_ALEMBIC:
         {
             "demand_source": "demand_source VARCHAR(32) NOT NULL DEFAULT '' COMMENT '字典 mc_demand_source'",
             "material_category": "material_category VARCHAR(32) NOT NULL DEFAULT '' "
-                "COMMENT '字典 mc_material_category'",
+            "COMMENT '字典 mc_material_category'",
             "project_id": "project_id BIGINT NULL COMMENT '所属项目 prj_project.id'",
             "supplier_id": "supplier_id BIGINT NULL COMMENT '拟定供应商 crm_customer.id'",
         },
@@ -756,91 +874,6 @@ try:
 finally:
     _seed_session.close()
 
-
-if not _USE_ALEMBIC:
-    _ensure_columns(
-        "ctr_contract",
-        {
-            "final_task_type": "final_task_type VARCHAR(32) NOT NULL DEFAULT ''",
-            "biz_block": "biz_block VARCHAR(32) NOT NULL DEFAULT ''",
-            "lead_center": "lead_center VARCHAR(32) NOT NULL DEFAULT ''",
-            "is_subcontract": "is_subcontract INT NOT NULL DEFAULT 0",
-            "subcontract_scope": "subcontract_scope VARCHAR(500) NOT NULL DEFAULT ''",
-        },
-    )
-    _ensure_columns(
-        "task_task",
-        {
-            "entrust_id": "entrust_id BIGINT NULL",
-            "parent_task_id": "parent_task_id BIGINT NULL",
-            "project_id": "project_id BIGINT NULL",
-            "deliverable_id": "deliverable_id BIGINT NULL",
-            "executor_id": "executor_id BIGINT NULL",
-            "executor_name": "executor_name VARCHAR(64) NOT NULL DEFAULT ''",
-            "route_source": "route_source VARCHAR(16) NOT NULL DEFAULT ''",
-            "route_request_id": "route_request_id VARCHAR(64) NOT NULL DEFAULT ''",
-        },
-    )
-    _ensure_columns("task_item", {"entrust_item_id": "entrust_item_id BIGINT NULL"})
-    _ensure_columns(
-        "prj_process_template_item",
-        {
-            "task_type": "task_type VARCHAR(32) NOT NULL DEFAULT ''",
-            "biz_block": "biz_block VARCHAR(32) NOT NULL DEFAULT ''",
-            "center": "center VARCHAR(32) NOT NULL DEFAULT ''",
-        },
-    )
-
-    _ensure_columns(
-        "prd_plan",
-        {
-            "base_plan_id": "base_plan_id BIGINT NULL",
-            "revision_no": "revision_no INT NOT NULL DEFAULT 1",
-            "change_reason": "change_reason VARCHAR(500) NOT NULL DEFAULT ''",
-            "dirty_flag": "dirty_flag INT NOT NULL DEFAULT 0",
-            "calendar_snapshot": "calendar_snapshot TEXT NULL",
-        },
-    )
-    _ensure_columns(
-        "prd_schedule",
-        {
-            "wbs_id": "wbs_id BIGINT NULL",
-            "process_id": "process_id BIGINT NULL",
-        },
-    )
-    _ensure_columns(
-        "ast_tool_loan",
-        {
-            "target_type": "target_type VARCHAR(16) NOT NULL DEFAULT 'tool'",
-            "instrument_id": "instrument_id BIGINT NULL",
-            "task_id": "task_id BIGINT NULL",
-            "task_no": "task_no VARCHAR(32) NOT NULL DEFAULT ''",
-            "project_id": "project_id BIGINT NULL",
-            "project_no": "project_no VARCHAR(32) NOT NULL DEFAULT ''",
-            "plan_id": "plan_id BIGINT NULL",
-            "return_condition": "return_condition VARCHAR(16) NOT NULL DEFAULT ''",
-        },
-    )
-    _modify_column("ast_tool_loan", "tool_id", "BIGINT NULL")
-    _ensure_columns("ast_maint_order", {"equipment_id": "equipment_id BIGINT NULL"})
-    _ensure_columns("ops_action_item", {"quantity": "quantity NUMERIC(18,4) NULL"})
-    _ensure_columns(
-        "mes_kitting",
-        {
-            "task_id": "task_id BIGINT NULL",
-            "manual_note": "manual_note VARCHAR(500) NOT NULL DEFAULT ''",
-            "last_recalc_at": "last_recalc_at DATETIME NULL",
-            "confirm_note": "confirm_note VARCHAR(500) NOT NULL DEFAULT ''",
-        },
-    )
-    _ensure_columns(
-        "task_assignment",
-        {
-            "doc_id": "doc_id BIGINT NULL",
-            "instrument_id": "instrument_id BIGINT NULL",
-            "env_zone": "env_zone VARCHAR(64) NOT NULL DEFAULT ''",
-        },
-    )
 
 @pytest.fixture(autouse=True)
 def _reset_rate_limit_windows():

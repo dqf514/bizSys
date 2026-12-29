@@ -81,33 +81,43 @@ def _pick_sort(raw: str, mapping: dict, default_col, default_desc: bool = True):
     return col.desc() if desc else col.asc()
 
 
-def task_counts(db: Session, user: User, biz_type: str | None = None) -> dict:
+def task_counts(db: Session, user: User, biz_type: str | None = None, biz_block: str | None = None) -> dict:
     """审批页签计数：todo(我待办)/done(我已办)/initiated(我发起)/cc(抄送我)；biz_type 限定时联实例过滤。"""
-    todo_stmt = select(func.count()).select_from(ApprovalTask).where(
-        ApprovalTask.assignee_id == user.id, ApprovalTask.status == "pending", ApprovalTask.deleted == 0
+    todo_stmt = (
+        select(func.count())
+        .select_from(ApprovalTask)
+        .where(ApprovalTask.assignee_id == user.id, ApprovalTask.status == "pending", ApprovalTask.deleted == 0)
     )
-    done_stmt = select(func.count()).select_from(ApprovalRecord).where(
-        ApprovalRecord.operator_id == user.id,
-        ApprovalRecord.action.in_(("agree", "reject", "transfer", "add_sign")),
-        ApprovalRecord.deleted == 0,
+    done_stmt = (
+        select(func.count())
+        .select_from(ApprovalRecord)
+        .where(
+            ApprovalRecord.operator_id == user.id,
+            ApprovalRecord.action.in_(("agree", "reject", "transfer", "add_sign")),
+            ApprovalRecord.deleted == 0,
+        )
     )
-    cc_stmt = select(func.count()).select_from(ApprovalCc).where(
-        ApprovalCc.user_id == user.id, ApprovalCc.deleted == 0
+    cc_stmt = select(func.count()).select_from(ApprovalCc).where(ApprovalCc.user_id == user.id, ApprovalCc.deleted == 0)
+    init_stmt = (
+        select(func.count())
+        .select_from(ApprovalInstance)
+        .where(ApprovalInstance.initiator_id == user.id, ApprovalInstance.deleted == 0)
     )
-    init_stmt = select(func.count()).select_from(ApprovalInstance).where(
-        ApprovalInstance.initiator_id == user.id, ApprovalInstance.deleted == 0
-    )
+    bb_codes = [x.strip() for x in (biz_block or "").split(",") if x.strip()]
+    if biz_type or bb_codes:
+        todo_stmt = todo_stmt.join(ApprovalInstance, ApprovalInstance.id == ApprovalTask.instance_id)
+        done_stmt = done_stmt.join(ApprovalInstance, ApprovalInstance.id == ApprovalRecord.instance_id)
+        cc_stmt = cc_stmt.join(ApprovalInstance, ApprovalInstance.id == ApprovalCc.instance_id)
     if biz_type:
-        todo_stmt = todo_stmt.join(ApprovalInstance, ApprovalInstance.id == ApprovalTask.instance_id).where(
-            ApprovalInstance.biz_type == biz_type
-        )
-        done_stmt = done_stmt.join(ApprovalInstance, ApprovalInstance.id == ApprovalRecord.instance_id).where(
-            ApprovalInstance.biz_type == biz_type
-        )
-        cc_stmt = cc_stmt.join(ApprovalInstance, ApprovalInstance.id == ApprovalCc.instance_id).where(
-            ApprovalInstance.biz_type == biz_type
-        )
+        todo_stmt = todo_stmt.where(ApprovalInstance.biz_type == biz_type)
+        done_stmt = done_stmt.where(ApprovalInstance.biz_type == biz_type)
+        cc_stmt = cc_stmt.where(ApprovalInstance.biz_type == biz_type)
         init_stmt = init_stmt.where(ApprovalInstance.biz_type == biz_type)
+    if bb_codes:
+        todo_stmt = todo_stmt.where(ApprovalInstance.biz_block.in_(bb_codes))
+        done_stmt = done_stmt.where(ApprovalInstance.biz_block.in_(bb_codes))
+        cc_stmt = cc_stmt.where(ApprovalInstance.biz_block.in_(bb_codes))
+        init_stmt = init_stmt.where(ApprovalInstance.biz_block.in_(bb_codes))
     return {
         "todo": db.scalar(todo_stmt) or 0,
         "done": db.scalar(done_stmt) or 0,
@@ -116,11 +126,110 @@ def task_counts(db: Session, user: User, biz_type: str | None = None) -> dict:
     }
 
 
+def _enrich_approval_items(db: Session, items: list[dict]) -> list[dict]:
+    """批量补齐 bizBlock/bizBlockLabel、SLA 滞留时长与最近驳回原因（无逐行 N+1）。"""
+    if not items:
+        return items
+    from datetime import datetime as _dt
+
+    from app.modules.admin.models import DictItem
+    from app.modules.approval.timeout import sla_settings
+
+    iids = sorted({int(it["instanceId"]) for it in items if it.get("instanceId")})
+    inst_map = (
+        {int(i.id): i for i in db.scalars(select(ApprovalInstance).where(ApprovalInstance.id.in_(iids))).all()}
+        if iids
+        else {}
+    )
+    bb_labels = {
+        d.value: d.label
+        for d in db.scalars(select(DictItem).where(DictItem.dict_type_code == "biz_block", DictItem.deleted == 0)).all()
+    }
+    rej_map: dict[int, str] = {}
+    if iids:
+        for iid, comment in db.execute(
+            select(ApprovalRecord.instance_id, ApprovalRecord.comment)
+            .where(
+                ApprovalRecord.instance_id.in_(iids),
+                ApprovalRecord.action == "reject",
+                ApprovalRecord.deleted == 0,
+            )
+            .order_by(ApprovalRecord.id.desc())
+        ).all():
+            if int(iid) not in rej_map:
+                rej_map[int(iid)] = comment or ""
+
+    sla = sla_settings(db)
+    rem_h = float(sla.get("reminderHours") or 48)
+    esc_h = float(sla.get("escalationHours") or 96)
+    now_db = db.scalar(select(func.now())) or _dt.now()
+
+    for it in items:
+        inst = inst_map.get(int(it.get("instanceId") or 0))
+        bb = (getattr(inst, "biz_block", None) or "") if inst else ""
+        it["bizBlock"] = bb
+        it["bizBlockLabel"] = bb_labels.get(bb, bb) if bb else ""
+        it["rejectReason"] = rej_map.get(int(it.get("instanceId") or 0), "")
+        is_running = it.get("status") in ("pending", "running")
+        h_val = None
+        if is_running and it.get("createTime"):
+            try:
+                ctime = _dt.strptime(str(it["createTime"])[:19], "%Y-%m-%d %H:%M:%S")
+                h_val = max(round((now_db - ctime).total_seconds() / 3600.0, 1), 0.0)
+            except Exception:  # noqa: BLE001
+                h_val = None
+        it["pendingHours"] = h_val
+        if h_val is None:
+            it["slaLevel"] = ""
+        else:
+            it["slaLevel"] = "overdue" if h_val >= esc_h else ("warn" if h_val >= rem_h else "normal")
+    return items
+
+
 def list_tasks(
-    db: Session, user: User, params: PageParams, tab: str = "todo", biz_type: str | None = None, sort: str = "",
-    q: str = "", instance_id: int | None = None,
+    db: Session,
+    user: User,
+    params: PageParams,
+    tab: str = "todo",
+    biz_type: str | None = None,
+    sort: str = "",
+    q: str = "",
+    instance_id: int | None = None,
+    biz_block: str | None = None,
+    view_scope: str = "mine",
 ) -> dict:
     tab = tab or "todo"
+    bb_codes = [x.strip() for x in (biz_block or "").split(",") if x.strip()]
+    if view_scope == "center":
+        from app.modules.approval.center_resolver import user_center_scope_codes
+
+        codes = user_center_scope_codes(db, user)
+        if bb_codes:
+            codes = [c for c in codes if c in bb_codes] if codes else []
+        if not codes:
+            return page_result([], 0, params.page, params.size)
+        cstmt = select(ApprovalInstance).where(
+            ApprovalInstance.deleted == 0,
+            ApprovalInstance.biz_block.in_(codes),
+        )
+        if biz_type:
+            cstmt = cstmt.where(ApprovalInstance.biz_type == biz_type)
+        if q:
+            cstmt = cstmt.where(ApprovalInstance.title.like(f"%{q}%"))
+        ctotal = db.scalar(select(func.count()).select_from(cstmt.subquery())) or 0
+        crows = list(
+            db.scalars(
+                cstmt.order_by(ApprovalInstance.create_time.desc())
+                .offset((params.page - 1) * params.size)
+                .limit(params.size)
+            ).all()
+        )
+        citems = []
+        for inst in crows:
+            d = _initiated_item(inst, "", 0, False)
+            d["canAct"] = False
+            citems.append(d)
+        return page_result(_enrich_approval_items(db, citems), ctotal, params.page, params.size)
     if tab == "todo":
         stmt = select(ApprovalTask).where(
             ApprovalTask.assignee_id == user.id,
@@ -131,8 +240,10 @@ def list_tasks(
         # **只作用于 todo 页签**，且仍限定 `assignee_id = 我` —— 别人的待办拿不到。
         if instance_id:
             stmt = stmt.where(ApprovalTask.instance_id == instance_id)
-        if biz_type or q:
+        if biz_type or q or bb_codes:
             stmt = stmt.join(ApprovalInstance, ApprovalInstance.id == ApprovalTask.instance_id)
+        if bb_codes:
+            stmt = stmt.where(ApprovalInstance.biz_block.in_(bb_codes))
         if biz_type:
             stmt = stmt.where(ApprovalInstance.biz_type == biz_type)
         if q:
@@ -141,13 +252,7 @@ def list_tasks(
         order = _pick_sort(
             sort, {"create_time": ApprovalTask.create_time, "id": ApprovalTask.id}, ApprovalTask.create_time
         )
-        rows = list(
-            db.scalars(
-                stmt.order_by(order)
-                    .offset((params.page - 1) * params.size)
-                    .limit(params.size)
-            )
-        )
+        rows = list(db.scalars(stmt.order_by(order).offset((params.page - 1) * params.size).limit(params.size)))
         inst_map = _instances_by_id(db, [r.instance_id for r in rows])
         opt_map = _options_by_definition(db, list(inst_map.values()))
         items = []
@@ -155,7 +260,7 @@ def list_tasks(
             inst = inst_map.get(r.instance_id)
             opts = opt_map.get(inst.definition_id, {}) if inst else {}
             items.append(_task_item(r, inst, opts))
-        return page_result(items, total, params.page, params.size)
+        return page_result(_enrich_approval_items(db, items), total, params.page, params.size)
 
     if tab == "done":
         stmt = select(ApprovalRecord).where(
@@ -163,21 +268,17 @@ def list_tasks(
             ApprovalRecord.action.in_(("agree", "reject", "transfer", "add_sign")),
             ApprovalRecord.deleted == 0,
         )
-        if biz_type or q:
+        if biz_type or q or bb_codes:
             stmt = stmt.join(ApprovalInstance, ApprovalInstance.id == ApprovalRecord.instance_id)
+        if bb_codes:
+            stmt = stmt.where(ApprovalInstance.biz_block.in_(bb_codes))
         if biz_type:
             stmt = stmt.where(ApprovalInstance.biz_type == biz_type)
         if q:
             stmt = stmt.where(ApprovalInstance.title.like(f"%{q}%"))
         total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         order = _pick_sort(sort, {"at": ApprovalRecord.at, "id": ApprovalRecord.id}, ApprovalRecord.at)
-        rows = list(
-            db.scalars(
-                stmt.order_by(order)
-                    .offset((params.page - 1) * params.size)
-                    .limit(params.size)
-            )
-        )
+        rows = list(db.scalars(stmt.order_by(order).offset((params.page - 1) * params.size).limit(params.size)))
         inst_map = _instances_by_id(db, [r.instance_id for r in rows])
         items = []
         for r in rows:
@@ -200,13 +301,15 @@ def list_tasks(
                     "action": r.action,
                 }
             )
-        return page_result(items, total, params.page, params.size)
+        return page_result(_enrich_approval_items(db, items), total, params.page, params.size)
 
     if tab == "initiated":
         stmt = select(ApprovalInstance).where(
             ApprovalInstance.initiator_id == user.id,
             ApprovalInstance.deleted == 0,
         )
+        if bb_codes:
+            stmt = stmt.where(ApprovalInstance.biz_block.in_(bb_codes))
         if biz_type:
             stmt = stmt.where(ApprovalInstance.biz_type == biz_type)
         if q:
@@ -222,13 +325,7 @@ def list_tasks(
             },
             ApprovalInstance.create_time,
         )
-        rows = list(
-            db.scalars(
-                stmt.order_by(order)
-                    .offset((params.page - 1) * params.size)
-                    .limit(params.size)
-            )
-        )
+        rows = list(db.scalars(stmt.order_by(order).offset((params.page - 1) * params.size).limit(params.size)))
         seen_map = _view_states(db, user.id, [i.id for i in rows])
         # P2：批量预取（原来是每行 2 条 SQL：pending_names + unread_count，
         # 「我发起的」20 行 = 40 条）。`_view_states` 本来就是批量的，这里把另两条也批量化。
@@ -239,7 +336,7 @@ def list_tasks(
         for inst in rows:
             pending = pend_map.get(inst.id, "") if inst.status == "running" else ""
             items.append(_initiated_item(inst, pending, unread_map.get(inst.id, 0), del_map.get(inst.id, False)))
-        return page_result(items, total, params.page, params.size)
+        return page_result(_enrich_approval_items(db, items), total, params.page, params.size)
 
     raise BizException(R.GENERIC_PARAM, f"未知页签：{tab}")
 
@@ -257,14 +354,16 @@ def _view_states(db: Session, user_id: int, instance_ids: list[int]) -> dict[int
     return {r.instance_id: r for r in rows}
 
 
-def unread_count(
-    db: Session, inst: ApprovalInstance, user: User, seen: ApprovalViewState | None
-) -> int:
+def unread_count(db: Session, inst: ApprovalInstance, user: User, seen: ApprovalViewState | None) -> int:
     """未读进度条数：未看过=全部非本人操作条目；看过=水位之后的非本人条目。"""
-    stmt = select(func.count()).select_from(ApprovalRecord).where(
-        ApprovalRecord.instance_id == inst.id,
-        ApprovalRecord.deleted == 0,
-        ApprovalRecord.operator_id != user.id,
+    stmt = (
+        select(func.count())
+        .select_from(ApprovalRecord)
+        .where(
+            ApprovalRecord.instance_id == inst.id,
+            ApprovalRecord.deleted == 0,
+            ApprovalRecord.operator_id != user.id,
+        )
     )
     if seen:  # DateTime 秒级精度，从未查看时不取 create_time 作水位，避免同秒漏计
         stmt = stmt.where(ApprovalRecord.at > seen.last_seen_at)
@@ -282,10 +381,7 @@ def unread_counts(
     if not ids:
         return {}
     watermarked = {i.id: seen_map[i.id].last_seen_at for i in insts if i.id in seen_map}
-    conds = [
-        and_(ApprovalRecord.instance_id == iid, ApprovalRecord.at > at)
-        for iid, at in watermarked.items()
-    ]
+    conds = [and_(ApprovalRecord.instance_id == iid, ApprovalRecord.at > at) for iid, at in watermarked.items()]
     base = [ApprovalRecord.instance_id.in_(ids), ApprovalRecord.deleted == 0, ApprovalRecord.operator_id != user.id]
     stmt = select(ApprovalRecord.instance_id, func.count()).where(*base)
     if conds:
@@ -487,21 +583,25 @@ def can_access_instance(db: Session, inst: ApprovalInstance, user: User) -> bool
     if PERM_VIEW_ALL in user.perm_codes:
         return True
     involved = db.scalar(
-        select(ApprovalTask.id).where(
+        select(ApprovalTask.id)
+        .where(
             ApprovalTask.instance_id == inst.id,
             ApprovalTask.assignee_id == user.id,
             ApprovalTask.deleted == 0,
-        ).limit(1)
+        )
+        .limit(1)
     )
     if involved:
         return True
     return bool(
         db.scalar(
-            select(ApprovalCc.id).where(
+            select(ApprovalCc.id)
+            .where(
                 ApprovalCc.instance_id == inst.id,
                 ApprovalCc.user_id == user.id,
                 ApprovalCc.deleted == 0,
-            ).limit(1)
+            )
+            .limit(1)
         )
     )
 
@@ -532,27 +632,30 @@ def latest_instance(db: Session, biz_type: str, biz_id: int) -> ApprovalInstance
 
 
 def list_cc(
-    db: Session, user: User, params: PageParams, unread_only: bool = False, biz_type: str | None = None, sort: str = "",
+    db: Session,
+    user: User,
+    params: PageParams,
+    unread_only: bool = False,
+    biz_type: str | None = None,
+    sort: str = "",
     q: str = "",
+    biz_block: str | None = None,
 ) -> dict:
     stmt = select(ApprovalCc).where(ApprovalCc.user_id == user.id, ApprovalCc.deleted == 0)
     if unread_only:
         stmt = stmt.where(ApprovalCc.read_at.is_(None))
-    if biz_type or q:
+    bb_codes = [x.strip() for x in (biz_block or "").split(",") if x.strip()]
+    if biz_type or q or bb_codes:
         stmt = stmt.join(ApprovalInstance, ApprovalInstance.id == ApprovalCc.instance_id)
+    if bb_codes:
+        stmt = stmt.where(ApprovalInstance.biz_block.in_(bb_codes))
     if biz_type:
         stmt = stmt.where(ApprovalInstance.biz_type == biz_type)
     if q:
         stmt = stmt.where(ApprovalInstance.title.like(f"%{q}%"))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     order = _pick_sort(sort, {"create_time": ApprovalCc.create_time, "id": ApprovalCc.id}, ApprovalCc.create_time)
-    rows = list(
-        db.scalars(
-            stmt.order_by(order)
-                .offset((params.page - 1) * params.size)
-                .limit(params.size)
-        )
-    )
+    rows = list(db.scalars(stmt.order_by(order).offset((params.page - 1) * params.size).limit(params.size)))
     inst_map = _instances_by_id(db, [r.instance_id for r in rows])
     items = []
     for r in rows:
@@ -571,7 +674,7 @@ def list_cc(
                 "createTime": r.create_time.strftime("%Y-%m-%d %H:%M:%S") if r.create_time else "",
             }
         )
-    return page_result(items, total, params.page, params.size)
+    return page_result(_enrich_approval_items(db, items), total, params.page, params.size)
 
 
 def mark_cc_read(db: Session, cc_id: int, user: User) -> None:
@@ -727,9 +830,7 @@ def _persist_nodes(db: Session, definition: ApprovalDefinition, body: Definition
                 approver_name=n.approver_name,
                 chain_levels=n.chain_levels,
                 branches=(
-                    json.dumps(
-                        [{"expr": b.expr, "targetSeq": b.target_seq} for b in n.branches], ensure_ascii=False
-                    )
+                    json.dumps([{"expr": b.expr, "targetSeq": b.target_seq} for b in n.branches], ensure_ascii=False)
                     if n.branches
                     else None
                 ),
@@ -759,9 +860,7 @@ def _persist_nodes(db: Session, definition: ApprovalDefinition, body: Definition
 def create_definition(db: Session, body: DefinitionIn) -> dict:
     _validate_nodes(body)
     if db.scalar(
-        select(ApprovalDefinition.id).where(
-            ApprovalDefinition.code == body.code, ApprovalDefinition.deleted == 0
-        )
+        select(ApprovalDefinition.id).where(ApprovalDefinition.code == body.code, ApprovalDefinition.deleted == 0)
     ):
         raise BizException(R.GENERIC_PARAM, f"流程编码已存在：{body.code}")
     d = ApprovalDefinition(
@@ -771,9 +870,7 @@ def create_definition(db: Session, body: DefinitionIn) -> dict:
         flow_version=1,
         enabled=body.enabled,
         remark=body.remark,
-        variables_schema=(
-            json.dumps(body.variables_schema, ensure_ascii=False) if body.variables_schema else None
-        ),
+        variables_schema=(json.dumps(body.variables_schema, ensure_ascii=False) if body.variables_schema else None),
         options=json.dumps(body.options, ensure_ascii=False) if body.options else None,
     )
     db.add(d)
@@ -785,15 +882,18 @@ def create_definition(db: Session, body: DefinitionIn) -> dict:
 
 
 def _running_count(db: Session, definition_id: int) -> int:
-    return db.scalar(
-        select(func.count())
-        .select_from(ApprovalInstance)
-        .where(
-            ApprovalInstance.definition_id == definition_id,
-            ApprovalInstance.status == "running",
-            ApprovalInstance.deleted == 0,
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(ApprovalInstance)
+            .where(
+                ApprovalInstance.definition_id == definition_id,
+                ApprovalInstance.status == "running",
+                ApprovalInstance.deleted == 0,
+            )
         )
-    ) or 0
+        or 0
+    )
 
 
 def _disable_other_enabled(db: Session, code: str, except_id: int) -> None:
@@ -825,9 +925,7 @@ def update_definition(db: Session, def_id: int, body: DefinitionIn) -> dict:
         raise BizException(R.GENERIC_NOT_FOUND)
     if body.code != d.code:
         dup = db.scalar(
-            select(ApprovalDefinition.id).where(
-                ApprovalDefinition.code == body.code, ApprovalDefinition.deleted == 0
-            )
+            select(ApprovalDefinition.id).where(ApprovalDefinition.code == body.code, ApprovalDefinition.deleted == 0)
         )
         if dup:
             raise BizException(R.GENERIC_PARAM, f"流程编码已存在：{body.code}")
@@ -835,9 +933,8 @@ def update_definition(db: Session, def_id: int, body: DefinitionIn) -> dict:
     if running:
         # 另存为新版本：原行不动（存量实例按 definition_id 锁定继续流转），新发起解析最新启用版
         next_version = (
-            db.scalar(
-                select(func.max(ApprovalDefinition.flow_version)).where(ApprovalDefinition.code == body.code)
-            ) or d.flow_version
+            db.scalar(select(func.max(ApprovalDefinition.flow_version)).where(ApprovalDefinition.code == body.code))
+            or d.flow_version
         ) + 1
         nd = ApprovalDefinition(
             code=body.code,
@@ -846,9 +943,7 @@ def update_definition(db: Session, def_id: int, body: DefinitionIn) -> dict:
             flow_version=next_version,
             enabled=body.enabled,
             remark=body.remark,
-            variables_schema=(
-                json.dumps(body.variables_schema, ensure_ascii=False) if body.variables_schema else None
-            ),
+            variables_schema=(json.dumps(body.variables_schema, ensure_ascii=False) if body.variables_schema else None),
             options=json.dumps(body.options, ensure_ascii=False) if body.options else None,
         )
         db.add(nd)
@@ -891,9 +986,7 @@ def delete_definition(db: Session, def_id: int, user: User | None = None) -> boo
         d.enabled = 0
         d.update_time = datetime.now()
         return True
-    recycle.soft_delete(
-        db, ApprovalDefinition, d, user=user, module="approval", resource="ApprovalDefinition"
-    )
+    recycle.soft_delete(db, ApprovalDefinition, d, user=user, module="approval", resource="ApprovalDefinition")
     d.update_time = datetime.now()
     return False
 
@@ -941,9 +1034,7 @@ def preview(
                 approver_name=n.approver_name,
                 chain_levels=n.chain_levels,
                 branches=(
-                    json.dumps(
-                        [{"expr": b.expr, "targetSeq": b.target_seq} for b in n.branches], ensure_ascii=False
-                    )
+                    json.dumps([{"expr": b.expr, "targetSeq": b.target_seq} for b in n.branches], ensure_ascii=False)
                     if n.branches
                     else None
                 ),

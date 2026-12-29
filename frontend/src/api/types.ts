@@ -786,6 +786,8 @@ export interface Role {
   status: string
   /** 访客预约资格（0.85.0）：all / no_vehicle / none */
   visitBookScope: string
+  /** 中心审批视图可见业务中心码 CSV（如 wt,mc），空=不开放 */
+  centerScope?: string
   remark: string
   menuIds: number[]
   createTime: string
@@ -5726,8 +5728,15 @@ export interface IntgLink {
   direction: string
   endpoint: string
   status: string
-  /** 适配器是否已接通 —— 本期全部 `false`（预留接口），前端据此显示「未接通」 */
+  /** 代码适配器是否已接入（企微/邮件已实现） */
   adapterReady: boolean
+  /** 凭据是否已配置就绪 */
+  configReady?: boolean
+  /** 连接启用且凭据就绪，可真实外发 */
+  usable?: boolean
+  unreadyReason?: string
+  lastTestAt?: string
+  lastTestResult?: string
   lastSyncAt: string
   remark: string
   version: number
@@ -5750,6 +5759,10 @@ export interface IntgJob {
   result: string
   requestedBy: string
   finishedAt: string
+  isStub?: number
+  errorKind?: string
+  nextRetryAt?: string
+  idempotencyKey?: string
   createTime: string
   updateTime: string
 }

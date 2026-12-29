@@ -81,10 +81,9 @@ export function createJob(payload: Record<string, unknown>): Promise<IntgJob> {
 }
 
 /**
- * 重试一次推送（仅 `failed` / `queued` 且未超最大尝试次数）。
+ * 立即同步重试一次推送（仅 `failed` / `queued` 且未超最大尝试次数）。
  *
- * 本期适配器全部未启用 → **重试必然失败**，但失败原因会落库留痕（`lastError`），
- * 所以这里会抛错；任务列表刷新后能看到 `failed` + 尝试次数。
+ * 走真实企微/SMTP 通道；未配凭据/未启用/外部失败时会抛错，但失败状态与原因已落库留痕。
  */
 export function retryJob(id: number): Promise<IntgJob> {
   return request<IntgJob>({ url: `/integration/jobs/${id}/retry`, method: 'post' })
@@ -93,4 +92,13 @@ export function retryJob(id: number): Promise<IntgJob> {
 /** 桩执行：显式标成 `done`，结果里永远带 `{"stub": true}`（假成功可查） */
 export function stubJob(id: number): Promise<IntgJob> {
   return request<IntgJob>({ url: `/integration/jobs/${id}/stub`, method: 'post' })
+}
+
+/** 受控测试发送（验证连接真实可用性；结果写入连接的最近测试时间与结果） */
+export function testLink(id: number, payload: { toEmail?: string; userId?: number }) {
+  return request<{ ok: boolean; message: string; lastTestAt: string }>({
+    url: `/integration/links/${id}/test`,
+    method: 'post',
+    data: payload,
+  })
 }

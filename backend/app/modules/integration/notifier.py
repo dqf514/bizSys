@@ -24,6 +24,31 @@ SWITCH_TODO_NOTIFY = switch_key("ApprovalTodoCreated", "notify.todo")
 
 
 def _push_wecom(db: Session, event: ApprovalTodoCreated) -> None:
+    # G-08 Outbox 模式：管理员开启 integration.auto_enqueue.enabled 后，企微待办推送不再同步阻塞审批请求，
+    # 改为同事务幂等写入 intg_job 队列，由后台 worker 异步外发与受控重试（默认关，保持原即时直推行为）。
+    from app.modules.integration import outbox
+
+    if settings_svc.flag(db, "integration.auto_enqueue.enabled", False):
+        if settings_svc.wecom_ready(db) and event.assignee_id:
+            u = db.get(User, event.assignee_id)
+            if u and u.wecom_userid:
+                base = settings_svc.get_value(db, settings_svc.KEY_WECOM_CALLBACK).rstrip("/")
+                url = f"{base}/approval" if base.startswith("http") else ""
+                outbox.enqueue(
+                    db,
+                    "wecom",
+                    "approval_todo",
+                    str(event.biz_id),
+                    {
+                        "userIds": [event.assignee_id],
+                        "title": f"新审批待办：{event.title}"[:120],
+                        "description": f"节点：{event.node_name}",
+                        "url": url,
+                    },
+                    idempotency_key=f"wecom_todo:{event.instance_id}:{event.assignee_id}:{event.node_name}"[:128],
+                    force=True,
+                )
+        return
     user = db.get(User, event.assignee_id)
     if not user or not user.wecom_userid:
         return

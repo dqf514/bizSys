@@ -116,6 +116,7 @@ class ApprovalInstance(BaseModel):
         # `app/common/filters.py` 的 `deleted != 0` 走索引条件下推。
         Index("ix_approval_instance_biz", "biz_type", "biz_id", "deleted"),
         Index("ix_approval_instance_initiator", "initiator_id", "status", "create_time"),
+        Index("ix_approval_instance_biz_block", "biz_block"),
         # 并发兜底：MySQL 没有部分唯一索引，用**生成列 + 唯一索引**表达
         # 「同一单据同时只能有一个 running 实例」。引擎侧已有实例行锁
         # （engine.py::_lock_instance），这是 DB 层的最后一道闸门。
@@ -127,6 +128,7 @@ class ApprovalInstance(BaseModel):
     definition_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     definition_code: Mapped[str] = mapped_column(String(64), default="")
     title: Mapped[str] = mapped_column(String(255), default="", comment="单据标题（快照）")
+    biz_block: Mapped[str | None] = mapped_column(String(32), nullable=True, comment="业务板块/中心维度(biz_block 码)")
     status: Mapped[str] = mapped_column(
         String(16), default="running", index=True, comment="running/approved/rejected/withdrawn"
     )

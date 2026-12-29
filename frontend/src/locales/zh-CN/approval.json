@@ -134,6 +134,17 @@
       "material_req": "物料申领",
       "supplier_admit": "供应商准入",
       "supplier_audit": "供应商审核"
+    },
+    "bizBlock": "所属中心/板块",
+    "bizBlockAll": "全部中心/板块",
+    "slaLabel": "SLA 滞留",
+    "rejectReason": "最近驳回原因",
+    "viewMine": "我的视图",
+    "viewCenter": "中心视图",
+    "slaLevel": {
+      "normal": "正常",
+      "warn": "临期",
+      "overdue": "超时"
     }
   }
 }

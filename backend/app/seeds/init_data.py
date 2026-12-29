@@ -5511,7 +5511,7 @@ SEED_LINKS: tuple[dict, ...] = (
         "system": "wecom",
         "direction": "outbound",
         "endpoint": "预留：应用消息 / 待办推送",
-        "remark": "审批待办与通知外发（占位适配器已登记）",
+        "remark": "审批待办与通知外发（已接真实企微应用消息通道）",
     },
     {
         "link_key": "email",
@@ -5519,7 +5519,7 @@ SEED_LINKS: tuple[dict, ...] = (
         "system": "smtp",
         "direction": "outbound",
         "endpoint": "预留：SMTP 邮件发送",
-        "remark": "真实邮件通道是 settings/notify.py::send_email，本连接只登记不接管",
+        "remark": "SMTP 邮件通道（复用系统设置邮件配置，已支持队列投递与测试发送）",
     },
     {
         "link_key": "wtcs",

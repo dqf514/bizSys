@@ -92,17 +92,27 @@ class WecomAdapter(BaseAdapter):
         if not (corp_id and secret and agent_id):
             raise BizException(R.ADAPTER_NOT_CONFIGURED, "企微凭据未配置")
         token = self.get_access_token(corp_id, secret)
-        payload = {
-            "touser": userid,
-            "msgtype": "textcard",
-            "agentid": int(agent_id),
-            "textcard": {
-                "title": content,
-                "description": description or content,
-                "url": url or "https://example.invalid/approval",
-                "btntxt": "去处理",
-            },
-        }
+        if url:
+            payload = {
+                "touser": userid,
+                "msgtype": "textcard",
+                "agentid": int(agent_id),
+                "textcard": {
+                    "title": content,
+                    "description": description or content,
+                    "url": url,
+                    "btntxt": "去处理",
+                },
+            }
+        else:
+            # 未配置跳转基址时发纯文本卡片替代 textcard，绝不伪造 example.invalid 链接
+            text_body = content if not description or description == content else f"{content}\n{description}"
+            payload = {
+                "touser": userid,
+                "msgtype": "text",
+                "agentid": int(agent_id),
+                "text": {"content": text_body[:2000]},
+            }
         resp = httpx.post(self.MESSAGE_SEND_URL, params={"access_token": token}, json=payload, timeout=10)
         data = resp.json()
         if data.get("errcode") != 0:

@@ -3,9 +3,8 @@
  * 集成执行任务（`intg_job`）—— 对外推送的**留痕**。
  *
  * - **没有删除端点**：任务是对外推送的执行记录，失败原因本身就是要留的东西；
- * - 新建只登记（恒为 `queued`），**执行只发生在重试端点里**；
- * - 本期适配器全部未启用 → 重试必然失败，但失败必须落库留痕（`lastError` + 尝试次数），
- *   所以重试后列表会变成 `failed`；
+ * - 任务可由业务 Outbox 自动幂等登记，也可手工登记；开启后台 worker 后每 60s 自动消费排队任务；
+ * - 也可点「重试」立即同步走真实企微/SMTP 通道执行，失败原因与错误分类落库留痕；
  * - 「桩执行」是联调期的人工出口：显式标成 `done`，结果里永远带 `{"stub": true}`（假成功可查）。
  */
 import { computed, reactive, ref } from 'vue'
@@ -104,8 +103,10 @@ const columns: ListColumn[] = [
   { prop: 'direction', labelKey: `${NS}.field.direction`, width: 130 },
   { prop: 'bizType', labelKey: `${NS}.field.biz_type`, width: 130 },
   { prop: 'bizNo', labelKey: `${NS}.field.biz_no`, minWidth: 160, showOverflowTooltip: true },
-  { prop: 'status', labelKey: 'common.form.status', width: 110, sortable: 'status' },
+  { prop: 'status', labelKey: 'common.form.status', width: 150, sortable: 'status', slot: 'status' },
+  { prop: 'errorKind', labelKey: `${NS}.field.error_kind`, width: 120, slot: 'errorKind' },
   { prop: 'attempt', labelKey: `${NS}.field.attempt`, width: 120, sortable: 'attempt' },
+  { prop: 'nextRetryAt', labelKey: `${NS}.field.next_retry_at`, width: 170, slot: 'nextRetryAt' },
   { prop: 'lastError', labelKey: `${NS}.field.last_error`, minWidth: 220, showOverflowTooltip: true },
   { prop: 'requestedBy', labelKey: `${NS}.field.requested_by`, width: 130 },
   { prop: 'finishedAt', labelKey: `${NS}.field.finished_at`, width: 170, sortable: 'finished_at' },
@@ -271,7 +272,17 @@ async function onRowAction(key: string, row: IntgJob) {
         <template #direction="{ row }">{{ directionLabel(row.direction) }}</template>
         <template #status="{ row }">
           <StatusTag :status="String(row.status)" :i18n-prefix="`${NS}.status`" />
+          <el-tag v-if="row.isStub" type="warning" size="small" effect="light" round class="stub-tag">
+            {{ t(`${NS}.isStubTag`) }}
+          </el-tag>
         </template>
+        <template #errorKind="{ row }">
+          <el-tag v-if="row.errorKind" size="small" :type="row.errorKind === 'uncertain' ? 'danger' : 'info'" effect="plain">
+            {{ t(`${NS}.errorKind.${row.errorKind}`) }}
+          </el-tag>
+          <span v-else>-</span>
+        </template>
+        <template #nextRetryAt="{ row }">{{ row.nextRetryAt || '-' }}</template>
         <template #attempt="{ row }">{{ row.attempt }} / {{ row.maxAttempts }}</template>
         <template #lastError="{ row }">{{ row.lastError || '-' }}</template>
         <template #finishedAt="{ row }">{{ row.finishedAt || '-' }}</template>
@@ -385,6 +396,15 @@ async function onRowAction(key: string, row: IntgJob) {
         </el-descriptions-item>
         <el-descriptions-item :label="t('common.form.status')">
           <StatusTag :status="detailDialog.row.status" :i18n-prefix="`${NS}.status`" />
+          <el-tag v-if="detailDialog.row.isStub" type="warning" size="small" class="stub-tag">
+            {{ t(`${NS}.isStubTag`) }}
+          </el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item :label="t(`${NS}.field.error_kind`)">
+          {{ detailDialog.row.errorKind ? t(`${NS}.errorKind.${detailDialog.row.errorKind}`) : '-' }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="t(`${NS}.field.next_retry_at`)">
+          {{ detailDialog.row.nextRetryAt || '-' }}
         </el-descriptions-item>
         <el-descriptions-item :label="t(`${NS}.field.attempt`)">
           {{ detailDialog.row.attempt }} / {{ detailDialog.row.maxAttempts }}
@@ -428,5 +448,9 @@ async function onRowAction(key: string, row: IntgJob) {
 
 .intg-pre--error {
   color: var(--bs-color-semantic-danger);
+}
+
+.stub-tag {
+  margin-left: var(--bs-space-1);
 }
 </style>

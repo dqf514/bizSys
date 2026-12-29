@@ -5065,3 +5065,12 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - **六维校核**：`POST /production/six-m-check`（权限 `production:schedule:list`，body `{taskIds:[...]}`，≤50 个），返回 `{items: [{taskId, taskNo, taskName, overall, dimensions:[{key, label, status, checks:[{name, status, reason}]}]}]}`；分配接口 `AssignmentIn` 增 `docId`/`instrumentId`/`envZone` 入参及出参。
 - **维保**：`POST /asset/maint-orders/auto-plan`（权限 `asset:maintOrder:create`）幂等预生成保养工单；保养完工钩子自动更新设备 `last_maintain_date`/`next_maintain_date`；工单开工 `mes_work_order` start 边使用复合守卫 `work_order_start_guard`。迁移 head `o12b3c4d5e6`。
 
+## 0.105.0 集成真实通道、Outbox 队列与审批中心视图
+
+- `POST /api/v1/integration/links/{lid}/test`（权限 `integration:link:edit`）→ 请求体 `{toEmail}`（email 通道）或 `{userId}`（wecom 通道内部用户 ID）→ `{ok, message, lastTestAt}`；失败先落 `lastTestAt/lastTestResult` 与审计 `integration_link_test` 并 commit 再抛错误码。连接出参新增 `configReady` / `usable` / `unreadyReason` / `lastTestAt` / `lastTestResult`。
+- `intg_job` 出参新增 `isStub`（0/1）、`errorKind`、`nextRetryAt`、`idempotencyKey`；手动 `POST /integration/jobs/{jid}/retry` 改走真实同步执行器（未配凭据/外部失败仍先落 `failed` 再抛错）。`POST /integration/jobs/{jid}/stub` 生产默认禁用。
+- 审批列表/计数/抄送/导出新增查询参数 `bizBlock`（逗号分隔板块码），`/approval/tasks` 另增 `viewScope`（`mine` 默认 / `center` 中心只读视图）。列表项新增 `bizBlock` / `bizBlockLabel` / `rejectReason` / `pendingHours` / `slaLevel`。
+- `GET /api/v1/workbench/ops-metrics?center=`（仅登录）→ `{center, centerLabel, bizBlock, taskInProgress, taskDraft, taskOverdue, contractApproving, openOpsItems, materialShortageItems, kittingShortage, toolLoanOverdue, runningApprovals}`。
+- 角色接口 `RoleIn` / 出参新增 `centerScope`（中心码 CSV，如 `"wt,cfd"`）。
+- 新增 `sys_config` 开关：`integration.auto_enqueue.enabled`（默认 false）、`integration.worker.enabled`（默认 true）、`integration.unready_policy`（`skip` / `queue`）、`integration.retry.backoff_minutes`（默认 `2,10,30`）、`integration.allow_stub_in_prod`（默认 false）。
+

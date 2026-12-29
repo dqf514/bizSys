@@ -56,6 +56,18 @@ function menuToRoutes(nodes: MenuNode[], out: RouteRecordRaw[] = []) {
 /** Detail / edit routes opened from list pages (not menu nodes) */
 export const extraRoutes: RouteRecordRaw[] = [
   {
+    path: '/center-ops',
+    name: 'CenterOpsBoard',
+    component: () => import('@/modules/workbench/pages/CenterOpsBoard.vue'),
+    meta: {
+      tabKey: '/center-ops',
+      titleKey: 'workbench.opsCenter.pageTitle',
+      title: 'Center Operations',
+      keepAlive: true,
+      componentName: 'CenterOpsBoard',
+    },
+  },
+  {
     path: '/ops-items',
     name: 'OpsItemList',
     component: () => import('@/modules/workbench/pages/OpsItemList.vue'),

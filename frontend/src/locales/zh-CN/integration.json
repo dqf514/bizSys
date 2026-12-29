@@ -25,8 +25,24 @@
       "endpoint": "端点",
       "adapter_ready": "适配器",
       "last_sync_at": "最近同步",
-      "remark": "备注"
-    }
+      "remark": "备注",
+      "usable": "通道状态",
+      "last_test": "最近测试结果",
+      "toEmail": "收件邮箱",
+      "userId": "接收用户"
+    },
+    "testSend": "测试发送",
+    "usableYes": "可外发",
+    "usableNo": "未就绪",
+    "testDialogTitle": "通道测试发送",
+    "testEmailTip": "将通过 SMTP 真实发送一封测试邮件到指定邮箱（不会走队列，需在系统设置配好 SMTP 并启用邮件连接）。",
+    "testWecomTip": "将向所选内部用户绑定的企微账号发送一条测试应用消息（需在系统设置配好企微凭据、启用企微连接且用户已绑定企微 userid）。",
+    "testNeedEmail": "请输入收件邮箱",
+    "testNeedUser": "请选择测试接收用户",
+    "testOk": "测试消息已真实发送",
+    "sendTest": "立即发送",
+    "emailPlaceholder": "name@example.com",
+    "lastTestLabel": "最近测试"
   },
   "job": {
     "title": "集成任务",
@@ -34,7 +50,7 @@
     "detail": "任务详情",
     "searchLabel": "关键词",
     "searchPlaceholder": "连接键 / 业务类型 / 业务单号 / 发起人 / 错误信息",
-    "createTip": "登记后任务进入排队态，执行只发生在「重试」里；适配器未接通时重试必然失败，失败原因会留痕。",
+    "createTip": "登记后任务进入排队态；开启队列自动执行（integration.worker.enabled）后后台每分钟投递，也可点「重试」立即执行。桩执行仅用于联调。",
     "retry": "重试",
     "stub": "桩执行",
     "stubConfirm": "桩执行会把任务显式标记为成功（结果里带 stub 标记），仅用于联调。确认继续？",
@@ -60,7 +76,17 @@
       "last_error": "最近错误",
       "result": "执行结果",
       "requested_by": "发起人",
-      "finished_at": "完成时间"
+      "finished_at": "完成时间",
+      "error_kind": "错误分类",
+      "next_retry_at": "下次重试时间"
+    },
+    "isStubTag": "模拟执行",
+    "errorKind": {
+      "network": "网络异常",
+      "config": "配置未就绪",
+      "param": "报文参数错误",
+      "external": "外部系统拒绝",
+      "uncertain": "结果待核实"
     }
   }
 }

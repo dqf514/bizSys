@@ -103,7 +103,9 @@
     "equipmentAlerts": "设备预警",
     "dueInDays": "{days} 天后到期",
     "overdueDays": "逾期 {days} 天",
-    "opsItemsMine": "我的协调事项"
+    "opsItemsMine": "我的协调事项",
+    "companyOps": "公司运营概览",
+    "centerOps": "三中心运营"
   },
   "opsItem": {
     "pageTitle": "协调事项",
@@ -139,5 +141,36 @@
     "resolutionPlaceholder": "请填写处理说明（办结/关闭必填）",
     "resolutionRequired": "请先填写处理说明",
     "goBiz": "打开关联业务"
+  },
+  "opsCenter": {
+    "pageTitle": "三中心运营聚合视图",
+    "companyTitle": "公司级运营概览",
+    "centerCardTitle": "三中心运营概览",
+    "viewBoard": "进入运营看板",
+    "enterBoard": "进入工作台",
+    "taskInProgress": "在制任务",
+    "taskDraft": "草稿任务",
+    "taskOverdue": "逾期任务",
+    "contractApproving": "合同审批中",
+    "runningApprovals": "审批进行中",
+    "materialShortageItems": "缺料待办事项",
+    "kittingShortage": "齐套缺件单",
+    "toolLoanOverdue": "工具逾期借用",
+    "openOpsItems": "未闭环事项",
+    "recentTasks": "本中心最近任务",
+    "centerItems": "本中心协调事项",
+    "taskNo": "任务编号",
+    "taskName": "任务名称",
+    "ownerName": "负责人",
+    "planFinishDate": "计划完成日",
+    "itemTitle": "事项标题",
+    "itemType": "事项类型",
+    "priority": "优先级",
+    "linkTasks": "任务管理",
+    "linkSchedule": "日历排程",
+    "linkMaterialReq": "物料申领",
+    "linkKitting": "齐套检查",
+    "linkTools": "工具台账",
+    "linkProjects": "项目中心"
   }
 }

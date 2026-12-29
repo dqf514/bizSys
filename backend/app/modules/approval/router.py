@@ -93,8 +93,15 @@ def list_biz_types(
     """审批业务类型下拉目录（覆盖全部已登记 FlowBinding 业务类型，不再写死 9 类）。"""
     labels = _biz_type_label_map()
     preferred = [
-        "oa", "contract", "task", "report", "invoice", "purchase_request",
-        "purchase_contract", "tender_award", "sales_quotation",
+        "oa",
+        "contract",
+        "task",
+        "report",
+        "invoice",
+        "purchase_request",
+        "purchase_contract",
+        "tender_award",
+        "sales_quotation",
     ]
     ordered = [k for k in preferred if k in labels]
     ordered += sorted((k for k in labels if k not in preferred), key=lambda k: labels[k])
@@ -108,6 +115,8 @@ def list_tasks(
     sort: str = Query("", max_length=50),
     biz_type: str = Query("", alias="bizType", max_length=32),
     instance_id: int = Query(0, alias="instanceId", ge=0),
+    biz_block: str = Query("", alias="bizBlock", max_length=64),
+    view_scope: str = Query("mine", alias="viewScope", max_length=16),
     page: int = Query(1, ge=1, le=PAGE_MAX),
     size: int = Query(20, ge=1, le=200),
     user: User = Depends(get_current_user),
@@ -119,19 +128,28 @@ def list_tasks(
     用它精确定位那条待办（深链 `?instanceId=`），**仍限定 `assignee_id = 我`**。
     """
     return service.list_tasks(
-        db, user, PageParams(page=page, size=size), tab, biz_type=biz_type or None, sort=sort, q=q,
+        db,
+        user,
+        PageParams(page=page, size=size),
+        tab,
+        biz_type=biz_type or None,
+        sort=sort,
+        q=q,
         instance_id=instance_id or None,
+        biz_block=biz_block or None,
+        view_scope=view_scope,
     )
 
 
 @router.get("/tasks/counts")
 def task_counts(
     biz_type: str = Query("", alias="bizType", max_length=32),
+    biz_block: str = Query("", alias="bizBlock", max_length=64),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """审批页签计数（todo/done/initiated/cc）；`bizType` 限定时按业务类型过滤。"""
-    return service.task_counts(db, user, biz_type=biz_type or None)
+    """审批页签计数（todo/done/initiated/cc）；`bizType` / `bizBlock` 限定时同步过滤计数。"""
+    return service.task_counts(db, user, biz_type=biz_type or None, biz_block=biz_block or None)
 
 
 @router.get("/tasks/export")
@@ -139,12 +157,19 @@ def export_tasks(
     tab: str = Query("todo", pattern="^(todo|done|initiated)$"),
     q: str = Query("", max_length=64),
     biz_type: str = Query("", alias="bizType", max_length=32),
+    biz_block: str = Query("", alias="bizBlock", max_length=64),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """审批中心导出（与 /tasks 同为登录可用，复用 list_tasks 过滤）。"""
     data = service.list_tasks(
-        db, user, SimpleNamespace(page=1, size=100_000), tab, biz_type=biz_type or None, q=q
+        db,
+        user,
+        SimpleNamespace(page=1, size=100_000),
+        tab,
+        biz_type=biz_type or None,
+        q=q,
+        biz_block=biz_block or None,
     )
     rows = []
     for item in data["items"]:
@@ -235,8 +260,15 @@ def approve(
 
         oa_service.update_form_data_at_task(db, task_id, user, body.form_data)
     inst = service.approve(db, task_id, user, comment, signature)
-    record(db, user_id=user.id, module="approval", action="approve", biz_type=inst.biz_type, biz_id=inst.biz_id,
-           detail={"taskId": task_id, "comment": comment, "signed": bool(signature)})
+    record(
+        db,
+        user_id=user.id,
+        module="approval",
+        action="approve",
+        biz_type=inst.biz_type,
+        biz_id=inst.biz_id,
+        detail={"taskId": task_id, "comment": comment, "signed": bool(signature)},
+    )
     db.commit()
     return {"instanceId": inst.id, "status": inst.status}
 
@@ -249,8 +281,15 @@ def reject(
     db: Session = Depends(get_db),
 ):
     inst = service.reject(db, task_id, user, body.comment, body.comment_signature)
-    record(db, user_id=user.id, module="approval", action="reject", biz_type=inst.biz_type, biz_id=inst.biz_id,
-           detail={"taskId": task_id, "comment": body.comment, "signed": bool(body.comment_signature)})
+    record(
+        db,
+        user_id=user.id,
+        module="approval",
+        action="reject",
+        biz_type=inst.biz_type,
+        biz_id=inst.biz_id,
+        detail={"taskId": task_id, "comment": body.comment, "signed": bool(body.comment_signature)},
+    )
     db.commit()
     return {"instanceId": inst.id, "status": inst.status}
 
@@ -264,8 +303,15 @@ def transfer(
 ):
     to_user = _user_or_404(db, body.to_user_id)
     inst = service.transfer(db, task_id, user, to_user, body.comment)
-    record(db, user_id=user.id, module="approval", action="transfer", biz_type=inst.biz_type, biz_id=inst.biz_id,
-           detail={"taskId": task_id, "to": to_user.username})
+    record(
+        db,
+        user_id=user.id,
+        module="approval",
+        action="transfer",
+        biz_type=inst.biz_type,
+        biz_id=inst.biz_id,
+        detail={"taskId": task_id, "to": to_user.username},
+    )
     db.commit()
     return {"instanceId": inst.id, "status": inst.status}
 
@@ -279,8 +325,15 @@ def add_sign(
 ):
     approver = _user_or_404(db, body.approver_id)
     inst = service.add_sign(db, task_id, user, approver, body.comment)
-    record(db, user_id=user.id, module="approval", action="add_sign", biz_type=inst.biz_type, biz_id=inst.biz_id,
-           detail={"taskId": task_id, "approver": approver.username})
+    record(
+        db,
+        user_id=user.id,
+        module="approval",
+        action="add_sign",
+        biz_type=inst.biz_type,
+        biz_id=inst.biz_id,
+        detail={"taskId": task_id, "approver": approver.username},
+    )
     db.commit()
     return {"instanceId": inst.id, "status": inst.status}
 
@@ -293,8 +346,15 @@ def withdraw(
     db: Session = Depends(get_db),
 ):
     inst = service.withdraw(db, instance_id, user, body.comment if body else "")
-    record(db, user_id=user.id, module="approval", action="withdraw", biz_type=inst.biz_type, biz_id=inst.biz_id,
-           detail={"instanceId": instance_id})
+    record(
+        db,
+        user_id=user.id,
+        module="approval",
+        action="withdraw",
+        biz_type=inst.biz_type,
+        biz_id=inst.biz_id,
+        detail={"instanceId": instance_id},
+    )
     db.commit()
     return {"instanceId": inst.id, "status": inst.status}
 
@@ -389,12 +449,19 @@ def list_cc(
     biz_type: str = Query("", alias="bizType", max_length=32),
     page: int = Query(1, ge=1, le=PAGE_MAX),
     size: int = Query(20, ge=1, le=200),
+    biz_block: str = Query("", alias="bizBlock", max_length=64),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     return service.list_cc(
-        db, user, PageParams(page=page, size=size), unread_only=bool(unread),
-        biz_type=biz_type or None, sort=sort, q=q,
+        db,
+        user,
+        PageParams(page=page, size=size),
+        unread_only=bool(unread),
+        biz_type=biz_type or None,
+        sort=sort,
+        q=q,
+        biz_block=biz_block or None,
     )
 
 
@@ -458,8 +525,9 @@ def update_definition(
     db: Session = Depends(get_db),
 ):
     data = service.update_definition(db, def_id, body)
-    record(db, user_id=user.id, module="approval", action="update_definition", biz_id=def_id,
-           detail={"code": body.code})
+    record(
+        db, user_id=user.id, module="approval", action="update_definition", biz_id=def_id, detail={"code": body.code}
+    )
     db.commit()
     return data
 
@@ -471,8 +539,13 @@ def delete_definition(
     db: Session = Depends(get_db),
 ):
     disabled = service.delete_definition(db, def_id, user=user)
-    record(db, user_id=user.id, module="approval",
-           action="disable_definition" if disabled else "delete_definition", biz_id=def_id)
+    record(
+        db,
+        user_id=user.id,
+        module="approval",
+        action="disable_definition" if disabled else "delete_definition",
+        biz_id=def_id,
+    )
     db.commit()
     return {"disabled": disabled}
 
@@ -501,18 +574,19 @@ def export_all_packages(
 ):
     """导出全部流程包（JSON 文件下载）—— schema `bizsys.flowpackage/v1`。"""
     payload = packages.export_all(db, biz_type)
-    record(db, user_id=user.id, module="approval", action="flow_packages_export",
-           detail={"bizType": biz_type, "count": len(payload["packages"])})
+    record(
+        db,
+        user_id=user.id,
+        module="approval",
+        action="flow_packages_export",
+        detail={"bizType": biz_type, "count": len(payload["packages"])},
+    )
     db.commit()
     body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
     return Response(
         body,
         media_type="application/json; charset=utf-8",
-        headers={
-            "Content-Disposition": (
-                f"attachment; filename*=UTF-8''{now_filename('flow_packages', ext='json')}"
-            )
-        },
+        headers={"Content-Disposition": (f"attachment; filename*=UTF-8''{now_filename('flow_packages', ext='json')}")},
     )
 
 
@@ -530,11 +604,7 @@ def export_one_package(
     return Response(
         body,
         media_type="application/json; charset=utf-8",
-        headers={
-            "Content-Disposition": (
-                f"attachment; filename*=UTF-8''{now_filename(code, ext='json')}"
-            )
-        },
+        headers={"Content-Disposition": (f"attachment; filename*=UTF-8''{now_filename(code, ext='json')}")},
     )
 
 
@@ -552,8 +622,12 @@ def import_flow_packages(
         user_id=user.id,
         module="approval",
         action="flow_packages_import",
-        detail={"total": result["total"], "created": result["created"], "updated": result["updated"],
-                "dryRun": dry_run},
+        detail={
+            "total": result["total"],
+            "created": result["created"],
+            "updated": result["updated"],
+            "dryRun": dry_run,
+        },
     )
     db.commit()
     return result

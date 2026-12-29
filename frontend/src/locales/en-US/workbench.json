@@ -103,7 +103,9 @@
     "equipmentAlerts": "Equipment alerts",
     "dueInDays": "due in {days} day(s)",
     "overdueDays": "{days} day(s) overdue",
-    "opsItemsMine": "My Action Items"
+    "opsItemsMine": "My Action Items",
+    "companyOps": "Company Operations",
+    "centerOps": "Center Operations"
   },
   "opsItem": {
     "pageTitle": "Action Items",
@@ -139,5 +141,36 @@
     "resolutionPlaceholder": "Resolution note (required to resolve/close)",
     "resolutionRequired": "Please enter a resolution note first",
     "goBiz": "Open Related Business"
+  },
+  "opsCenter": {
+    "pageTitle": "Center Operations Board",
+    "companyTitle": "Company Operations Overview",
+    "centerCardTitle": "Centers Overview",
+    "viewBoard": "Open Board",
+    "enterBoard": "Enter Board",
+    "taskInProgress": "In Progress Tasks",
+    "taskDraft": "Draft Tasks",
+    "taskOverdue": "Overdue Tasks",
+    "contractApproving": "Contracts Approving",
+    "runningApprovals": "Running Approvals",
+    "materialShortageItems": "Material Shortage Items",
+    "kittingShortage": "Shortage Kits",
+    "toolLoanOverdue": "Overdue Tool Loans",
+    "openOpsItems": "Open Ops Items",
+    "recentTasks": "Recent Center Tasks",
+    "centerItems": "Center Coordination Items",
+    "taskNo": "Task No",
+    "taskName": "Task Name",
+    "ownerName": "Owner",
+    "planFinishDate": "Plan Finish Date",
+    "itemTitle": "Item Title",
+    "itemType": "Item Type",
+    "priority": "Priority",
+    "linkTasks": "Tasks",
+    "linkSchedule": "Scheduling",
+    "linkMaterialReq": "Material Requests",
+    "linkKitting": "Kitting",
+    "linkTools": "Tools",
+    "linkProjects": "Projects"
   }
 }

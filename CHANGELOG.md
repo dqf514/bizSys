@@ -1,5 +1,17 @@
 # 变更日志
 
+## [0.105.0] - 2026-12-29
+
+### Added
+
+- **集成连接真实通道与受控测试发送（G-07）**：统一通道能力真值表（`channels.py`，区分「代码适配器已接入」「凭据配置就绪」「连接已启用可外发」）；企微与邮件（SMTP）两条通道接入真实执行器（`executor.py`），去掉企微消息硬编码 `example.invalid` 假跳转（未配置跳转基址时改发纯文本消息，基址取 `wecom.callback_url` / `portal.base_url`）；新增 `POST /integration/links/{lid}/test`（权限 `integration:link:edit`）做即时测试发送（不落任务队列，写入连接 `lastTestAt`/`lastTestResult` 并记审计，失败也留痕后抛错；邮件调试通道不视为真实投递）。
+- **集成 Outbox 幂等队列与后台异步执行器（G-08）**：`intg_job` 新增幂等键 `idempotency_key`（与 `link_key` 组成唯一索引）、`next_retry_at`（退避到期时间）、`error_kind`（network/config/param/external/uncertain 错误分类）与 `is_stub`（模拟执行显式标记）列；新增 `outbox.enqueue()` 同事务幂等登记（未启用/未就绪按 `integration.unready_policy` 默认 `skip` 跳过、`queue` 留存），审批待办企微推送可通过开关 `integration.auto_enqueue.enabled` 切换到 Outbox 模式；新增后台 worker（`worker.py` 每 60s 轮询、Redis 锁防多副本、`FOR UPDATE SKIP LOCKED` 短事务抢占后在锁外执行外部请求）：网络错误按 `integration.retry.backoff_minutes` 退避自动重试、连接停用或凭据未就绪自动退回队列且不消耗尝试次数、读取超时（`ReadTimeout`）与未分类异常标为 `uncertain` **不盲目自动重发**并生成高优先级协调事项转人工核实；手动重试改走真实同步执行器（失败先提交留痕再抛业务错误，兼容既有契约）；桩执行显式写 `is_stub=1` 并在生产环境默认禁用（需 `integration.allow_stub_in_prod=true`），列表与详情显示橙色「模拟执行」标签。
+
+### Changed
+
+- **流程中心中心维度、SLA 与中心视图（G-09）**：`approval_instance` 新增 `biz_block` 列（发起时由 `center_resolver.py` 按流程变量 `biz_block`/`bizBlock` 或合同/任务/物料申领/报告/项目等业务单据解析，解析不到留空不伪造）；审批列表（todo/done/initiated）、`/tasks/counts`、`/cc`、`/tasks/export` 均支持 `bizBlock` 筛选且列表与计数同口径；列表批量富化所属板块中文标签 `bizBlockLabel`、最近驳回原因 `rejectReason`、运行中事项 `pendingHours` 与 `slaLevel`（normal/warn/overdue，阈值复用审批 SLA 配置）；新增 `viewScope=center` 只读中心视图：按角色新增 `center_scope` 字段（角色管理页「中心审批可见范围」多选业务中心字典，保存为中心码列表）映射到业务板块过滤，未配置的角色返回空集（不泄露全公司审批），超管可见全部中心，中心视图条目 `canAct=false` 隐藏同意/驳回与催办操作。
+- **运营工作台指标与三中心运营聚合页**：新增 `GET /workbench/ops-metrics`（仅登录、纯 SQL 聚合不建表，支持 `center` 业务中心码参数返回该中心任务在制/草稿/逾期、合同审批中、运行审批、协调事项、缺料事项及全局齐套缺件/工具借用逾期指标）；工作台新增「公司运营概览」「三中心运营」两张卡片（加入默认看板与数据集目录）；新增 `/center-ops` 三中心运营聚合页（中心 KPI 行 + 按权限过滤的快捷入口 + 本中心最近任务 + 本中心协调事项），支持 `?center=` 深链。
+
 ## [0.104.0] - 2026-12-29
 
 ### Added
