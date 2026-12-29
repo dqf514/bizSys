@@ -93,6 +93,9 @@ NEW_EXTRA = {
     "crm_supplier_scorecard",
     "prj_shipment_leg",
     "prj_shipment_event",
+    "hr_training_course",
+    "hr_training_record",
+    "hr_learning_record",
 }
 
 #: 四张合规证据表（回收站级联清理不许碰）
@@ -116,7 +119,7 @@ def _unique_with_deleted(table_name: str) -> bool:
 def test_new_table_count_is_stable():
     """68 张（0.45.0 B1a/B1b 各 +8；0.47.0 资源总控 +3、合规 +5；0.48.0 扫码盘点 +2）
     —— 数量变了口径该跟着改。"""
-    assert len(NEW_TABLES) == 84, NEW_TABLES
+    assert len(NEW_TABLES) == 87, NEW_TABLES
 
 
 def test_every_new_table_is_purge_or_retained():

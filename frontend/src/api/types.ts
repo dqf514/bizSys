@@ -2948,6 +2948,8 @@ export interface KnowledgeEntry {
   hasAttachment: boolean
   createTime: string
   updateTime: string
+  visibility?: string
+  visibleRoles?: string
 }
 
 export interface KnowledgeAskResult {

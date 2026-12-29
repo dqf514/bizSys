@@ -265,6 +265,23 @@ if not _USE_ALEMBIC:
     )
     _ensure_columns("vis_freight", {"shipment_id": "shipment_id BIGINT NULL", "leg_id": "leg_id BIGINT NULL"})
     _ensure_columns("vis_sample_handover", {"shipment_id": "shipment_id BIGINT NULL"})
+    _ensure_columns(
+        "task_sample",
+        {
+            "owner_type": "owner_type VARCHAR(16) NOT NULL DEFAULT 'customer'",
+            "storage_condition": "storage_condition VARCHAR(255) NOT NULL DEFAULT ''",
+            "retention_until": "retention_until DATE NULL",
+            "destructive_allowed": "destructive_allowed INT NOT NULL DEFAULT 0",
+            "disposed_at": "disposed_at DATETIME NULL",
+        },
+    )
+    _ensure_columns(
+        "ai_knowledge",
+        {
+            "visibility": "visibility VARCHAR(16) NOT NULL DEFAULT 'all'",
+            "visible_roles": "visible_roles VARCHAR(255) NOT NULL DEFAULT ''",
+        },
+    )
 
 if not _USE_ALEMBIC:
     _ensure_columns(

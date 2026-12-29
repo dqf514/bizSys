@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StaffTrainingAuthPanel from '../components/StaffTrainingAuthPanel.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -936,6 +937,7 @@ function timelineLabel(item: { kind: string; eventType: string }) {
           <el-empty v-else :description="t('hr.staff.timelineEmpty')" :image-size="60" />
         </section>
       </template>
+      <StaffTrainingAuthPanel v-if="detail" :user-id="Number((detail as Record<string, unknown>).userId || 0)" />
     </div>
     <template #footer>
       <DangerZone

@@ -149,6 +149,24 @@ def run_daily() -> dict | None:
         except Exception:  # noqa: BLE001
             db.rollback()
             logger.exception("供应商证照临期扫描失败（不影响主扫描结果）")
+        try:
+            from app.modules.task.sample_lifecycle import scan_sample_retention_due
+
+            sr_res = scan_sample_retention_due(db)
+            db.commit()
+            logger.info("样品留样到期扫描完成：命中 %s 条", sr_res["count"])
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            logger.exception("样品留样到期扫描失败（不影响主扫描结果）")
+        try:
+            from app.modules.hr.training_service import scan_training_expiry
+
+            tr_res = scan_training_expiry(db)
+            db.commit()
+            logger.info("培训到期提醒扫描完成：命中 %s 条", tr_res["count"])
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            logger.exception("培训到期提醒扫描失败（不影响主扫描结果）")
         logger.info(
             "每日扫描完成：新增 %s 条 / 跳过 %s 条 / 通知 %s 人",
             result["created"],

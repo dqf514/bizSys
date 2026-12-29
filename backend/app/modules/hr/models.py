@@ -453,3 +453,67 @@ class HrOrgChange(AppendOnlyModel):
         DATETIME(fsp=3), nullable=True, index=True, comment="生效时间（毫秒精度）"
     )
     reason: Mapped[str] = mapped_column(String(500), default="", comment="变更原因")
+
+
+class TrainingCourse(BaseModel):
+    """培训课程/培训项目（`hr_training_course`）：能力上岗唯一凭证仍是 hr_authorization。"""
+
+    __tablename__ = "hr_training_course"
+    __table_args__ = (UniqueConstraint("course_no", "deleted", name="uq_hr_training_course_no"),)
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    course_no: Mapped[str] = mapped_column(String(32), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    category: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    std_codes: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    device_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    auth_type: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    hours: Mapped[float | None] = mapped_column(Numeric(6, 1), nullable=True)
+    valid_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pass_score: Mapped[float | None] = mapped_column(Numeric(5, 1), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="enabled", nullable=False, index=True)
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+
+
+class TrainingRecord(BaseModel):
+    """员工培训考核记录（`hr_training_record`）：与 F05 学习资源分开维护。"""
+
+    __tablename__ = "hr_training_record"
+    __table_args__ = (UniqueConstraint("record_no", "deleted", name="uq_hr_training_record_no"),)
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    record_no: Mapped[str] = mapped_column(String(32), index=True)
+    course_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    user_name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    dept_name: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    train_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    exam_score: Mapped[float | None] = mapped_column(Numeric(5, 1), nullable=True)
+    result: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
+    cert_no: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    expire_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    auth_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False, index=True)
+    remark: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+
+
+class LearningRecord(BaseModel):
+    """员工学习记录与学时认定薄表（`hr_learning_record`）：文件实体复用文件管理 kb_document ACL。"""
+
+    __tablename__ = "hr_learning_record"
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    user_name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(16), default="kb_doc", nullable=False)
+    resource_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    resource_title: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    learn_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    progress_pct: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    note: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    confirmed_hours: Mapped[float | None] = mapped_column(Numeric(5, 1), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False, index=True)
+    confirmed_by: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

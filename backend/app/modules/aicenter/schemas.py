@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AiQuotaIn(BaseModel):
@@ -45,9 +45,13 @@ class AssistantIn(BaseModel):
 
 
 class KnowledgeEntryIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     title: str = Field(..., min_length=1, max_length=128)
     category: str = Field("", max_length=64)
     content: str = Field("", max_length=20000)
+    visibility: str = Field("all", pattern="^(all|creator|role)$")
+    visible_roles: str = Field("", max_length=255, alias="visibleRoles")
 
 
 class KnowledgeAskIn(BaseModel):

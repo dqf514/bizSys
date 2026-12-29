@@ -51,3 +51,7 @@ class KnowledgeEntry(BaseModel):
     title: Mapped[str] = mapped_column(String(128), comment="条目标题")
     category: Mapped[str] = mapped_column(String(64), default="", comment="分类（自由文本）")
     content: Mapped[str] = mapped_column(Text, default="", comment="正文", nullable=True)
+    visibility: Mapped[str] = mapped_column(String(16), default="all", nullable=False, comment="AI检索可见范围")
+    visible_roles: Mapped[str] = mapped_column(
+        String(255), default="", nullable=False, comment="role 模式可见角色码 CSV"
+    )

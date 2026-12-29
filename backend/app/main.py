@@ -281,6 +281,7 @@ from app.modules.hr.employee_router import router as hr_emp_router  # noqa: E402
 from app.modules.hr.employment_router import router as hr_employment_router  # noqa: E402  人事事务/代理（B10-1）
 from app.modules.hr.org_router import router as hr_org_router  # noqa: E402  组织架构/岗位（B10-1）
 from app.modules.hr.router import router as hr_router  # noqa: E402
+from app.modules.hr.training_router import router as hr_training_router  # noqa: E402
 from app.modules.integration import notifier as _todo_notifier  # noqa: E402,F401 通知通道（F5 订阅见 wiring）
 from app.modules.integration.router import router as integration_router  # noqa: E402  集成适配（0.38.0）
 from app.modules.knowledge.filehub_router import router as knowledge_filehub_router  # noqa: E402  知识与文档中心（B11）
@@ -317,6 +318,7 @@ from app.modules.settings.router import router as settings_router  # noqa: E402
 from app.modules.task.entrust_router import router as task_entrust_router  # noqa: E402  在线任务委托（B2）
 from app.modules.task.process_router import router as task_process_router  # noqa: E402  工序/分配/追溯（B5）
 from app.modules.task.router import router as task_router  # noqa: E402
+from app.modules.task.sample_lifecycle_router import router as task_sample_lifecycle_router  # noqa: E402
 from app.modules.task.subcontract_router import router as task_subcontract_router  # noqa: E402
 from app.modules.visitor.freight_public_router import router as freight_public_router  # noqa: E402  免登录货运登记
 from app.modules.visitor.public_router import router as visitor_public_router  # noqa: E402  免登录自助预约
@@ -338,6 +340,8 @@ app.include_router(task_router, prefix="/api/v1")
 app.include_router(task_process_router, prefix="/api/v1")
 app.include_router(task_entrust_router, prefix="/api/v1")
 app.include_router(task_subcontract_router, prefix="/api/v1")
+app.include_router(hr_training_router, prefix="/api/v1")
+app.include_router(task_sample_lifecycle_router, prefix="/api/v1")
 app.include_router(visitor_router, prefix="/api/v1")
 app.include_router(visitor_public_router, prefix="/api/v1")
 app.include_router(freight_public_router, prefix="/api/v1")

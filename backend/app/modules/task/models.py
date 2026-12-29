@@ -305,6 +305,12 @@ class TaskSample(BaseModel):
         BigInteger, nullable=True, index=True, comment="样件 ast_prototype.id（显式指定或按 VIN/编号唯一匹配）"
     )
     prototype_code: Mapped[str] = mapped_column(String(64), default="", comment="样件编号冗余")
+    # 0.110.0 F02：样品权属/保存条件/留样期/破坏性试验授权/处置时间（disposedAt 仅由处置动作写入）
+    owner_type: Mapped[str] = mapped_column(String(16), default="customer", nullable=False)
+    storage_condition: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    retention_until: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    destructive_allowed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    disposed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class TaskSampleFlow(BaseModel):

@@ -196,6 +196,11 @@ def _sample_out(s: TaskSample, pending=None) -> dict:
         "inStock": s.in_stock,
         "prototypeId": s.prototype_id,
         "prototypeCode": s.prototype_code or "",
+        "ownerType": s.owner_type or "customer",
+        "storageCondition": s.storage_condition or "",
+        "retentionUntil": _d(s.retention_until),
+        "destructiveAllowed": int(s.destructive_allowed or 0),
+        "disposedAt": _t(s.disposed_at) if s.disposed_at else "",
         "pendingOrder": (
             {"id": pending.id, "orderNo": pending.order_no, "orderType": pending.order_type, "status": pending.status}
             if pending
@@ -908,6 +913,12 @@ def update_sample(
     row = db.get(TaskSample, sid)
     if not row or row.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
+    if row.disposed_at is not None:
+        raise BizException(R.TASK_INVALID_STATE, "样品已完成处置，不可再修改或出入库")
+    row.owner_type = body.owner_type or "customer"
+    row.storage_condition = body.storage_condition or ""
+    row.retention_until = body.retention_until
+    row.destructive_allowed = 1 if body.destructive_allowed else 0
     row.name = body.name
     row.model = body.model
     row.vin = body.vin

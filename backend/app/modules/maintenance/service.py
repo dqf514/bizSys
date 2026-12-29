@@ -153,6 +153,9 @@ from app.modules.hr.models import (
     HrOrgChange,
     HrPosition,
     HrTimesheet,
+    LearningRecord,
+    TrainingCourse,
+    TrainingRecord,
 )
 from app.modules.integration.models import IntgJob, IntgLink
 from app.modules.knowledge.models import (
@@ -337,6 +340,9 @@ _PURGE_TABLES = [
     AssetFile,
     AmJob,
     CoatJob,
+    TrainingRecord,
+    TrainingCourse,
+    LearningRecord,
     KittingLine,
     Kitting,
     SupplierAuditItem,

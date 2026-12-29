@@ -8,6 +8,7 @@ import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue
 import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
+import SampleLifecyclePanel from '../components/SampleLifecyclePanel.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { useListPage } from '@/composables/useListPage'
 import { listSamples, sampleCounts, exportSamples, sampleMovements } from '@/api/task'
@@ -84,12 +85,19 @@ function rowActions(row: SampleRow): ActionItem[] {
   const acts: ActionItem[] = [
     { key: 'goTask', tip: 'task.sample.goTask', icon: 'Position' },
     { key: 'movements', tip: 'task.sample.movements', icon: 'DataLine' },
+    { key: 'lifecycle', tip: 'task.sample.lifecycle.title', icon: 'EditPen' },
   ]
   if (row.pendingOrder) acts.push({ key: 'goStockOrder', tip: 'task.sample.goStockOrder', icon: 'Tickets' })
   return acts
 }
 
+const lifecycleDrawer = ref({ visible: false, sampleId: 0 })
+function openLifecycle(row: SampleRow) {
+  lifecycleDrawer.value = { visible: true, sampleId: row.id }
+}
+
 function onRowAction(key: string, row: SampleRow) {
+  if (key === 'lifecycle') { openLifecycle(row); return }
   if (key === 'goStockOrder') openStockOrder(row)
   else if (key === 'movements') void openMovements(row)
   else openTask(row)
@@ -225,6 +233,15 @@ async function openMovements(row: SampleRow) {
         <el-table-column :label="t('common.sampleMovement.remark')" prop="remark" min-width="160" />
       </el-table>
     </div>
+  </el-drawer>
+  <el-drawer
+    v-model="lifecycleDrawer.visible"
+    :title="t('task.sample.lifecycle.title')"
+    size="var(--bs-layout-drawer-sm)"
+    append-to-body
+    destroy-on-close
+  >
+    <SampleLifecyclePanel :sample-id="lifecycleDrawer.sampleId" />
   </el-drawer>
 </template>
 

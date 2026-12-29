@@ -203,5 +203,8 @@
   "filePermissions": "权限管理",
   "materialReq": "物料申领",
   "supplierAudits": "供应商准入审核",
-  "supplierCerts": "供应商证照与名录"
+  "supplierCerts": "供应商证照与名录",
+  "trainingCourses": "培训课程",
+  "trainingRecords": "培训记录",
+  "learningGarden": "学习园地"
 }

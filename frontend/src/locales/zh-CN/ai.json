@@ -270,6 +270,14 @@
     "download": "下载附件",
     "confirmDelete": "确认删除该条目？",
     "saveOk": "已保存",
-    "deleteOk": "已删除"
+    "deleteOk": "已删除",
+    "visibilityLabel": "检索可见范围",
+    "visibleRolesLabel": "可见角色",
+    "visibilityTip": "落实批复规则：AI 问答与关键词检索都会按当前登录用户的角色过滤条目。全员可见=所有人可检索；仅创建人=仅本条目创建人与超管；指定角色=仅所选角色成员（及超管）。",
+    "visMap": {
+      "all": "全员可见",
+      "creator": "仅创建人",
+      "role": "指定角色"
+    }
   }
 }

@@ -220,13 +220,13 @@ def knowledge_ask(
 @cap_router.get("/knowledge/search")
 def knowledge_search(
     q: str = Query("", max_length=200),
-    _: User = Depends(get_current_user),
+    current: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """知识库关键词搜索（降级/纯检索入口）。"""
+    """知识库关键词搜索（降级/纯检索入口，按当前用户可见范围过滤）。"""
     from app.modules.aicenter import knowledge
 
-    return knowledge.search(db, q.strip())
+    return knowledge.search(db, q.strip(), user=current)
 
 
 # ---------------- 知识库管理（admin:ai:knowledge） ----------------

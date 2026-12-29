@@ -451,5 +451,103 @@
       "revoked": "已撤销"
     },
     "sameUser": "委托人不能与代理人是同一人"
+  },
+  "training": {
+    "course": {
+      "pageTitle": "培训课程管理",
+      "searchLabel": "课程号/名称/标准",
+      "courseNo": "课程编号",
+      "titleField": "课程名称",
+      "category": "课程分类",
+      "stdCodes": "关联依据标准",
+      "authType": "建议授权类型",
+      "authTypeTip": "培训合格后用于预填授权申请；留空表示纯培训不关联上岗授权。授权仍须经审批后生效。",
+      "hours": "学时",
+      "passScore": "合格分数线",
+      "validMonths": "有效期(月)",
+      "status": "状态",
+      "remark": "备注",
+      "create": "新建课程",
+      "titleRequired": "请填写课程名称"
+    },
+    "record": {
+      "pageTitle": "员工培训记录",
+      "searchLabel": "记录号/姓名/证号",
+      "recordNo": "记录编号",
+      "userName": "参训员工",
+      "courseTitle": "培训课程",
+      "trainDate": "培训日期",
+      "examScore": "考核分数",
+      "result": "考核结果",
+      "resultMap": {
+        "pending": "待考核",
+        "pass": "合格",
+        "fail": "不合格",
+        "absent": "缺考"
+      },
+      "expireDate": "有效期至",
+      "status": {
+        "draft": "草稿待确认",
+        "confirmed": "已确认"
+      },
+      "authId": "关联授权ID",
+      "certNo": "合格证号",
+      "remark": "备注",
+      "create": "登记培训记录",
+      "pickCourseUserTip": "请选择培训课程和参训员工",
+      "confirmBtn": "确认成绩",
+      "confirmTip": "确认后成绩锁定不可修改；合格且配置授权类型的课程将通知授权管理员可申请上岗授权。确认？",
+      "applyAuth": "生成授权申请",
+      "viewAuthDraft": "查看/补发授权草稿",
+      "authDraftCreated": "已生成授权申请草稿 {no}（草稿状态，尚未提交审批）",
+      "authDraftTitle": "授权申请草稿已生成",
+      "goAuthTip": "已生成授权申请草稿 {no}。能力上岗授权须提交并走授权审批流审批通过后才生效，是否前往「人员授权」页提交？",
+      "goAuthBtn": "前往人员授权"
+    }
+  },
+  "learning": {
+    "pageTitle": "学习园地",
+    "tabMaterials": "学习资料（文件管理 ACL 可见范围）",
+    "tabMine": "我的学习记录",
+    "tabReview": "学习记录与学时认定",
+    "materialTitle": "资料名称",
+    "format": "格式",
+    "size": "大小(B)",
+    "owner": "更新者/属主",
+    "searchPlaceholder": "搜索资料名称/编号/标签",
+    "readBtn": "在线阅读",
+    "noPreviewText": "该格式请前往「文件管理」在线查看原件",
+    "learnDate": "学习日期",
+    "duration": "时长(分钟)",
+    "progress": "进度(%)",
+    "confirmedHours": "认定学时",
+    "note": "学习心得/备注",
+    "statusMap": {
+      "draft": "待认定",
+      "confirmed": "已认定",
+      "rejected": "已驳回"
+    },
+    "submitLearn": "提交学习记录",
+    "learnSubmitted": "学习记录已提交，待培训管理员认定学时",
+    "confirmBtn": "认定学时",
+    "rejectBtn": "驳回",
+    "syncAi": "收录 AI",
+    "syncAiTitle": "收录学习资料到 AI 知识库（指定可见范围）",
+    "aiSyncTip": "依据权限规则，通过学习园地同步进 AI 知识库的资料不会默认全员公开，必须指定可见角色或仅限收录人本人可见。",
+    "aiVisibility": "AI 检索可见范围",
+    "visRole": "指定角色可见",
+    "visCreator": "仅收录人本人（及超管）可见",
+    "visibleRoles": "可见角色",
+    "aiSyncOk": "已收录到 AI 知识库（可见范围：{vis} {roles}），检索时已按该范围过滤",
+    "staffTab": {
+      "title": "培训与上岗授权",
+      "noPermTip": "当前账号无查看该员工培训记录/授权台账的权限",
+      "trainingTitle": "培训考核记录",
+      "authTitle": "上岗授权台账",
+      "courseCol": "课程",
+      "resultCol": "考核",
+      "expireCol": "有效期至",
+      "typeCol": "授权类型"
+    }
   }
 }

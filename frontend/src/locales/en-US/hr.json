@@ -451,5 +451,103 @@
       "revoked": "Revoked"
     },
     "sameUser": "The principal and the agent cannot be the same person"
+  },
+  "training": {
+    "course": {
+      "pageTitle": "Training Courses",
+      "searchLabel": "Course No / Title / Standard",
+      "courseNo": "Course No",
+      "titleField": "Course Title",
+      "category": "Category",
+      "stdCodes": "Standards",
+      "authType": "Suggested Auth Type",
+      "authTypeTip": "Prefills authorization request after passing exam; blank = training only (no authorization). Authorization still requires approval.",
+      "hours": "Hours",
+      "passScore": "Pass Score",
+      "validMonths": "Valid (Months)",
+      "status": "Status",
+      "remark": "Remark",
+      "create": "New Course",
+      "titleRequired": "Course title is required"
+    },
+    "record": {
+      "pageTitle": "Employee Training Records",
+      "searchLabel": "Record No / Name / Cert No",
+      "recordNo": "Record No",
+      "userName": "Trainee",
+      "courseTitle": "Course",
+      "trainDate": "Training Date",
+      "examScore": "Exam Score",
+      "result": "Exam Result",
+      "resultMap": {
+        "pending": "Pending",
+        "pass": "Pass",
+        "fail": "Fail",
+        "absent": "Absent"
+      },
+      "expireDate": "Expire Date",
+      "status": {
+        "draft": "Draft",
+        "confirmed": "Confirmed"
+      },
+      "authId": "Auth ID",
+      "certNo": "Certificate No",
+      "remark": "Remark",
+      "create": "Add Record",
+      "pickCourseUserTip": "Please select course and trainee",
+      "confirmBtn": "Confirm Result",
+      "confirmTip": "Confirmed scores are locked. Passing trainees with an auth type will notify admins to apply for authorization. Confirm?",
+      "applyAuth": "Create Auth Draft",
+      "viewAuthDraft": "Create/View Auth Draft",
+      "authDraftCreated": "Authorization draft {no} created (not yet submitted)",
+      "authDraftTitle": "Authorization Draft Created",
+      "goAuthTip": "Draft {no} was created. Authorization takes effect only after approval. Go to Authorizations page to submit?",
+      "goAuthBtn": "Go to Authorizations"
+    }
+  },
+  "learning": {
+    "pageTitle": "Learning Garden",
+    "tabMaterials": "Learning Materials (File ACL scoped)",
+    "tabMine": "My Learning Records",
+    "tabReview": "Learning Records & Credit Review",
+    "materialTitle": "Material",
+    "format": "Ext",
+    "size": "Size (B)",
+    "owner": "Owner",
+    "searchPlaceholder": "Search title / code / tags",
+    "readBtn": "Read",
+    "noPreviewText": "Please view original file in File Management",
+    "learnDate": "Learn Date",
+    "duration": "Minutes",
+    "progress": "Progress %",
+    "confirmedHours": "Confirmed Credit",
+    "note": "Note",
+    "statusMap": {
+      "draft": "Pending",
+      "confirmed": "Confirmed",
+      "rejected": "Rejected"
+    },
+    "submitLearn": "Submit Learning Record",
+    "learnSubmitted": "Learning record submitted for credit review",
+    "confirmBtn": "Confirm Credits",
+    "rejectBtn": "Reject",
+    "syncAi": "Sync to AI",
+    "syncAiTitle": "Sync Material to AI Knowledge (scoped)",
+    "aiSyncTip": "Materials synced to AI knowledge from here are never made public by default. Specify visible roles or creator-only access.",
+    "aiVisibility": "AI Retrieval Visibility",
+    "visRole": "Specific Roles",
+    "visCreator": "Syncer & Super Admin Only",
+    "visibleRoles": "Visible Roles",
+    "aiSyncOk": "Synced to AI knowledge (visibility: {vis} {roles}); retrieval is filtered accordingly",
+    "staffTab": {
+      "title": "Training & Job Authorization",
+      "noPermTip": "You do not have permission to view this employee's training or authorization records",
+      "trainingTitle": "Training Records",
+      "authTitle": "Job Authorization Ledger",
+      "courseCol": "Course",
+      "resultCol": "Result",
+      "expireCol": "Expire Date",
+      "typeCol": "Auth Type"
+    }
   }
 }

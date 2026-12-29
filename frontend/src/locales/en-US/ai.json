@@ -270,6 +270,14 @@
     "download": "Download",
     "confirmDelete": "Delete this entry?",
     "saveOk": "Saved",
-    "deleteOk": "Deleted"
+    "deleteOk": "Deleted",
+    "visibilityLabel": "Retrieval Visibility",
+    "visibleRolesLabel": "Visible Roles",
+    "visibilityTip": "AI Q&A and keyword search filter entries by the caller's roles. All = everyone; Creator = entry creator + super admin; Role = selected roles + super admin.",
+    "visMap": {
+      "all": "All Users",
+      "creator": "Creator Only",
+      "role": "Specific Roles"
+    }
   }
 }

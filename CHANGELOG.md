@@ -1,5 +1,23 @@
 # 变更日志
 
+## [0.110.0] - 2026-12-30
+
+### Added
+
+- **F02 样品全生命周期属性与留样处置（保留样品管理与样车样件台账双入口，不强制合并）**：`task_sample` 新增 `owner_type`（`customer` 客户所有 / `company` 公司自有）、`storage_condition`（保存条件）、`retention_until`（留样期限）、`destructive_allowed`（破坏性试验授权标记，默认 0 未授权）与 `disposed_at`（处置完成时间——**只能由处置动作写入**）五列，样品列表与详情序列化同步下发。新增生命周期接口 `GET/PUT /task/samples/{sid}/lifecycle`、`POST .../dispose`、`POST .../destructive-check`。已处置样品自动锁定属性修改与库存出入库。
+- **留样到期扫描与退还/销毁处置闭环（复用 EHS 销毁审批与见证）**：每日 08:00 调度独立事务扫描 `retention_until` 临期（配置 `sample.retention_warn_days` 默认 15 天）且未处置的样品，在事项中心生成 `sample_retention_due` 提醒并指派任务负责人，**不自动处置样品**。处置支持「退还客户」（要求当前在库，写样品出库流水并置 `disposed_at`）与「报废销毁」：无销毁单时先预填一张 `draft` 状态的 `ehs_destroy_record` 销毁草稿（`DS` 自动号），**不自动提交审批**；销毁单须按既有 `mc_destroy_approve` 流程审批通过并带见证人执行至 `destroyed` 状态后，用户再凭 `destroyId` 确认闭环，服务端校验销毁单真实已执行才置样品 `disposed_at`，全程 `strict=True` 审计。
+- **破坏性试验授权核验开关分层**：样品已勾 `destructive_allowed=1` 直接通过；未授权时默认开关 `sample.destructive_gate_enabled=false` 下须填写客户授权依据/人工确认说明并写 `strict=True` 审计才放行（返回 `mode='soft_confirm'`），开关打开后直接拒绝未授权样品。
+- **F04 员工培训管理（与 F05 学习资源分开管理，上岗凭证唯一仍是 `hr_authorization`）**：新表 `hr_training_course`（自动发 `TC` 课程号，字段含关联标准 `std_codes`、设备 `device_id`、建议授权类型 `auth_type`、学时、有效期月数、合格分数线 `pass_score`）与 `hr_training_record`（自动发 `TR` 记录号，`draft` 草稿可改 → `confirmed` 确认锁定）。考核分数低于课程 `pass_score` 时不允许判为 `pass`；确认时通知有 `hr:authorization:create` 权限的人员可申请授权；菜单新增「培训课程」`/hr/training-courses` 与「培训记录」`/hr/training-records`（挂在人员档案同组，`hr_manager` 角色已自动授予全部新权限）。
+- **培训合格 → 上岗授权唯一通道**：`POST /hr/training-records/{id}/apply-authorization`（权限 `hr:trainingRecord:auth`）对「已确认 + 合格 + 课程配置了授权类型」的记录生成 `hr_authorization` **草稿（`draft`）**（按课程 `std_codes`/`device_id` 与培训有效期预填，`auth_no` 自动发放并写 `hr_authorization_event`），回填 `training_record.auth_id` 保证幂等不重复建；**绝不自动提交审批、绝不直接激活生效**，前端生成后引导用户前往「人员授权」页提交既有授权审批流（`pass_through=False`）。员工本人可通过 `GET /hr/training-records/mine`（仅登录）查自己的培训记录；员工详情抽屉（`StaffList.vue`）新增「培训与上岗授权」区块同时展示培训记录与 `hr_authorization` 台账。每日扫描复训/资格到期（`hr.training.expire_warn_days` 默认 30 天）生成提醒事项与通知，**不自动暂停 `hr_authorization`**。
+- **F05 学习园地（文件实体复用文件管理统一 ACL，只建学习记录薄表）**：新表 `hr_learning_record` 只记录学习日期、自报时长分钟、进度、心得与管理员认定学时 `confirmed_hours`（`draft` 自报 → `confirmed` 认定 / `rejected` 驳回）；新增「学习园地」单叶子菜单 `/hr/learning-garden`（`hr:learning:list` 已授给 `biz_user` 普通员工）。学习资料列表与在线预览由后端调用知识库 `visible_document_where` 与 `assert_doc_cap(..., 'preview')` 统一 ACL 判断（只依赖登录与真实文件预览权限，不额外强制菜单管理码，无权限文档一律不出现也不可预览或提交学时）。员工在线阅读后提交学习自报，管理员在「学时认定」页签凭 `hr:learning:review` 权限认定学时并写审计；前端用 `DOMParser` 取纯文本展示 HTML 预览片段，**不使用 `v-html`**。
+
+### Security
+
+- **批复 6「AI 知识库授权检索支撑，不得越权检索」前置安全收口【源码核查修复】**：核查发现现有 `aicenter/knowledge.py::search_entries` 拉取全表未删 `KnowledgeEntry` 按关键词匹配，`ask` 与全局助手（`assistant.py` 的 `kb.ask`）以及 `/ai/knowledge/search` 均未按调用用户过滤可见范围（管理员收录的受限资料可被任意有检索权限用户搜出原文并拼入 AI prompt）。本版为 `ai_knowledge` 表新增 `visibility`（`all` 全员默认，保持存量兼容 / `creator` 仅创建人与超管 / `role` 指定角色）与 `visible_roles` 角色码 CSV 列；`_entry_visible_to_user` 在检索循环强制过滤（`user=None` 无用户上下文时 fail-closed 仅放行 `all` 公开条目），`search_entries`/`search`/`ask` 及全局助手链路全部传入当前用户；管理端「AI 知识库」表单支持设置可见范围与角色多选（`role` 必须选角色，空角色服务端拒绝），问答来源列表与检索结果同步收口。
+- **学习资料显式收录 AI 知识库**（`POST /hr/learning/ai-sync`，服务端强制校验既有 `admin:ai:knowledge` 权限且调用者对文档有预览能力）：抽取服务端预览文本（截断保护），按文档来源标记幂等更新 `learning_sync` 条目；**强制只允许 `role`（指定角色，未给角色自动降级）或 `creator`（默认，仅收录人与超管）两种可见范围**，不允许通过此快捷入口直接设全员公开（确需全员公开须管理员去 AI 知识库管理页显式选择 `all`）。
+- **F01 全类型资产核验结论**：经核验 `resource_code.py::sync_all_resources` 已覆盖物料/工具/工装/软件/危化品/样件六类对象幂等同步进 `ast_resource`，且 `ResourceConsole.vue` 详情抽屉已实现计量器具关联表与「生命周期事件时间线」（`GET /asset/resources/{id}` 返回 `eventItems`），F01 主体底座已就绪，本批未重复建表或建菜单，保留既有实现并纳入回归验证。
+
+
 ## [0.109.0] - 2026-12-29
 
 ### Added

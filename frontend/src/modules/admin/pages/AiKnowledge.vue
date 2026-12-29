@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
+import { listRoles } from '@/api/admin'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
@@ -35,6 +36,7 @@ const list = useListPage<KnowledgeEntry>({
 const columns: ListColumn[] = [
   { prop: 'title', labelKey: 'ai.knowledge.entryTitle', minWidth: 200, showOverflowTooltip: true },
   { prop: 'category', labelKey: 'ai.knowledge.entryCategory', width: 120 },
+  { prop: 'visibility', labelKey: 'ai.knowledge.visibilityLabel', width: 120, slot: 'visibility' },
   { prop: 'content', labelKey: 'ai.knowledge.entryContent', minWidth: 220, showOverflowTooltip: true },
   { prop: 'attachmentName', labelKey: 'ai.knowledge.attachment', width: 160, slot: 'attachment' },
   { prop: 'updateTime', labelKey: 'finance.invoice.createTime', width: 160 },
@@ -45,19 +47,32 @@ const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
 const formRef = ref<FormInstance>()
 const saving = ref(false)
-const form = reactive({ title: '', category: '', content: '' })
+const form = reactive({ title: '', category: '', content: '', visibility: 'all', visibleRoles: '' })
+const roleOpts = ref<{ label: string; value: string }[]>([])
+const visibleRolesArr = ref<string[]>([])
+
+onMounted(async () => {
+  try {
+    const r = await listRoles({ page: 1, size: 100 })
+    roleOpts.value = (r.items || []).map((x) => ({ label: x.name || x.code, value: x.code }))
+  } catch {
+    roleOpts.value = []
+  }
+})
 const attachInput = ref<HTMLInputElement | null>(null)
 const attachUploading = ref(false)
 
 function openCreate() {
   editingId.value = null
-  Object.assign(form, { title: '', category: '', content: '' })
+  Object.assign(form, { title: '', category: '', content: '', visibility: 'all', visibleRoles: '' })
+  visibleRolesArr.value = []
   dialogVisible.value = true
 }
 
 function openEdit(row: KnowledgeEntry) {
   editingId.value = row.id
-  Object.assign(form, { title: row.title, category: row.category, content: row.content })
+  Object.assign(form, { title: row.title, category: row.category, content: row.content, visibility: row.visibility || 'all', visibleRoles: row.visibleRoles || '' })
+  visibleRolesArr.value = (row.visibleRoles || '').split(',').filter(Boolean)
   dialogVisible.value = true
 }
 
@@ -67,8 +82,9 @@ async function save() {
   if (!ok) return
   saving.value = true
   try {
-    if (editingId.value) await updateKnowledgeEntry(editingId.value, { ...form })
-    else await createKnowledgeEntry({ ...form })
+    const payload = { ...form, visibleRoles: form.visibility === 'role' ? visibleRolesArr.value.join(',') : '' }
+    if (editingId.value) await updateKnowledgeEntry(editingId.value, payload)
+    else await createKnowledgeEntry(payload)
     ElMessage.success(t('ai.knowledge.saveOk'))
     dialogVisible.value = false
     list.refresh()
@@ -139,6 +155,11 @@ async function onAttachFile(e: Event) {
         @update:size="list.setSize"
         @sort-change="list.onSortChange"
       >
+        <template #visibility="{ row }">
+          <el-tag size="small" :type="(row.visibility || 'all') === 'all' ? 'success' : 'warning'">
+            {{ t(`ai.knowledge.visMap.${row.visibility || 'all'}`) }}
+          </el-tag>
+        </template>
         <template #attachment="{ row }">
           <el-button
             v-if="(row).hasAttachment"
@@ -198,6 +219,19 @@ async function onAttachFile(e: Event) {
         </el-button>
         <input ref="attachInput" type="file" style="display: none" @change="onAttachFile" />
       </el-form-item>
+      <el-form-item :label="t('ai.knowledge.visibilityLabel')">
+        <el-select v-model="form.visibility" style="width: 100%">
+          <el-option :label="t('ai.knowledge.visMap.all')" value="all" />
+          <el-option :label="t('ai.knowledge.visMap.creator')" value="creator" />
+          <el-option :label="t('ai.knowledge.visMap.role')" value="role" />
+        </el-select>
+        <div class="vis-tip">{{ t('ai.knowledge.visibilityTip') }}</div>
+      </el-form-item>
+      <el-form-item v-if="form.visibility === 'role'" :label="t('ai.knowledge.visibleRolesLabel')">
+        <el-select v-model="visibleRolesArr" multiple filterable style="width: 100%">
+          <el-option v-for="o in roleOpts" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
+      </el-form-item>
     </el-form>
     <template #footer>
       <el-button @click="dialogVisible = false">{{ t('common.action.cancel') }}</el-button>
@@ -205,3 +239,9 @@ async function onAttachFile(e: Event) {
     </template>
   </el-dialog>
 </template>
+<style scoped>
+.vis-tip {
+  font-size: var(--bs-typography-font-size-xs);
+  color: var(--bs-color-fg-muted);
+}
+</style>

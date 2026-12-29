@@ -184,7 +184,32 @@
     "pendingOut": "出库确认中",
     "goStockOrder": "查看出入库单",
     "movements": "流转轨迹",
-    "prototype": "样件台账"
+    "prototype": "样件台账",
+    "lifecycle": {
+      "title": "样品全生命周期与留样处置",
+      "ownerType": "样品权属",
+      "ownerCustomer": "客户送样（客户所有）",
+      "ownerCompany": "公司自有样件",
+      "storageCondition": "保存条件要求",
+      "retentionUntil": "留样期限至",
+      "destructiveAllowed": "已获客户破坏性试验授权",
+      "destructiveTitle": "破坏性试验授权核验",
+      "destructiveBtn": "核验破坏性试验授权",
+      "destructivePrompt": "该样品未勾选破坏性试验授权标记。软门禁模式下请填写客户授权依据或确认说明（记严格审计）：",
+      "destructiveOk": "破坏性试验核验通过（模式：{mode}）",
+      "reasonRequired": "说明不能为空",
+      "disposeTitle": "留样期满 / 处置闭环",
+      "disposeTip": "退还客户直接记出库与处置时间；报废销毁先预填 EHS 销毁单草稿，走审批与见证人执行到「已销毁(destroyed)」后，再凭销毁单 ID 确认闭环。系统绝不因预填或签收自动完成销毁。",
+      "returnBtn": "退还客户",
+      "returnPrompt": "请输入退还客户的物流/交接说明：",
+      "createDestroyDraft": "预填销毁单草稿",
+      "destroyPrompt": "请输入销毁原因（将生成 DS 销毁草稿，需到销毁管理提交审批并由见证人执行）：",
+      "destroyDraftCreated": "已生成销毁草稿 {no}，请到销毁管理提交审批与见证执行；完成后回来填写销毁单 ID 确认闭环",
+      "destroyIdLabel": "已执行完毕的销毁单 ID",
+      "confirmDestroyBtn": "凭销毁单确认闭环",
+      "confirmDestroyPrompt": "确认该样品已按销毁单完成销毁？请输入核实说明：",
+      "disposedBanner": "该样品已完成处置（处置时间 {at}），属性与出入库已锁定"
+    }
   },
   "entrust": {
     "title": "在线任务委托",

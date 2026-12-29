@@ -184,7 +184,32 @@
     "pendingOut": "Stock-Out Pending",
     "goStockOrder": "View Stock Order",
     "movements": "Movement history",
-    "prototype": "Prototype ledger"
+    "prototype": "Prototype ledger",
+    "lifecycle": {
+      "title": "Sample Lifecycle & Retention Disposal",
+      "ownerType": "Ownership",
+      "ownerCustomer": "Customer-owned (sent sample)",
+      "ownerCompany": "Company-owned prototype",
+      "storageCondition": "Storage Condition",
+      "retentionUntil": "Retain Until",
+      "destructiveAllowed": "Client Destructive Test Authorized",
+      "destructiveTitle": "Destructive Test Authorization Check",
+      "destructiveBtn": "Verify Destructive Authorization",
+      "destructivePrompt": "Destructive flag is off. Enter client authorization evidence or manual confirmation note (strict audit):",
+      "destructiveOk": "Destructive authorization check passed (mode: {mode})",
+      "reasonRequired": "Note is required",
+      "disposeTitle": "Retention Expiry / Disposal Closure",
+      "disposeTip": "Return to client records outbound and disposal time directly. Destruction pre-fills an EHS destroy draft; confirm closure with the destroy order ID only after it has been approved, witnessed and executed to 'destroyed'.",
+      "returnBtn": "Return to Client",
+      "returnPrompt": "Enter return logistics / handover note:",
+      "createDestroyDraft": "Pre-fill Destroy Draft",
+      "destroyPrompt": "Enter destroy reason (creates a DS destroy draft; submit approval and witness execution in Destroy Management):",
+      "destroyDraftCreated": "Destroy draft {no} created. Submit approval & witness execution in Destroy Management first, then come back with the destroy ID to close.",
+      "destroyIdLabel": "Executed Destroy Order ID",
+      "confirmDestroyBtn": "Close via Destroy Order",
+      "confirmDestroyPrompt": "Confirm this sample has been destroyed per the order? Enter verification note:",
+      "disposedBanner": "This sample has been disposed ({at}); attributes and stock changes are locked"
+    }
   },
   "entrust": {
     "title": "Online Task Entrust",

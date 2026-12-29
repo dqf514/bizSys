@@ -1519,7 +1519,7 @@ MENU_TREE = [    (
                 "Grid",
                 "",
                 [
-                    (
+(
                         "menu.sample",
                         "Samples",
                         "/task/samples",
@@ -2190,6 +2190,45 @@ MENU_TREE = [    (
                     (None, "authorization-export", "", "", "", "hr:authorization:export", []),
                 ],
             ),
+            (
+                "menu.trainingCourses",
+                "TrainingCourses",
+                "/hr/training-courses",
+                "hr/TrainingCourseList",
+                "Notebook",
+                "hr:trainingCourse:list",
+                [
+                    (None, "hr-training-course-create", "", "", "", "hr:trainingCourse:create", []),
+                    (None, "hr-training-course-edit", "", "", "", "hr:trainingCourse:edit", []),
+                    (None, "hr-training-course-delete", "", "", "", "hr:trainingCourse:delete", []),
+                ],
+            ),
+            (
+                "menu.trainingRecords",
+                "TrainingRecords",
+                "/hr/training-records",
+                "hr/TrainingRecordList",
+                "CircleCheck",
+                "hr:trainingRecord:list",
+                [
+                    (None, "hr-training-record-create", "", "", "", "hr:trainingRecord:create", []),
+                    (None, "hr-training-record-edit", "", "", "", "hr:trainingRecord:edit", []),
+                    (None, "hr-training-record-confirm", "", "", "", "hr:trainingRecord:confirm", []),
+                    (None, "hr-training-record-auth", "", "", "", "hr:trainingRecord:auth", []),
+                ],
+            ),
+            (
+                "menu.learningGarden",
+                "LearningGarden",
+                "/hr/learning-garden",
+                "hr/LearningGarden",
+                "Collection",
+                "hr:learning:list",
+                [
+                    (None, "hr-learning-create", "", "", "", "hr:learning:create", []),
+                    (None, "hr-learning-review", "", "", "", "hr:learning:review", []),
+                ],
+            ),
         ],
     ),
     # 访客与安全：访客登记/区域权限/保密协议/安全巡检
@@ -2786,6 +2825,8 @@ NUMBER_BIZ_LABELS: dict[str, str] = {
     "internal_audit": "内审编号",
     "shipment": "发运单编号",
     "shipment_leg": "发运运单段编号",
+    "training_course": "培训课程编号",
+    "training_record": "培训记录编号",
     "destroy_record": "销毁单编号",
     "oven_record": "烘箱记录编号",
     "waste_record": "废弃物记录编号",
@@ -3664,6 +3705,8 @@ NUMBER_RULES = [
     ("internal_audit", "", "IA", 2, 0, 0, 4, 1, "-", "yearly", "IA-26-0001"),
     ("shipment", "", "FY", 2, 0, 0, 4, 1, "-", "yearly", "FY-26-0001"),
     ("shipment_leg", "", "YD", 2, 0, 0, 4, 1, "-", "yearly", "YD-26-0001"),
+    ("training_course", "", "TC", 2, 0, 0, 4, 1, "-", "yearly", "TC-26-0001"),
+    ("training_record", "", "TR", 2, 0, 0, 4, 1, "-", "yearly", "TR-26-0001"),
     ("destroy_record", "", "DS", 2, 0, 0, 4, 1, "-", "yearly", "DS-26-0001"),
     ("oven_record", "", "OV", 2, 0, 0, 4, 1, "-", "yearly", "OV-26-0001"),
     ("waste_record", "", "WR", 2, 0, 0, 4, 1, "-", "yearly", "WR-26-0001"),

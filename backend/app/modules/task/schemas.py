@@ -32,6 +32,10 @@ class SampleIn(CamelModel):
     in_stock: str = Field("in", pattern="^(in|out)$")
     # 样件台账 ast_prototype.id（0.27.0）：不传则按 VIN / 样品编号唯一匹配，匹配不到保持未关联
     prototype_id: int | None = None
+    owner_type: str = Field("customer", max_length=16)
+    storage_condition: str = Field("", max_length=255)
+    retention_until: OptionalDate = None
+    destructive_allowed: int = Field(0, ge=0, le=1)
 
 
 class TaskIn(CamelModel):

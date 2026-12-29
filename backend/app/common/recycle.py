@@ -74,6 +74,8 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
         "prj_review",  # (project_id, round_no, deleted) —— 同项目同轮次可重建
         "prj_closure",  # (project_id, deleted) —— 一个项目同时只有一张生效结项单
         "hr_employee_control",  # (employee_id, control_type, deleted)
+        "hr_training_course",  # (course_no, deleted)
+        "hr_training_record",  # (record_no, deleted)
         "ctr_deliverable",  # (contract_id, deliverable_no, deleted)
         "crm_supplier_scorecard",  # (customer_id, period, deleted)
         # 模型中心 0.36.0：数模资产与 CAM + MES 执行（11 张，唯一键均含 deleted）

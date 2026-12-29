@@ -5120,3 +5120,18 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
   - `GET /maint-orders/{mid}/spare-reqs`（`asset:maintOrder:list`）· `POST /maint-orders/{mid}/spare-reqs`（`asset:maintOrder:edit`，body `{warehouseId?, items:[{itemId, reqQty, purpose?}]}`，创建 `source_type='maintenance'` 物料申领草稿）· `POST /maint-orders/{mid}/recalc-cost`（`asset:maintOrder:edit`，按已确认出库流水重算 `cost`）。
   - 物料申领列表 `/asset/material-reqs` 的 `filter_cols` 新增 `source_id`。
 
+## 0.110.0 样品全生命周期、员工培训、学习园地与 AI 检索 ACL
+
+- 样品生命周期（前缀 `/api/v1/task`，读 `task:sample:list`，写 `task:edit`）：
+  - `GET/PUT /samples/{sid}/lifecycle` · `POST /samples/{sid}/dispose`（body `{mode: return|destroy, note, destroyId?}`；`destroy` 不传 `destroyId` 返回 `destroyDraft` 草稿，传 `destroyId` 要求该销毁单 `status='destroyed'`）· `POST /samples/{sid}/destructive-check`（body `{note?}`）。
+  - 样品出参新增 `ownerType/storageCondition/retentionUntil/destructiveAllowed/disposedAt`。
+- 培训课程（`/api/v1/hr`，权限 `hr:trainingCourse:list/create/edit/delete`）：`GET/POST /training-courses`、`GET/PUT/DELETE /training-courses/{cid}`。
+- 培训记录（`/api/v1/hr`）：
+  - `GET /training-records`（`hr:trainingRecord:list`，支持 `userId` 与 `filters[user_id]`）· `GET /training-records/counts`（`hr:trainingRecord:list`）· `POST /training-records`（`hr:trainingRecord:create`）· `GET/PUT /training-records/{rid}` · `POST /training-records/{rid}/confirm`（`hr:trainingRecord:confirm`）· `POST /training-records/{rid}/apply-authorization`（`hr:trainingRecord:auth` → 返回 `{authId, authNo, authStatus:'draft', recordId}` 授权草稿，不提交不激活）。
+  - `GET /training-records/mine`（仅登录，查本人培训记录）· `POST /learning/scan-training-expiry`（`hr:trainingRecord:edit`）。
+- 学习园地（`/api/v1/hr/learning`，文件操作仅登录 + 知识库统一 ACL `preview` 能力校验）：
+  - `GET /materials`（`q/page/size`）· `GET /preview/{doc_id}` · `GET /records`（有 `hr:learning:review` 看全部，否则仅本人）· `POST /records`（自报 `{resourceId, durationMinutes, progressPct, learnDate?, note?}`）· `POST /records/{lid}/review`（`hr:learning:review`，`{action: confirm|reject, confirmedHours?}`）。
+  - `POST /learning/ai-sync`（**权限 `admin:ai:knowledge`**，body `{documentId, visibility?: role|creator, visibleRoles?: string[]}`）→ 显式收录到 AI 知识库，仅允许 `role`/`creator` 可见范围（默认 `creator`）。
+- AI 知识库条目：`KnowledgeEntryIn` 与列表/详情出参新增 `visibility`（`all|creator|role` 默认 `all`）和 `visibleRoles`（camelCase 别名；角色码 CSV，同时接受 snake_case `visible_roles`）。`/ai/knowledge/ask`、`/ai/knowledge/search` 与全局助手知识检索按当前用户 `visibility` 过滤。
+- 新开关：`sample.destructive_gate_enabled`（默认 false）、`sample.retention_warn_days`（15）、`hr.training.expire_warn_days`（30）。F01 复用既有 `POST /asset/resources/sync` 与 `GET /asset/resources/{rid}`（`eventItems` 履历）。
+

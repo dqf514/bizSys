@@ -259,11 +259,11 @@ export function listKnowledgeEntries(params: ListQuery & { category?: string }) 
   })
 }
 
-export function createKnowledgeEntry(data: { title: string; category: string; content: string }) {
+export function createKnowledgeEntry(data: { title: string; category: string; content: string; visibility?: string; visibleRoles?: string }) {
   return request<{ id: number }>({ url: '/admin/ai/knowledge', method: 'post', data })
 }
 
-export function updateKnowledgeEntry(id: number, data: { title: string; category: string; content: string }) {
+export function updateKnowledgeEntry(id: number, data: { title: string; category: string; content: string; visibility?: string; visibleRoles?: string }) {
   return request<{ id: number }>({ url: `/admin/ai/knowledge/${id}`, method: 'put', data })
 }
 

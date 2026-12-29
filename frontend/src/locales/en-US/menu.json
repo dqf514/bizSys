@@ -203,5 +203,8 @@
   "filePermissions": "Permissions",
   "materialReq": "Material Requisition",
   "supplierAudits": "Supplier Audits",
-  "supplierCerts": "Supplier Certs & Directory"
+  "supplierCerts": "Supplier Certs & Directory",
+  "trainingCourses": "Training Courses",
+  "trainingRecords": "Training Records",
+  "learningGarden": "Learning Garden"
 }

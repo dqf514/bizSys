@@ -43,6 +43,8 @@ def _entry_out(e: KnowledgeEntry, excerpt: str = "", attachment: att.Attachment 
         "hasAttachment": attachment is not None,
         "createTime": str(e.create_time)[:19] if e.create_time else "",
         "updateTime": str(e.update_time)[:19] if e.update_time else "",
+        "visibility": e.visibility or "all",
+        "visibleRoles": e.visible_roles or "",
     }
 
 
@@ -65,8 +67,31 @@ def _keywords(question: str) -> list[str]:
     return kws[:30]
 
 
-def search_entries(db: Session, question: str, limit: int = TOP_K) -> list[KnowledgeEntry]:
-    """关键词检索：按问题分词在标题/分类/正文中匹配，按命中数排序。"""
+def _entry_visible_to_user(e: KnowledgeEntry, user: User | None) -> bool:
+    """批复 6 AI 检索权限过滤：默认 all 全员；creator 仅创建人/超管；role 按角色码交集。
+
+    user 为 None（无用户上下文调用）只放行全员公开条目（fail-closed 不泄露受限条目）。
+    """
+    vis = (e.visibility or "all").strip() or "all"
+    if vis == "all":
+        return True
+    if user is None:
+        return False
+    roles = user.role_codes or []
+    if "super" in roles:
+        return True
+    if vis == "creator":
+        return e.create_by is not None and int(e.create_by) == int(user.id)
+    if vis == "role":
+        allowed = {x.strip() for x in (e.visible_roles or "").split(",") if x.strip()}
+        return bool(allowed & set(roles))
+    return False
+
+
+def search_entries(
+    db: Session, question: str, limit: int = TOP_K, *, user: User | None = None
+) -> list[KnowledgeEntry]:
+    """关键词检索：按问题分词在标题/分类/正文中匹配，并按当前用户可见范围过滤。"""
     keywords = _keywords(question)
     if not keywords:
         return []
@@ -75,6 +100,8 @@ def search_entries(db: Session, question: str, limit: int = TOP_K) -> list[Knowl
     )
     scored: list[tuple[int, KnowledgeEntry]] = []
     for e in rows:
+        if not _entry_visible_to_user(e, user):
+            continue
         hay = f"{e.title}\n{e.category}\n{e.content}"
         score = sum(hay.count(kw) * (3 if kw in e.title else 1) for kw in keywords)
         if score:
@@ -90,9 +117,9 @@ def _excerpt(e: KnowledgeEntry, keywords: list[str] | None = None, width: int = 
     return text[:width] + ("…" if len(text) > width else "")
 
 
-def search(db: Session, question: str) -> dict:
-    """降级搜索（也是问答的检索层）：命中条目 + 摘要。"""
-    entries = search_entries(db, question, limit=5)
+def search(db: Session, question: str, *, user: User | None = None) -> dict:
+    """降级搜索（也是问答的检索层）：命中条目 + 摘要（按 user 过滤可见范围）。"""
+    entries = search_entries(db, question, limit=5, user=user)
     files = _attachments_of(db, entries)
     return {"entries": [_entry_out(e, _excerpt(e), files.get(e.id)) for e in entries]}
 
@@ -105,7 +132,7 @@ def ask(db: Session, user: User, question: str) -> dict:
     question = question.strip()
     if not question:
         raise BizException(R.GENERIC_PARAM, "请输入问题")
-    entries = search_entries(db, question)
+    entries = search_entries(db, question, user=user)
     sources = [{"id": e.id, "title": e.title, "category": e.category} for e in entries]
     files = _attachments_of(db, entries)
 
@@ -175,11 +202,24 @@ def list_entries(db: Session, page: PageParams, q: str, category: str) -> dict:
     }
 
 
+def _norm_visibility(body) -> tuple[str, str]:
+    vis = str(getattr(body, "visibility", "all") or "all")
+    roles = str(getattr(body, "visible_roles", "") or "").strip()
+    if vis == "role" and not roles:
+        raise BizException(R.GENERIC_PARAM, "可见范围为「指定角色(role)」时必须填写至少一个角色编码 visibleRoles")
+    if vis != "role":
+        roles = ""
+    return vis, roles
+
+
 def create_entry(db: Session, body, user: User) -> KnowledgeEntry:
+    vis, roles = _norm_visibility(body)
     e = KnowledgeEntry(
         title=body.title.strip(),
         category=body.category.strip(),
         content=body.content.strip(),
+        visibility=vis,
+        visible_roles=roles,
         create_by=user.id,
     )
     db.add(e)
@@ -191,6 +231,9 @@ def update_entry(db: Session, e: KnowledgeEntry, body, user: User) -> KnowledgeE
     e.title = body.title.strip()
     e.category = body.category.strip()
     e.content = body.content.strip()
+    vis, roles = _norm_visibility(body)
+    e.visibility = vis
+    e.visible_roles = roles
     e.update_by = user.id
     db.flush()
     return e
