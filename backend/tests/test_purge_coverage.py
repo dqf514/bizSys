@@ -109,7 +109,7 @@ def _unique_with_deleted(table_name: str) -> bool:
 def test_new_table_count_is_stable():
     """68 张（0.45.0 B1a/B1b 各 +8；0.47.0 资源总控 +3、合规 +5；0.48.0 扫码盘点 +2）
     —— 数量变了口径该跟着改。"""
-    assert len(NEW_TABLES) == 75, NEW_TABLES
+    assert len(NEW_TABLES) == 77, NEW_TABLES
 
 
 def test_every_new_table_is_purge_or_retained():

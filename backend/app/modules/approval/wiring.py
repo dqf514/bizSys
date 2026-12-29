@@ -57,6 +57,7 @@ def install() -> None:
     from app.modules.contract.service import register_flow_handlers as _contract_handlers
     from app.modules.finance.service import register_flow_handlers as _finance_handlers
     from app.modules.integration.notifier import register_flow_handlers as _notifier_handlers
+    from app.modules.mes.outsourcing_ext import register_outsourcing_flow_handlers as _os_node_handlers
     from app.modules.oa.service import register_flow_handlers as _oa_handlers
     from app.modules.procurement.service import register_flow_handlers as _procurement_handlers
     from app.modules.production.service import register_flow_handlers as _production_handlers
@@ -77,6 +78,7 @@ def install() -> None:
         _project_handlers,
         _production_handlers,
         _material_req_handlers,
+        _os_node_handlers,
     ):
         fn()
 

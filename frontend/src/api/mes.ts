@@ -78,3 +78,114 @@ export function addKittingManualLine(
 ) {
   return request<KittingLineItem>({ url: `/mes/kittings/${id}/lines`, method: 'post', data })
 }
+
+/* ---------------- 外协 11 节点与协同（0.106.0） ---------------- */
+
+export interface OsNodeRow {
+  id: number
+  outsourcingId: number
+  nodeCode: string
+  nodeName: string
+  isStandard: number
+  nodeSeq: number
+  status: string
+  statusText: string
+  planDate: string
+  actualDate: string
+  ownerName: string
+  externalReportNote: string
+  externalProgressPct: number | null
+  confirmedBy: string
+  confirmedAt: string
+  remark: string
+}
+
+export function listOsNodes(id: number) {
+  return request<{ items: OsNodeRow[]; standardCount: number }>({
+    url: `/mes/outsourcings/${id}/nodes`,
+    method: 'get',
+  })
+}
+
+export function addOsCustomNode(id: number, data: { nodeName: string; nodeCode?: string; planDate?: string }) {
+  return request<OsNodeRow>({ url: `/mes/outsourcings/${id}/nodes`, method: 'post', data })
+}
+
+export function confirmOsNode(id: number, code: string, data: Record<string, unknown>) {
+  return request<OsNodeRow>({
+    url: `/mes/outsourcings/${id}/nodes/${encodeURIComponent(code)}/confirm`,
+    method: 'post',
+    data,
+  })
+}
+
+export function updateOsProgress(id: number, code: string, data: Record<string, unknown>) {
+  return request<OsNodeRow>({
+    url: `/mes/outsourcings/${id}/nodes/${encodeURIComponent(code)}/progress`,
+    method: 'post',
+    data,
+  })
+}
+
+export function skipOsNode(id: number, code: string, reason: string) {
+  return request<OsNodeRow>({
+    url: `/mes/outsourcings/${id}/nodes/${encodeURIComponent(code)}/skip`,
+    method: 'post',
+    data: { reason },
+  })
+}
+
+export function listOsHandovers(id: number) {
+  return request<{ items: Record<string, unknown>[] }>({
+    url: `/mes/outsourcings/${id}/handovers`,
+    method: 'get',
+  })
+}
+
+export function addOsHandover(id: number, data: Record<string, unknown>) {
+  return request<Record<string, unknown>>({
+    url: `/mes/outsourcings/${id}/handovers`,
+    method: 'post',
+    data,
+  })
+}
+
+export function confirmOsHandover(id: number, hid: number, part: string) {
+  return request<Record<string, unknown>>({
+    url: `/mes/outsourcings/${id}/handovers/${hid}/confirm`,
+    method: 'post',
+    data: { part },
+  })
+}
+
+export function createOsPurchaseDrafts(id: number, withContract: boolean) {
+  return request<{
+    requestId: number
+    requestStatus: string
+    contractId?: number | null
+    contractStatus?: string
+  }>({
+    url: `/mes/outsourcings/${id}/purchase-drafts`,
+    method: 'post',
+    data: { withContract },
+  })
+}
+
+export function getOsTrace(id: number) {
+  return request<Record<string, unknown>>({ url: `/mes/outsourcings/${id}/trace`, method: 'get' })
+}
+
+export function archiveOutsourcing(id: number, remark = '') {
+  return request<Record<string, unknown>>({
+    url: `/mes/outsourcings/${id}/archive`,
+    method: 'post',
+    data: { remark },
+  })
+}
+
+export function scanOsOverdue() {
+  return request<{ overdue: number; created: number; escalated: number }>({
+    url: '/mes/outsourcings/scan-overdue',
+    method: 'post',
+  })
+}

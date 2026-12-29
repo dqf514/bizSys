@@ -1,5 +1,21 @@
 # 变更日志
 
+## [0.106.0] - 2026-12-29
+
+### Added
+
+- **外协 11 节点过程管理（F08 / G-12 / P4-A，B-08 主四态不动）**：`mes_outsourcing` 保留 `ordered/processing/returned/accepted` 四个主状态不变，新增子表 `mes_outsourcing_node`（11 个标准节点：需求发起/技术评审与图纸下发/选商与采购审批/下单与采购链/发料与交接/加工过程跟踪/首件确认/回厂发运/回厂与来料检验/入库与齐套提示/成本归集与结算，支持项目自定义扩展节点 `mes_os_node` 字典或页面自定义新增）；节点支持确认完成、进度填报（百分比 0–100 校验与预计完成时间，通知项目经理并写审计）与带必填原因的跳过留痕；主表状态变化自动同步对应节点进度（投产完成下单前段节点、回厂标记加工/发运完成并回填真实 IQC 检验单 ID、验收完成检验/入库提示/成本归集节点）。
+- **外协主表稳定关联与归档追溯**：主表新增 `project_id`/`supplier_id`/`item_id`（与业务编码列双向按主数据派生同步，消除供应商存编码名称对不上号问题）、`asset_id`（数模资产码，评审时校验 `(asset_id, revision)` 存在且非 `void` 作废版）、`change_request_id`、`request_id/request_no`、`contract_id/contract_no`、`iqc_inspection_id`、`review_passed` 与 `archived_at`；新增 `POST /mes/outsourcings/{id}/archive`（仅 `accepted` 可归档，严格审计，归档后主表与历史节点禁改禁删、追溯仍可读）；新增 `GET /mes/outsourcings/{id}/trace` 按四元组（外协单号+项目编号+零件号+版本号）聚合数模版本、采购申请/合同、交接单、检验单、NCR、CAPA、成本行、工程变更与全部节点。
+- **三方发料交接确认**：新表 `mes_outsourcing_handover`（自动发 `WJ` 单号，编号规则与字典同步登记）支持关联出库单 ID 与交接数量；项目、仓库、供应商三方各自确认（记录确认人/时间），三方未全部确认前发料节点禁止标记完成（供应商自带料场景需显式勾选「无需发料交接」确认）；三方齐备后可完成发料节点。
+- **外协采购链草稿生成（B-02 铁律）**：`POST /mes/outsourcings/{id}/purchase-drafts` 只生成 `pur_request` 与可选 `pur_contract` 的 **`draft` 草稿**（草稿不发号、不提交审批、不产生审批实例），自动回填外协关联并通知采购员补全提交审批；同一外协重复点击复用已有草稿不重复建单；`mc_demand_source` 字典新增 `outsourcing`（外协加工）。
+- **外协逾期扫描（B-16）**：每日 08:00 调度器在主扫描后独立事务扫描承诺交期逾期仍未回厂的外协单（另支持手动 `POST /mes/outsourcings/scan-overdue`），生成 `outsourcing_overdue` 事项中心待办与采购角色催办通知，逾期超阈值（`outsourcing.overdue_escalate_days` 默认 3 天）自动发 `mc_director` 升级提醒，**绝不自动修改项目计划日期**；回厂验收或归档自动关闭逾期事项。
+- **投产守卫开关分层（B-20）**：投产边新增守卫 `outsourcing_supplier_admit_guard`，受 `supplier.admit_gate_enabled`（默认 `false`，保持存量兼容）与 `outsourcing.review_gate_enabled`（默认 `false`）控制：开启后校验供应商 `admit_status='qualified'` 且合作状态非暂停/终止、以及技术评审节点已通过。
+
+### Changed
+
+- **外协表单与列表真实口径**：`price` 字段语义明确为「外协总金额（元，非单价）」（与既有验收自动写成本口径一致，避免历史已入账金额翻倍）；列表「来料检验结论」列与出参富化优先展示真实 `qms_inspection` 的判定结论（`iqcRealResult`/`iqcInspectionNo`/`iqcInspectionId`）而非手填 `iqc_result` 文本，供应商列同时展示单位名称与编码；删除守卫接入统一 Ledger `guard_delete`。
+- **前端外协详情抽屉多 Tab 化**：外协列表页查看抽屉新增「节点进度 / 采购链 / 发料交接 / 检验与异常 / 四元组追溯与归档」五个 Tab（组件 `OutsourcingDetailPanel.vue`），节点/交接操作结果自动联动刷新外协主单与列表。
+
 ## [0.105.0] - 2026-12-29
 
 ### Added

@@ -9,16 +9,18 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.common.audit import record as audit
 from app.core import response as R
 from app.core.db import get_db
 from app.core.deps import require_perm
+from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.approval import registry
 from app.modules.auth.models import User
+from app.modules.mes import outsourcing_ext as os_ext
 from app.modules.mes import service as svc
 from app.modules.mes.flows import (
     AM_JOB_FLOW,
@@ -333,9 +335,11 @@ _OUTSOURCING_LEDGER = Ledger(
     fields=svc.OUTSOURCING_FIELDS,
     create=svc.create_outsourcing,
     update=svc.update_outsourcing,
+    guard_delete=os_ext.guard_outsourcing_delete,
+    enrich=os_ext.enrich_outsourcing,
     locked_states=("accepted",),
     search_cols=("order_no", "project_no", "supplier", "part_no", "content"),
-    filter_cols=frozenset({"project_no", "supplier", "part_no", "iqc_result"}),
+    filter_cols=frozenset({"project_no", "supplier", "part_no", "iqc_result", "supplier_id", "project_id", "asset_id"}),
     range_cols=frozenset({"promised_date", "create_time"}),
     export_cols=(
         {"key": "orderNo", "label": "外协单号", "width": 18},
@@ -343,13 +347,33 @@ _OUTSOURCING_LEDGER = Ledger(
         {"key": "supplier", "label": "供应商", "width": 16},
         {"key": "partNo", "label": "零件号", "width": 16},
         {"key": "qty", "label": "数量", "width": 10},
-        {"key": "price", "label": "金额(元)", "width": 14},
+        {"key": "price", "label": "外协总金额(元)", "width": 16},
         {"key": "promisedDate", "label": "承诺交期", "width": 14},
         {"key": "iqcResult", "label": "来料检验", "width": 12},
         {"key": "statusText", "label": "状态", "width": 12},
     ),
     export_name="外协加工",
 )
+
+
+@router.post("/outsourcings/scan-overdue")
+def scan_overdue_outsourcings(
+    current: User = Depends(require_perm("mes:outsourcing:edit")),
+    db: Session = Depends(get_db),
+):
+    """手动触发一次外协逾期扫描（与每日 08:00 自动扫描同一逻辑；B-16 不改项目计划）。"""
+    res = os_ext.scan_overdue_outsourcing(db)
+    audit(
+        db,
+        user_id=current.id,
+        module="mes",
+        action="mes_outsourcing_scan_overdue",
+        biz_type="mes_outsourcing",
+        detail=res,
+    )
+    db.commit()
+    return res
+
 
 # 声明顺序：提交端点在九件套之前（静态路径优先于 `/{rid}`）
 register_routes(router, _CHANGE_LEDGER)
@@ -360,3 +384,255 @@ register_routes(router, _AM_JOB_LEDGER)
 register_routes(router, _COAT_JOB_LEDGER)
 register_routes(router, _KITTING_LEDGER)
 register_routes(router, _OUTSOURCING_LEDGER)
+
+
+# ---------------- 外协 11 节点与协同端点（0.106.0，复用既有 mes:outsourcing 权限码） ----------------
+
+
+@router.post("/outsourcings/{rid}/nodes")
+def add_outsourcing_custom_node(
+    rid: int,
+    payload: dict = Body(default_factory=dict),
+    current: User = Depends(require_perm("mes:outsourcing:edit")),
+    db: Session = Depends(get_db),
+):
+    row = os_ext.get_outsourcing(db, rid)
+    n = os_ext.add_custom_node(db, row, payload, current)
+    audit(
+        db,
+        user_id=current.id,
+        module="mes",
+        action="mes_outsourcing_node_create",
+        biz_type="mes_outsourcing",
+        biz_id=row.id,
+        detail={"orderNo": row.order_no, "nodeCode": n.node_code, "nodeName": n.node_name},
+    )
+    db.commit()
+    return os_ext.node_out(n)
+
+
+@router.get("/outsourcings/{rid}/nodes")
+def list_outsourcing_nodes(
+    rid: int,
+    current: User = Depends(require_perm("mes:outsourcing:list")),
+    db: Session = Depends(get_db),
+):
+    items = os_ext.list_nodes(db, rid)
+    db.commit()
+    return {"items": items, "standardCount": len(os_ext.STANDARD_NODES), "optionalNodes": os_ext.OPTIONAL_NODES}
+
+
+@router.post("/outsourcings/{rid}/nodes/{node_code}/confirm")
+def confirm_outsourcing_node(
+    rid: int,
+    node_code: str,
+    payload: dict = Body(default_factory=dict),
+    current: User = Depends(require_perm("mes:outsourcing:edit")),
+    db: Session = Depends(get_db),
+):
+    row = os_ext.get_outsourcing(db, rid)
+    n = os_ext.confirm_node(db, row, node_code, current, payload)
+    audit(
+        db,
+        user_id=current.id,
+        module="mes",
+        action="mes_outsourcing_node_confirm",
+        biz_type="mes_outsourcing",
+        biz_id=row.id,
+        detail={"orderNo": row.order_no, "nodeCode": node_code},
+    )
+    db.commit()
+    return os_ext.node_out(n)
+
+
+@router.post("/outsourcings/{rid}/nodes/{node_code}/progress")
+def update_outsourcing_node_progress(
+    rid: int,
+    node_code: str,
+    payload: dict = Body(default_factory=dict),
+    current: User = Depends(require_perm("mes:outsourcing:edit")),
+    db: Session = Depends(get_db),
+):
+    row = os_ext.get_outsourcing(db, rid)
+    n = os_ext.update_node_progress(db, row, node_code, payload, current)
+    audit(
+        db,
+        user_id=current.id,
+        module="mes",
+        action="mes_outsourcing_node_progress",
+        biz_type="mes_outsourcing",
+        biz_id=row.id,
+        detail={"orderNo": row.order_no, "nodeCode": node_code, "note": n.external_report_note[:200]},
+    )
+    db.commit()
+    return os_ext.node_out(n)
+
+
+@router.post("/outsourcings/{rid}/nodes/{node_code}/skip")
+def skip_outsourcing_node(
+    rid: int,
+    node_code: str,
+    payload: dict = Body(default_factory=dict),
+    current: User = Depends(require_perm("mes:outsourcing:edit")),
+    db: Session = Depends(get_db),
+):
+    row = os_ext.get_outsourcing(db, rid)
+    n = os_ext.skip_node(db, row, node_code, str(payload.get("reason") or ""), current)
+    audit(
+        db,
+        user_id=current.id,
+        module="mes",
+        action="mes_outsourcing_node_skip",
+        biz_type="mes_outsourcing",
+        biz_id=row.id,
+        detail={"orderNo": row.order_no, "nodeCode": node_code, "reason": n.remark[:200]},
+    )
+    db.commit()
+    return os_ext.node_out(n)
+
+
+@router.get("/outsourcings/{rid}/handovers")
+def list_outsourcing_handovers(
+    rid: int,
+    current: User = Depends(require_perm("mes:outsourcing:list")),
+    db: Session = Depends(get_db),
+):
+    items = os_ext.list_handovers(db, rid)
+    db.commit()
+    return {"items": items}
+
+
+@router.post("/outsourcings/{rid}/handovers")
+def add_outsourcing_handover(
+    rid: int,
+    payload: dict = Body(default_factory=dict),
+    current: User = Depends(require_perm("mes:outsourcing:edit")),
+    db: Session = Depends(get_db),
+):
+    row = os_ext.get_outsourcing(db, rid)
+    h = os_ext.add_handover(db, row, payload, current)
+    audit(
+        db,
+        user_id=current.id,
+        module="mes",
+        action="mes_outsourcing_handover_create",
+        biz_type="mes_outsourcing",
+        biz_id=row.id,
+        detail={"orderNo": row.order_no, "handoverNo": h.handover_no},
+    )
+    db.commit()
+    return os_ext.handover_out(h)
+
+
+@router.post("/outsourcings/{rid}/handovers/{hid}/confirm")
+def confirm_outsourcing_handover(
+    rid: int,
+    hid: int,
+    payload: dict = Body(default_factory=dict),
+    current: User = Depends(require_perm("mes:outsourcing:edit")),
+    db: Session = Depends(get_db),
+):
+    row = os_ext.get_outsourcing(db, rid)
+    h = os_ext.confirm_handover(db, hid, str(payload.get("part") or ""), current)
+    if h.outsourcing_id != row.id:
+        raise BizException(R.MES_NOT_FOUND, "交接单不属于该外协单")
+    audit(
+        db,
+        user_id=current.id,
+        module="mes",
+        action="mes_outsourcing_handover_confirm",
+        biz_type="mes_outsourcing",
+        biz_id=row.id,
+        detail={"handoverNo": h.handover_no, "part": payload.get("part"), "status": h.status},
+    )
+    db.commit()
+    return os_ext.handover_out(h)
+
+
+@router.post("/outsourcings/{rid}/handovers/{hid}/cancel")
+def cancel_outsourcing_handover(
+    rid: int,
+    hid: int,
+    payload: dict = Body(default_factory=dict),
+    current: User = Depends(require_perm("mes:outsourcing:edit")),
+    db: Session = Depends(get_db),
+):
+    row = os_ext.get_outsourcing(db, rid)
+    h = os_ext.cancel_handover(db, hid, current, str(payload.get("reason") or ""))
+    if h.outsourcing_id != row.id:
+        raise BizException(R.MES_NOT_FOUND, "交接单不属于该外协单")
+    audit(
+        db,
+        user_id=current.id,
+        module="mes",
+        action="mes_outsourcing_handover_cancel",
+        biz_type="mes_outsourcing",
+        biz_id=row.id,
+        detail={"handoverNo": h.handover_no},
+    )
+    db.commit()
+    return os_ext.handover_out(h)
+
+
+@router.post("/outsourcings/{rid}/purchase-drafts")
+def create_outsourcing_purchase_drafts(
+    rid: int,
+    payload: dict = Body(default_factory=dict),
+    current: User = Depends(require_perm("mes:outsourcing:edit")),
+    db: Session = Depends(get_db),
+):
+    """只生成采购申请/合同 **draft 草稿**并通知采购员（B-02：绝不自动提交或审批）。"""
+    row = os_ext.get_outsourcing(db, rid)
+    res = os_ext.create_purchase_drafts(db, row, current, with_contract=bool(payload.get("withContract")))
+    audit(
+        db,
+        user_id=current.id,
+        module="mes",
+        action="mes_outsourcing_purchase_draft",
+        biz_type="mes_outsourcing",
+        biz_id=row.id,
+        detail={"orderNo": row.order_no, "requestId": res["requestId"], "contractId": res["contractId"]},
+    )
+    db.commit()
+    return res
+
+
+@router.get("/outsourcings/{rid}/trace")
+def get_outsourcing_trace(
+    rid: int,
+    current: User = Depends(require_perm("mes:outsourcing:list")),
+    db: Session = Depends(get_db),
+):
+    row = os_ext.get_outsourcing(db, rid)
+    data = os_ext.trace_out(db, row)
+    db.commit()
+    return data
+
+
+@router.post("/outsourcings/{rid}/archive")
+def archive_outsourcing_row(
+    rid: int,
+    payload: dict = Body(default_factory=dict),
+    current: User = Depends(require_perm("mes:outsourcing:edit")),
+    db: Session = Depends(get_db),
+):
+    row = os_ext.get_outsourcing(db, rid)
+    os_ext.archive_outsourcing(db, row, current, str(payload.get("remark") or ""))
+    audit(
+        db,
+        user_id=current.id,
+        module="mes",
+        action="mes_outsourcing_archive",
+        biz_type="mes_outsourcing",
+        biz_id=row.id,
+        detail={
+            "orderNo": row.order_no,
+            "archivedAt": row.archived_at.strftime("%Y-%m-%d %H:%M:%S") if row.archived_at else "",
+        },
+        strict=True,
+        reason=str(payload.get("remark") or "外协验收完成归档"),
+    )
+    db.commit()
+    from app.modules.mes.service import outsourcing_out
+
+    return outsourcing_out(row)

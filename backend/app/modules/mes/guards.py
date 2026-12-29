@@ -222,3 +222,10 @@ def work_order_start_guard(db: Session, obj: Any, user: Any, values: Mapping[str
             if res["status"] == "fail":
                 return "；".join(i["reason"] for i in res["items"] if i["status"] == "fail")
     return None
+
+
+def outsourcing_supplier_admit_guard(db: Session, obj: Any, user: Any, values: Mapping[str, Any]) -> str | None:
+    """外协投产边供应商准入与技术评审守卫（B-20 分层，默认开关关闭不阻断）。"""
+    from app.modules.mes import outsourcing_ext
+
+    return outsourcing_ext.supplier_admit_start_guard(db, obj)

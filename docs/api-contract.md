@@ -5074,3 +5074,14 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - 角色接口 `RoleIn` / 出参新增 `centerScope`（中心码 CSV，如 `"wt,cfd"`）。
 - 新增 `sys_config` 开关：`integration.auto_enqueue.enabled`（默认 false）、`integration.worker.enabled`（默认 true）、`integration.unready_policy`（`skip` / `queue`）、`integration.retry.backoff_minutes`（默认 `2,10,30`）、`integration.allow_stub_in_prod`（默认 false）。
 
+## 0.106.0 外协 11 节点与三方交接协同
+
+全部端点前缀 `/api/v1/mes`，复用权限码 `mes:outsourcing:list`（查询）与 `mes:outsourcing:edit`（操作）：
+
+- `GET /outsourcings/{rid}/nodes` → `{items, standardCount, optionalNodes}`；`POST /outsourcings/{rid}/nodes`（body `{nodeName, nodeCode?}`）新增自定义节点（初始 `pending`）。
+- `POST /outsourcings/{rid}/nodes/{nodeCode}/confirm`（body `remark/ownerName/noMaterialHandover/assetId/revision`）· `/progress`（body `note, progressPct, expectedFinishDate`）· `/skip`（body `reason` 必填）。
+- `GET /outsourcings/{rid}/handovers` · `POST /outsourcings/{rid}/handovers`（body `{quantity, stockOrderId?, remark}`）· `POST /outsourcings/{rid}/handovers/{hid}/confirm`（body `{part: project|warehouse|supplier}`）· `POST .../cancel`（body `{reason}`）。
+- `POST /outsourcings/{rid}/purchase-drafts`（body `{withContract: bool}`）→ 只建 `draft` 采购申请/合同草稿并回填关联，返回 `{requestId, requestStatus, contractId, contractStatus}`。
+- `GET /outsourcings/{rid}/trace` → 四元组 + 数模版本/采购链/交接/检验/NCR/CAPA/成本/变更聚合；`POST /outsourcings/{rid}/archive`（仅 `accepted`）归档锁定；`POST /outsourcings/scan-overdue` 手动触发逾期提醒扫描。
+- 外协列表/详情出参新增 `projectId/supplierId/itemId/assetId/requestId/contractId/iqcInspectionId/reviewPassed/archivedAt/iqcRealResult/iqcInspectionNo/supplierName`；`price` 明确为外协总金额。
+

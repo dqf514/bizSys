@@ -86,6 +86,8 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
         "mes_am_job",  # (am_job_no, deleted)
         "mes_coat_job",  # (coat_job_no, deleted)
         "mes_kitting",  # (kitting_no, deleted)
+        "mes_outsourcing_handover",  # (handover_no, deleted)
+        "mes_outsourcing_node",  # (outsourcing_id, node_code, deleted)
         "mes_outsourcing",  # (order_no, deleted)
         # 模型中心 0.37.0：质量体系 + 资产运维（12 张，唯一键均含 deleted）
         "qms_inspection",  # (inspection_no, deleted)

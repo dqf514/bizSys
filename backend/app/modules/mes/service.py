@@ -198,9 +198,13 @@ OUTSOURCING_FIELDS = (
     Field("revision", "版本号", max_len=32),
     Field("content", "外协内容", kind="textarea"),
     Field("qty", "数量", kind="number"),
-    Field("price", "金额(元)", kind="number"),
+    Field("price", "外协总金额(元，非单价)", kind="number"),
     Field("promised_date", "承诺交期", kind="date"),
     Field("iqc_result", "来料检验结论", kind="select", options=IQC_RESULTS),
+    Field("asset_id", "数模资产码", max_len=64),
+    Field("project_id", "项目ID", kind="int"),
+    Field("supplier_id", "供应商单位ID", kind="int"),
+    Field("item_id", "物料ID", kind="int"),
     Field("remark", "备注", max_len=500),
 )
 
@@ -210,6 +214,10 @@ OUTSOURCING_FIELDS = (
 
 def _f(value: Any) -> float | None:
     return float(value) if value is not None else None
+
+
+def _dt_iso(value: Any) -> str:
+    return value.strftime("%Y-%m-%d %H:%M:%S") if hasattr(value, "strftime") and value else ""
 
 
 def _d(value: Any) -> str:
@@ -387,6 +395,18 @@ def outsourcing_out(row: Outsourcing) -> dict:
             "price": _f(row.price),
             "promisedDate": _d(row.promised_date),
             "iqcResult": row.iqc_result or "",
+            "projectId": row.project_id,
+            "supplierId": row.supplier_id,
+            "itemId": row.item_id,
+            "assetId": row.asset_id or "",
+            "changeRequestId": row.change_request_id,
+            "requestId": row.request_id,
+            "requestNo": row.request_no or "",
+            "contractId": row.contract_id,
+            "contractNo": row.contract_no or "",
+            "iqcInspectionId": row.iqc_inspection_id,
+            "reviewPassed": row.review_passed or 0,
+            "archivedAt": _dt_iso(row.archived_at),
             "remark": row.remark or "",
         },
     )
@@ -622,19 +642,81 @@ def update_kitting(db: Session, row: Kitting, data: dict, user: Any) -> None:
 # ---------------- 外协 ----------------
 
 
+def _sync_outsourcing_master_refs(db: Session, values: dict) -> None:
+    """按 ID 或编码从主数据互相同步派生（项目/供应商/零件名称编码由主数据权威派生）。"""
+    from app.modules.asset.models import Item
+    from app.modules.crm.models import Customer
+    from app.modules.project.models import Project
+
+    if values.get("project_id"):
+        p = db.get(Project, int(values["project_id"]))
+        if p is None or p.deleted:
+            raise BizException(R.MES_REF_INVALID, "所选项目不存在或已删除")
+        values["project_no"] = p.project_no
+    elif values.get("project_no"):
+        p = db.scalar(
+            sa.select(Project).where(Project.project_no == values["project_no"], Project.deleted == 0).limit(1)
+        )
+        if p is not None:
+            values["project_id"] = p.id
+
+    if values.get("supplier_id"):
+        c = db.get(Customer, int(values["supplier_id"]))
+        if c is None or c.deleted or c.partner_type not in ("supplier", "both"):
+            raise BizException(R.MES_REF_INVALID, "所选供应商必须是往来单位中启用/未删的「供应商」类型单位")
+        values["supplier"] = c.customer_no
+    elif values.get("supplier"):
+        c = db.scalar(
+            sa.select(Customer)
+            .where(
+                Customer.customer_no == values["supplier"],
+                Customer.deleted == 0,
+                Customer.partner_type.in_(("supplier", "both")),
+            )
+            .limit(1)
+        )
+        if c is not None:
+            values["supplier_id"] = c.id
+
+    if values.get("item_id"):
+        it = db.get(Item, int(values["item_id"]))
+        if it is None or it.deleted:
+            raise BizException(R.MES_REF_INVALID, "所选存货物料不存在或已删除")
+        values["part_no"] = it.code
+    elif values.get("part_no"):
+        it = db.scalar(sa.select(Item).where(Item.code == values["part_no"], Item.deleted == 0).limit(1))
+        if it is not None:
+            values["item_id"] = it.id
+
+
 def create_outsourcing(db: Session, data: dict, user: Any) -> Outsourcing:
     values = _validate(db, OUTSOURCING_FIELDS, data)
     no = _doc_no(db, values, "order_no", "outsourcing", Outsourcing, label="外协单号")
+    _sync_outsourcing_master_refs(db, values)
     row = Outsourcing(order_no=no, status="ordered")
     apply_values(row, values, user, is_new=True)
+    if row.asset_id and row.revision:
+        _check_asset_revision(db, row.asset_id, row.revision)
     db.add(row)
+    db.flush()
+    from app.modules.mes import outsourcing_ext
+
+    outsourcing_ext.ensure_standard_nodes(db, row)
     db.flush()
     return row
 
 
 def update_outsourcing(db: Session, row: Outsourcing, data: dict, user: Any) -> None:
+    from app.modules.mes import outsourcing_ext
+
+    outsourcing_ext.assert_not_archived(row)
     values = _validate(db, OUTSOURCING_FIELDS, data, partial=True)
     values.pop("order_no", None)
+    _sync_outsourcing_master_refs(db, values)
+    merged_asset = str(values.get("asset_id", row.asset_id or "") or "").strip()
+    merged_rev = str(values.get("revision", row.revision or "") or "").strip()
+    if merged_asset and merged_rev:
+        _check_asset_revision(db, merged_asset, merged_rev)
     apply_values(row, values, user)
     bump(db, row)
 

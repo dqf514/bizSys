@@ -21,6 +21,7 @@ from app.modules.mes.guards import (
     first_piece_judged,
     iqc_passed,
     kitting_no_shortage,
+    outsourcing_supplier_admit_guard,
     spray_permit_passed,
     work_order_start_guard,
 )
@@ -375,6 +376,8 @@ OUTSOURCING_FLOW = Flow(
             label="投产",
             label_key="mes.outsourcing.action.start",
             perm="mes:outsourcing:start",
+            guard=outsourcing_supplier_admit_guard,
+            guard_code=R.MES_GUARD_BLOCKED,
         ),
         Edge(
             src="processing",

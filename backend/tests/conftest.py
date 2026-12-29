@@ -102,121 +102,138 @@ def _modify_column(table: str, column: str, ddl: str) -> None:
 
 
 if not _USE_ALEMBIC:
-    if not _USE_ALEMBIC:
-        _ensure_columns(
-            "ctr_contract",
-            {
-                "final_task_type": "final_task_type VARCHAR(32) NOT NULL DEFAULT ''",
-                "biz_block": "biz_block VARCHAR(32) NOT NULL DEFAULT ''",
-                "lead_center": "lead_center VARCHAR(32) NOT NULL DEFAULT ''",
-                "is_subcontract": "is_subcontract INT NOT NULL DEFAULT 0",
-                "subcontract_scope": "subcontract_scope VARCHAR(500) NOT NULL DEFAULT ''",
-            },
-        )
-        _ensure_columns(
-            "task_task",
-            {
-                "entrust_id": "entrust_id BIGINT NULL",
-                "parent_task_id": "parent_task_id BIGINT NULL",
-                "project_id": "project_id BIGINT NULL",
-                "deliverable_id": "deliverable_id BIGINT NULL",
-                "executor_id": "executor_id BIGINT NULL",
-                "executor_name": "executor_name VARCHAR(64) NOT NULL DEFAULT ''",
-                "route_source": "route_source VARCHAR(16) NOT NULL DEFAULT ''",
-                "route_request_id": "route_request_id VARCHAR(64) NOT NULL DEFAULT ''",
-            },
-        )
-        _ensure_columns("task_item", {"entrust_item_id": "entrust_item_id BIGINT NULL"})
-        _ensure_columns(
-            "prj_process_template_item",
-            {
-                "task_type": "task_type VARCHAR(32) NOT NULL DEFAULT ''",
-                "biz_block": "biz_block VARCHAR(32) NOT NULL DEFAULT ''",
-                "center": "center VARCHAR(32) NOT NULL DEFAULT ''",
-            },
-        )
+    _ensure_columns(
+        "ctr_contract",
+        {
+            "final_task_type": "final_task_type VARCHAR(32) NOT NULL DEFAULT ''",
+            "biz_block": "biz_block VARCHAR(32) NOT NULL DEFAULT ''",
+            "lead_center": "lead_center VARCHAR(32) NOT NULL DEFAULT ''",
+            "is_subcontract": "is_subcontract INT NOT NULL DEFAULT 0",
+            "subcontract_scope": "subcontract_scope VARCHAR(500) NOT NULL DEFAULT ''",
+        },
+    )
+    _ensure_columns(
+        "task_task",
+        {
+            "entrust_id": "entrust_id BIGINT NULL",
+            "parent_task_id": "parent_task_id BIGINT NULL",
+            "project_id": "project_id BIGINT NULL",
+            "deliverable_id": "deliverable_id BIGINT NULL",
+            "executor_id": "executor_id BIGINT NULL",
+            "executor_name": "executor_name VARCHAR(64) NOT NULL DEFAULT ''",
+            "route_source": "route_source VARCHAR(16) NOT NULL DEFAULT ''",
+            "route_request_id": "route_request_id VARCHAR(64) NOT NULL DEFAULT ''",
+        },
+    )
+    _ensure_columns("task_item", {"entrust_item_id": "entrust_item_id BIGINT NULL"})
+    _ensure_columns(
+        "prj_process_template_item",
+        {
+            "task_type": "task_type VARCHAR(32) NOT NULL DEFAULT ''",
+            "biz_block": "biz_block VARCHAR(32) NOT NULL DEFAULT ''",
+            "center": "center VARCHAR(32) NOT NULL DEFAULT ''",
+        },
+    )
 
-        _ensure_columns(
-            "prd_plan",
-            {
-                "base_plan_id": "base_plan_id BIGINT NULL",
-                "revision_no": "revision_no INT NOT NULL DEFAULT 1",
-                "change_reason": "change_reason VARCHAR(500) NOT NULL DEFAULT ''",
-                "dirty_flag": "dirty_flag INT NOT NULL DEFAULT 0",
-                "calendar_snapshot": "calendar_snapshot TEXT NULL",
-            },
-        )
-        _ensure_columns(
-            "prd_schedule",
-            {
-                "wbs_id": "wbs_id BIGINT NULL",
-                "process_id": "process_id BIGINT NULL",
-            },
-        )
-        _ensure_columns(
-            "ast_tool_loan",
-            {
-                "target_type": "target_type VARCHAR(16) NOT NULL DEFAULT 'tool'",
-                "instrument_id": "instrument_id BIGINT NULL",
-                "task_id": "task_id BIGINT NULL",
-                "task_no": "task_no VARCHAR(32) NOT NULL DEFAULT ''",
-                "project_id": "project_id BIGINT NULL",
-                "project_no": "project_no VARCHAR(32) NOT NULL DEFAULT ''",
-                "plan_id": "plan_id BIGINT NULL",
-                "return_condition": "return_condition VARCHAR(16) NOT NULL DEFAULT ''",
-            },
-        )
-        _modify_column("ast_tool_loan", "tool_id", "BIGINT NULL")
-        _ensure_columns("ast_maint_order", {"equipment_id": "equipment_id BIGINT NULL"})
-        _ensure_columns("ops_action_item", {"quantity": "quantity NUMERIC(18,4) NULL"})
-        _ensure_columns(
-            "mes_kitting",
-            {
-                "task_id": "task_id BIGINT NULL",
-                "manual_note": "manual_note VARCHAR(500) NOT NULL DEFAULT ''",
-                "last_recalc_at": "last_recalc_at DATETIME NULL",
-                "confirm_note": "confirm_note VARCHAR(500) NOT NULL DEFAULT ''",
-            },
-        )
-        _ensure_columns(
-            "task_assignment",
-            {
-                "doc_id": "doc_id BIGINT NULL",
-                "instrument_id": "instrument_id BIGINT NULL",
-                "env_zone": "env_zone VARCHAR(64) NOT NULL DEFAULT ''",
-            },
-        )
+    _ensure_columns(
+        "prd_plan",
+        {
+            "base_plan_id": "base_plan_id BIGINT NULL",
+            "revision_no": "revision_no INT NOT NULL DEFAULT 1",
+            "change_reason": "change_reason VARCHAR(500) NOT NULL DEFAULT ''",
+            "dirty_flag": "dirty_flag INT NOT NULL DEFAULT 0",
+            "calendar_snapshot": "calendar_snapshot TEXT NULL",
+        },
+    )
+    _ensure_columns(
+        "prd_schedule",
+        {
+            "wbs_id": "wbs_id BIGINT NULL",
+            "process_id": "process_id BIGINT NULL",
+        },
+    )
+    _ensure_columns(
+        "ast_tool_loan",
+        {
+            "target_type": "target_type VARCHAR(16) NOT NULL DEFAULT 'tool'",
+            "instrument_id": "instrument_id BIGINT NULL",
+            "task_id": "task_id BIGINT NULL",
+            "task_no": "task_no VARCHAR(32) NOT NULL DEFAULT ''",
+            "project_id": "project_id BIGINT NULL",
+            "project_no": "project_no VARCHAR(32) NOT NULL DEFAULT ''",
+            "plan_id": "plan_id BIGINT NULL",
+            "return_condition": "return_condition VARCHAR(16) NOT NULL DEFAULT ''",
+        },
+    )
+    _modify_column("ast_tool_loan", "tool_id", "BIGINT NULL")
+    _ensure_columns("ast_maint_order", {"equipment_id": "equipment_id BIGINT NULL"})
+    _ensure_columns("ops_action_item", {"quantity": "quantity NUMERIC(18,4) NULL"})
+    _ensure_columns(
+        "mes_kitting",
+        {
+            "task_id": "task_id BIGINT NULL",
+            "manual_note": "manual_note VARCHAR(500) NOT NULL DEFAULT ''",
+            "last_recalc_at": "last_recalc_at DATETIME NULL",
+            "confirm_note": "confirm_note VARCHAR(500) NOT NULL DEFAULT ''",
+        },
+    )
+    _ensure_columns(
+        "task_assignment",
+        {
+            "doc_id": "doc_id BIGINT NULL",
+            "instrument_id": "instrument_id BIGINT NULL",
+            "env_zone": "env_zone VARCHAR(64) NOT NULL DEFAULT ''",
+        },
+    )
 
-        _ensure_columns(
-            "intg_link",
-            {
-                "last_test_at": "last_test_at DATETIME NULL",
-                "last_test_result": "last_test_result VARCHAR(500) NOT NULL DEFAULT ''",
-            },
-        )
-        _ensure_columns(
-            "intg_job",
-            {
-                "idempotency_key": "idempotency_key VARCHAR(128) NULL",
-                "next_retry_at": "next_retry_at DATETIME NULL",
-                "error_kind": "error_kind VARCHAR(24) NOT NULL DEFAULT ''",
-                "is_stub": "is_stub INT NOT NULL DEFAULT 0",
-            },
-        )
-        _ensure_indexes(
-            "intg_job",
-            {"uq_intg_job_idem": "CREATE UNIQUE INDEX uq_intg_job_idem ON intg_job (link_key, idempotency_key)"},
-        )
-        _ensure_columns("approval_instance", {"biz_block": "biz_block VARCHAR(32) NULL"})
-        _ensure_indexes(
-            "approval_instance",
-            {
-                "ix_approval_instance_biz_block": (
-                    "CREATE INDEX ix_approval_instance_biz_block ON approval_instance (biz_block)"
-                )
-            },
-        )
-        _ensure_columns("sys_role", {"center_scope": "center_scope VARCHAR(128) NOT NULL DEFAULT ''"})
+    _ensure_columns(
+        "intg_link",
+        {
+            "last_test_at": "last_test_at DATETIME NULL",
+            "last_test_result": "last_test_result VARCHAR(500) NOT NULL DEFAULT ''",
+        },
+    )
+    _ensure_columns(
+        "intg_job",
+        {
+            "idempotency_key": "idempotency_key VARCHAR(128) NULL",
+            "next_retry_at": "next_retry_at DATETIME NULL",
+            "error_kind": "error_kind VARCHAR(24) NOT NULL DEFAULT ''",
+            "is_stub": "is_stub INT NOT NULL DEFAULT 0",
+        },
+    )
+    _ensure_indexes(
+        "intg_job",
+        {"uq_intg_job_idem": "CREATE UNIQUE INDEX uq_intg_job_idem ON intg_job (link_key, idempotency_key)"},
+    )
+    _ensure_columns("approval_instance", {"biz_block": "biz_block VARCHAR(32) NULL"})
+    _ensure_indexes(
+        "approval_instance",
+        {
+            "ix_approval_instance_biz_block": (
+                "CREATE INDEX ix_approval_instance_biz_block ON approval_instance (biz_block)"
+            )
+        },
+    )
+    _ensure_columns("sys_role", {"center_scope": "center_scope VARCHAR(128) NOT NULL DEFAULT ''"})
+    _ensure_columns(
+        "mes_outsourcing",
+        {
+            "project_id": "project_id BIGINT NULL",
+            "supplier_id": "supplier_id BIGINT NULL",
+            "item_id": "item_id BIGINT NULL",
+            "asset_id": "asset_id VARCHAR(64) NOT NULL DEFAULT ''",
+            "change_request_id": "change_request_id BIGINT NULL",
+            "request_id": "request_id BIGINT NULL",
+            "request_no": "request_no VARCHAR(32) NOT NULL DEFAULT ''",
+            "contract_id": "contract_id BIGINT NULL",
+            "contract_no": "contract_no VARCHAR(32) NOT NULL DEFAULT ''",
+            "iqc_inspection_id": "iqc_inspection_id BIGINT NULL",
+            "review_passed": "review_passed INT NOT NULL DEFAULT 0",
+            "archived_at": "archived_at DATETIME NULL",
+            "biz_supplier_fields": "biz_supplier_fields TEXT NULL",
+        },
+    )
 
 if not _USE_ALEMBIC:
     _ensure_columns(

@@ -61,6 +61,15 @@ CI（`.github/workflows/ci.yml`）：backend job = MySQL 8.4 + Redis 7 → ruff 
 
 ## 后端架构
 
+### 0.106.0 外协 11 节点与全流程协同（P4-A，F08/G-12）
+
+- **主四态不动**（B-08）：`OUTSOURCING_FLOW` 仍是 `ordered/processing/returned/accepted`（`locked_states=('accepted',)`），扩展过程全在子表 `mes_outsourcing_node`（`outsourcing_ext.py` 的 `STANDARD_NODES` 11 项）；归档用 `archived_at` 列而非第 5 状态。
+- **采购链只建 draft 草稿**（B-02）：`create_purchase_drafts` 创建 `pur_request`（`request_no=None` 草稿不发号、不发流程）/ `pur_contract` `status='draft'`，`demand_source='outsourcing'`，`remark` 带 `[OS:单号]` 标签供多批次草稿关联查询 —— **绝不调 `submit` 或写审批实例**。
+- **三方交接硬闸门**：`material_issue` 节点确认前要求存在交接单且全部 `status='confirmed'`（项目/仓库/供应商三方列都填了确认人），或显式 `noMaterialHandover=True`。交接单发 `WJ` 号（`NUMBER_RULES` key `outsourcing_handover`）。
+- **IQC 与成本只增强不改原逻辑**：保留 `iqc_passed` 验收硬闸门、`wiring.py` 回厂自动建 IQC 草稿和验收写 `prj_cost_ledger`；`Ledger.enrich` 挂 `enrich_outsourcing` 富化真实 `iqcRealResult`/`supplierName`；`price` 语义为总金额不乘 `qty`（防止存量入账翻倍）。
+- **事件与调度联动**：主状态 → 节点同步走 `DocumentStatusChanged` 订阅（`register_outsourcing_flow_handlers`，挂 `approval/wiring.py` 列表，**不**加进 `modelcenter.wiring.SUBSCRIPTIONS` 避免改动订阅计数断言）；逾期扫描 `scan_overdue_outsourcing` 挂在 `modelcenter/scheduler.py::run_daily` 的独立 try/commit 段（**不加进 `scan.SCAN_KINDS`** 避免改动扫描种类 8 项计数断言）。
+- **前端**：`OutsourcingList.vue` 通过 `LedgerPage` 的 `#formExtra` 插槽（`mode==='view'`）挂 `OutsourcingDetailPanel.vue` 5 Tab 面板，复用既有 `mes:outsourcing:list/edit` 权限码不新增菜单按钮权限。注意插槽参数不要写 `{ row }` 遮蔽外层 `props.row`（`vue/no-template-shadow` 会拦）。
+
 ### 0.105.0 集成真实通道 + Outbox 队列 + 审批中心视图（P3）
 
 - **集成通道真值表**（`integration/channels.py`）：只有 `wecom` 与 `email` 有真实适配器实现（`adapterRegistered=True`）；`usable = linkEnabled && configReady`。企微 `url` 为空时发纯文本或取 `wecom.callback_url`/`portal.base_url` 拼接，**不再用 `example.invalid`**。

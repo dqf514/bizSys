@@ -216,6 +216,25 @@ class Outsourcing(BaseModel):
     iqc_result: Mapped[str] = mapped_column(String(16), default="", comment="pass/concession/return/pending")
     status: Mapped[str] = mapped_column(String(16), default="ordered", index=True, comment="见 OUTSOURCING_FLOW")
     remark: Mapped[str] = mapped_column(String(500), default="")
+    # 0.106.0 P4-A（F08/G-12）：稳定关联 ID 与流程协作扩展（主状态四态不变）
+    project_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="项目 prj_project.id")
+    supplier_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="供应商 crm_customer.id"
+    )
+    item_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="物料 ast_item.id")
+    asset_id: Mapped[str] = mapped_column(String(64), default="", comment="关联数模资产码")
+    change_request_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="变更单 id")
+    request_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="主关联采购申请 id")
+    request_no: Mapped[str] = mapped_column(String(32), default="", comment="主采购申请号快照")
+    contract_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="主关联采购合同 id")
+    contract_no: Mapped[str] = mapped_column(String(32), default="", comment="主采购合同号快照")
+    iqc_inspection_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="主关联来料检验 qms_inspection.id"
+    )
+    review_passed: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="技术评审是否已通过 0/1")
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="归档时间")
+    biz_supplier_fields: Mapped[str | None] = mapped_column(Text, nullable=True, comment="外协补充属性 JSON")
+
 
 class KittingLine(BaseModel):
     """齐套自动核算明细行（source=auto 每次重算替换，source=manual 人工补充行保留）。"""
@@ -235,3 +254,48 @@ class KittingLine(BaseModel):
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")
     reason: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     manual_note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+
+
+class OutsourcingNode(BaseModel):
+    """外协 11 节点过程子表（`mes_outsourcing_node`）：扩展过程节点，不改主表 4 态。"""
+
+    __tablename__ = "mes_outsourcing_node"
+    __table_args__ = (UniqueConstraint("outsourcing_id", "node_code", "deleted", name="uq_mes_os_node"),)
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    outsourcing_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    node_code: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    node_name: Mapped[str] = mapped_column(String(64), default="")
+    is_standard: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    node_seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
+    plan_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    actual_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    owner_name: Mapped[str] = mapped_column(String(64), default="")
+    external_report_note: Mapped[str] = mapped_column(String(1000), default="")
+    external_progress_pct: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    confirmed_by: Mapped[str] = mapped_column(String(64), default="")
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    remark: Mapped[str] = mapped_column(String(1000), default="")
+
+
+class OutsourcingHandover(BaseModel):
+    """外协发料三方交接确认单（`mes_outsourcing_handover`）：项目 / 仓库 / 供应商三方确认。"""
+
+    __tablename__ = "mes_outsourcing_handover"
+    __table_args__ = (UniqueConstraint("handover_no", "deleted", name="uq_mes_os_handover_no"),)
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    handover_no: Mapped[str] = mapped_column(String(32), index=True)
+    outsourcing_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    stock_order_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    stock_order_no: Mapped[str] = mapped_column(String(32), default="")
+    quantity: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
+    project_by: Mapped[str] = mapped_column(String(64), default="")
+    project_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    warehouse_by: Mapped[str] = mapped_column(String(64), default="")
+    warehouse_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    supplier_by: Mapped[str] = mapped_column(String(64), default="")
+    supplier_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    remark: Mapped[str] = mapped_column(String(500), default="")

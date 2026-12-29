@@ -2745,6 +2745,7 @@ NUMBER_BIZ_LABELS: dict[str, str] = {
     "coat_job": "喷涂作业编号",
     "kitting": "齐套单编号",
     "outsourcing": "外协单编号",
+    "outsourcing_handover": "外协发料交接编号",
     "maint_order": "保养工单编号",
     "turntable_job": "转台作业编号",
     "nonconformity": "不合格品单编号",
@@ -3180,6 +3181,14 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             ("停用", "Disabled", "disabled"),
         ],
     ),
+    "mes_os_node": (
+        "外协可选扩展节点",
+        [
+            ("不合格/返工闭环", "NC / Rework Handling", "nc_handle"),
+            ("供方资质预审", "Supplier Pre-audit", "pre_audit"),
+            ("第三方检测", "Third-party Testing", "third_party_test"),
+        ],
+    ),
     "mc_phase": (
         "工序阶段",
         [
@@ -3306,6 +3315,7 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             ("齐套缺口", "Kitting Gap", "kitting_gap"),
             ("安全库存", "Safety Stock", "safety_stock"),
             ("临时急件", "Urgent", "urgent"),
+            ("外协加工", "Outsourcing", "outsourcing"),
         ],
     ),
     "mc_material_category": (
@@ -3571,6 +3581,7 @@ NUMBER_RULES = [
     ("coat_job", "", "CJ", 2, 0, 0, 4, 1, "-", "yearly", "CJ-26-0001"),
     ("kitting", "", "KT", 2, 0, 0, 4, 1, "-", "yearly", "KT-26-0001"),
     ("outsourcing", "", "OS", 2, 0, 0, 4, 1, "-", "yearly", "OS-26-0001"),
+    ("outsourcing_handover", "", "WJ", 2, 0, 0, 4, 1, "-", "yearly", "WJ-26-0001"),
     ("customer", "supplier", "SUP", 2, 0, 0, 4, 1, "-", "yearly", "SUP-26-0001"),
     ("maint_order", "", "MT", 2, 0, 0, 4, 1, "-", "yearly", "MT-26-0001"),
     ("turntable_job", "", "TT", 2, 0, 0, 4, 1, "-", "yearly", "TT-26-0001"),

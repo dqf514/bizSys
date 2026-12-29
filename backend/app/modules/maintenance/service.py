@@ -180,6 +180,8 @@ from app.modules.mes.models import (
     Kitting,
     KittingLine,
     Outsourcing,
+    OutsourcingHandover,
+    OutsourcingNode,
     WorkOrder,
 )
 from app.modules.modelcenter.models import ScanLog
@@ -325,6 +327,8 @@ _PURGE_TABLES = [
     CoatJob,
     KittingLine,
     Kitting,
+    OutsourcingHandover,
+    OutsourcingNode,
     Outsourcing,
     WorkOrder,
     ChangeRequest,

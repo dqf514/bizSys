@@ -130,6 +130,16 @@ def run_daily() -> dict | None:
         except Exception:  # noqa: BLE001
             db.rollback()
             logger.exception("设备保养计划预生成失败（不影响主扫描结果）")
+        # P4-A 外协逾期扫描（B-16：提醒与升级通知，不改项目计划日期）
+        try:
+            from app.modules.mes.outsourcing_ext import scan_overdue_outsourcing
+
+            os_res = scan_overdue_outsourcing(db)
+            db.commit()
+            logger.info("外协逾期扫描完成：逾期 %s 单", os_res["overdue"])
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            logger.exception("外协逾期扫描失败（不影响主扫描结果）")
         logger.info(
             "每日扫描完成：新增 %s 条 / 跳过 %s 条 / 通知 %s 人",
             result["created"],
