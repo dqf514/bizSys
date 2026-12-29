@@ -5085,3 +5085,15 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - `GET /outsourcings/{rid}/trace` → 四元组 + 数模版本/采购链/交接/检验/NCR/CAPA/成本/变更聚合；`POST /outsourcings/{rid}/archive`（仅 `accepted`）归档锁定；`POST /outsourcings/scan-overdue` 手动触发逾期提醒扫描。
 - 外协列表/详情出参新增 `projectId/supplierId/itemId/assetId/requestId/contractId/iqcInspectionId/reviewPassed/archivedAt/iqcRealResult/iqcInspectionNo/supplierName`；`price` 明确为外协总金额。
 
+## 0.107.0 供应商准入、证照名录与考察审核
+
+所有接口前缀 `/api/v1/crm/suppliers`，响应统一信封：
+
+- 总览与状态：`GET /overview`（`crm:supplierCert:list`，支持 `q`/`lifecycleState`/`admit_status`/`cooperation_status` 筛选，出参含 `lifecycleCounts`）；`POST /customers/{customer_id}/status`（`crm:supplierCert:status`，body `{action: suspend|resume|freeze|eliminate, reason}`）。
+- 证照：`GET/POST /certs`、`PUT/DELETE /certs/{cid}`（权限 `crm:supplierCert:list/create/edit/delete`）；`POST /certs/{cid}/verify`（人工验真）；`POST /certs/{cid}/attachment`（multipart `file`）、`GET /certs/{cid}/attachments`、`GET /certs/{cid}/attachment/{aid}/download`；`POST /certs/scan-due`（`crm:supplierCert:edit`）。
+- 名录快照：`GET /snapshots` · `POST /snapshots/publish`（`crm:supplierCert:snapshot`）· `GET /snapshots/diff?fromId=&toId=` · `GET /snapshots/{sid}`（含 `signatureValid` 与历史时点 `items`）。
+- 审核模板：`GET/POST /audit-templates` · `GET /audit-templates/export`（JSON 下载文件）· `POST /audit-templates/import`（body `{templates:[...]}`）。
+- 审核单：`GET /audits` · `GET /audits/counts` · `POST /audits` · `GET /audits/{aid}` · `PUT /audits/{aid}` · `POST /audits/{aid}/scores` · `POST /audits/{aid}/submit`（走 `supplier_audit` 审批流）· `POST /audits/{aid}/ncrs`（幂等生成 NCR 与 8D CAPA 草稿）；权限前缀 `crm:supplierAudit:list/create/edit/submit/ncr`。
+- 绩效卡：`GET/POST /scorecards`（`POST` 需 `crm:supplierCert:scorecard`）。
+- 往来单位列表/详情出参新增 `admitStatus/cooperationStatus/admitStage/riskLevel/lifecycleState`，`filter_cols` 新增 `admit_status/cooperation_status`。审批类型新增 `supplier_audit`（业务类型目录与流程开关面板自动出现）。
+

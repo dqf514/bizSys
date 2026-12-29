@@ -201,5 +201,7 @@
   "freightRegisters": "Freight Registration",
   "fileManagement": "File Management",
   "filePermissions": "Permissions",
-  "materialReq": "Material Requisition"
+  "materialReq": "Material Requisition",
+  "supplierAudits": "Supplier Audits",
+  "supplierCerts": "Supplier Certs & Directory"
 }

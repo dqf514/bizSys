@@ -140,6 +140,15 @@ def run_daily() -> dict | None:
         except Exception:  # noqa: BLE001
             db.rollback()
             logger.exception("外协逾期扫描失败（不影响主扫描结果）")
+        try:
+            from app.modules.crm.supplier_service import scan_supplier_cert_due
+
+            cert_res = scan_supplier_cert_due(db)
+            db.commit()
+            logger.info("供应商证照临期扫描完成：临期 %s / 过期 %s", cert_res["due"], cert_res["expired"])
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            logger.exception("供应商证照临期扫描失败（不影响主扫描结果）")
         logger.info(
             "每日扫描完成：新增 %s 条 / 跳过 %s 条 / 通知 %s 人",
             result["created"],

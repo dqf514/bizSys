@@ -234,6 +234,16 @@ if not _USE_ALEMBIC:
             "biz_supplier_fields": "biz_supplier_fields TEXT NULL",
         },
     )
+    _ensure_columns(
+        "crm_customer",
+        {
+            "admit_stage": "admit_stage VARCHAR(32) NOT NULL DEFAULT ''",
+            "risk_level": "risk_level VARCHAR(16) NOT NULL DEFAULT ''",
+            "parent_supplier_id": "parent_supplier_id BIGINT NULL",
+        },
+    )
+    _ensure_columns("qms_nonconformity", {"supplier_audit_id": "supplier_audit_id BIGINT NULL"})
+    _ensure_columns("qms_capa", {"supplier_audit_id": "supplier_audit_id BIGINT NULL"})
 
 if not _USE_ALEMBIC:
     _ensure_columns(

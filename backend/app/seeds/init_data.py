@@ -405,6 +405,36 @@ MENU_TREE = [    (
                             (None, "td-export", "", "", "", "procurement:tender:list:export", []),
                         ],
                     ),
+                    (
+                        "menu.supplierAudits",
+                        "SupplierAudits",
+                        "/procurement/supplier-audits",
+                        "crm/SupplierAuditList",
+                        "CircleCheck",
+                        "crm:supplierAudit:list",
+                        [
+                            (None, "supplier-audit-create", "", "", "", "crm:supplierAudit:create", []),
+                            (None, "supplier-audit-edit", "", "", "", "crm:supplierAudit:edit", []),
+                            (None, "supplier-audit-submit", "", "", "", "crm:supplierAudit:submit", []),
+                            (None, "supplier-audit-ncr", "", "", "", "crm:supplierAudit:ncr", []),
+                        ],
+                    ),
+                    (
+                        "menu.supplierCerts",
+                        "SupplierCerts",
+                        "/procurement/supplier-certs",
+                        "crm/SupplierCertList",
+                        "Stamp",
+                        "crm:supplierCert:list",
+                        [
+                            (None, "supplier-cert-create", "", "", "", "crm:supplierCert:create", []),
+                            (None, "supplier-cert-edit", "", "", "", "crm:supplierCert:edit", []),
+                            (None, "supplier-cert-delete", "", "", "", "crm:supplierCert:delete", []),
+                            (None, "supplier-cert-status", "", "", "", "crm:supplierCert:status", []),
+                            (None, "supplier-cert-snapshot", "", "", "", "crm:supplierCert:snapshot", []),
+                            (None, "supplier-cert-scorecard", "", "", "", "crm:supplierCert:scorecard", []),
+                        ],
+                    ),
                 ],
             ),
         ],
@@ -2746,6 +2776,7 @@ NUMBER_BIZ_LABELS: dict[str, str] = {
     "kitting": "齐套单编号",
     "outsourcing": "外协单编号",
     "outsourcing_handover": "外协发料交接编号",
+    "supplier_audit": "供应商审核单编号",
     "maint_order": "保养工单编号",
     "turntable_job": "转台作业编号",
     "nonconformity": "不合格品单编号",
@@ -3181,6 +3212,45 @@ DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
             ("停用", "Disabled", "disabled"),
         ],
     ),
+    "supplier_cert_type": (
+        "供应商证照类型",
+        [
+            ("营业执照", "Business License", "business_license"),
+            ("ISO 9001", "ISO 9001", "iso9001"),
+            ("IATF 16949", "IATF 16949", "iatf16949"),
+            ("CNAS 认可", "CNAS Accreditation", "cnas"),
+            ("CMA 资质认定", "CMA Certification", "cma"),
+            ("其他证照", "Other Certificate", "other"),
+        ],
+    ),
+    "supplier_audit_type": (
+        "供应商审核类型",
+        [
+            ("供方自评", "Self Assessment", "self"),
+            ("文件评审", "Document Review", "doc"),
+            ("现场考察", "Field Visit", "field"),
+            ("体系/能力审核", "System & Capability Audit", "system"),
+            ("定期复评", "Periodic Review", "periodic"),
+        ],
+    ),
+    "supplier_lifecycle": (
+        "供应商 13 态生命周期",
+        [
+            ("潜在/线索", "Lead", "LEAD"),
+            ("已注册", "Registered", "REGISTERED"),
+            ("已自评", "Self Assessed", "SELF_ASSESSED"),
+            ("资料审核中", "Doc Review", "DOC_REVIEW"),
+            ("现场考察中", "Field Visit", "FIELD_VISIT"),
+            ("能力审核中", "System Audit", "SYSTEM_AUDIT"),
+            ("整改中", "Rectifying", "RECTIFYING"),
+            ("入库审批中", "Approving", "APPROVING"),
+            ("合格供方(在册)", "Qualified", "QUALIFIED"),
+            ("年度/周期复评", "Review", "REVIEW"),
+            ("暂停(新业务受限)", "Suspended", "SUSPENDED"),
+            ("冻结(暂停全部业务)", "Frozen", "FROZEN"),
+            ("淘汰/黑名单", "Eliminated", "ELIMINATED"),
+        ],
+    ),
     "mes_os_node": (
         "外协可选扩展节点",
         [
@@ -3582,6 +3652,7 @@ NUMBER_RULES = [
     ("kitting", "", "KT", 2, 0, 0, 4, 1, "-", "yearly", "KT-26-0001"),
     ("outsourcing", "", "OS", 2, 0, 0, 4, 1, "-", "yearly", "OS-26-0001"),
     ("outsourcing_handover", "", "WJ", 2, 0, 0, 4, 1, "-", "yearly", "WJ-26-0001"),
+    ("supplier_audit", "", "SA", 2, 0, 0, 4, 1, "-", "yearly", "SA-26-0001"),
     ("customer", "supplier", "SUP", 2, 0, 0, 4, 1, "-", "yearly", "SUP-26-0001"),
     ("maint_order", "", "MT", 2, 0, 0, 4, 1, "-", "yearly", "MT-26-0001"),
     ("turntable_job", "", "TT", 2, 0, 0, 4, 1, "-", "yearly", "TT-26-0001"),
@@ -3796,7 +3867,10 @@ MC_ROLE_GRANTS: list[tuple[str, str, str, tuple[str, ...], tuple[str, ...]]] = [
         "模型中心主任",
         "all",
         ("workbench:view", "project:list", "hr:timesheet:stats"),
-        ("project:", "modelcenter:", "digitalasset:", "mes:", "quality:", "ehs:", "integration:"),
+        (
+            "project:", "modelcenter:", "digitalasset:", "mes:", "quality:",
+            "ehs:", "integration:", "crm:supplierAudit:", "crm:supplierCert:",
+        ),
     ),
     (
         "mc_pm",
@@ -4194,6 +4268,34 @@ def _seed_roles(db: Session, perm_to_id: dict[str, int]) -> Role:
         if p in perm_to_id:
             db.add(RoleMenu(role_id=security_role.id, menu_id=perm_to_id[p]))
 
+    # 供应商准入管理员（0.107.0 F09/F10）：供应商审核、证照名录、准入状态治理
+    sup_role = db.scalar(select(Role).where(Role.code == "supplier_admin", Role.deleted == 0))
+    if not sup_role:
+        sup_role = Role(code="supplier_admin", name="供应商管理管理员", data_scope="all")
+        db.add(sup_role)
+        db.flush()
+    db.query(RoleMenu).filter(RoleMenu.role_id == sup_role.id).delete()
+    for p in (
+        "crm:supplierAudit:list",
+        "crm:supplierAudit:create",
+        "crm:supplierAudit:edit",
+        "crm:supplierAudit:submit",
+        "crm:supplierAudit:ncr",
+        "crm:supplierCert:list",
+        "crm:supplierCert:create",
+        "crm:supplierCert:edit",
+        "crm:supplierCert:delete",
+        "crm:supplierCert:status",
+        "crm:supplierCert:snapshot",
+        "crm:supplierCert:scorecard",
+        "crm:customer:list",
+        "approval:view",
+        "approval:view:all",
+        "approval:todo:handle",
+    ):
+        if p in perm_to_id:
+            db.add(RoleMenu(role_id=sup_role.id, menu_id=perm_to_id[p]))
+
     # 人事管理员（B9-C3 人员授权台账）：授权的申请/生效/撤销由人事把关，
     # 与检测岗职责分离 —— 检测员不持有授权管理权限。
     hr_role = db.scalar(select(Role).where(Role.code == "hr_manager", Role.deleted == 0))
@@ -4578,6 +4680,20 @@ def _seed_flows(db: Session) -> None:
         biz_type="task",
         remark="任务立项默认两级顺序审批；通过后任务生效进入执行（in_progress）",
         nodes=((1, "部门负责人审批", "manager1"), (2, "分管领导审批", "leader1")),
+    )
+    _seed_flow(
+        db,
+        code="supplier_audit_approve",
+        name="供应商准入与审核审批",
+        biz_type="supplier_audit",
+        remark="供应商管理初审 → 管理层准入审批两级顺序审批；条件分支与会签可在流程设置扩展（B-20）",
+        nodes=((1, "供应商管理初审", "ROLE", "supplier_admin"), (2, "管理层准入审批", "ROLE", "mc_director")),
+        variables_schema={
+            "riskLevel": {"type": "string", "label": "供应商风险等级"},
+            "auditType": {"type": "string", "label": "审核类型"},
+            "score": {"type": "number", "label": "审核得分"},
+            "vetoFailed": {"type": "number", "label": "是否存在一票否决"},
+        },
     )
     _seed_flow(
         db,

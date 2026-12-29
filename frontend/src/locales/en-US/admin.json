@@ -851,7 +851,8 @@
       "task_ocr": "Sample Label OCR",
       "avatar": "User Avatar",
       "logo": "Site Logo",
-      "favicon": "Site Favicon"
+      "favicon": "Site Favicon",
+      "supplier_cert": "Supplier Certificate Files"
     }
   }
 }

@@ -270,6 +270,7 @@ from app.modules.auth.wecom import router as wecom_router  # noqa: E402
 from app.modules.contract.router import router as contract_router  # noqa: E402
 from app.modules.crm.router import router as crm_router  # noqa: E402
 from app.modules.crm.selfservice_router import router as crm_self_router  # noqa: E402  客户自助体系（B2）
+from app.modules.crm.supplier_router import router as crm_supplier_router  # noqa: E402
 from app.modules.digitalasset.router import router as digitalasset_router  # noqa: E402  数模资产与 CAM（0.36.0）
 from app.modules.ehs.router import router as ehs_router  # noqa: E402  EHS 环境/危化/能耗/销毁（0.38.0）
 from app.modules.feedback.router import router as feedback_router  # noqa: E402  用户反馈 BBS（B13）
@@ -327,6 +328,7 @@ app.include_router(settings_router, prefix="/api/v1")
 app.include_router(public_router, prefix="/api/v1")
 app.include_router(approval_router, prefix="/api/v1")
 app.include_router(crm_router, prefix="/api/v1")
+app.include_router(crm_supplier_router, prefix="/api/v1")
 app.include_router(crm_self_router, prefix="/api/v1")
 app.include_router(contract_router, prefix="/api/v1")
 app.include_router(task_router, prefix="/api/v1")

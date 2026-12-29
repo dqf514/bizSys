@@ -3,7 +3,7 @@
 from datetime import date, datetime
 
 import sqlalchemy as sa
-from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -93,6 +93,9 @@ class Customer(BaseModel):
     cooperation_status: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_cooperation_status")
     admit_status: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_supplier_admit_status")
     nda_valid_to: Mapped[date | None] = mapped_column(Date, nullable=True, comment="保密协议有效期至")
+    admit_stage: Mapped[str] = mapped_column(String(32), default="", index=True, comment="准入审核过程阶段")
+    risk_level: Mapped[str] = mapped_column(String(16), default="", comment="供应商风险等级 low/medium/high")
+    parent_supplier_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="上级供方/集团关系")
 
 
 class PartnerContact(BaseModel):
@@ -168,3 +171,111 @@ class PartnerStaff(BaseModel):
         Integer, default=1, comment="是否抄送访客管理人员并勾选访客系统权限", nullable=True
     )
     remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)
+
+
+class SupplierCert(BaseModel):
+    """供应商证照与能力项（`crm_supplier_cert`）：CNAS/CMA/ISO 等证书与结构化能力范围。"""
+
+    __tablename__ = "crm_supplier_cert"
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    customer_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    cert_type: Mapped[str] = mapped_column(String(32), default="other", nullable=False)
+    cert_no: Mapped[str] = mapped_column(String(64), default="")
+    issuing_body: Mapped[str] = mapped_column(String(128), default="")
+    scope_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scope_items: Mapped[str | None] = mapped_column(Text, nullable=True)
+    valid_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="valid", nullable=False, index=True)
+    verified_by: Mapped[str] = mapped_column(String(64), default="")
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    verify_url: Mapped[str] = mapped_column(String(255), default="")
+    verify_result: Mapped[str] = mapped_column(String(32), default="")
+    verify_note: Mapped[str] = mapped_column(String(500), default="")
+    remark: Mapped[str] = mapped_column(String(500), default="")
+
+
+class SupplierListSnapshot(BaseModel):
+    """合格供应商名录签名快照（`crm_supplier_list_snapshot`）：只追加版本、HMAC 防篡改。"""
+
+    __tablename__ = "crm_supplier_list_snapshot"
+    __table_args__ = (sa.UniqueConstraint("version_no", name="uq_sup_list_snapshot_ver"),)
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    signature: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    sign_version: Mapped[str] = mapped_column(String(16), default="v1", nullable=False)
+    snapshot_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="current", nullable=False, index=True)
+    publish_reason: Mapped[str] = mapped_column(String(255), default="")
+    published_by: Mapped[str] = mapped_column(String(64), default="")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class SupplierAudit(BaseModel):
+    """供应商考察与准入审核单（`crm_supplier_audit`）：评分、审批、结论回写主数据。"""
+
+    __tablename__ = "crm_supplier_audit"
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    audit_no: Mapped[str] = mapped_column(String(32), index=True)
+    customer_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    supplier_name: Mapped[str] = mapped_column(String(128), default="")
+    audit_type: Mapped[str] = mapped_column(String(16), default="doc", nullable=False, index=True)
+    template_code: Mapped[str] = mapped_column(String(64), default="general_v1")
+    template_version: Mapped[str] = mapped_column(String(32), default="1.0.0")
+    template_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="draft", nullable=False, index=True)
+    flow_instance_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    score: Mapped[float | None] = mapped_column(sa.Numeric(5, 2), nullable=True)
+    veto_failed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    conclusion: Mapped[str] = mapped_column(String(16), default="")
+    audit_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    auditor: Mapped[str] = mapped_column(String(64), default="")
+    risk_level: Mapped[str] = mapped_column(String(16), default="")
+    admit_target_status: Mapped[str] = mapped_column(String(16), default="qualified", nullable=False)
+    summary: Mapped[str] = mapped_column(String(1000), default="")
+
+
+class SupplierAuditItem(BaseModel):
+    """供应商审核检查项明细（`crm_supplier_audit_item`）。"""
+
+    __tablename__ = "crm_supplier_audit_item"
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    audit_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    item_no: Mapped[str] = mapped_column(String(32), default="")
+    clause_ref: Mapped[str] = mapped_column(String(64), default="")
+    question: Mapped[str] = mapped_column(String(500), default="")
+    veto_flag: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    star_flag: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    weight: Mapped[float] = mapped_column(sa.Numeric(6, 2), default=1)
+    score: Mapped[float | None] = mapped_column(sa.Numeric(5, 2), nullable=True)
+    result: Mapped[str] = mapped_column(String(16), default="na", nullable=False)
+    evidence_note: Mapped[str] = mapped_column(String(500), default="")
+    ncr_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class SupplierScorecard(BaseModel):
+    """供应商绩效评分卡（`crm_supplier_scorecard`）。"""
+
+    __tablename__ = "crm_supplier_scorecard"
+    __table_args__ = (sa.UniqueConstraint("customer_id", "period", "deleted", name="uq_sup_scorecard_period"),)
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    customer_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    supplier_name: Mapped[str] = mapped_column(String(128), default="")
+    period: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    iqc_pass_rate: Mapped[float | None] = mapped_column(sa.Numeric(5, 2), nullable=True)
+    on_time_rate: Mapped[float | None] = mapped_column(sa.Numeric(5, 2), nullable=True)
+    overdue_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    quality_score: Mapped[float | None] = mapped_column(sa.Numeric(5, 2), nullable=True)
+    delivery_score: Mapped[float | None] = mapped_column(sa.Numeric(5, 2), nullable=True)
+    service_score: Mapped[float | None] = mapped_column(sa.Numeric(5, 2), nullable=True)
+    total_score: Mapped[float | None] = mapped_column(sa.Numeric(5, 2), nullable=True)
+    grade: Mapped[str] = mapped_column(String(16), default="")
+    light: Mapped[str] = mapped_column(String(16), default="")
+    scores_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    remark: Mapped[str] = mapped_column(String(500), default="")

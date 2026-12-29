@@ -473,6 +473,24 @@ BINDINGS: list[FlowBinding] = [
         "通过写电子签名（B9 HMAC-SHA256）且**复核人 ≠ 录入人**（违规整笔审批回滚，fail-closed）；"
         "驳回才撤销效力：器具停用 + 写停用原因。流程定义随种子落库（pass_through=False）",
     ),
+    FlowBinding(
+        biz_type="supplier_audit",
+        label="供应商准入与审核",
+        model_path="app.modules.crm.models:SupplierAudit",
+        definition_code="supplier_audit_approve",
+        submit_from=("draft", "in_progress", "rectifying", "rejected"),
+        approving_status="approving",
+        approved_status="done",
+        rejected_status="rejected",
+        withdrawn_status="draft",
+        pass_through=False,
+        pass_through_hook="app.modules.crm.supplier_flow_handlers:on_audit_approved",
+        on_approved="app.modules.crm.supplier_flow_handlers:on_audit_approved",
+        on_rejected="app.modules.crm.supplier_flow_handlers:on_audit_rejected",
+        submit_perm="crm:supplierAudit:submit",
+        doc_no_field="audit_no",
+        note="供应商准入/能力审核走审批引擎，批准后回写 crm_customer 准入状态并签发签名名录快照",
+    ),
 ]
 
 _bindings: dict[str, FlowBinding] = {b.biz_type: b for b in BINDINGS}

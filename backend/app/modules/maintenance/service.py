@@ -122,7 +122,16 @@ from app.modules.asset.resource_models import (
 )
 from app.modules.auth.models import User, UserBankAccount, UserEmergencyContact
 from app.modules.contract.models import Contract, ContractDeliverable
-from app.modules.crm.models import Customer, PartnerContact, PartnerStaff
+from app.modules.crm.models import (
+    Customer,
+    PartnerContact,
+    PartnerStaff,
+    SupplierAudit,
+    SupplierAuditItem,
+    SupplierCert,
+    SupplierListSnapshot,
+    SupplierScorecard,
+)
 from app.modules.digitalasset.models import AssetFile, CamToolpath, ScanCheck
 from app.modules.ehs.models import Chemical, DestroyRecord, EnergyRecord, EnvRecord, OvenRecord, WasteRecord
 from app.modules.feedback.models import Feedback, FeedbackRead, FeedbackReply, FeedbackVote
@@ -327,6 +336,10 @@ _PURGE_TABLES = [
     CoatJob,
     KittingLine,
     Kitting,
+    SupplierAuditItem,
+    SupplierAudit,
+    SupplierScorecard,
+    SupplierCert,
     OutsourcingHandover,
     OutsourcingNode,
     Outsourcing,
@@ -533,6 +546,7 @@ RETAINED_AUDIT_TABLES = (
     ScanLog,
     # 0.54.0 API Key 调用历史（只追加的接口调用证据，清空不可恢复）
     ApiKeyCallLog,
+    SupplierListSnapshot,
 )
 
 # uploads 下属于业务数据的子目录（branding 等品牌文件保留）

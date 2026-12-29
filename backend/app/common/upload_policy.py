@@ -133,6 +133,9 @@ MODULES: dict[str, UploadModuleSpec] = {
         UploadModuleSpec("favicon", "admin.uploadSettings.modules.favicon",
                          ceiling=_fs("ico", "png"), size_cap_mb=1,
                          default_ext=_fs("ico", "png")),
+        UploadModuleSpec("supplier_cert", "admin.uploadSettings.modules.supplier_cert",
+                         ceiling=_fs("pdf", "jpg", "jpeg", "png", "webp", "zip", "doc", "docx"), size_cap_mb=50,
+                         default_ext=_fs("pdf", "jpg", "jpeg", "png", "webp", "zip", "doc", "docx")),
     ]
 }
 

@@ -61,6 +61,14 @@ CI（`.github/workflows/ci.yml`）：backend job = MySQL 8.4 + Redis 7 → ruff 
 
 ## 后端架构
 
+### 0.107.0 供应商准入/证照/名录快照 + 考察审核 8D（P4-B/C）
+
+- **主数据不建 `supplier_master`**：全部供应商档案仍是 `crm_customer`（`partner_type IN ('supplier','both')`）。门禁字段唯一看 `admit_status`（`pending/qualified/limited/disabled`）与 `cooperation_status`（`active/suspended/terminated`）；13 态 `lifecycleState` 由 `supplier_service.lifecycle_of` 用 `admit_stage` + 上述两列**实时计算映射**，不建孤立 13 态列。
+- **5 张新表**（`crm/models.py` 末尾）：`crm_supplier_cert`（证照 + `scope_items` JSON 能力项 + 人工验真字段，附件走 `sys_attachment` 域 `supplier_cert`，上传设置模块键同为 `supplier_cert`）、`crm_supplier_list_snapshot`（HMAC 签名快照，**进 `RETAINED_AUDIT_TABLES` + `PURGE_PROTECTED_TABLES` 不进 `_PURGE_TABLES`**，`version_no` 取全表 `max+1` 防重置序列撞键，`version_no` 单列唯一约束不含 `deleted`）、`crm_supplier_audit`（`template_snapshot` 快照钉死模板版本）、`crm_supplier_audit_item`（`ncr_id` 回填防重复建 NCR）、`crm_supplier_scorecard`（唯一 `(customer_id, period, deleted)` → 进 `DELETED_AS_ID_TABLES`）。`crm_customer`/`qms_nonconformity`/`qms_capa` 扩列已同步 `conftest.py` pre-seed 补列。`test_purge_coverage.py` `NEW_EXTRA` 已加 5 个 `crm_supplier_*` 名，总数 82。
+- **审批绑定 `supplier_audit`**（`BINDINGS`）：`model_path=SupplierAudit`、`definition_code="supplier_audit_approve"`、`approved_status="done"`、`pass_through=False`、同时配 `pass_through_hook` 指向 `on_audit_approved` —— 因为流程总开关关闭走 `apply_pass_through` 时**只调 `pass_through_hook` 不调 `on_approved`**，不配会导致直通后不回写供应商主数据。角色 `supplier_admin` 已种子创建并绑定菜单权限；审批人角色（`supplier_admin`/`mc_director`）下必须有启用用户否则 fail-closed 70007 拦截。注意**测试里 HTTP 改完后 `db.get` 读到旧值时先 `db.rollback()` + `db.expire_all()`**（ORM identity map 在特定查询路径下可能返回未过期属性缓存）。
+- **开关（全部默认分层关闭）**：`supplier.cert.warn_days`（30）、`supplier.cert.auto_freeze_enabled`（false）、`supplier.audit.veto_hard`（false）；`supplier.audit.templates` 存模板 JSON（写经 `settings_svc.set_value`）。评分与回写不变量：一票否决/结论 `fail` 时批准目标 `qualified` **硬钳制为 `limited`**。
+- **前端**：`api/supplier.ts`；`crm/SupplierAuditList.vue`（菜单 `SupplierAudits`）与 `crm/SupplierCertList.vue`（菜单 `SupplierCerts`）均挂 `MENU_TREE` `Procurement` 子项，图标 `CircleCheck`/`Stamp` 已在 `icons.ts`；i18n 在 `crm.json` `supplierMgmt` 块、`menu.json` 根键 `supplierAudits`/`supplierCerts`、`admin.json` `uploadSettings.modules.supplier_cert`（不新增 namespace）。
+
 ### 0.106.0 外协 11 节点与全流程协同（P4-A，F08/G-12）
 
 - **主四态不动**（B-08）：`OUTSOURCING_FLOW` 仍是 `ordered/processing/returned/accepted`（`locked_states=('accepted',)`），扩展过程全在子表 `mes_outsourcing_node`（`outsourcing_ext.py` 的 `STANDARD_NODES` 11 项）；归档用 `archived_at` 列而非第 5 状态。

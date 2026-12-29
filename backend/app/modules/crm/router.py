@@ -26,6 +26,7 @@ from app.modules.auth.models import User
 from app.modules.contract.models import Contract
 from app.modules.crm import schemas as S
 from app.modules.crm.models import Customer, PartnerContact
+from app.modules.crm.supplier_service import lifecycle_of as supplier_lifecycle_of  # noqa: E402
 from app.modules.finance.models import Payment, Settlement
 from app.modules.procurement.models import PurchaseContract, PurchaseRequest
 from app.modules.task.models import Task
@@ -119,6 +120,11 @@ def _out(c: Customer) -> dict:
         "supplyCategory": c.supply_category,
         "supplyCategories": [item for item in c.supply_category.split(",") if item],
         "supplierRating": c.supplier_rating,
+        "admitStatus": c.admit_status or "",
+        "cooperationStatus": c.cooperation_status or "",
+        "admitStage": c.admit_stage or "",
+        "riskLevel": c.risk_level or "",
+        "lifecycleState": supplier_lifecycle_of(c),
         "remark": c.remark or "",
         "createTime": _t(c.create_time),
         "updateTime": _t(c.update_time),
@@ -172,7 +178,7 @@ def _filtered(db: Session, request: Request, page: PageParams):
         db,
         page,
         search_cols=["name", "customer_no", "tax_no", "code"],
-        filter_cols={"status", "customer_type", "grade", "partner_type"},
+        filter_cols={"status", "customer_type", "grade", "partner_type", "admit_status", "cooperation_status"},
         range_cols={"create_time"},
         sort_cols={
             "update_time", "create_time", "id", "customer_no", "name",

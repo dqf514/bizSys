@@ -116,6 +116,9 @@ class Nonconformity(BaseModel):
     verify_result: Mapped[str] = mapped_column(String(16), default="", comment="pass/fail（验证结论）")
     status: Mapped[str] = mapped_column(String(16), default="open", index=True, comment="见 NONCONFORMITY_FLOW")
     remark: Mapped[str] = mapped_column(String(500), default="")
+    supplier_audit_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="来源供应商审核单 id"
+    )
 
 
 class Capa(BaseModel):
@@ -142,6 +145,9 @@ class Capa(BaseModel):
     verify_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="验证日期")
     status: Mapped[str] = mapped_column(String(16), default="open", index=True, comment="见 CAPA_FLOW")
     remark: Mapped[str] = mapped_column(String(500), default="")
+    supplier_audit_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="来源供应商审核单 id"
+    )
 
 
 class InternalAudit(BaseModel):

@@ -75,6 +75,7 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
         "prj_closure",  # (project_id, deleted) —— 一个项目同时只有一张生效结项单
         "hr_employee_control",  # (employee_id, control_type, deleted)
         "ctr_deliverable",  # (contract_id, deliverable_no, deleted)
+        "crm_supplier_scorecard",  # (customer_id, period, deleted)
         # 模型中心 0.36.0：数模资产与 CAM + MES 执行（11 张，唯一键均含 deleted）
         "das_asset_file",  # (asset_id, revision_no, deleted) —— 资产码跨版本共用，软删后可重建同版本
         "das_cam_toolpath",  # (toolpath_no, deleted)
@@ -141,6 +142,8 @@ DELETED_AS_ID_TABLES: frozenset[str] = frozenset(
 # 彻底删除时**禁止级联清理**的子表（只追加的合规留痕 / 审计表，删了就是毁灭证据）
 PURGE_PROTECTED_TABLES: frozenset[str] = frozenset(
     {
+        "crm_supplier_list_snapshot",  # 合格名录签名快照：证据防篡改保留
+
         "sys_audit_log",
         "sys_audit_failure",
         "hr_authorization_event",

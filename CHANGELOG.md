@@ -1,5 +1,20 @@
 # 变更日志
 
+## [0.107.0] - 2026-12-29
+
+### Added
+
+- **供应商统一主数据与 13 态生命周期映射（P4-B / F09，坚决不建 `supplier_master`）**：复用 `crm_customer` 激活既有休眠列 `admit_status`（`pending/qualified/limited/disabled`）与 `cooperation_status`（`active/suspended/terminated`），新增 `admit_stage`、`risk_level`（`low/medium/high`）与 `parent_supplier_id`；13 态编码 `lifecycleState`（`LEAD`/`REGISTERED`/…/`ELIMINATED`）由三列实时计算映射输出，不在数据库另建孤立 13 态列造成三方打架。往来单位出参与列表筛选同步增加准入/合作字段，另提供 `GET /crm/suppliers/overview` 准入总览与状态分布统计。
+- **供应商证照、能力项与官方人工验真留痕（F09）**：新表 `crm_supplier_cert` 支持证书类型字典（营业执照/ISO 9001/IATF 16949/CNAS/CMA/其他）、发证机构、有效期（过期读时计算 `expired` 与 `statusHint`）、`scope_text` 与结构化能力项数组 `scope_items`（支撑能力覆盖关键词匹配 `capability_covers`，为后续分包能力核对供数）；证照文件接入统一附件 `sys_attachment`（域 `supplier_cert`、归属证照行）并在全站上传设置中心注册模块 `supplier_cert`（天花板 50MB）；提供受权限保护的附件上传/列表/下载端点与人工验真留痕接口 `POST .../verify`（核验人/时间/网址/结论/备注，写严格审计，不假装对接有验证码的认监委自动接口）。
+- **证照临期/过期每日扫描与分层自动冻结（B-20）**：每日 08:00 调度器独立事务扫描（另支持手动 `POST /certs/scan-due`），按 `supplier.cert.warn_days`（默认 30 天）生成 `supplier_cert_due` 事项中心待办；默认**不自动冻结**供应商，管理员确认规则开启 `supplier.cert.auto_freeze_enabled` 后过期证照供应商自动置 `disabled`/`frozen` 并签发新版名录快照。
+- **合格供应商名录 HMAC 签名快照与版本对比**：新表 `crm_supplier_list_snapshot`（登记保留表不清空、`recycle.PURGE_PROTECTED_TABLES`），只追加版本不覆盖历史：每次准入审核批准、手工状态治理（暂停/恢复/冻结/淘汰）或手动签发时生成新版快照（旧版自动置 `superseded`），正文快照 JSON + SHA-256 摘要 + 复用 `app/core/signature.py` 的 HMAC-SHA256 电子签名，提供验签布尔结果与两版本 diff 接口；名录快照历史记录防篡改，历史时点名录随时可查。
+- **供应商状态治理接口**：`POST /crm/suppliers/customers/{id}/status` 支持暂停（`suspend`）/恢复（`resume`）/冻结（`freeze`）/淘汰（`eliminate`），原因必填、写 `strict=True` 不可篡改审计并自动触发名录快照签发；外协投产准入守卫 `supplier.admit_gate_enabled` 已可直接读取这些状态。
+- **供应商考察审核、模板 JSON 配置与准入审批引擎（P4-C / F10）**：新表 `crm_supplier_audit`（审核类型 `self/doc/field/system/periodic`，模板版本与 JSON 快照钉死在单据上防后续模板改版漂移）与明细子表 `crm_supplier_audit_item`（权重、0–100 分、结果 `ok/nc/na`、一票否决 `vetoFlag`、星标）；默认通用审核模板内置 8 条检测机构供方条款（含 2 条一票否决项），支持页面编辑保存（自动递增修订号）与 JSON 导入/导出；加权评分纯函数 `score_audit`（`na` 不计分母）自动给出总分与结论（`pass/conditional/fail`）。
+- **审批接入与主数据回写钩子**：`registry.BINDINGS` 新增 `supplier_audit` 绑定（`definition_code="supplier_audit_approve"`、`pass_through=False`、总开关关闭直通走 `pass_through_hook` 同一回写函数），种子幂等落库两级审批流程定义（供应商管理初审角色 `supplier_admin` → 管理层准入审批 `mc_director`，条件分支与会签可直接在「流程设置」扩展）与审批人角色 `supplier_admin`（及 `mc_director` 前缀授权）；批准后由 `on_approved` 回写 `crm_customer` 准入状态/合作状态/风险等级并签发签名快照；**一票否决项不合格或评审结论不通过时，即便人工审批通过也被钳制为 `limited` 限用整改，绝不直接升为合格供方**；`supplier.audit.veto_hard`（默认 `false`）开启后一票否决未过直接禁止提交审批（B-20 分层）。
+- **审核 NC 一键生成 NCR + 8D 复用质量域**：对 `result='nc'` 且未建单的检查项幂等生成 `qms_nonconformity`（`qms_nonconformity` 与 `qms_capa` 各扩可空 `supplier_audit_id` 关联列），可选同时按 NCR 号创建 `qms_capa` 8D 草稿（直接带 D1–D8 字段，复用现有 `Capa8dPanel` 展示）；8D 详情不在新系统里重复做流程状态机。
+- **供应商绩效评分卡**：新表 `crm_supplier_scorecard`（同供应商同周期唯一），自动统计真实 IQC 合格率（外协检验单判定）与准时交付率（回发运节点实际完成日对比承诺交期）、统计当前外协逾期单数；数据不足维度允许人工录入并在 `scores_json` 标注来源与样本数，按可用维度权重归一计算总分与 `A/B/C/D` 等级、红黄绿灯。
+- **前端两菜单四视图**：在「采购管理」下新增「供应商准入审核」与「供应商证照与名录」两个菜单（权限码一码一菜单，已分配 `supplier_admin` 角色与 `mc_director`）；审核页支持列表/筛选/计数页签、首列单号点开右侧抽屉（评分检查项编辑、保存即算总分、一键保存并提交审批、NC 生成与内嵌 8D 面板查看、审批追溯信息）与审核模板可视化编辑/JSON 导入导出；证照页含「准入总览(13态)/证照管理/合格名录快照/绩效评分卡」四个页签。
+
 ## [0.106.0] - 2026-12-29
 
 ### Added

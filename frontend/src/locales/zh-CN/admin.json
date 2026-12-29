@@ -851,7 +851,8 @@
       "task_ocr": "样品标签识别",
       "avatar": "用户头像",
       "logo": "站点 Logo",
-      "favicon": "站点图标"
+      "favicon": "站点图标",
+      "supplier_cert": "供应商证照附件"
     }
   }
 }
