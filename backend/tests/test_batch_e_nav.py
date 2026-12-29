@@ -224,6 +224,9 @@ def test_zone_structure_and_dirty_repair(client, admin_headers, dirty_state):
         "HrOrg",
         "HrPosition",
         "Authorizations",
+        "TrainingCourses",
+        "TrainingRecords",
+        "LearningGarden",
     ]
     approval = _find(tree, "ApprovalCenter")
     assert approval["visible"] == 1 and approval["parentId"] == oa["id"]

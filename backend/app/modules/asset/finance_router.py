@@ -41,6 +41,7 @@ def _release_unique_code(obj, field: str, max_len: int) -> None:
     suffix = f"#del{obj.id}"
     setattr(obj, field, f"{origin[: max(1, max_len - len(suffix))]}{suffix}")
 
+
 ASSET_EXPORT_COLS = [
     {"key": "assetNo", "label": "资产编号", "width": 16},
     {"key": "name", "label": "资产名称", "width": 24},
@@ -149,9 +150,7 @@ def _text(mapping: dict[str, str], value: str | None) -> str:
 
 
 def _counts(db: Session, model, keys: tuple[str, ...]) -> dict:
-    rows = db.execute(
-        select(model.status, func.count()).where(model.deleted == 0).group_by(model.status)
-    ).all()
+    rows = db.execute(select(model.status, func.count()).where(model.deleted == 0).group_by(model.status)).all()
     data = {k: 0 for k in keys}
     data.update({s: n for s, n in rows if s in data})
     data["all"] = sum(data.values())
@@ -258,9 +257,9 @@ def get_asset(
     data = _asset_out(a)
     data["depreciations"] = [_depreciation_out(d) for d in svc.depreciation_rows(db, aid)]
     disposals = db.scalars(
-        select(Disposal).where(
-            Disposal.asset_id == aid, Disposal.asset_kind == "asset", Disposal.deleted == 0
-        ).order_by(Disposal.id.desc())
+        select(Disposal)
+        .where(Disposal.asset_id == aid, Disposal.asset_kind == "asset", Disposal.deleted == 0)
+        .order_by(Disposal.id.desc())
     ).all()
     data["disposals"] = [_disposal_out(d) for d in disposals]
     return data
@@ -302,8 +301,13 @@ def create_asset(
     a.net_value = svc.asset_net_value(a)
     resource_registry.sync_fixed_asset(db, a)
     audit(
-        db, user_id=current.id, module="asset", action="asset_create",
-        biz_type="fixed_asset", biz_id=a.id, detail={"assetNo": a.asset_no},
+        db,
+        user_id=current.id,
+        module="asset",
+        action="asset_create",
+        biz_type="fixed_asset",
+        biz_id=a.id,
+        detail={"assetNo": a.asset_no},
     )
     db.commit()
     return _asset_out(a)
@@ -319,9 +323,7 @@ def update_asset(
     a = _load_asset(db, aid)
     svc.check_version(a, body.version)
     dup = db.scalar(
-        select(FixedAsset.id).where(
-            FixedAsset.asset_no == body.asset_no, FixedAsset.id != aid, FixedAsset.deleted == 0
-        )
+        select(FixedAsset.id).where(FixedAsset.asset_no == body.asset_no, FixedAsset.id != aid, FixedAsset.deleted == 0)
     )
     if dup:
         raise BizException(R.ASSET_CODE_DUPLICATE, "资产编号已存在")
@@ -347,8 +349,13 @@ def update_asset(
     a.update_time = datetime.now()
     resource_registry.sync_fixed_asset(db, a)
     audit(
-        db, user_id=current.id, module="asset", action="asset_update",
-        biz_type="fixed_asset", biz_id=aid, detail={"assetNo": a.asset_no},
+        db,
+        user_id=current.id,
+        module="asset",
+        action="asset_update",
+        biz_type="fixed_asset",
+        biz_id=aid,
+        detail={"assetNo": a.asset_no},
     )
     db.commit()
     return _asset_out(a)
@@ -385,8 +392,13 @@ def delete_asset(
     _release_unique_code(a, "asset_no", 32)
     a.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="asset_delete",
-        biz_type="fixed_asset", biz_id=aid, detail={"assetNo": a.asset_no},
+        db,
+        user_id=current.id,
+        module="asset",
+        action="asset_delete",
+        biz_type="fixed_asset",
+        biz_id=aid,
+        detail={"assetNo": a.asset_no},
     )
     db.commit()
     return None
@@ -402,8 +414,12 @@ def export_assets(
     rows = [_asset_out(a) for a in db.scalars(stmt).all()]
     payload = export_xlsx_styled(rows, ASSET_EXPORT_COLS, "fixed_assets")
     audit(
-        db, user_id=current.id, module="asset", action="asset_export",
-        detail={"count": len(rows)}, trace_id=getattr(request.state, "trace_id", ""),
+        db,
+        user_id=current.id,
+        module="asset",
+        action="asset_export",
+        detail={"count": len(rows)},
+        trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
     return Response(
@@ -493,9 +509,13 @@ def depreciate_asset(
         raise BizException(R.ASSET_INVALID_STATE, f"{body.period} 期折旧已计提，不能重复计提")
     amount = svc.depreciation_amount(a, body.method, body.period)
     accum = round(float(a.accum_depreciation or 0) + amount, 2)
-    net = svc.asset_net_value(a) if amount == 0 else round(
-        max(float(a.original_value or 0) - accum - float(a.original_value or 0) * float(a.salvage_rate or 0), 0.0),
-        2,
+    net = (
+        svc.asset_net_value(a)
+        if amount == 0
+        else round(
+            max(float(a.original_value or 0) - accum - float(a.original_value or 0) * float(a.salvage_rate or 0), 0.0),
+            2,
+        )
     )
     row = Depreciation(
         asset_id=aid,
@@ -520,8 +540,12 @@ def depreciate_asset(
     a.update_time = datetime.now()
     db.flush()
     audit(
-        db, user_id=current.id, module="asset", action="asset_depreciate",
-        biz_type="depreciation", biz_id=row.id,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="asset_depreciate",
+        biz_type="depreciation",
+        biz_id=row.id,
         detail={"assetNo": a.asset_no, "period": body.period, "amount": amount},
     )
     db.commit()
@@ -569,8 +593,13 @@ def create_depreciation(
     a.update_time = datetime.now()
     db.flush()
     audit(
-        db, user_id=current.id, module="asset", action="depreciation_create",
-        biz_type="depreciation", biz_id=row.id, detail={"assetNo": a.asset_no, "period": body.period},
+        db,
+        user_id=current.id,
+        module="asset",
+        action="depreciation_create",
+        biz_type="depreciation",
+        biz_id=row.id,
+        detail={"assetNo": a.asset_no, "period": body.period},
     )
     db.commit()
     return _depreciation_out(row)
@@ -620,8 +649,12 @@ def update_depreciation(
     a.update_by = current.id
     a.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="depreciation_update",
-        biz_type="depreciation", biz_id=did,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="depreciation_update",
+        biz_type="depreciation",
+        biz_id=did,
     )
     db.commit()
     return _depreciation_out(row)
@@ -647,8 +680,12 @@ def delete_depreciation(
     recycle.soft_delete(db, Depreciation, row, user=current, module="asset", resource="Depreciation")
     row.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="depreciation_delete",
-        biz_type="depreciation", biz_id=did,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="depreciation_delete",
+        biz_type="depreciation",
+        biz_id=did,
     )
     db.commit()
     return None
@@ -774,8 +811,13 @@ def create_disposal(
     db.add(d)
     db.flush()
     audit(
-        db, user_id=current.id, module="asset", action="disposal_create",
-        biz_type="disposal", biz_id=d.id, detail={"assetNo": no, "assetKind": kind},
+        db,
+        user_id=current.id,
+        module="asset",
+        action="disposal_create",
+        biz_type="disposal",
+        biz_id=d.id,
+        detail={"assetNo": no, "assetKind": kind},
     )
     db.commit()
     return _disposal_out(d)
@@ -812,8 +854,12 @@ def update_disposal(
     d.update_by = current.id
     d.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="disposal_update",
-        biz_type="disposal", biz_id=did,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="disposal_update",
+        biz_type="disposal",
+        biz_id=did,
     )
     db.commit()
     return _disposal_out(d)
@@ -832,8 +878,12 @@ def delete_disposal(
     recycle.soft_delete(db, Disposal, d, user=current, module="asset", resource="Disposal")
     d.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="disposal_delete",
-        biz_type="disposal", biz_id=did,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="disposal_delete",
+        biz_type="disposal",
+        biz_id=did,
     )
     db.commit()
     return None
@@ -871,8 +921,12 @@ def submit_disposal(
         },
     )
     audit(
-        db, user_id=current.id, module="asset", action="disposal_submit",
-        biz_type="disposal", biz_id=did,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="disposal_submit",
+        biz_type="disposal",
+        biz_id=did,
         detail={"disposalNo": d.disposal_no, "instanceId": instance.id if instance else 0},
     )
     db.commit()
@@ -899,8 +953,13 @@ def approve_disposal(
     d.update_by = current.id
     d.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="disposal_approve",
-        biz_type="disposal", biz_id=did, detail={"disposalNo": d.disposal_no},
+        db,
+        user_id=current.id,
+        module="asset",
+        action="disposal_approve",
+        biz_type="disposal",
+        biz_id=did,
+        detail={"disposalNo": d.disposal_no},
     )
     db.commit()
     return _disposal_out(d)
@@ -940,8 +999,13 @@ def complete_disposal(
             a.update_time = datetime.now()
             resource_registry.sync_fixed_asset(db, a)
     audit(
-        db, user_id=current.id, module="asset", action="disposal_complete",
-        biz_type="disposal", biz_id=did, detail={"disposalNo": d.disposal_no},
+        db,
+        user_id=current.id,
+        module="asset",
+        action="disposal_complete",
+        biz_type="disposal",
+        biz_id=did,
+        detail={"disposalNo": d.disposal_no},
     )
     db.commit()
     return _disposal_out(d)
@@ -957,8 +1021,12 @@ def export_disposals(
     rows = [_disposal_out(d) for d in db.scalars(stmt).all()]
     payload = export_xlsx_styled(rows, DISPOSAL_EXPORT_COLS, "asset_disposals")
     audit(
-        db, user_id=current.id, module="asset", action="disposal_export",
-        detail={"count": len(rows)}, trace_id=getattr(request.state, "trace_id", ""),
+        db,
+        user_id=current.id,
+        module="asset",
+        action="disposal_export",
+        detail={"count": len(rows)},
+        trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
     return Response(
@@ -1037,10 +1105,7 @@ def list_all_tools(
     db: Session = Depends(get_db),
 ):
     rows = db.scalars(select(Tool).where(Tool.deleted == 0).order_by(Tool.tool_no)).all()
-    return [
-        {"id": t.id, "toolNo": t.tool_no, "name": t.name, "spec": t.spec or "", "status": t.status}
-        for t in rows
-    ]
+    return [{"id": t.id, "toolNo": t.tool_no, "name": t.name, "spec": t.spec or "", "status": t.status} for t in rows]
 
 
 @router.get("/tools/{tid}")
@@ -1090,8 +1155,13 @@ def create_tool(
     db.add(t)
     db.flush()
     audit(
-        db, user_id=current.id, module="asset", action="tool_create",
-        biz_type="tool", biz_id=t.id, detail={"toolNo": t.tool_no},
+        db,
+        user_id=current.id,
+        module="asset",
+        action="tool_create",
+        biz_type="tool",
+        biz_id=t.id,
+        detail={"toolNo": t.tool_no},
     )
     db.commit()
     return _tool_out(t)
@@ -1130,8 +1200,12 @@ def update_tool(
     t.update_by = current.id
     t.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="tool_update",
-        biz_type="tool", biz_id=tid,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="tool_update",
+        biz_type="tool",
+        biz_id=tid,
     )
     db.commit()
     return _tool_out(t)
@@ -1155,8 +1229,12 @@ def delete_tool(
     _release_unique_code(t, "tool_no", 32)
     t.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="tool_delete",
-        biz_type="tool", biz_id=tid,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="tool_delete",
+        biz_type="tool",
+        biz_id=tid,
     )
     db.commit()
     return None
@@ -1172,8 +1250,12 @@ def export_tools(
     rows = [_tool_out(t) for t in db.scalars(stmt).all()]
     payload = export_xlsx_styled(rows, TOOL_EXPORT_COLS, "asset_tools")
     audit(
-        db, user_id=current.id, module="asset", action="tool_export",
-        detail={"count": len(rows)}, trace_id=getattr(request.state, "trace_id", ""),
+        db,
+        user_id=current.id,
+        module="asset",
+        action="tool_export",
+        detail={"count": len(rows)},
+        trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
     return Response(
@@ -1233,7 +1315,6 @@ def _tool_loan_filtered(db: Session, request: Request, page: PageParams):
     )
 
 
-@router.get("/tool-loans")
 @router.post("/tool-loans/scan-overdue")
 def manual_scan_tool_loans(
     current: User = Depends(require_perm("asset:toolLoan:edit")),
@@ -1247,6 +1328,7 @@ def manual_scan_tool_loans(
     return result
 
 
+@router.get("/tool-loans")
 def list_tool_loans(
     request: Request,
     page: int = Query(1, ge=1, le=PAGE_MAX),
@@ -1265,11 +1347,14 @@ def tool_loan_counts(
     db: Session = Depends(get_db),
 ):
     data = _counts(db, ToolLoan, ("borrowed", "returned"))
-    overdue = db.scalar(
-        select(func.count())
-        .select_from(ToolLoan)
-        .where(ToolLoan.deleted == 0, ToolLoan.status == "borrowed", ToolLoan.due_date < date.today())
-    ) or 0
+    overdue = (
+        db.scalar(
+            select(func.count())
+            .select_from(ToolLoan)
+            .where(ToolLoan.deleted == 0, ToolLoan.status == "borrowed", ToolLoan.due_date < date.today())
+        )
+        or 0
+    )
     data["overdue"] = int(overdue)
     return data
 
@@ -1389,12 +1474,19 @@ def create_tool_loan(
 
         ref_id = inst_id if target_type == "instrument" else tool_id
         ops_svc.close_items(
-            db, "tool_borrow", f"{loan.task_id}:{target_type}:{ref_id}",
-            resolution=f"已办理领用（领用单 {loan.loan_no}）", to_status="closed",
+            db,
+            "tool_borrow",
+            f"{loan.task_id}:{target_type}:{ref_id}",
+            resolution=f"已办理领用（领用单 {loan.loan_no}）",
+            to_status="closed",
         )
     audit(
-        db, user_id=current.id, module="asset", action="tool_loan_create",
-        biz_type="tool_loan", biz_id=loan.id,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="tool_loan_create",
+        biz_type="tool_loan",
+        biz_id=loan.id,
         detail={"toolNo": tool_no, "targetType": target_type, "taskId": loan.task_id},
     )
     db.commit()
@@ -1432,8 +1524,12 @@ def update_tool_loan(
     loan.update_by = current.id
     loan.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="tool_loan_update",
-        biz_type="tool_loan", biz_id=lid,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="tool_loan_update",
+        biz_type="tool_loan",
+        biz_id=lid,
     )
     db.commit()
     return _tool_loan_out(loan)
@@ -1456,8 +1552,12 @@ def delete_tool_loan(
     recycle.soft_delete(db, ToolLoan, loan, user=current, module="asset", resource="ToolLoan")
     loan.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="tool_loan_delete",
-        biz_type="tool_loan", biz_id=lid,
+        db,
+        user_id=current.id,
+        module="asset",
+        action="tool_loan_delete",
+        biz_type="tool_loan",
+        biz_id=lid,
     )
     db.commit()
     return None
@@ -1488,8 +1588,13 @@ def return_tool_loan(
         t.status = "in_stock"
         t.update_time = datetime.now()
     audit(
-        db, user_id=current.id, module="asset", action="tool_loan_return",
-        biz_type="tool_loan", biz_id=lid, detail={"loanNo": loan.loan_no},
+        db,
+        user_id=current.id,
+        module="asset",
+        action="tool_loan_return",
+        biz_type="tool_loan",
+        biz_id=lid,
+        detail={"loanNo": loan.loan_no},
     )
     db.commit()
     return _tool_loan_out(loan)
@@ -1505,8 +1610,12 @@ def export_tool_loans(
     rows = [_tool_loan_out(loan) for loan in db.scalars(stmt).all()]
     payload = export_xlsx_styled(rows, TOOL_LOAN_EXPORT_COLS, "asset_tool_loans")
     audit(
-        db, user_id=current.id, module="asset", action="tool_loan_export",
-        detail={"count": len(rows)}, trace_id=getattr(request.state, "trace_id", ""),
+        db,
+        user_id=current.id,
+        module="asset",
+        action="tool_loan_export",
+        detail={"count": len(rows)},
+        trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
     return Response(

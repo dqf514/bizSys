@@ -1,5 +1,15 @@
 # 变更日志
 
+## [0.110.1] - 2026-12-30
+
+### Fixed
+
+- **修复 `GET /asset/tool-loans` 路由装饰器误挂导致列表查询变扫描**：全量回归发现 0.103 加入手动逾期扫描端点时把 `@router.get("/tool-loans")` 叠到了 `manual_scan_tool_loans` 上方，原 `list_tool_loans` 函数失去路由装饰器，导致 GET 列表请求实际执行一次扫描并返回扫描计数字典（缺 `total` 字段）。已恢复 `GET /tool-loans` 指向 `list_tool_loans`、`POST /tool-loans/scan-overdue` 独占扫描端点；并用 AST 全仓扫描确认已无任何叠放误挂的重复路由装饰器或丢失装饰器的处理器函数。
+
+### Changed
+
+- 同步导航结构断言（`OaSystem` 下新增的培训课程/培训记录/学习园地三个子菜单）与「一键清空」合规保留表白名单（新增合格名录签名快照与发运只追加轨迹两张合规证据表）。
+
 ## [0.110.0] - 2026-12-30
 
 ### Added

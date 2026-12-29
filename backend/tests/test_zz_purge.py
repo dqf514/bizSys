@@ -45,6 +45,8 @@ EXPECTED_RETAINED = {
     "ehs_destroy_record",  # 数据与样件销毁单（0.38.0；不可逆动作的留痕，发 DS 单号但不清空）
     "mc_scan_log",  # 模型中心每日扫描发现留痕（0.39.0；只追加、无改删端点、不发号）
     "sys_api_key_call_log",  # API Key 调用历史（0.54.0；只追加的接口调用证据）
+    "crm_supplier_list_snapshot",  # 合格供应商名录签名快照（0.107.0；防篡改版本证据，版本单调递增）
+    "prj_shipment_event",  # 发运在途与异常只追加轨迹（0.109.0；异常闭环也走追加不改原记录）
 }
 
 
