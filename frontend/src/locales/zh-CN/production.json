@@ -55,7 +55,13 @@
     "addRow": "新增排程行",
     "addRowTitle": "新增排程行",
     "task": "关联任务（可选）",
-    "skippedTip": "{count} 个任务未配置资源分配，未排入本方案"
+    "skippedTip": "{count} 个任务未配置资源分配，未排入本方案",
+    "calendarSettings": "日历设置",
+    "recalcPlan": "局部重算",
+    "createRevision": "创建修订版",
+    "recalcDone": "重算完成，请核对冲突后发布",
+    "revisionCreated": "已生成修订草稿 {no}，可在列表中继续调整发布",
+    "partialPublishConfirm": "方案内存在 {n} 项排程冲突，继续将只发布无冲突行并提醒未排入任务负责人。是否继续？"
   },
   "status": {
     "draft": "草稿",
@@ -132,5 +138,20 @@
       "fault": "故障",
       "scrapped": "已报废"
     }
+  },
+  "calendar": {
+    "workdays": "工作日",
+    "dayStart": "上班开始",
+    "dayEnd": "下班结束",
+    "breakStart": "午休开始",
+    "breakEnd": "午休结束",
+    "holidays": "节假日",
+    "wd1": "周一",
+    "wd2": "周二",
+    "wd3": "周三",
+    "wd4": "周四",
+    "wd5": "周五",
+    "wd6": "周六",
+    "wd7": "周日"
   }
 }

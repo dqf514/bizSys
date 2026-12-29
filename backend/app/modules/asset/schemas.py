@@ -246,6 +246,7 @@ class PrototypeLoanIn(_LoanDateOrderMixin, CamelModel):
 class LoanReturnIn(CamelModel):
     return_date: OptionalDate = None
     remark: str = Field("", max_length=500)
+    return_condition: str = Field("", max_length=16)
 
 
 # ---------------- 资产与折旧 ----------------
@@ -321,7 +322,12 @@ class ToolIn(CamelModel):
 
 
 class ToolLoanIn(_LoanDateOrderMixin, CamelModel):
-    tool_id: int
+    tool_id: int | None = None
+    target_type: str = Field("tool", pattern="^(tool|instrument)$")
+    instrument_id: int | None = None
+    task_id: int | None = None
+    project_id: int | None = None
+    plan_id: int | None = None
     borrower_id: int | None = None
     borrower_name: str = Field("", max_length=64)
     dept_id: int | None = None
@@ -329,4 +335,31 @@ class ToolLoanIn(_LoanDateOrderMixin, CamelModel):
     due_date: OptionalDate = None
     purpose: str = Field("", max_length=500)
     remark: str = Field("", max_length=500)
+    version: int | None = None
+
+
+class MaterialReqItemIn(CamelModel):
+    id: int | None = None
+    item_id: int
+    req_qty: float = Field(..., gt=0, le=999999999)
+    purpose: str = Field("", max_length=255)
+    unit: str = Field("", max_length=16)
+
+
+class MaterialReqIn(CamelModel):
+    task_id: int | None = None
+    project_id: int | None = None
+    plan_id: int | None = None
+    center: str = Field("", max_length=32)
+    applicant_id: int | None = None
+    applicant_name: str = Field("", max_length=64)
+    dept_id: int | None = None
+    dept_name: str = Field("", max_length=128)
+    warehouse_id: int | None = None
+    warehouse_name: str = Field("", max_length=128)
+    warehouse: str = Field("", max_length=32)
+    source_type: str = Field("manual", max_length=32)
+    source_id: int | None = None
+    remark: str = Field("", max_length=1000)
+    items: list[MaterialReqItemIn] = Field(default_factory=list)
     version: int | None = None

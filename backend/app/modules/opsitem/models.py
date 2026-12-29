@@ -10,7 +10,7 @@
 from datetime import datetime
 
 import sqlalchemy as sa
-from sqlalchemy import BigInteger, DateTime, Index, String, Text
+from sqlalchemy import BigInteger, DateTime, Index, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.models import BaseModel
@@ -48,3 +48,4 @@ class OpsActionItem(BaseModel):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     resolution: Mapped[str] = mapped_column(String(1000), default="")
     link: Mapped[str] = mapped_column(String(255), default="")
+    quantity: Mapped[float | None] = mapped_column(Numeric(18, 4), nullable=True, comment="缺口/需求数量")

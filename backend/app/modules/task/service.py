@@ -104,6 +104,10 @@ def transition(db: Session, task: Task, action: str, user: User) -> Task:
     task.status = target
     task.version += 1
     task.update_time = datetime.now()
+    if action == "stop":
+        from app.modules.asset import material_service as mat_svc
+
+        mat_svc.release_task_reservations(db, task.id)
     if action == "finish":
         # 任务完成 → 关闭来源委托单（客户侧可见"已关闭"）
         from app.modules.task import entrust as entrust_svc

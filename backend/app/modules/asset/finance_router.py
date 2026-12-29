@@ -1191,6 +1191,14 @@ def _tool_loan_out(loan: ToolLoan) -> dict:
     return {
         "id": loan.id,
         "loanNo": loan.loan_no,
+        "targetType": getattr(loan, "target_type", "tool") or "tool",
+        "instrumentId": getattr(loan, "instrument_id", None),
+        "taskId": getattr(loan, "task_id", None),
+        "taskNo": getattr(loan, "task_no", "") or "",
+        "projectId": getattr(loan, "project_id", None),
+        "projectNo": getattr(loan, "project_no", "") or "",
+        "planId": getattr(loan, "plan_id", None),
+        "returnCondition": getattr(loan, "return_condition", "") or "",
         "toolId": loan.tool_id,
         "toolNo": loan.tool_no or "",
         "toolName": loan.tool_name or "",
@@ -1219,13 +1227,26 @@ def _tool_loan_filtered(db: Session, request: Request, page: PageParams):
         db,
         page,
         search_cols=["loan_no", "tool_no", "tool_name", "borrower_name"],
-        filter_cols={"status", "tool_id", "borrower_id", "dept_id"},
+        filter_cols={"status", "tool_id", "borrower_id", "dept_id", "target_type", "task_id", "instrument_id"},
         range_cols={"loan_date", "due_date", "return_date", "create_time"},
         sort_cols={"update_time", "create_time", "id", "loan_no", "loan_date", "due_date", "status"},
     )
 
 
 @router.get("/tool-loans")
+@router.post("/tool-loans/scan-overdue")
+def manual_scan_tool_loans(
+    current: User = Depends(require_perm("asset:toolLoan:edit")),
+    db: Session = Depends(get_db),
+):
+    """手动触发一次工具/仪器借用临期与逾期扫描（每日 08:00 调度也会自动执行）。"""
+    from app.modules.asset.loan_jobs import scan_tool_loan_reminders
+
+    result = scan_tool_loan_reminders(db)
+    db.commit()
+    return result
+
+
 def list_tool_loans(
     request: Request,
     page: int = Query(1, ge=1, le=PAGE_MAX),
@@ -1271,15 +1292,80 @@ def create_tool_loan(
     current: User = Depends(require_perm("asset:toolLoan:create")),
     db: Session = Depends(get_db),
 ):
-    _, tool_no, tool_name = svc.load_tool(db, body.tool_id)
-    if svc.open_tool_loan(db, body.tool_id):
-        raise BizException(R.ASSET_LOAN_NOT_RETURNED, "该工具尚未归还，不能再次领用")
-    t = db.get(Tool, body.tool_id)
+    from datetime import timedelta
+
+    from app.modules.asset.metrology_models import MetrologyInstrument
+    from app.modules.task.models import Task
+
+    target_type = body.target_type or "tool"
+    t = None
+    if target_type == "instrument":
+        if not body.instrument_id:
+            raise BizException(R.GENERIC_PARAM, "仪器借用必须选择计量器具")
+        inst = db.get(MetrologyInstrument, body.instrument_id)
+        if not inst or inst.deleted:
+            raise BizException(R.GENERIC_NOT_FOUND, "计量器具不存在")
+        if inst.status not in ("qualified", "limited"):
+            raise BizException(R.GENERIC_PARAM, f"器具当前计量状态（{inst.status}）不可借用")
+        due = body.due_date or (date.today() + timedelta(days=7))
+        if not inst.next_date or inst.next_date < due:
+            raise BizException(
+                R.GENERIC_PARAM,
+                f"器具校准有效期（{inst.next_date or '未登记'}）不能覆盖借用期（至 {due}），请先安排检定/校准",
+            )
+        open_i = db.scalar(
+            select(ToolLoan.id).where(
+                ToolLoan.target_type == "instrument",
+                ToolLoan.instrument_id == inst.id,
+                ToolLoan.status == "borrowed",
+                ToolLoan.deleted == 0,
+            )
+        )
+        if open_i:
+            raise BizException(R.ASSET_LOAN_NOT_RETURNED, "该计量器具尚未归还，不能重复借出")
+        tool_no, tool_name = inst.instrument_no, inst.instrument_name
+        inst_id = inst.id
+        tool_id = None
+    else:
+        if not body.tool_id:
+            raise BizException(R.GENERIC_PARAM, "工具领用必须选择工具")
+        _, tool_no, tool_name = svc.load_tool(db, body.tool_id)
+        if svc.open_tool_loan(db, body.tool_id):
+            raise BizException(R.ASSET_LOAN_NOT_RETURNED, "该工具尚未归还，不能再次领用")
+        t = db.get(Tool, body.tool_id)
+        tool_id = body.tool_id
+        inst_id = None
+
+    task = None
+    project_id = body.project_id
+    if body.task_id:
+        task = db.get(Task, body.task_id)
+        if not task or task.deleted:
+            raise BizException(R.GENERIC_PARAM, "关联任务不存在")
+        if task.status in ("finished", "settled", "stopped"):
+            raise BizException(R.GENERIC_PARAM, "已结束或已停止的任务不能再发起工具仪器借用")
+        if not project_id:
+            project_id = getattr(task, "project_id", None)
+    project_no = ""
+    if project_id:
+        from app.modules.project.models import Project
+
+        pr = db.get(Project, project_id)
+        if pr and not pr.deleted:
+            project_no = pr.project_no or ""
+
     loan = ToolLoan(
         loan_no=svc.next_asset_no(db, "asset_tool_loan"),
-        tool_id=body.tool_id,
+        target_type=target_type,
+        tool_id=tool_id,
+        instrument_id=inst_id,
         tool_no=tool_no,
         tool_name=tool_name,
+        task_id=task.id if task else None,
+        task_no=(task.task_no or "") if task else "",
+        project_id=project_id,
+        project_no=project_no,
+        plan_id=body.plan_id,
         borrower_id=body.borrower_id or current.id,
         borrower_name=body.borrower_name or (current.name or current.username),
         dept_id=body.dept_id or current.dept_id,
@@ -1292,13 +1378,24 @@ def create_tool_loan(
         create_by=current.id,
     )
     db.add(loan)
-    if t and t.status == "in_stock":
+    if t is not None and t.status == "in_stock":
         t.status = "loaned"
         t.update_time = datetime.now()
     db.flush()
+
+    # 关联领用后自动关闭该任务对该资源的「待借用」提醒事项（R5 闭环）
+    if loan.task_id:
+        from app.modules.opsitem import service as ops_svc
+
+        ref_id = inst_id if target_type == "instrument" else tool_id
+        ops_svc.close_items(
+            db, "tool_borrow", f"{loan.task_id}:{target_type}:{ref_id}",
+            resolution=f"已办理领用（领用单 {loan.loan_no}）", to_status="closed",
+        )
     audit(
         db, user_id=current.id, module="asset", action="tool_loan_create",
-        biz_type="tool_loan", biz_id=loan.id, detail={"toolNo": tool_no},
+        biz_type="tool_loan", biz_id=loan.id,
+        detail={"toolNo": tool_no, "targetType": target_type, "taskId": loan.task_id},
     )
     db.commit()
     return _tool_loan_out(loan)
@@ -1316,10 +1413,13 @@ def update_tool_loan(
         raise BizException(R.GENERIC_NOT_FOUND)
     svc.check_editable(loan.status, ("borrowed",), "已归还记录只读，不能编辑")
     svc.check_version(loan, body.version)
-    _, tool_no, tool_name = svc.load_tool(db, body.tool_id)
-    loan.tool_id = body.tool_id
-    loan.tool_no = tool_no
-    loan.tool_name = tool_name
+    if (loan.target_type or "tool") == "instrument":
+        pass  # 仪器借用单不允许换绑到工具；借用人/期限/任务照常维护
+    else:
+        _, tool_no, tool_name = svc.load_tool(db, body.tool_id)
+        loan.tool_id = body.tool_id
+        loan.tool_no = tool_no
+        loan.tool_name = tool_name
     loan.borrower_id = body.borrower_id or loan.borrower_id
     loan.borrower_name = body.borrower_name or loan.borrower_name
     loan.dept_id = body.dept_id or loan.dept_id
@@ -1349,7 +1449,7 @@ def delete_tool_loan(
     if not loan or loan.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     svc.check_editable(loan.status, ("borrowed",), "已归还记录不能删除")
-    t = db.get(Tool, loan.tool_id)
+    t = db.get(Tool, loan.tool_id) if loan.tool_id else None
     if t and t.status == "loaned" and not svc.open_tool_loan(db, loan.tool_id):
         t.status = "in_stock"
         t.update_time = datetime.now()
@@ -1377,11 +1477,13 @@ def return_tool_loan(
     loan.return_date = body.return_date if body and body.return_date else date.today()
     if body and body.remark:
         loan.remark = body.remark
+    if body and body.return_condition:
+        loan.return_condition = body.return_condition
     loan.status = "returned"
     loan.version += 1
     loan.update_by = current.id
     loan.update_time = datetime.now()
-    t = db.get(Tool, loan.tool_id)
+    t = db.get(Tool, loan.tool_id) if loan.tool_id else None
     if t and t.status == "loaned":
         t.status = "in_stock"
         t.update_time = datetime.now()

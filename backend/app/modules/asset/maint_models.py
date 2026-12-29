@@ -25,7 +25,7 @@
 
 from datetime import date
 
-from sqlalchemy import Date, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Date, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.common.models import BaseModel
@@ -43,6 +43,7 @@ class MaintOrder(BaseModel):
 
     order_no: Mapped[str] = mapped_column(String(32), index=True, comment="保养单号 MT-…")
     equipment_no: Mapped[str] = mapped_column(String(32), default="", index=True, comment="设备编号 ast_equipment")
+    equipment_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="ast_equipment.id")
     order_type: Mapped[str] = mapped_column(String(16), default="", comment="maintain 保养/repair 维修/overhaul 大修")
     plan_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True, comment="计划日期")
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="开始日期")

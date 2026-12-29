@@ -72,6 +72,7 @@ def item_out(row: OpsActionItem) -> dict[str, Any]:
         "resolution": row.resolution or "",
         "link": row.link or "",
         "version": row.version or 1,
+        "quantity": float(row.quantity) if row.quantity is not None else None,
         "createTime": _t(row.create_time),
     }
 
@@ -93,6 +94,7 @@ def ensure_item(
     dept_id: int | None = None,
     link: str = "",
     due_at: datetime | None = None,
+    quantity: float | None = None,
     notify: bool = True,
     exclude_user_id: int | None = None,
 ) -> tuple[OpsActionItem, bool]:
@@ -123,6 +125,8 @@ def ensure_item(
             existing.link = link
         if due_at:
             existing.due_at = due_at
+        if quantity is not None:
+            existing.quantity = quantity
         if center:
             existing.center = center
         if existing.status == "resolved" and upgraded:
@@ -161,6 +165,7 @@ def ensure_item(
         center=center or "",
         due_at=due_at,
         link=link or "",
+        quantity=quantity,
     )
     try:
         row.item_no = next_no(db, "ops_item")

@@ -21,6 +21,8 @@ EXPECTED: dict[str, tuple[int, int]] = {
     "clay_full": (12, 51),
     "showcar_mod": (11, 35),
     "prototype_part": (9, 26),
+    "wt_std": (9, 17),
+    "cfd_std": (8, 17),
 }
 PHASES = {"design", "process", "review", "ship"}
 

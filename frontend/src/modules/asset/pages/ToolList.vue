@@ -7,6 +7,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import {
+  listToolLoans,
   createTool,
   createToolLoan,
   deleteTool,
@@ -20,6 +21,8 @@ import {
 } from '@/api/asset'
 import type { AssetTool, AssetToolLoan } from '@/api/types'
 import { useDeptTree, useWarehouseOptions } from '../composables/useAssetOptions'
+import { listTasks } from '@/api/task'
+import { getInstrumentOptions } from '@/api/metrology'
 import { useDictOptions } from '@/composables/useDict'
 
 defineOptions({ name: 'ToolList' })
@@ -296,6 +299,7 @@ const loanSaving = ref(false)
 const loanEditingId = ref<number | null>(null)
 const loanForm = reactive({
   toolId: null as number | null,
+  taskId: null as number | null,
   borrowerName: '',
   deptId: null as number | null,
   loanDate: '',
@@ -311,6 +315,7 @@ function openLoanCreate() {
   loanDialogTitle.value = t('asset.tool.createLoan')
   Object.assign(loanForm, {
     toolId: currentId.value,
+    taskId: null,
     borrowerName: '',
     deptId: null,
     loanDate: '',
@@ -319,6 +324,7 @@ function openLoanCreate() {
     remark: '',
     version: null,
   })
+  void searchLoanTaskOptions('')
   loanDialogVisible.value = true
 }
 
@@ -327,6 +333,7 @@ function openLoanEdit(row: AssetToolLoan) {
   loanDialogTitle.value = t('asset.tool.editLoan')
   Object.assign(loanForm, {
     toolId: row.toolId,
+    taskId: row.taskId ?? null,
     borrowerName: row.borrowerName,
     deptId: row.deptId ?? null,
     loanDate: row.loanDate ?? '',
@@ -335,6 +342,7 @@ function openLoanEdit(row: AssetToolLoan) {
     remark: row.remark,
     version: row.version,
   })
+  void searchLoanTaskOptions('')
   loanDialogVisible.value = true
 }
 
@@ -389,6 +397,119 @@ async function removeLoan(row: AssetToolLoan) {
   }
 }
 
+
+/* ---------------- G-06：任务关联借用 + 计量仪器借用 + 全部借用单管理 ---------------- */
+const loanTaskOpts = ref<{ id: number; label: string }[]>([])
+
+async function searchLoanTaskOptions(q: string) {
+  try {
+    const res = await listTasks({ page: 1, size: 20, q: q || undefined })
+    loanTaskOpts.value = (res.items || []).map((t) => ({ id: t.id, label: `${t.taskNo || t.id} · ${t.taskName}` }))
+  } catch {
+    loanTaskOpts.value = []
+  }
+}
+
+const instLoanVisible = ref(false)
+const instLoanSaving = ref(false)
+const instOptions = ref<{ id: number; label: string }[]>([])
+const instForm = reactive({
+  instrumentId: null as number | null,
+  taskId: null as number | null,
+  dueDate: '',
+  purpose: '',
+  remark: '',
+})
+
+async function searchInstOptions(q: string) {
+  try {
+    const res = await getInstrumentOptions(q || '')
+    instOptions.value = (res.items || [])
+      .filter((it) => it.status !== 'stopped')
+      .map((it) => ({ id: it.id, label: `${it.code} · ${it.name}` }))
+  } catch {
+    instOptions.value = []
+  }
+}
+
+function openInstLoan() {
+  Object.assign(instForm, { instrumentId: null, taskId: null, dueDate: '', purpose: '', remark: '' })
+  void searchInstOptions('')
+  void searchLoanTaskOptions('')
+  instLoanVisible.value = true
+}
+
+async function submitInstLoan() {
+  if (!instForm.instrumentId) {
+    ElMessage.warning(t('asset.toolLoan.selectInstrumentRequired'))
+    return
+  }
+  instLoanSaving.value = true
+  try {
+    await createToolLoan({
+      targetType: 'instrument',
+      instrumentId: instForm.instrumentId,
+      taskId: instForm.taskId,
+      dueDate: instForm.dueDate || null,
+      purpose: instForm.purpose,
+      remark: instForm.remark,
+    })
+    ElMessage.success(t('common.message.saveSuccess'))
+    instLoanVisible.value = false
+    await refreshAll()
+    if (allLoansVisible.value) await loadAllLoans()
+  } catch {
+    /* http notifies */
+  } finally {
+    instLoanSaving.value = false
+  }
+}
+
+const allLoansVisible = ref(false)
+const allLoansLoading = ref(false)
+const allLoans = ref<AssetToolLoan[]>([])
+
+async function loadAllLoans() {
+  allLoansLoading.value = true
+  try {
+    const r = await listToolLoans({ page: 1, size: 200 })
+    allLoans.value = r.items || []
+  } catch {
+    allLoans.value = []
+  } finally {
+    allLoansLoading.value = false
+  }
+}
+
+function openAllLoans() {
+  allLoansVisible.value = true
+  void loadAllLoans()
+}
+
+const returnCondVisible = ref(false)
+const returnCondText = ref('good')
+const returnTargetId = ref<number | null>(null)
+
+function openReturnCondition(id: number) {
+  returnTargetId.value = id
+  returnCondText.value = 'good'
+  returnCondVisible.value = true
+}
+
+async function submitReturnCondition() {
+  if (!returnTargetId.value) return
+  try {
+    await returnToolLoan(returnTargetId.value, { returnCondition: returnCondText.value })
+    ElMessage.success(t('common.message.submitSuccess'))
+    returnCondVisible.value = false
+    await loadAllLoans()
+    await refreshAll()
+    if (currentId.value) await selectTool(currentId.value)
+  } catch {
+    /* http notifies */
+  }
+}
+
 </script>
 
 <template>
@@ -399,10 +520,103 @@ async function removeLoan(row: AssetToolLoan) {
           <el-icon><Refresh /></el-icon>
           <span>{{ t('common.action.refresh') }}</span>
         </el-button>
+        <el-button v-permission="'asset:toolLoan:create'" @click="openAllLoans">
+          {{ t('asset.toolLoan.allRecords') }}
+        </el-button>
+        <el-button v-permission="'asset:toolLoan:create'" type="primary" plain @click="openInstLoan">
+          {{ t('asset.toolLoan.borrowInstrument') }}
+        </el-button>
         <el-button v-permission="'asset:tool:create'" type="primary" @click="openToolCreate">
           {{ t('asset.tool.create') }}
         </el-button>
-      </template>
+      
+  <!-- 新建仪器借用 -->
+  <el-dialog v-model="instLoanVisible" :title="t('asset.toolLoan.borrowInstrument')" width="var(--bs-layout-dialog-md)" append-to-body>
+    <el-form label-width="100px">
+      <el-form-item :label="t('asset.toolLoan.instrumentLabel')" required>
+        <el-select v-model="instForm.instrumentId" filterable remote :remote-method="searchInstOptions" style="width: 100%">
+          <el-option v-for="o in instOptions" :key="o.id" :label="o.label" :value="o.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t('asset.toolLoan.linkTask')">
+        <el-select v-model="instForm.taskId" filterable remote clearable :remote-method="searchLoanTaskOptions" style="width: 100%">
+          <el-option v-for="o in loanTaskOpts" :key="o.id" :label="o.label" :value="o.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="t('asset.tool.dueDate')">
+        <el-date-picker v-model="instForm.dueDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+      </el-form-item>
+      <el-form-item :label="t('asset.tool.purpose')">
+        <el-input v-model="instForm.purpose" maxlength="200" />
+      </el-form-item>
+      <el-form-item :label="t('asset.toolLoan.remarkLabel')">
+        <el-input v-model="instForm.remark" type="textarea" :rows="2" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="instLoanVisible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button type="primary" :loading="instLoanSaving" @click="submitInstLoan">{{ t('common.action.save') }}</el-button>
+    </template>
+  </el-dialog>
+
+  <!-- 全部借用记录抽屉 -->
+  <el-drawer v-model="allLoansVisible" :title="t('asset.toolLoan.allRecords')" size="var(--bs-layout-drawer-xl)">
+    <div class="all-loans-head">
+      <el-button v-permission="'asset:toolLoan:create'" size="small" type="primary" @click="openInstLoan">
+        {{ t('asset.toolLoan.borrowInstrument') }}
+      </el-button>
+    </div>
+    <el-table v-loading="allLoansLoading" :data="allLoans" border size="small">
+      <el-table-column :label="t('asset.toolLoan.typeLabel')" width="95">
+        <template #default="{ row }">
+          {{ row.targetType === 'instrument' ? t('asset.toolLoan.typeInstrument') : t('asset.toolLoan.typeTool') }}
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('asset.tool.loanNo')" prop="loanNo" width="135" />
+      <el-table-column :label="t('asset.toolLoan.tool')" prop="toolName" min-width="150" />
+      <el-table-column :label="t('asset.toolLoan.taskNo')" prop="taskNo" width="120" />
+      <el-table-column :label="t('asset.tool.borrower')" prop="borrowerName" width="100" />
+      <el-table-column :label="t('asset.tool.dueDate')" prop="dueDate" width="105" />
+      <el-table-column :label="t('asset.tool.returnDate')" prop="returnDate" width="105" />
+      <el-table-column :label="t('common.form.status')" width="90">
+        <template #default="{ row }">
+          <StatusTag :status="loanStatusOf(row)" i18n-prefix="asset.status" />
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('common.action.operate')" width="95" align="center">
+        <template #default="{ row }">
+          <el-button
+            v-if="row.status === 'borrowed'"
+            v-permission="'asset:toolLoan:return'"
+            link
+            type="primary"
+            @click="openReturnCondition(row.id)"
+          >
+            {{ t('asset.tool.return') }}
+          </el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+  </el-drawer>
+
+  <!-- 归还状况确认 -->
+  <el-dialog v-model="returnCondVisible" :title="t('asset.tool.return')" width="var(--bs-layout-dialog-xs)" append-to-body>
+    <el-form label-width="90px">
+      <el-form-item :label="t('asset.toolLoan.returnCondition')">
+        <el-select v-model="returnCondText" style="width: 100%">
+          <el-option value="good" :label="t('asset.toolLoan.condGood')" />
+          <el-option value="worn" :label="t('asset.toolLoan.condWorn')" />
+          <el-option value="damaged" :label="t('asset.toolLoan.condDamaged')" />
+        </el-select>
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="returnCondVisible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button type="primary" @click="submitReturnCondition">{{ t('common.action.confirm') }}</el-button>
+    </template>
+  </el-dialog>
+
+</template>
     </PageHeader>
 
     <div class="stat-row">
@@ -480,6 +694,7 @@ async function removeLoan(row: AssetToolLoan) {
         <div v-loading="loanLoading" class="panel-body panel-body--table">
           <el-table :data="loans" border stripe size="small" height="100%">
             <el-table-column :label="t('asset.tool.loanNo')" prop="loanNo" width="150" />
+            <el-table-column :label="t('asset.toolLoan.taskNo')" prop="taskNo" width="130" />
             <el-table-column :label="t('asset.tool.borrower')" prop="borrowerName" width="110" />
             <el-table-column :label="t('asset.tool.loanDate')" prop="loanDate" width="110" />
             <el-table-column :label="t('asset.tool.dueDate')" prop="dueDate" width="110" />
@@ -606,6 +821,11 @@ async function removeLoan(row: AssetToolLoan) {
               :label="`${tool.toolNo} ${tool.name}`"
               :value="tool.id"
             />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('asset.toolLoan.linkTask')">
+          <el-select v-model="loanForm.taskId" filterable remote clearable :remote-method="searchLoanTaskOptions" style="width: 100%">
+            <el-option v-for="o in loanTaskOpts" :key="o.id" :label="o.label" :value="o.id" />
           </el-select>
         </el-form-item>
         <el-row :gutter="12">

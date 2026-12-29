@@ -22,6 +22,7 @@ from app.core.deps import require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.modules.auth.models import User
+from app.modules.production import calendar as cal_mod
 from app.modules.production import schemas as S
 from app.modules.production import service as svc
 from app.modules.production.models import ProdPlan, ProdSchedule
@@ -106,6 +107,10 @@ def _plan_out(p: ProdPlan, schedule_count: int = 0) -> dict:
         "publishedAt": _t(p.published_at),
         "remark": p.remark,
         "version": p.version,
+        "basePlanId": p.base_plan_id,
+        "revisionNo": int(p.revision_no or 1),
+        "changeReason": p.change_reason or "",
+        "dirtyFlag": int(p.dirty_flag or 0),
         "createTime": _t(p.create_time),
         "updateTime": _t(p.update_time),
     }
@@ -118,6 +123,8 @@ def _schedule_out(s: ProdSchedule) -> dict:
         "planId": s.plan_id,
         "planNo": s.plan_no_text,
         "taskId": s.task_id,
+        "wbsId": s.wbs_id,
+        "processId": s.process_id,
         "taskNo": s.task_no,
         "taskName": s.task_name,
         "projectId": s.project_id,
@@ -341,6 +348,7 @@ def auto_schedule(
 def publish_plan(
     pid: int,
     request: Request,
+    confirm_partial: bool = Query(False, alias="confirmPartial"),
     current: User = Depends(require_perm("production:schedule:publish")),
     db: Session = Depends(get_db),
 ):
@@ -378,6 +386,14 @@ def publish_plan(
     problems = svc.detect_conflicts(rows + others)
     if problems:
         raise BizException(R.PRODUCTION_SCHEDULE_CONFLICT, "；".join(problems[:5]))
+    conflict_rows = [r for r in rows if r.status == "conflict"]
+    if conflict_rows and not confirm_partial:
+        preview = "；".join(f"{r.task_name or r.task_no}" for r in conflict_rows[:4])
+        raise BizException(
+            R.PRODUCTION_SCHEDULE_CONFLICT,
+            f"方案内有 {len(conflict_rows)} 行排程冲突（{preview}）。"
+            "请调整后发布，或确认「仅发布无冲突部分」。",
+        )
     now = datetime.now()
     for row in rows:
         if row.status == "conflict":
@@ -388,6 +404,11 @@ def publish_plan(
     plan.published_at = now
     plan.published_by_name = current.name or ""
     svc.write_back_task_dates(db, rows)
+    svc.write_back_wbs_dates(db, rows)
+    from app.modules.asset import material_service as mat_svc
+    mat_svc.sync_plan_reservations(db, plan.id)
+    if conflict_rows:
+        _notify_partial_skipped(db, plan, conflict_rows, current)
     published_cnt = sum(1 for r in rows if r.status in ("published", "confirmed"))
     publish(
         SchedulePlanPublished(
@@ -422,6 +443,9 @@ def cancel_plan(
     if plan.status == "confirmed":
         raise BizException(R.PRODUCTION_INVALID_STATE, "已确认的方案不可取消")
     plan.status = "cancelled"
+    from app.modules.asset import material_service as mat_svc
+
+    mat_svc.release_plan_reservations(db, pid)
     rows = db.scalars(select(ProdSchedule).where(ProdSchedule.plan_id == pid, ProdSchedule.deleted == 0)).all()
     for row in rows:
         if row.status in ("scheduled", "published"):
@@ -785,3 +809,255 @@ def export_schedules(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{now_filename("production_schedules", "xlsx")}"'},
     )
+
+
+def _notify_partial_skipped(db: Session, plan: ProdPlan, conflict_rows: list[ProdSchedule], current: User) -> None:
+    from app.modules.opsitem import service as ops_svc
+
+    by_task = {int(r.task_id): r for r in conflict_rows if r.task_id}
+    for tid, r in by_task.items():
+        t = db.get(Task, int(tid))
+        owner_id = (t.owner_id if t else None) or current.id
+        ops_svc.ensure_item(
+            db,
+            item_type="schedule_conflict",
+            dedupe_key=f"unpublished:{plan.id}:task:{tid}",
+            title=f"任务未纳入排程发布：{t.task_name if t else r.task_name}",
+            content=(
+                f"方案 {plan.plan_no} 部分发布，任务 {(t.task_no if t else '')}"
+                f" 因排程冲突未排入：{r.conflict_reason or '资源冲突'}。",
+            ),
+            biz_type="prod_plan",
+            biz_id=plan.id,
+            assignee_id=owner_id,
+            priority="high",
+            link="/production/schedule",
+            notify=False,
+        )
+
+
+@router.get("/calendar")
+def get_schedule_calendar(
+    user: User = Depends(require_perm("production:schedule:list")),
+    db: Session = Depends(get_db),
+):
+    cal = cal_mod.load_calendar(db)
+    return {"calendar": cal.to_dict()}
+
+
+@router.put("/calendar")
+def update_schedule_calendar(
+    body: dict,
+    request: Request,
+    current: User = Depends(require_perm("production:schedule:publish")),
+    db: Session = Depends(get_db),
+):
+    import json
+
+    from app.modules.settings import service as settings_svc
+
+    cal = cal_mod.parse_calendar(body.get("calendar", body) if isinstance(body, dict) else None)
+    settings_svc.set_value(
+        db, "production.calendar", json.dumps(cal.to_dict(), ensure_ascii=False),
+        user_id=current.id, remark="排程工作日历与班次配置",
+    )
+    audit(
+        db, user_id=current.id, module="production", action="schedule_calendar_update",
+        biz_type="production_calendar", biz_id=0, detail=cal.to_dict(),
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return {"calendar": cal.to_dict()}
+
+
+@router.put("/plans/{pid}/schedules/batch")
+def batch_edit_plan_schedules(
+    pid: int,
+    body: S.BatchScheduleEditIn,
+    request: Request,
+    current: User = Depends(require_perm("production:schedule:edit")),
+    db: Session = Depends(get_db),
+):
+    plan = _load_plan(db, pid, lock=True)
+    if plan.status != "draft":
+        raise BizException(R.PRODUCTION_INVALID_STATE, "仅草稿方案可直接批量改期；已发布方案请先「创建修订版本」")
+    if body.version is not None and int(body.version) != int(plan.version or 0):
+        raise BizException(R.GENERIC_OPTIMISTIC_LOCK)
+    if not body.rows:
+        raise BizException(R.GENERIC_PARAM, "改期行不能为空")
+
+    rows = list(db.scalars(select(ProdSchedule).where(ProdSchedule.plan_id == pid, ProdSchedule.deleted == 0)).all())
+    row_map = {int(r.id): r for r in rows}
+    svc.snapshot_plan_revision(db, plan, rows, f"改期前快照：{body.change_reason}", current)
+
+    for item in body.rows:
+        r = row_map.get(int(item.id))
+        if not r:
+            raise BizException(R.GENERIC_NOT_FOUND, f"排程行 {item.id} 不属于该方案")
+        if item.plan_end <= item.plan_start:
+            raise BizException(R.GENERIC_PARAM, "结束时间必须晚于开始时间")
+        r.plan_start = item.plan_start
+        r.plan_end = item.plan_end
+        r.duration_hours = round((item.plan_end - item.plan_start).total_seconds() / 3600.0, 2)
+        if item.quantity is not None and r.resource_type == "material":
+            r.quantity = item.quantity
+        r.source = "manual"
+        r.update_by = current.id
+        r.update_time = datetime.now()
+
+    others = list(
+        db.scalars(
+            select(ProdSchedule).where(
+                ProdSchedule.deleted == 0,
+                ProdSchedule.status.in_(("published", "confirmed")),
+                ProdSchedule.plan_id != pid,
+            )
+        ).all()
+    )
+    non_cancel = [r for r in rows if r.status != "cancelled"]
+    conflicts = set(svc.detect_conflicts(non_cancel + others))
+    # 逐资源标记冲突行状态（保留物料原有缺料原因由重算复核）
+    pr = [x for x in non_cancel if x.resource_type in svc.EXCLUSIVE_DIMS]
+    by_res: dict[tuple[str, int], list[ProdSchedule]] = {}
+    for r in pr:
+        if r.resource_id is not None:
+            by_res.setdefault((r.resource_type, int(r.resource_id)), []).append(r)
+    for grp in by_res.values():
+        grp.sort(key=lambda x: x.plan_start)
+        for i in range(len(grp)):
+            overlaps_prev = i > 0 and grp[i].plan_start < grp[i - 1].plan_end
+            overlaps_others = any(
+                r.plan_start >= o.plan_end or r.plan_end <= o.plan_start
+                for r in [grp[i]] for o in others
+                if o.resource_type == grp[i].resource_type and o.resource_id == grp[i].resource_id
+            )
+            if overlaps_prev or overlaps_others:
+                grp[i].status = "conflict"
+                grp[i].conflict_reason = "人工改期后与其它计划时段重叠，请重算或调整"
+            elif grp[i].status == "conflict" and not grp[i].conflict_reason.startswith("物料 "):
+                grp[i].status = "scheduled"
+                grp[i].conflict_reason = ""
+
+    plan.dirty_flag = 1
+    plan.change_reason = body.change_reason[:500]
+    plan.version = int(plan.version or 0) + 1
+    plan.update_time = datetime.now()
+    audit(
+        db, user_id=current.id, module="production", action="plan_batch_edit",
+        biz_type="prod_plan", biz_id=plan.id, detail={"count": len(body.rows), "reason": body.change_reason},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    data = _plan_out(plan, len(rows))
+    data["schedules"] = [_schedule_out(r) for r in rows]
+    data["conflictHintCount"] = len(conflicts)
+    return data
+
+
+@router.post("/plans/{pid}/revisions", status_code=201)
+def create_plan_revision(
+    pid: int,
+    request: Request,
+    current: User = Depends(require_perm("production:schedule:edit")),
+    db: Session = Depends(get_db),
+):
+    old = _load_plan(db, pid)
+    new_rev_no = int(old.revision_no or 1) + 1
+    plan = ProdPlan(
+        plan_no=next_no(db, "production_plan"),
+        name=f"{old.name or old.plan_no}（修订 v{new_rev_no}）"[:128],
+        plan_date=old.plan_date,
+        status="draft",
+        auto_generated=0,
+        task_count=old.task_count or 0,
+        conflict_count=0,
+        generated_by=current.id,
+        generated_by_name=current.name or "",
+        base_plan_id=old.id,
+        revision_no=new_rev_no,
+        calendar_snapshot=old.calendar_snapshot,
+        remark=f"由方案 {old.plan_no} 创建修订版",
+        create_by=current.id,
+        update_by=current.id,
+    )
+    db.add(plan)
+    db.flush()
+    old_rows = list(
+        db.scalars(
+            select(ProdSchedule).where(ProdSchedule.plan_id == old.id, ProdSchedule.deleted == 0)
+        ).all()
+    )
+    copied: list[ProdSchedule] = []
+    for r in old_rows:
+        if r.status == "cancelled":
+            continue
+        nr = ProdSchedule(
+            schedule_no=next_no(db, "production_schedule"),
+            plan_id=plan.id,
+            plan_no_text=plan.plan_no,
+            task_id=r.task_id,
+            task_no=r.task_no,
+            task_name=r.task_name,
+            project_id=r.project_id,
+            project_no=r.project_no,
+            wbs_id=r.wbs_id,
+            process_id=r.process_id,
+            resource_type=r.resource_type,
+            resource_id=r.resource_id,
+            resource_code=r.resource_code,
+            resource_name=r.resource_name,
+            quantity=r.quantity,
+            unit=r.unit,
+            plan_start=r.plan_start,
+            plan_end=r.plan_end,
+            duration_hours=r.duration_hours,
+            priority=r.priority,
+            seq=r.seq,
+            status="scheduled",
+            source=r.source or "auto",
+            conflict_reason="",
+            create_by=current.id,
+            update_by=current.id,
+        )
+        db.add(nr)
+        copied.append(nr)
+    db.flush()
+    plan.task_count = len({r.task_id for r in copied if r.task_id}) or len(copied)
+    svc.snapshot_plan_revision(db, plan, copied, f"基于方案 {old.plan_no} 创建修订", current)
+    audit(
+        db, user_id=current.id, module="production", action="plan_create_revision",
+        biz_type="prod_plan", biz_id=plan.id, detail={"basePlanId": old.id, "revisionNo": new_rev_no},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    data = _plan_out(plan, len(copied))
+    data["schedules"] = [_schedule_out(r) for r in copied]
+    return data
+
+
+@router.post("/plans/{pid}/recalc")
+def recalc_plan(
+    pid: int,
+    body: S.RecalcIn,
+    request: Request,
+    current: User = Depends(require_perm("production:schedule:edit")),
+    db: Session = Depends(get_db),
+):
+    plan = _load_plan(db, pid, lock=True)
+    if plan.status != "draft":
+        raise BizException(R.PRODUCTION_INVALID_STATE, "仅草稿（或修订版）方案可重算，请基于最新草稿操作")
+    if body.version is not None and int(body.version) != int(plan.version or 0):
+        raise BizException(R.GENERIC_OPTIMISTIC_LOCK)
+    rows = list(db.scalars(select(ProdSchedule).where(ProdSchedule.plan_id == pid, ProdSchedule.deleted == 0)).all())
+    notes = svc.recalc_plan_partial(db, plan, rows, body.task_ids, current)
+    plan.change_reason = (plan.change_reason or "")[:500]
+    audit(
+        db, user_id=current.id, module="production", action="plan_recalc",
+        biz_type="prod_plan", biz_id=plan.id, detail={"notes": notes[:10]},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    data = _plan_out(plan, len(rows))
+    data["schedules"] = [_schedule_out(r) for r in rows]
+    data["recalcNotes"] = notes
+    return data

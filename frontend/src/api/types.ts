@@ -3320,6 +3320,14 @@ export interface AssetToolOption {
 
 export interface AssetToolLoan extends AssetBase {
   loanNo: string
+  targetType?: string
+  instrumentId?: number | null
+  taskId?: number | null
+  taskNo?: string
+  projectId?: number | null
+  projectNo?: string
+  planId?: number | null
+  returnCondition?: string
   toolId: number | null
   toolNo: string
   toolName: string
@@ -4147,6 +4155,10 @@ export interface ProdPlan {
   version: number
   createTime: string
   updateTime: string
+  basePlanId?: number | null
+  revisionNo?: number
+  changeReason?: string
+  dirtyFlag?: number
   schedules?: ProdSchedule[]
 }
 

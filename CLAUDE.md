@@ -1639,6 +1639,14 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
 
 **不得令牌化的"承重"像素**：`AiUsage` 的图表容器高度（ECharts 初始化时读容器高度且无 `ResizeObserver`，改成变量高度会塌陷）、`QuotationPrint` 的整块打印样式（物理尺寸语义）、`TaskEdit` 的 `scroll-margin-top: 72px`（sticky 头锚点）、`TaskEdit` 的 220px 固定侧栏、`TaskList` 的 `size="70%"` 抽屉、门户自有体系。
 
+### 0.103.0 排程日历、物料预留与申领发料闭环口径
+
+- 物料可用量唯一口径 = `app/modules/asset/material_service.py::available_stock(db, item_id, exclude_plan_id=...)`（`item_stock` 在库结存 − 其它方案 `ast_stock_reservation` 有效预留），**排程/齐套核算不要再用裸 `on_hand_map` 判断可用量**。预留只在方案发布时生效，取消方案/停止任务/发料出库时释放或核销；**出库确认核销预留时必须与扣库存同事务**（防双扣）。
+- 自动排期资格：`pick_tasks` 未传 `task_ids`（全量自动排期）默认只取 `in_progress`；显式传 `task_ids` 允许把 `draft` 排入草稿预排。`find_slot` 时段推进一律走 `production/calendar.py` 工作时段函数，不要恢复 24h 顺移。
+- 物料申领 `material_req` 是 `registry.BINDINGS` 的 `managed=False` 单据（无定义默认直通 `approved` 待出库）；它本身不动库存，发料由 `pur_stock_order(order_type='out', source_type='material_req')` 确认写 `ast_ledger`，确认钩子统一走 `material_service.on_stock_out_confirmed`（同事务，不可在 router 里绕过）。
+- 新增 Alembic 迁移若模型继承 `BaseModel` 且未显式覆盖 `deleted`，其 `nullable` 默认为 `False`（SQLAlchemy `Mapped[int]` 推断）；迁移 `_BASE_COLS` 的 `deleted` 若写 `nullable=True` 需模型同步写 `nullable=True`，否则 CI 的 `alembic check` 会报 `modify_nullable` 漂移（每批提交前都要在临时 MySQL 库跑 `alembic upgrade head` + `alembic check` 验证）。
+- 测试用 `db` fixture 会话在调用 HTTP `client` 之前执行过查询会持有 REPEATABLE READ 快照或行锁：HTTP 改库后要用 `db` 断言，必须先 `db.rollback()`/`db.commit()` 结束旧事务再读，否则读不到刚提交的变更甚至锁等待超时。
+
 ### 0.102.0 运营事项中心与合同-任务主线口径
 
 - 跨域「需要跟踪到办完」的提醒事项统一写 `app/modules/opsitem`（`ops_action_item` 表，`ensure_item` / `close_items` 单一服务入口），不要为每种提醒另建状态表；`active_key` 唯一索引负责活跃期防重，关闭时必须把 `active_key` 置 NULL（只能走 `opsitem/service.py` 的流转函数）。

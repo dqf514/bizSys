@@ -1208,6 +1208,14 @@ def confirm_stock_order(
     else:
         # 采购出入库单：确认即写库存流水 ast_ledger（库存一本账，0.26.0）
         ledger_rows = svc.write_stock_ledger(db, o, current)
+        # G-04 / G-05 闭环：回写来源申领单已发数量与核销预留（同事务，超发/不在申领明细内抛错整体回滚），
+        # 入库确认则触发对应物料缺料事项自动复核。
+        from app.modules.asset import material_service as mat_svc
+
+        if o.order_type == "out":
+            mat_svc.on_stock_out_confirmed(db, o)
+        elif o.order_type == "in":
+            mat_svc.on_stock_in_confirmed(db, o)
     o.status = "confirmed"
     o.version += 1
     o.update_by = current.id

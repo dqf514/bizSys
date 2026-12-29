@@ -200,5 +200,6 @@
   "meetingRoom": "Meeting Room",
   "freightRegisters": "Freight Registration",
   "fileManagement": "File Management",
-  "filePermissions": "Permissions"
+  "filePermissions": "Permissions",
+  "materialReq": "Material Requisition"
 }

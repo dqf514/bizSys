@@ -55,7 +55,13 @@
     "addRow": "Add Row",
     "addRowTitle": "Add Schedule Row",
     "task": "Linked Task (optional)",
-    "skippedTip": "{count} tasks without resource assignments were not scheduled"
+    "skippedTip": "{count} tasks without resource assignments were not scheduled",
+    "calendarSettings": "Work Calendar",
+    "recalcPlan": "Partial Recalc",
+    "createRevision": "Create Revision",
+    "recalcDone": "Recalculation finished; review conflicts before publishing",
+    "revisionCreated": "Revision draft {no} created",
+    "partialPublishConfirm": "{n} conflicting rows exist. Continue publishing non-conflicting rows only?"
   },
   "status": {
     "draft": "Draft",
@@ -132,5 +138,20 @@
       "fault": "Fault",
       "scrapped": "Scrapped"
     }
+  },
+  "calendar": {
+    "workdays": "Workdays",
+    "dayStart": "Day Start",
+    "dayEnd": "Day End",
+    "breakStart": "Break Start",
+    "breakEnd": "Break End",
+    "holidays": "Holidays",
+    "wd1": "Mon",
+    "wd2": "Tue",
+    "wd3": "Wed",
+    "wd4": "Thu",
+    "wd5": "Fri",
+    "wd6": "Sat",
+    "wd7": "Sun"
   }
 }

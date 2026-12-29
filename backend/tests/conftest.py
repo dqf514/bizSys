@@ -791,6 +791,40 @@ if not _USE_ALEMBIC:
         },
     )
 
+    _ensure_columns(
+        "prd_plan",
+        {
+            "base_plan_id": "base_plan_id BIGINT NULL",
+            "revision_no": "revision_no INT NOT NULL DEFAULT 1",
+            "change_reason": "change_reason VARCHAR(500) NOT NULL DEFAULT ''",
+            "dirty_flag": "dirty_flag INT NOT NULL DEFAULT 0",
+            "calendar_snapshot": "calendar_snapshot TEXT NULL",
+        },
+    )
+    _ensure_columns(
+        "prd_schedule",
+        {
+            "wbs_id": "wbs_id BIGINT NULL",
+            "process_id": "process_id BIGINT NULL",
+        },
+    )
+    _ensure_columns(
+        "ast_tool_loan",
+        {
+            "target_type": "target_type VARCHAR(16) NOT NULL DEFAULT 'tool'",
+            "instrument_id": "instrument_id BIGINT NULL",
+            "task_id": "task_id BIGINT NULL",
+            "task_no": "task_no VARCHAR(32) NOT NULL DEFAULT ''",
+            "project_id": "project_id BIGINT NULL",
+            "project_no": "project_no VARCHAR(32) NOT NULL DEFAULT ''",
+            "plan_id": "plan_id BIGINT NULL",
+            "return_condition": "return_condition VARCHAR(16) NOT NULL DEFAULT ''",
+        },
+    )
+    _modify_column("ast_tool_loan", "tool_id", "BIGINT NULL")
+    _ensure_columns("ast_maint_order", {"equipment_id": "equipment_id BIGINT NULL"})
+    _ensure_columns("ops_action_item", {"quantity": "quantity NUMERIC(18,4) NULL"})
+
 @pytest.fixture(autouse=True)
 def _reset_rate_limit_windows():
     """每个用例前清零限流窗口计数（rl:*）。

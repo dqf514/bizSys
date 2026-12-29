@@ -51,8 +51,41 @@ export function autoSchedule(data: {
   return request<ProdPlan>({ url: '/production/plans/auto', method: 'post', data })
 }
 
-export function publishPlan(id: number) {
-  return request<ProdPlan>({ url: `/production/plans/${id}/publish`, method: 'post' })
+export function publishPlan(id: number, confirmPartial = false) {
+  return request<ProdPlan>({
+    url: `/production/plans/${id}/publish`,
+    method: 'post',
+    params: confirmPartial ? { confirmPartial: true } : undefined,
+  })
+}
+
+export interface WorkCalendarConfig {
+  workdays: number[]
+  dayStart: string
+  dayEnd: string
+  breakStart: string
+  breakEnd: string
+  holidays: string[]
+}
+
+export function getScheduleCalendar() {
+  return request<{ calendar: WorkCalendarConfig }>({ url: '/production/calendar', method: 'get' })
+}
+
+export function updateScheduleCalendar(calendar: WorkCalendarConfig) {
+  return request<{ calendar: WorkCalendarConfig }>({ url: '/production/calendar', method: 'put', data: { calendar } })
+}
+
+export function recalcPlan(id: number, data: { taskIds?: number[]; version?: number } = {}) {
+  return request<ProdPlan & { recalcNotes?: string[] }>({
+    url: `/production/plans/${id}/recalc`,
+    method: 'post',
+    data,
+  })
+}
+
+export function createPlanRevision(id: number) {
+  return request<ProdPlan>({ url: `/production/plans/${id}/revisions`, method: 'post' })
 }
 
 export function cancelPlan(id: number) {

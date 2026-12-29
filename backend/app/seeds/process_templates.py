@@ -30,6 +30,17 @@ TYPES: dict[str, str] = {
     "clay_full": "整车油泥模型制作",
     "showcar_mod": "展车改制",
     "prototype_part": "样件制作",
+    "wt_std": "风洞试验标准流程",
+    "cfd_std": "CFD仿真分析标准流程",
+}
+
+#: 模板默认生成的任务专业类型 / 业务板块 / 归属中心（0.103.0 起工艺模板按中心分发）
+TEMPLATE_DEFAULT_ROUTE: dict[str, tuple[str, str, str]] = {
+    "clay_full": ("model", "model_center", "mc"),
+    "showcar_mod": ("model", "model_center", "mc"),
+    "prototype_part": ("model", "model_center", "mc"),
+    "wt_std": ("windtunnel", "windtunnel_dept", "wt"),
+    "cfd_std": ("cfd", "cfd", "cfd"),
 }
 
 #: 规格里的中文阶段 → 英文码（字典 `mc_phase` 提供中文标签）
@@ -94,6 +105,33 @@ ITEMS: dict[str, dict[str, list[tuple[str, str]]]] = {
         "0900": [("包装工", "人员"), ("物流员", "人员")],
     },
 }
+
+
+EXTRA_CENTER_ITEMS: dict[str, dict[str, list[tuple[str, str]]]] = {
+    "wt_std": {
+        "0100": [("风洞试验工程师", "人员")],
+        "0200": [("模型检查员", "人员")],
+        "0300": [("风洞操作员", "人员"), ("风洞试验段", "设备")],
+        "0400": [("测量工程师", "人员"), ("流场标定装置", "设备"), ("数据采集系统", "设备")],
+        "0500": [("风洞试验工程师", "人员"), ("风洞操作员", "人员"), ("风洞试验段", "设备"), ("传感器组", "设备")],
+        "0600": [("数据分析师", "人员")],
+        "0700": [("风洞试验工程师", "人员")],
+        "0800": [("质量工程师", "人员")],
+        "0900": [("装配工", "人员")],
+    },
+    "cfd_std": {
+        "0100": [("CFD仿真工程师", "人员")],
+        "0200": [("CFD仿真工程师", "人员"), ("CFD前处理工作站", "设备")],
+        "0300": [("网格工程师", "人员"), ("CFD前处理工作站", "设备")],
+        "0400": [("CFD仿真工程师", "人员")],
+        "0500": [("CFD仿真工程师", "人员"), ("高性能计算集群", "设备")],
+        "0600": [("CFD仿真工程师", "人员"), ("CFD后处理工作站", "设备")],
+        "0700": [("CFD仿真工程师", "人员")],
+        "0800": [("质量工程师", "人员")],
+    },
+}
+for _pt_code, _items_map in EXTRA_CENTER_ITEMS.items():
+    ITEMS.setdefault(_pt_code, {}).update(_items_map)
 
 
 def row(
@@ -177,6 +215,29 @@ def catalog_for(ptype: str, code: str) -> list[dict]:
     return [{"name": name, "category": CATEGORY_CODES[cat]} for name, cat in out]
 
 
+TEMPLATES["wt_std"] = [
+    row("0100", "试验大纲与方案评审", 2, critical=True, gate=True, phase="设计/数模"),
+    row("0200", "试验模型接收与验收", 1, dep="0100", phase="设计/数模"),
+    row("0300", "模型安装与风洞工装调试", 2, dep="0200", phase="加工/制作"),
+    row("0400", "风洞流场标定与测试系统检查", 1, dep="0300", phase="加工/制作"),
+    row("0500", "正式吹风试验与数据采集", 3, dep="0400", critical=True, phase="加工/制作"),
+    row("0600", "试验数据初步处理与有效性确认", 2, dep="0500", phase="评审/整改"),
+    row("0700", "风洞试验报告编制", 3, dep="0600", critical=True, phase="评审/整改"),
+    row("0800", "报告内部校核与审批签章", 2, dep="0700", gate=True, phase="评审/整改"),
+    row("0900", "模型撤收与成果交付归档", 1, dep="0800", phase="发运"),
+]
+TEMPLATES["cfd_std"] = [
+    row("0100", "仿真需求与输入数模接收", 1, gate=True, phase="设计/数模"),
+    row("0200", "几何清理与计算域准备", 2, dep="0100", phase="设计/数模"),
+    row("0300", "网格划分与网格质量检查", 3, dep="0200", critical=True, phase="设计/数模"),
+    row("0400", "物理模型与边界条件设置", 1, dep="0300", phase="加工/制作"),
+    row("0500", "计算资源调度与求解计算", 4, dep="0400", critical=True, phase="加工/制作"),
+    row("0600", "结果后处理与收敛性检查", 2, dep="0500", phase="加工/制作"),
+    row("0700", "对标分析与仿真报告编制", 3, dep="0600", critical=True, phase="评审/整改"),
+    row("0800", "内部校核评审与成果交付", 1, dep="0700", gate=True, phase="发运"),
+]
+
+
 def template_summary() -> list[dict]:
     """模板清单（code / 名称 / 行数 / 固定工期合计），供测试与文档核对。"""
     return [
@@ -204,7 +265,7 @@ def import_process_templates(db: Session) -> dict:
             project_type=code,
             item_count=len(rows),
             fixed_days=sum(r["days"] for r in rows if r["days"] > 0),
-            remark="内置工艺模板（模型中心 0.34.0 种子）",
+            remark="内置标准工艺模板（支持按中心自动拆单与甘特生成）",
             status="enabled",
         )
         db.add(tpl)
@@ -222,6 +283,9 @@ def import_process_templates(db: Session) -> dict:
                     is_critical=1 if r["critical"] else 0,
                     gate=1 if r["gate"] else 0,
                     phase=PHASE_CODES[r["phase"]],
+                    task_type=TEMPLATE_DEFAULT_ROUTE.get(code, ("", "", ""))[0],
+                    biz_block=TEMPLATE_DEFAULT_ROUTE.get(code, ("", "", ""))[1],
+                    center=TEMPLATE_DEFAULT_ROUTE.get(code, ("", "", ""))[2],
                     auto_docs=",".join(r["docs"]),
                     work_catalog=json.dumps(catalog_for(code, r["code"]), ensure_ascii=False),
                 )

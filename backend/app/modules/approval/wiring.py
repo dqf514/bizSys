@@ -53,6 +53,7 @@ def install() -> None:
     _mc_install()
 
     # 1) 各域自管的审批处理器（先装：它们以 status == approving 为守卫）
+    from app.modules.asset.material_service import register_material_req_flow_handlers as _material_req_handlers
     from app.modules.contract.service import register_flow_handlers as _contract_handlers
     from app.modules.finance.service import register_flow_handlers as _finance_handlers
     from app.modules.integration.notifier import register_flow_handlers as _notifier_handlers
@@ -75,6 +76,7 @@ def install() -> None:
         _notifier_handlers,
         _project_handlers,
         _production_handlers,
+        _material_req_handlers,
     ):
         fn()
 

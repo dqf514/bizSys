@@ -5048,3 +5048,12 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - **任务/委托**：`TaskIn` 新增 `executorId`/`projectId`/`parentTaskId`/`deliverableId`/`finalTaskType`；任务列表 `filter_cols` 新增 `entrust_id`、`project_id`、`parent_task_id`、`executor_id`；新增 `GET /api/v1/task/routing-options`（登录可读）、`POST /api/v1/task/tasks/batch-link-contract`（`task:edit`，body `{taskIds, contractId}`）、`POST /api/v1/task/entrusts/{eid}/split-dispatch`（`task:entrust:dispatch`，body `{items:[{finalTaskType,center,taskName,ownerId,executorId,deptId,planStartDate,planFinishDate,projectId,deliverableId,itemIds,durationHours}], requestId, partial, createParent, parentTaskName, parentOwnerId}`）。
 - 模板详情 `_template_out.items[]` 新增 `taskType` / `bizBlock` / `center`；迁移 head `m12b3c4d5e6`。
 
+---
+
+## 0.103.0 排程日历、物料预留申领与工具仪器借用
+
+- **排程**：`GET/PUT /api/v1/production/calendar`（`sys_config` `production.calendar`）；`POST /production/plans/{pid}/publish` 新增 query `confirmPartial`（默认 false，冲突行未确认时不发布并报 99004）；新增 `PUT /production/plans/{pid}/schedules/batch`（body `{rows:[{id,planStart,planEnd,quantity}], changeReason, version}`）、`POST /production/plans/{pid}/revisions`（body 可空 `{}`）、`POST /production/plans/{pid}/recalc`（body `{taskIds?, version?}`）。`ProdPlan` 出参加 `basePlanId/revisionNo/changeReason/dirtyFlag`。
+- **物料申领**（prefix `/asset`，权限码 `asset:materialReq:{list,create,edit,delete,submit}`）：`GET /material-reqs`、`GET /material-reqs/counts`、`GET/PUT/DELETE /material-reqs/{rid}`、`POST /material-reqs`、`POST /material-reqs/{rid}/submit|cancel|create-outbound|to-purchase-request`。流程类型 `material_req`（未配定义默认直通 `approved`）。
+- **工具/仪器借用**：`ToolLoanIn` 新增 `targetType(tool|instrument)`/`instrumentId`/`taskId`/`projectId`/`planId`，`toolId` 在仪器借用时可空；`LoanReturnIn` 新增 `returnCondition`；新增 `POST /asset/tool-loans/scan-overdue`（权限 `asset:toolLoan:edit`）；列表 `filter_cols` 增 `target_type/task_id/instrument_id`。每日 08:00 调度自动追加借用扫描。
+- 新菜单 `MaterialRequisition`（`/asset/material-reqs`，挂在 `StockManagement` 分组下）；迁移 head `n12b3c4d5e6`。
+

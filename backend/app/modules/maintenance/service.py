@@ -97,6 +97,8 @@ from app.modules.asset.models import (
     FixedAsset,
     Item,
     Location,
+    MaterialReq,
+    MaterialReqItem,
     Prototype,
     PrototypeLoan,
     PurchaseOrder,
@@ -106,6 +108,7 @@ from app.modules.asset.models import (
     StockCount,
     StockCountItem,
     StockLedger,
+    StockReservation,
     Tool,
     ToolLoan,
     Warehouse,
@@ -193,7 +196,7 @@ from app.modules.procurement.models import (
     TenderProject,
     TenderRegistration,
 )
-from app.modules.production.models import ProdPlan, ProdSchedule
+from app.modules.production.models import PlanRevision, ProdPlan, ProdSchedule
 from app.modules.project.models import (
     ProcessTemplate,
     ProcessTemplateItem,
@@ -288,7 +291,11 @@ _PURGE_TABLES = [
     # 注意：全站回收站登记表 RecycleBin **不参与清空** —— 见 RETAINED_AUDIT_TABLES
     # 生产排程 / 项目与甘特域（B5，子表在前）
     ProdSchedule,
+    PlanRevision,
     ProdPlan,
+    MaterialReqItem,
+    MaterialReq,
+    StockReservation,
     # 模型中心（0.34.0）：报价 / 费率卡 / 工艺模板 —— prj_quote 对 prj_project 有外键，
     # 工艺模板工序行对模板主表有外键，必须排在父表之前
     ProjectQuote,

@@ -6,7 +6,7 @@
  * 排程求解读取任务上的七维分配：人 / 机 / 样车按时段独占，物料按可用量校验。
  */
 import { defineAsyncComponent, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
@@ -29,6 +29,11 @@ import {
   listPlans,
   planCounts,
   publishPlan,
+  getScheduleCalendar,
+  updateScheduleCalendar,
+  recalcPlan,
+  createPlanRevision,
+  type WorkCalendarConfig,
   resourceOccupancy,
   updateSchedule,
 } from '@/api/production'
@@ -286,6 +291,12 @@ async function openDetail(id: number) {
 
 function planActions(row: ProdPlan): ActionItem[] {
   const actions: ActionItem[] = [{ key: 'detail', tip: 'production.schedule.detail' }]
+  if (row.status === 'draft') {
+    actions.push({ key: 'recalc', tip: 'production.schedule.recalcPlan', perm: 'production:schedule:edit' })
+  }
+  if (row.status === 'published' || row.status === 'confirmed') {
+    actions.push({ key: 'revision', tip: 'production.schedule.createRevision', perm: 'production:schedule:edit' })
+  }
   if (row.status === 'draft' || row.status === 'published') {
     actions.push({ key: 'publish', tip: 'production.schedule.publish', perm: 'production:schedule:publish' })
     actions.push({ key: 'cancel', tip: 'production.schedule.cancelPlan', perm: 'production:schedule:publish' })
@@ -315,10 +326,27 @@ async function onPlanAction(key: string, row: ProdPlan) {
       return
     }
     if (key === 'publish') {
-      await publishPlan(row.id)
+      let partial = false
+      if ((row.conflictCount || 0) > 0) {
+        try {
+          await ElMessageBox.confirm(
+            t('production.schedule.partialPublishConfirm', { n: row.conflictCount }),
+            t('common.action.confirm'),
+            { type: 'warning' },
+          )
+        } catch {
+          return
+        }
+        partial = true
+      }
+      await publishPlan(row.id, partial)
       ElMessage.success(t('production.schedule.published'))
       list.refresh()
       if (detail.visible && detail.plan?.id === row.id) await openDetail(row.id)
+    } else if (key === 'recalc') {
+      await runRecalc(row.id)
+    } else if (key === 'revision') {
+      await runCreateRevision(row.id)
     } else if (key === 'cancel') {
       await cancelPlan(row.id)
       ElMessage.success(t('common.message.saveSuccess'))
@@ -492,6 +520,72 @@ watch(
   },
 )
 
+
+const recalcLoading = ref(false)
+
+async function runRecalc(id: number) {
+  if (!detail.plan || detail.plan.id !== id) {
+    // list row action without loaded detail
+  }
+  recalcLoading.value = true
+  try {
+    const version = detail.visible && detail.plan?.id === id ? detail.plan.version : undefined
+    await recalcPlan(id, version ? { version } : {})
+    ElMessage.success(t('production.schedule.recalcDone'))
+    list.refresh()
+    if (detail.visible && detail.plan?.id === id) await openDetail(id)
+  } catch {
+    /* http notifies */
+  } finally {
+    recalcLoading.value = false
+  }
+}
+
+async function runCreateRevision(id: number) {
+  try {
+    const created = await createPlanRevision(id)
+    ElMessage.success(t('production.schedule.revisionCreated', { no: created.planNo || created.id }))
+    list.refresh()
+    await openDetail(created.id)
+  } catch {
+    /* http notifies */
+  }
+}
+
+const calendarDialog = reactive({ visible: false, saving: false })
+const calForm = reactive<WorkCalendarConfig>({
+  workdays: [1, 2, 3, 4, 5],
+  dayStart: '08:00',
+  dayEnd: '17:00',
+  breakStart: '12:00',
+  breakEnd: '13:00',
+  holidays: [],
+})
+const WEEKDAY_VALUES = [1, 2, 3, 4, 5, 6, 7]
+
+async function openCalendarDialog() {
+  calendarDialog.visible = true
+  try {
+    const r = await getScheduleCalendar()
+    Object.assign(calForm, r.calendar)
+  } catch {
+    /* http notifies */
+  }
+}
+
+async function saveCalendar() {
+  calendarDialog.saving = true
+  try {
+    await updateScheduleCalendar({ ...calForm, workdays: [...calForm.workdays] })
+    ElMessage.success(t('common.message.saveSuccess'))
+    calendarDialog.visible = false
+  } catch {
+    /* http notifies */
+  } finally {
+    calendarDialog.saving = false
+  }
+}
+
 </script>
 
 <template>
@@ -503,8 +597,51 @@ watch(
       <el-button v-permission="'production:schedule:auto'" type="primary" size="small" @click="openAuto">
         {{ t('production.schedule.autoSchedule') }}
       </el-button>
+      <el-button v-permission="'production:schedule:publish'" size="small" @click="openCalendarDialog">
+        {{ t('production.schedule.calendarSettings') }}
+      </el-button>
       <ExportButton v-permission="'production:schedule:list:export'" :export-fn="() => list.exportList()" />
+    
+  <el-dialog v-model="calendarDialog.visible" :title="t('production.schedule.calendarSettings')" width="var(--bs-layout-dialog-md)" append-to-body>
+    <el-form label-width="110px">
+      <el-form-item :label="t('production.calendar.workdays')">
+        <el-checkbox-group v-model="calForm.workdays">
+          <el-checkbox v-for="d in WEEKDAY_VALUES" :key="d" :value="d">{{ t(`production.calendar.wd${d}`) }}</el-checkbox>
+        </el-checkbox-group>
+      </el-form-item>
+      <el-row :gutter="12">
+        <el-col :span="12">
+          <el-form-item :label="t('production.calendar.dayStart')">
+            <el-input v-model="calForm.dayStart" placeholder="08:00" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('production.calendar.dayEnd')">
+            <el-input v-model="calForm.dayEnd" placeholder="17:00" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('production.calendar.breakStart')">
+            <el-input v-model="calForm.breakStart" placeholder="12:00" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('production.calendar.breakEnd')">
+            <el-input v-model="calForm.breakEnd" placeholder="13:00" />
+          </el-form-item>
+        </el-col>
+      </el-row>
+      <el-form-item :label="t('production.calendar.holidays')">
+        <el-date-picker v-model="calForm.holidays" type="dates" value-format="YYYY-MM-DD" style="width: 100%" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="calendarDialog.visible = false">{{ t('common.action.cancel') }}</el-button>
+      <el-button type="primary" :loading="calendarDialog.saving" @click="saveCalendar">{{ t('common.action.save') }}</el-button>
     </template>
+  </el-dialog>
+
+</template>
 
     <template #searchBar>
       <SearchBar v-model="searchModel" :fields="searchFields" @search="list.search" @reset="list.reset" />
@@ -556,6 +693,23 @@ watch(
       <div class="detail-head">
         <BackButton @click="detail.visible = false" />
         <div class="detail-head-actions">
+          <el-button
+            v-if="detail.plan?.status === 'draft'"
+            v-permission="'production:schedule:edit'"
+            size="small"
+            :loading="recalcLoading"
+            @click="runRecalc(detail.plan.id)"
+          >
+            {{ t('production.schedule.recalcPlan') }}
+          </el-button>
+          <el-button
+            v-if="detail.plan && detail.plan.status !== 'draft'"
+            v-permission="'production:schedule:edit'"
+            size="small"
+            @click="runCreateRevision(detail.plan.id)"
+          >
+            {{ t('production.schedule.createRevision') }}
+          </el-button>
           <el-button
             v-permission="'production:schedule:create'"
             size="small"

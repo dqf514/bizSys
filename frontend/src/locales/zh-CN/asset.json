@@ -376,7 +376,21 @@
     "purpose": "用途",
     "remark": "备注",
     "return": "归还",
-    "returnTip": "确认归还该工具？"
+    "returnTip": "确认归还该工具？",
+    "linkTask": "关联任务",
+    "taskNo": "关联任务号",
+    "allRecords": "全部借用记录",
+    "borrowInstrument": "仪器借用登记",
+    "instrumentLabel": "计量仪器",
+    "selectInstrumentRequired": "请选择要借用的计量器具",
+    "typeLabel": "借用类型",
+    "typeInstrument": "仪器",
+    "typeTool": "工具",
+    "remarkLabel": "备注",
+    "returnCondition": "归还状况",
+    "condGood": "完好",
+    "condWorn": "磨损",
+    "condDamaged": "损坏"
   },
   "bom": {
     "title": "物料清单",
@@ -1719,6 +1733,49 @@
       "to_scrap": "待报废",
       "scrapped": "已报废",
       "limited": "准用"
+    }
+  },
+  "materialReq": {
+    "title": "物料申领",
+    "create": "新建申领单",
+    "editTitle": "编辑申领单",
+    "reqNo": "申领单号",
+    "taskNo": "关联任务",
+    "applicant": "申领人",
+    "warehouse": "领料仓库",
+    "searchPlaceholder": "申领单号 / 任务号 / 申请人",
+    "itemName": "物料",
+    "reqQty": "申领量",
+    "issuedQty": "已发量",
+    "purpose": "用途",
+    "remark": "备注",
+    "itemsLabel": "申领明细",
+    "selectMaterial": "选择物料",
+    "addItem": "添加物料行",
+    "itemsRequired": "请至少填写一行有效的物料与申领数量",
+    "genOutbound": "生成出库单",
+    "goOutboundPage": "去出入库确认",
+    "outboundCreated": "已生成出库单 {no}，请到「采购管理 → 出入库」确认发料",
+    "toPurchase": "转采购申请",
+    "purchaseDraftCreated": "已生成采购申请草稿（ID {id}），请采购部核实后提交审批",
+    "cancelReq": "取消申领",
+    "status": {
+      "draft": "草稿",
+      "approving": "审批中",
+      "approved": "待出库",
+      "partial_issued": "部分出库",
+      "issued": "已出库完成",
+      "rejected": "已驳回",
+      "cancelled": "已取消"
+    },
+    "statusTag": {
+      "draft": "草稿",
+      "approving": "审批中",
+      "approved": "待出库",
+      "partial_issued": "部分出库",
+      "issued": "已出库完成",
+      "rejected": "已驳回",
+      "cancelled": "已取消"
     }
   }
 }

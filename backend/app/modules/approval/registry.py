@@ -125,6 +125,20 @@ BINDINGS: list[FlowBinding] = [
         doc_no_field="quote_no",
     ),
     FlowBinding(
+        biz_type="material_req",
+        label="物料申领",
+        model_path="app.modules.asset.models:MaterialReq",
+        definition_code="",  # 按 biz_type 解析（流程配置页可配）
+        managed=False,
+        pass_through=True,
+        pass_through_status="approved",
+        pass_through_hook="app.modules.asset.material_service:material_req_pass_through",
+        submit_from=("draft", "rejected"),
+        submit_perm="asset:materialReq:submit",
+        doc_no_field="req_no",
+        note="物料申领闭环（G-04）：草稿提交审批或直通待出库",
+    ),
+    FlowBinding(
         biz_type="settlement",
         label="结算单",
         model_path="app.modules.finance.models:Settlement",

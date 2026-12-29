@@ -200,5 +200,6 @@
   "meetingRoom": "会议系统",
   "freightRegisters": "货运车辆登记",
   "fileManagement": "文件管理",
-  "filePermissions": "权限管理"
+  "filePermissions": "权限管理",
+  "materialReq": "物料申领"
 }

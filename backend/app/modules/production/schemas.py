@@ -41,6 +41,24 @@ class PlanIn(CamelModel):
     remark: str = Field("", max_length=500)
 
 
+class BatchScheduleRowIn(CamelModel):
+    id: int
+    plan_start: datetime
+    plan_end: datetime
+    quantity: float | None = None
+
+
+class BatchScheduleEditIn(CamelModel):
+    rows: list[BatchScheduleRowIn] = Field(default_factory=list)
+    change_reason: str = Field(..., min_length=1, max_length=500)
+    version: int | None = None
+
+
+class RecalcIn(CamelModel):
+    task_ids: list[int] = Field(default_factory=list)
+    version: int | None = None
+
+
 class ScheduleCreateIn(CamelModel):
     """手工新增排程行（FB202612160005 #23：甘特此前只有自动排期一条路，没有新建入口）。"""
 

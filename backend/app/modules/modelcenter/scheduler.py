@@ -111,6 +111,16 @@ def run_daily() -> dict | None:
     try:
         result = scan_svc.run_scan(db)
         db.commit()
+        # G-06 工具/计量仪器借用临期与逾期扫描：独立事务包裹，不影响主扫描提交与返回值
+        try:
+            from app.modules.asset.loan_jobs import scan_tool_loan_reminders
+
+            loan_res = scan_tool_loan_reminders(db)
+            db.commit()
+            logger.info("工具/仪器借用扫描完成：逾期 %s / 临期 %s", loan_res["overdue"], loan_res["dueSoon"])
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            logger.exception("工具/仪器借用逾期扫描失败（不影响主扫描结果）")
         logger.info(
             "每日扫描完成：新增 %s 条 / 跳过 %s 条 / 通知 %s 人",
             result["created"],

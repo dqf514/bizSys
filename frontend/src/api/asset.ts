@@ -696,7 +696,10 @@ export function deleteToolLoan(id: number) {
   return request<void>({ url: `/asset/tool-loans/${id}`, method: 'delete' })
 }
 
-export function returnToolLoan(id: number, data?: { returnDate?: string; remark?: string }) {
+export function returnToolLoan(
+  id: number,
+  data?: { returnDate?: string; remark?: string; returnCondition?: string },
+) {
   return request<AssetToolLoan>({ url: `/asset/tool-loans/${id}/return`, method: 'post', data })
 }
 

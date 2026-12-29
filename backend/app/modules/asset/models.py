@@ -9,7 +9,7 @@
 from datetime import date, datetime
 
 import sqlalchemy as sa
-from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.common.models import BaseModel
@@ -590,7 +590,21 @@ class ToolLoan(BaseModel):
     deleted: Mapped[int] = mapped_column(sa.Integer, default=0, comment="逻辑删除 0/1", nullable=True)
 
     loan_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="领用单号 LY...")
-    tool_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="工具 ast_tool.id")
+    target_type: Mapped[str] = mapped_column(
+        String(16), default="tool", index=True, comment="tool 工具 / instrument 计量仪器"
+    )
+    instrument_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="仪器 ast_metrology_instrument.id"
+    )
+    task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="关联任务 task_task.id")
+    task_no: Mapped[str] = mapped_column(String(32), default="", comment="关联任务编号快照")
+    project_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联项目 prj_project.id")
+    project_no: Mapped[str] = mapped_column(String(32), default="", comment="关联项目编号快照")
+    plan_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联排程方案 prd_plan.id")
+    return_condition: Mapped[str] = mapped_column(String(16), default="", comment="归还状况 good/worn/damaged")
+    tool_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="工具 ast_tool.id(仪器借用为空)"
+    )
     tool_no: Mapped[str] = mapped_column(String(32), default="", nullable=True)
     tool_name: Mapped[str] = mapped_column(String(128), default="", nullable=True)
     borrower_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
@@ -680,3 +694,70 @@ class BomLine(BaseModel):
     proc_route_no: Mapped[str] = mapped_column(String(64), default="", comment="工艺路线号")
     sop_doc_id: Mapped[str] = mapped_column(String(64), default="", comment="作业指导书受控文件号")
     is_temp: Mapped[int] = mapped_column(Integer, default=0, comment="临时替代料 0/1")
+
+class StockReservation(BaseModel):
+    """物料排程预留账：避免不同已发布方案对同一批库存重复承诺（可用量 = 现存 − 有效预留）。"""
+
+    __tablename__ = "ast_stock_reservation"
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    __table_args__ = (
+        UniqueConstraint("plan_id", "item_id", "task_id", name="uq_stock_res_plan_item_task"),
+    )
+
+    item_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True, comment="ast_item.id")
+    item_code: Mapped[str] = mapped_column(String(32), default="")
+    item_name: Mapped[str] = mapped_column(String(255), default="")
+    warehouse_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    task_id: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, comment="任务 id(0=汇总预留)")
+    plan_id: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, comment="排程方案 id")
+    qty: Mapped[float] = mapped_column(Numeric(18, 4), default=0, comment="当前有效预留数量")
+    status: Mapped[str] = mapped_column(String(16), default="reserved", index=True, comment="reserved/issued/released")
+
+
+class MaterialReq(BaseModel):
+    """物料申领单（先申领审批，后生成出库单写库存账；库存仍只有 ast_ledger 一本账）。"""
+
+    __tablename__ = "ast_material_req"
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+
+    req_no: Mapped[str] = mapped_column(String(32), unique=True, index=True, comment="申领单号 LY 前缀")
+    task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    task_no: Mapped[str] = mapped_column(String(32), default="")
+    project_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    project_no: Mapped[str] = mapped_column(String(32), default="")
+    plan_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    center: Mapped[str] = mapped_column(String(32), default="")
+    applicant_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    applicant_name: Mapped[str] = mapped_column(String(64), default="")
+    dept_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    dept_name: Mapped[str] = mapped_column(String(128), default="")
+    warehouse_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    warehouse_name: Mapped[str] = mapped_column(String(128), default="")
+    warehouse: Mapped[str] = mapped_column(String(32), default="", comment="仓库字典 code")
+    source_type: Mapped[str] = mapped_column(String(32), default="manual")
+    source_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="draft", index=True,
+                                       comment="draft/approving/approved/partial_issued/issued/rejected/cancelled")
+    flow_instance_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    remark: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class MaterialReqItem(BaseModel):
+    """物料申领明细行（record 行不建 DB 外键，按 req_id 索引关联）。"""
+
+    __tablename__ = "ast_material_req_item"
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+    __table_args__ = (Index("ix_ast_material_req_item_req", "req_id"),)
+
+    req_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    item_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    item_code: Mapped[str] = mapped_column(String(32), default="")
+    item_name: Mapped[str] = mapped_column(String(255), default="")
+    spec: Mapped[str] = mapped_column(String(255), default="")
+    unit: Mapped[str] = mapped_column(String(16), default="")
+    req_qty: Mapped[float] = mapped_column(Numeric(18, 4), default=0)
+    issued_qty: Mapped[float] = mapped_column(Numeric(18, 4), default=0)
+    purpose: Mapped[str] = mapped_column(String(255), default="")

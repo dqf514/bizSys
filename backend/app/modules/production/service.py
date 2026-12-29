@@ -15,6 +15,7 @@
 - 数量占用（material）：按库存可用量校验，缺料即冲突。
 """
 
+import json
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
@@ -23,7 +24,8 @@ from sqlalchemy.orm import Session
 from app.common import notify as notify_svc
 from app.common.events import SchedulePlanPublished, subscribe, switch_key
 from app.modules.asset.models import Item, StockLedger
-from app.modules.production.models import ProdPlan, ProdSchedule
+from app.modules.production import calendar as cal_mod
+from app.modules.production.models import PlanRevision, ProdPlan, ProdSchedule
 from app.modules.task.models import Task, TaskAssignment
 from app.services.numbering import next_no
 
@@ -75,6 +77,27 @@ def occupied_map(
         if row.resource_type not in EXCLUSIVE_DIMS:
             continue  # 物料是数量占用，不占时段
         out.setdefault((row.resource_type, row.resource_id), []).append((row.plan_start, row.plan_end))
+    # F07 联动：计划/进行中保养工单占用设备维护窗口（避免把试验/加工排到保养窗口里）
+    from app.modules.asset.maint_models import MaintOrder
+
+    m_rows = db.scalars(
+        select(MaintOrder).where(
+            MaintOrder.status.in_(("pending", "in_progress", "delayed")),
+            MaintOrder.plan_date.is_not(None),
+        )
+    ).all()
+    for mo in m_rows:
+        eq_id = mo.equipment_id
+        if not eq_id:
+            from app.modules.asset.models import Equipment
+
+            eq = db.scalar(select(Equipment).where(Equipment.equipment_no == mo.equipment_no, Equipment.deleted == 0))
+            eq_id = eq.id if eq else None
+        if not eq_id:
+            continue
+        s = datetime.combine(mo.plan_date, datetime.min.time()).replace(hour=8)
+        e = datetime.combine(mo.plan_date, datetime.min.time()).replace(hour=17)
+        out.setdefault(("equipment", int(eq_id)), []).append((s, e))
     return out
 
 
@@ -125,10 +148,15 @@ def pick_tasks(
     project_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
-    statuses: tuple[str, ...] = ("draft", "in_progress"),
+    statuses: tuple[str, ...] | None = None,
 ) -> list[Task]:
-    """待排任务集合。默认取未完成且已排入排程的任务状态。"""
-    stmt = select(Task).where(Task.deleted == 0, Task.status.in_(statuses))
+    """待排任务集合。
+
+    - 未指定 `statuses` 时：显式勾选 `task_ids` 允许把草稿任务纳入草稿预排（不发布不占正式资源）；
+      不指定 `task_ids` 的全量自动排期默认只排 `in_progress`（立项已生效）任务，避免草稿抢正式设备。
+    """
+    eff_statuses = statuses if statuses is not None else (("draft", "in_progress") if task_ids else ("in_progress",))
+    stmt = select(Task).where(Task.deleted == 0, Task.status.in_(eff_statuses))
     if task_ids:
         stmt = stmt.where(Task.id.in_(task_ids))
     if project_id:
@@ -220,8 +248,12 @@ def generate_plan(
         for a in rows
         if a.dimension == "material" and a.ref_id
     ]
-    stock = on_hand_map(db, material_ids)
+    from app.modules.asset import material_service as mat_svc
+
+    stock = {mid: mat_svc.available_stock(db, mid, exclude_plan_id=None) for mid in set(material_ids)}
     items = item_map(db, material_ids)
+    cal = cal_mod.load_calendar(db)
+    plan.calendar_snapshot = json.dumps(cal.to_dict(), ensure_ascii=False)
 
     occupied = occupied_map(db)
     created: list[ProdSchedule] = []
@@ -233,7 +265,7 @@ def generate_plan(
         materials = [a for a in rows if a.dimension in QUANTITY_DIMS]
         duration = _f(task.duration_hours) or 8.0
         earliest = _as_datetime(task.plan_start_date, base_date)
-        start, end, notes = find_slot(earliest, duration, exclusive, occupied)
+        start, end, notes = cal_mod.find_slot_cal(earliest, duration, exclusive, occupied, cal)
 
         shortage: list[str] = []
         for a in materials:
@@ -245,6 +277,7 @@ def generate_plan(
                 item = items.get(a.ref_id)
                 name_txt = item.name if item else (a.resource_name or str(a.ref_id))
                 shortage.append(f"物料 {name_txt} 缺料（需 {need}{a.unit or ''}，可用 {available}{a.unit or ''}）")
+                mat_svc.record_material_shortage(db, task, item, need, available)
             # **必须扣减已分配量**：物料是「数量占用」型资源，同一次排程里前面的任务
             # 已经把库存吃掉一部分。旧实现只读一次 on_hand_map 从不扣减，
             # 于是 3 个任务各需 10 件、库存 15 件时全部判「不缺料」。
@@ -410,3 +443,159 @@ def write_back_task_dates(db: Session, rows: list[ProdSchedule]) -> None:
         task.plan_start_date = start
         task.plan_finish_date = end
     db.flush()
+
+
+def write_back_wbs_dates(db: Session, rows: list[ProdSchedule]) -> None:
+    """发布排程时同步更新未完成的 WBS 甘特行日期（不覆盖已 done 工序的实际记录）。"""
+    from app.modules.project.models import Project, ProjectTask
+    from app.modules.project.service import recompute_progress
+
+    task_ids = {r.task_id for r in rows if r.task_id and r.status not in ("conflict", "cancelled")}
+    if not task_ids:
+        return
+    by_task: dict[int, list[ProdSchedule]] = {}
+    for r in rows:
+        if r.task_id in task_ids and r.status not in ("conflict", "cancelled"):
+            by_task.setdefault(int(r.task_id), []).append(r)
+    project_ids: set[int] = set()
+    for tid, group in by_task.items():
+        start = min(g.plan_start for g in group).date()
+        end = max(g.plan_end for g in group).date()
+        wbs_rows = db.scalars(
+            select(ProjectTask).where(
+                ProjectTask.task_id == tid,
+                ProjectTask.deleted == 0,
+                ProjectTask.status != "done",
+            )
+        ).all()
+        for w in wbs_rows:
+            w.start_date = start
+            w.end_date = end
+            if w.project_id:
+                project_ids.add(int(w.project_id))
+    for pid in project_ids:
+        prj = db.get(Project, pid)
+        if prj:
+            recompute_progress(db, prj)
+    db.flush()
+
+
+def snapshot_plan_revision(db: Session, plan: ProdPlan, rows: list[ProdSchedule], reason: str, user) -> PlanRevision:
+    import json
+
+    payload = [
+        {
+            "id": r.id, "taskId": r.task_id, "resourceType": r.resource_type, "resourceId": r.resource_id,
+            "planStart": r.plan_start.isoformat() if r.plan_start else "",
+            "planEnd": r.plan_end.isoformat() if r.plan_end else "",
+            "quantity": float(r.quantity or 0), "status": r.status,
+        }
+        for r in rows
+    ]
+    rev = PlanRevision(
+        plan_id=plan.id,
+        revision_no=int(plan.revision_no or 1),
+        change_reason=(reason or "")[:500],
+        snapshot_json=json.dumps(payload, ensure_ascii=False),
+        operator_id=getattr(user, "id", None),
+        operator_name=(getattr(user, "name", "") or getattr(user, "username", "") or "")[:64],
+    )
+    db.add(rev)
+    db.flush()
+    return rev
+
+
+def recalc_plan_partial(db: Session, plan: ProdPlan, rows: list[ProdSchedule], task_ids: list[int], user) -> list[str]:
+    """局部受影响重算：未选中任务排程行作为固定占用保留，仅重算目标任务行，不动实际工时与已完成任务。"""
+    cal = cal_mod.parse_calendar(
+        json.loads(plan.calendar_snapshot)
+        if plan.calendar_snapshot
+        else cal_mod.load_calendar(db).to_dict()
+    )
+    target_set = set(task_ids) if task_ids else {
+        r.task_id for r in rows if r.task_id and r.status != "cancelled"
+    }
+    # 过滤已完成/停止任务不重算
+    from app.modules.task.models import Task
+
+    done_ids = {
+        int(tid) for (tid,) in db.execute(
+            select(Task.id).where(Task.id.in_(target_set), Task.status.in_(("finished", "settled", "stopped")))
+        ).all()
+    } if target_set else set()
+    target_set -= done_ids
+
+    occupied = occupied_map(db, exclude_plan_id=plan.id)
+    # 本方案未选中行视为固定占用
+    fixed_rows = [r for r in rows if (r.task_id not in target_set) and r.status not in ("cancelled", "conflict")]
+    for r in fixed_rows:
+        if r.resource_id is not None and r.resource_type in EXCLUSIVE_DIMS:
+            occupied.setdefault((r.resource_type, int(r.resource_id)), []).append((r.plan_start, r.plan_end))
+
+    from app.modules.asset import material_service as mat_svc
+
+    mat_ids = [int(r.resource_id) for r in rows if r.resource_type == "material" and r.resource_id]
+    stock = {mid: mat_svc.available_stock(db, mid, exclude_plan_id=None) for mid in set(mat_ids)}
+    items = item_map(db, list(stock.keys()))
+
+    by_task: dict[int, list[ProdSchedule]] = {}
+    for r in rows:
+        if r.task_id in target_set:
+            by_task.setdefault(int(r.task_id), []).append(r)
+    changed_notes: list[str] = []
+    for tid, t_rows in by_task.items():
+        task = db.get(Task, tid)
+        if not task or task.deleted:
+            continue
+        active_rows = [r for r in t_rows if r.status != "cancelled"]
+        if not active_rows:
+            continue
+        dur = max([float(r.duration_hours or 0) for r in active_rows] + [float(task.duration_hours or 8)])
+        base_dt = _as_datetime(task.plan_start_date, plan.plan_date or date.today())
+        earliest = min([r.plan_start for r in active_rows if r.plan_start] + [base_dt])
+        # 通过虚拟资源对象复用 find_slot_cal（TaskAssignment 结构按维度与 ref_id）
+        from types import SimpleNamespace
+
+        ex_res = [
+            SimpleNamespace(
+                ref_id=r.resource_id, dimension=r.resource_type,
+                resource_name=r.resource_name, resource_code=r.resource_code,
+            )
+            for r in active_rows if r.resource_type in EXCLUSIVE_DIMS and r.resource_id
+        ]
+        start, end, notes = cal_mod.find_slot_cal(earliest, dur, ex_res, occupied, cal)
+        mat_rows = [r for r in active_rows if r.resource_type == "material"]
+        shortage: list[str] = []
+        for mr in mat_rows:
+            iid = int(mr.resource_id or 0)
+            avail = stock.get(iid, 0.0)
+            need = float(mr.quantity or 0)
+            if need > avail + 0.0001:
+                it = items.get(iid)
+                iname = it.name if it else mr.resource_name
+                shortage.append(f"物料 {iname} 缺料（需 {need:g}，可用 {max(avail, 0):g}）")
+            stock[iid] = avail - need
+        is_conf = bool(notes or shortage)
+        reason = "；".join([*shortage, *notes])
+        for r in active_rows:
+            r.plan_start = start
+            r.plan_end = end
+            r.duration_hours = dur
+            bad_row = bool(notes or (r.resource_type == "material" and shortage))
+            r.status = "conflict" if (is_conf and bad_row) else "scheduled"
+            r.conflict_reason = reason
+            r.update_time = datetime.now()
+        for r in active_rows:
+            if r.resource_id is not None and r.resource_type in EXCLUSIVE_DIMS and not notes:
+                occupied.setdefault((r.resource_type, int(r.resource_id)), []).append((start, end))
+        if reason:
+            changed_notes.append(f"{task.task_name or tid}: {reason}")
+    plan.dirty_flag = 0
+    plan.conflict_count = sum(
+        1 for r in rows if r.status == "conflict"
+    )
+    plan.version = int(plan.version or 0) + 1
+    plan.update_time = datetime.now()
+    snapshot_plan_revision(db, plan, rows, f"重算 {len(target_set)} 个任务", user)
+    db.flush()
+    return changed_notes

@@ -56,6 +56,11 @@ class ProdPlan(BaseModel):
     check_item: Mapped[str | None] = mapped_column(Text, nullable=True, comment="齐套/产能检查项 JSON 文本")
     check_result: Mapped[str] = mapped_column(String(16), default="", comment="字典 mc_check_result（pass/fail/warn）")
     check_detail: Mapped[str | None] = mapped_column(Text, nullable=True, comment="检查明细")
+    base_plan_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True, comment="修订来源方案 id")
+    revision_no: Mapped[int] = mapped_column(Integer, default=1, comment="计划版本号")
+    change_reason: Mapped[str] = mapped_column(String(500), default="", comment="修订原因")
+    dirty_flag: Mapped[int] = mapped_column(Integer, default=0, comment="手动改过待重算 0/1")
+    calendar_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True, comment="排程日历快照 JSON")
 
 
 class ProdSchedule(BaseModel):
@@ -85,6 +90,10 @@ class ProdSchedule(BaseModel):
     task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     task_no: Mapped[str] = mapped_column(String(32), default="", index=True, nullable=True)
     task_name: Mapped[str] = mapped_column(String(128), default="", nullable=True)
+    wbs_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="关联 WBS 行 prj_project_task.id"
+    )
+    process_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联工序 task_process.id")
     project_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     project_no: Mapped[str] = mapped_column(String(32), default="", nullable=True)
     resource_type: Mapped[str] = mapped_column(String(16), default="equipment", index=True, nullable=True)
@@ -108,3 +117,18 @@ class ProdSchedule(BaseModel):
     source: Mapped[str] = mapped_column(String(8), default="auto", comment="auto 自动 / manual 人工调整", nullable=True)
     conflict_reason: Mapped[str] = mapped_column(String(255), default="", comment="冲突原因", nullable=True)
     remark: Mapped[str] = mapped_column(String(500), default="", nullable=True)
+
+
+class PlanRevision(BaseModel):
+    """排程方案修订快照（每次手动改期/重算留存修改前后依据，只追加不覆盖）。"""
+
+    __tablename__ = "prd_plan_revision"
+
+    deleted: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
+
+    plan_id: Mapped[int] = mapped_column(BigInteger, index=True, comment="prd_plan.id")
+    revision_no: Mapped[int] = mapped_column(Integer, default=1)
+    change_reason: Mapped[str] = mapped_column(String(500), default="")
+    snapshot_json: Mapped[str | None] = mapped_column(Text, nullable=True, comment="排程行快照 JSON")
+    operator_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    operator_name: Mapped[str] = mapped_column(String(64), default="")

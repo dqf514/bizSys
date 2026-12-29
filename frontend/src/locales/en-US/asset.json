@@ -376,7 +376,21 @@
     "purpose": "Purpose",
     "remark": "Remark",
     "return": "Return",
-    "returnTip": "Return this tool?"
+    "returnTip": "Return this tool?",
+    "linkTask": "Related Task",
+    "taskNo": "Task No.",
+    "allRecords": "All Loan Records",
+    "borrowInstrument": "Borrow Instrument",
+    "instrumentLabel": "Instrument",
+    "selectInstrumentRequired": "Please select an instrument to borrow",
+    "typeLabel": "Target Type",
+    "typeInstrument": "Instrument",
+    "typeTool": "Tool",
+    "remarkLabel": "Remark",
+    "returnCondition": "Return Condition",
+    "condGood": "Good",
+    "condWorn": "Worn",
+    "condDamaged": "Damaged"
   },
   "bom": {
     "title": "Bill of Materials",
@@ -1719,6 +1733,49 @@
       "to_scrap": "To Scrap",
       "scrapped": "Scrapped",
       "limited": "Limited"
+    }
+  },
+  "materialReq": {
+    "title": "Material Requisitions",
+    "create": "New Requisition",
+    "editTitle": "Edit Requisition",
+    "reqNo": "Requisition No.",
+    "taskNo": "Related Task",
+    "applicant": "Applicant",
+    "warehouse": "Warehouse",
+    "searchPlaceholder": "Req No. / Task / Applicant",
+    "itemName": "Item",
+    "reqQty": "Req. Qty",
+    "issuedQty": "Issued Qty",
+    "purpose": "Purpose",
+    "remark": "Remark",
+    "itemsLabel": "Items",
+    "selectMaterial": "Select Material",
+    "addItem": "Add Item Row",
+    "itemsRequired": "Please add at least one valid item row",
+    "genOutbound": "Create Outbound Order",
+    "goOutboundPage": "Go to Outbound Confirm",
+    "outboundCreated": "Outbound order {no} created; confirm dispatch at Stock In/Out",
+    "toPurchase": "To Purchase Request",
+    "purchaseDraftCreated": "Purchase request draft #{id} created",
+    "cancelReq": "Cancel Requisition",
+    "status": {
+      "draft": "Draft",
+      "approving": "Approving",
+      "approved": "To Issue",
+      "partial_issued": "Partial",
+      "issued": "Issued",
+      "rejected": "Rejected",
+      "cancelled": "Cancelled"
+    },
+    "statusTag": {
+      "draft": "Draft",
+      "approving": "Approving",
+      "approved": "To Issue",
+      "partial_issued": "Partial",
+      "issued": "Issued",
+      "rejected": "Rejected",
+      "cancelled": "Cancelled"
     }
   }
 }

@@ -1,5 +1,31 @@
 # 变更日志
 
+## [0.103.0] - 2026-12-29
+
+### Added
+- **G-03 工作日历排程、物料预留与局部重算闭环**：
+  - 新增纯函数工作日历模块 `production/calendar.py`（`sys_config` `production.calendar` 配置 ISO 工作日、上下班与午休时段、节假日，默认周一至周五 08:00–17:00 午休 1 小时）；自动排期与重算均按工作时段推进，不再跨午夜/周末连续顺移。新增 `GET/PUT /production/calendar`（查看需 `production:schedule:list`，修改需 `production:schedule:publish`），前端排程甘特页新增「日历设置」弹窗。
+  - 排期资格区分：不指定任务的全量自动排期默认只排 `in_progress`（立项生效）任务（不再把草稿任务排进正式计划）；显式勾选 `task_ids` 允许排进草稿方案做预排模拟（未发布不占正式资源）。设备占用额外纳入未完工保养工单维护窗口（避让计划保养时段）。
+  - **物料排程预留账**：新表 `ast_stock_reservation`（唯一键 `(plan_id, item_id, task_id)` 行内状态流转），统一可用量口径 `asset/material_service.py::available_stock` = 在库结存 − 其它已发布方案有效预留（`item_stock` 在库口径不变）。发布时写入/刷新预留、取消方案或停止任务自动释放预留，解决不同已发布方案对同一批库存重复承诺超分的问题。
+  - **发布冲突明示确认与跨视图同步**：`POST /production/plans/{pid}/publish` 新增可选参数 `confirmPartial`（默认 `false`）。方案含冲突行且未显式确认时返回明确报错不再静默跳过；确认部分发布（`confirmPartial=true`）时对未排入任务生成协调事项留痕。发布同步更新未完成的 WBS 甘特行日期（`start_date/end_date` 与项目进度）并刷新物料预留（排程发布通知责任人由 0.101.0 事件订阅发送）。
+  - **手动修正、版本快照与受影响重算**：`prd_plan` 扩 `base_plan_id` / `revision_no` / `change_reason` / `dirty_flag` / `calendar_snapshot` 列；新表 `prd_plan_revision` 留修订快照。新增端点：`PUT /production/plans/{pid}/schedules/batch`（草稿批量改期，必填修改原因、存修改前快照、乐观锁、自动标记重叠冲突行并置需重算）、`POST /production/plans/{pid}/revisions`（从已发布/确认方案复制生成新版本草稿，不改原方案）、`POST /production/plans/{pid}/recalc`（只重算选中/目标未完成任务的受影响排期，未选中行固定占用、不动实际工时，写重算后快照）。前端详情抽屉提供「局部重算」与「创建修订版」按钮，有冲突时发布弹窗明确确认「仅发布无冲突部分」。
+  - **三中心工艺模板补齐**：工艺模板种子新增 `wt_std`（风洞试验标准流程，9 道工序）与 `cfd_std`（CFD仿真分析标准流程，8 道工序）及配套工种/设备目录；`prj_process_template_item` 按模板默认写入 `task_type`/`biz_block`/`center`（模型 3 个模板对应模型中心、风洞模板对应风洞中心、CFD 模板对应 CFD 中心），套模板生成的任务自动归属正确中心。已存在模板仍幂等跳过不覆盖管理员调整。
+- **G-04 物料申领单与缺料/采购闭环（库存仍只有 `ast_ledger` 一本账）**：
+  - 新表 `ast_material_req` + `ast_material_req_item`（单号前缀 `SL` 走编号规则 `material_req`）；流程注册表新增 `material_req`（`pass_through=True`，默认无定义直通「待出库」，管理员在「流程配置」配好 `material_req` 流程后自动走审批）。
+  - 新增 `/asset/material-reqs` 接口组（列表/计数/详情/新建/编辑/删除/提交/取消），静态路径 `/counts` 声明在 `/{id}` 之前；新增「生成出库单」（幂等复用未确认出库单，`pur_stock_order(order_type='out', source_type='material_req', source_id=...)`）与「转采购申请」端点（只生成 `pur_request` `draft` 草稿，`demand_source='kitting_gap'`，绝不自动提交/审批，同一申领单未提交草稿幂等复用）。
+  - 采购/通用出入库确认钩子在同一事务内执行：出库确认回写申领行 `issued_qty` 与申领单状态（防超发拦截）、**同步冲减核销对应物料预留（杜绝在库与预留双扣）**、按物料复核未闭环缺料事项；入库确认自动复核缺料事项，可用量补足后标「已解决待确认」并通知责任人补申领。
+  - 排程发现物料缺料时自动写入 `material_shortage` 类型协调事项（同任务同物料活跃事项唯一防重，记录缺口数量）；`ops_action_item` 扩 `quantity` 列支撑缺口数量记录。
+  - 菜单：「库存与资产 → 进出库管理」新增「物料申领」菜单 `/asset/material-reqs`（组件 `asset/MaterialRequisitionList`，`biz_user` 按现有 `asset:` 非计量规则自动获得基础权限；发料确认仍需库房权限）。前端支持完整筛选/页签计数、详情抽屉操作与新建/编辑明细行。
+- **G-06 工具与计量仪器借用关联及逾期催还**：
+  - `ast_tool_loan` 扩 `target_type`（`tool`/`instrument`）、`instrument_id`、`task_id`/`task_no`、`project_id`/`project_no`、`plan_id`、`return_condition` 列，`tool_id` 放开可空（仪器借用不绑定 `ast_tool`）。
+  - 工具领用弹窗新增「关联任务」下拉；仪器借用走统一 `ast_tool_loan`（`target_type='instrument'`，列表复用 `tool_no/tool_name` 列存仪器编码名称），借用前校核器具计量状态（`qualified/limited` 可用）与 `next_date` 必须覆盖预计归还日，重复未归还借出拦截；已结束/停止任务不可新借。领用成功自动关闭对应的 `tool_borrow` 提醒事项。
+  - 新增 `asset/loan_jobs.py` 借用临期/逾期扫描（提前天数 `asset.tool.remind_days` 默认 3 天可配）：挂入每日 08:00 调度（独立事务不影响主扫描）、新增手动触发端点 `POST /asset/tool-loans/scan-overdue`；通过事项中心防重 + Redis 日标记限频，避免每天重复轰炸同一借用单。
+  - 前端「工具领用归还」页新增「仪器借用登记」弹窗（器具远程搜索下拉）、「全部借用记录」抽屉（合并展示工具与仪器借用、关联任务号、归还状况填写归还）。
+
+### Fixed
+- 工具领用归还/删除中对 `tool_id` 为空（仪器借用）调用 `db.get(Tool, None)` 的 SQLAlchemy 主键告警加空值守卫。
+
+
 ## [0.102.0] - 2026-12-29
 
 ### Added

@@ -82,6 +82,10 @@ NEW_EXTRA = {
     "ast_resource_check_item",
     "ctr_deliverable",
     "ops_action_item",
+    "ast_stock_reservation",
+    "ast_material_req",
+    "ast_material_req_item",
+    "prd_plan_revision",
 }
 
 #: 四张合规证据表（回收站级联清理不许碰）
@@ -105,7 +109,7 @@ def _unique_with_deleted(table_name: str) -> bool:
 def test_new_table_count_is_stable():
     """68 张（0.45.0 B1a/B1b 各 +8；0.47.0 资源总控 +3、合规 +5；0.48.0 扫码盘点 +2）
     —— 数量变了口径该跟着改。"""
-    assert len(NEW_TABLES) == 70, NEW_TABLES
+    assert len(NEW_TABLES) == 74, NEW_TABLES
 
 
 def test_every_new_table_is_purge_or_retained():
