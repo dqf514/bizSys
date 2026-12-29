@@ -5039,3 +5039,12 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - 采购出入库上限校验 `POST/PUT /procurement/stock-orders` 入库（`order_type=in` 且挂 `contract_id`）：累计已入量同时计入关联 `ast_receipt` 已验收合格数量，超上限报 `95003`（`PROCUREMENT_INVALID_STATE`，沿用原错误码）。
 - 菜单结构：`BizProjects`（项目管控）父目录由 `BizSystem` 改为 `ModelCenter`（位于 `McProject` 之后），子菜单与权限码不变；存量库跑 `scripts/migrate_nav_zones.py` 迁移。
 
+---
+
+## 0.102.0 运营事项中心、合同交付物与跨中心拆单
+
+- **运营事项**（`app/modules/opsitem`）：`GET /api/v1/ops-items`（`viewScope=mine|all`，`status`/`item_type`/`priority` 过滤，`filters[...]`）、`GET /ops-items/counts`、`POST /ops-items/{id}/action`（body `{action: claim|resolve|close|reopen|cancel|assign, resolution, assigneeId}`）。
+- **合同**：`ContractIn` 与详情出参新增 `finalTaskType` / `bizBlock` / `leadCenter` / `isSubcontract` / `subcontractScope` / `deliverables[]`（`deliverables` 为 `None` 时后端不改交付物；传数组差量同步）。新增 `POST /contract/contracts/{cid}/deliverables/{did}/attachments`（multipart `file`），下载/删除复用 `/contract/attachments/{file_id}`（内部按归属解析父交付物与合同）。
+- **任务/委托**：`TaskIn` 新增 `executorId`/`projectId`/`parentTaskId`/`deliverableId`/`finalTaskType`；任务列表 `filter_cols` 新增 `entrust_id`、`project_id`、`parent_task_id`、`executor_id`；新增 `GET /api/v1/task/routing-options`（登录可读）、`POST /api/v1/task/tasks/batch-link-contract`（`task:edit`，body `{taskIds, contractId}`）、`POST /api/v1/task/entrusts/{eid}/split-dispatch`（`task:entrust:dispatch`，body `{items:[{finalTaskType,center,taskName,ownerId,executorId,deptId,planStartDate,planFinishDate,projectId,deliverableId,itemIds,durationHours}], requestId, partial, createParent, parentTaskName, parentOwnerId}`）。
+- 模板详情 `_template_out.items[]` 新增 `taskType` / `bizBlock` / `center`；迁移 head `m12b3c4d5e6`。
+

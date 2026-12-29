@@ -58,6 +58,60 @@ export function dispatchEntrust(
   })
 }
 
+export interface RoutingCenterOption {
+  value: string
+  label: string
+  bizBlock: string
+}
+
+export interface FinalTaskTypeOption {
+  value: string
+  label: string
+  center: string
+  taskType: string
+  bizBlock: string
+  roleGroup: string
+  templateCode: string
+}
+
+export interface RoutingOptions {
+  centers: RoutingCenterOption[]
+  finalTaskTypes: FinalTaskTypeOption[]
+  entrustDefaultMap: Record<string, string>
+}
+
+export function getRoutingOptions() {
+  return request<RoutingOptions>({ url: '/task/routing-options', method: 'get' })
+}
+
+export interface SplitDispatchRowIn {
+  finalTaskType: string
+  center?: string
+  taskName?: string
+  ownerId?: number | null
+  planFinishDate?: string | null
+  deliverableId?: number | null
+  itemIds?: number[]
+  durationHours?: number
+}
+
+export function splitEntrustDispatch(
+  id: number,
+  data: {
+    items: SplitDispatchRowIn[]
+    requestId?: string
+    partial?: boolean
+    createParent?: boolean
+    parentTaskName?: string
+  },
+) {
+  return request<{ entrust: TaskEntrust; tasks: { id: number; taskName: string }[]; partial: boolean }>({
+    url: `/task/entrusts/${id}/split-dispatch`,
+    method: 'post',
+    data,
+  })
+}
+
 export function cancelEntrust(id: number) {
   return request<TaskEntrust>({ url: `/task/entrusts/${id}/cancel`, method: 'post' })
 }

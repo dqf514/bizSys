@@ -68,6 +68,7 @@ MODEL_MODULES = [
     "app.modules.mes.models",
     "app.modules.modelcenter.models",
     "app.modules.oa.models",
+    "app.modules.opsitem.models",
     "app.modules.portal.models",
     "app.modules.procurement.models",
     "app.modules.production.models",

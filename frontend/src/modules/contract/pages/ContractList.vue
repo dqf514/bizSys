@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import {onMounted, ref, computed} from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -30,10 +30,18 @@ const { flowEnabled } = useFlowCapability()
 const router = useRouter()
 const typeOpts = useDictOptions('contract_type')
 
-const searchModel = ref<Record<string, any>>({ q: '' })
-const searchFields: SearchField[] = [
+const centerOpts = useDictOptions('biz_center')
+const searchModel = ref<Record<string, any>>({ q: '', lead_center: '' })
+const searchFields = computed<SearchField[]>(() => [
   { key: 'q', labelKey: 'contract.contract.searchName', placeholderKey: 'contract.contract.placeholderName', width: 220 },
-]
+  {
+    key: 'lead_center',
+    labelKey: 'contract.contract.leadCenter',
+    type: 'select',
+    options: centerOpts.opts.value,
+    width: 170,
+  },
+])
 
 const statusTabs = ref<StatusTabItem[]>([
   { value: 'all', labelKey: 'common.action.all', count: 0 },
@@ -55,7 +63,11 @@ onMounted(() => void loadCounts())
 
 const list = useListPage<Contract>({
   fetch: async (params) => {
-    const data = await listContracts({ ...params, q: searchModel.value.q || undefined })
+    const data = await listContracts({
+      ...params,
+      q: searchModel.value.q || undefined,
+      filters: searchModel.value.lead_center ? { lead_center: searchModel.value.lead_center } : undefined,
+    })
     return { items: data.items ?? [], total: data.total ?? 0 }
   },
   exportFn: (params) => exportContracts({ ...params, q: searchModel.value.q || undefined }),
@@ -70,6 +82,7 @@ const columns: ListColumn[] = [
   { prop: 'name', labelKey: 'contract.contract.name', minWidth: 200, fixed: 'left', sortable: 'name' },
   { prop: 'customerName', labelKey: 'contract.contract.customerName', minWidth: 150, sortable: 'customer_name' },
   { prop: 'contractType', labelKey: 'contract.contract.contractType', width: 110, sortable: 'contract_type' },
+  { prop: 'leadCenter', labelKey: 'contract.contract.leadCenter', width: 130 },
   { prop: 'amount', labelKey: 'contract.contract.amount', width: 120, sortable: 'amount' },
   { prop: 'startDate', labelKey: 'contract.contract.startDate', width: 110, sortable: 'start_date' },
   { prop: 'endDate', labelKey: 'contract.contract.endDate', width: 110, sortable: 'end_date' },
@@ -77,6 +90,10 @@ const columns: ListColumn[] = [
   { prop: 'status', labelKey: 'contract.contract.status', width: 100, sortable: 'status' },
   { prop: 'createTime', labelKey: 'contract.contract.createTime', width: 160, sortable: 'create_time' },
 ]
+
+function centerLabel(val?: string) {
+  return centerOpts.opts.value.find((o) => o.value === val)?.label || val || '-'
+}
 
 /** 行内动作随状态变化；超过 3 个自动收进「更多」 */
 function rowActions(row: Contract): ActionItem[] {
@@ -162,7 +179,7 @@ function fmtAmount(row: Contract) {
         v-model="searchModel"
         :fields="searchFields"
         @search="list.search()"
-        @reset="searchModel = { q: '' }; list.reset()"
+        @reset="searchModel = { q: '', lead_center: '' }; list.reset()"
       />
     </template>
 
@@ -187,6 +204,7 @@ function fmtAmount(row: Contract) {
         @update:size="list.setSize"
         @sort-change="list.onSortChange"
       >
+        <template #leadCenter="{ row }">{{ centerLabel(row.leadCenter) }}</template>
         <template #amount="{ row }">{{ fmtAmount(row) }}</template>
         <template #contractType="{ row }">
           {{

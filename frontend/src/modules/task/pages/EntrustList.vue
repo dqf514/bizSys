@@ -12,6 +12,7 @@ import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
 import ExportButton from '@/components/list/ExportButton.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ContractSelect from '@/components/form/ContractSelect.vue'
+import UserSelect from '@/components/form/UserSelect.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useDictOptions } from '@/composables/useDict'
 import {
@@ -21,10 +22,15 @@ import {
   entrustCounts,
   exportEntrusts,
   getEntrust,
+  getRoutingOptions,
   listEntrusts,
+  splitEntrustDispatch,
+  type RoutingOptions,
+  type SplitDispatchRowIn,
   reviewEntrust,
 } from '@/api/entrust'
 import type { TaskEntrust } from '@/api/types'
+import { listTasks } from '@/api/task'
 
 defineOptions({ name: 'EntrustList' })
 
@@ -146,7 +152,10 @@ function rowActions(row: TaskEntrust): ActionItem[] {
     acts.push({ key: 'accept', tip: 'task.entrust.accept', perm: 'task:entrust:review' })
     acts.push({ key: 'reject', tip: 'task.entrust.reject', perm: 'task:entrust:review' })
   }
-  if (s === 'accepted') acts.push({ key: 'dispatch', tip: 'task.entrust.dispatch', perm: 'task:entrust:dispatch' })
+  if (s === 'accepted') {
+    acts.push({ key: 'splitDispatch', tip: 'task.entrust.splitDispatch', perm: 'task:entrust:dispatch' })
+    acts.push({ key: 'dispatch', tip: 'task.entrust.dispatch', perm: 'task:entrust:dispatch' })
+  }
   if (['draft', 'submitted', 'accepted'].includes(s)) {
     acts.push({ key: 'cancel', tip: 'task.entrust.cancel', icon: 'Close', danger: true, perm: 'task:entrust:review' })
   }
@@ -353,9 +362,122 @@ function onRowAction(key: string, row: TaskEntrust) {
   else if (key === 'accept') openReview(row, 'accept')
   else if (key === 'reject') openReview(row, 'reject')
   else if (key === 'dispatch') openDispatch(row)
+  else if (key === 'splitDispatch') void openSplit(row)
   else if (key === 'cancel') void doCancel(row)
   else if (key === 'viewTask' && row.taskId) goTask(row.taskId)
 }
+
+/* ---------------- 跨中心拆单抽屉 ---------------- */
+interface SplitRowForm {
+  finalTaskType: string
+  center: string
+  taskName: string
+  ownerId: number | null
+  planFinishDate: string
+  itemIds: number[]
+}
+
+const splitVisible = ref(false)
+const splitSubmitting = ref(false)
+const splitTarget = ref<TaskEntrust | null>(null)
+const splitDetail = ref<TaskEntrust | null>(null)
+const splitRows = ref<SplitRowForm[]>([])
+const splitPartial = ref(false)
+const splitCreateParent = ref(false)
+const splitRequestId = ref('')
+const splitRouting = ref<RoutingOptions | null>(null)
+const splitLinkedTasks = ref<{ id: number; taskNo?: string; taskName: string }[]>([])
+
+function defaultCenterOf(ft: string, r?: RoutingOptions | null): string {
+  return (r ?? splitRouting.value)?.finalTaskTypes.find((x) => x.value === ft)?.center || ''
+}
+
+function onSplitFtChange(row: SplitRowForm) {
+  const dc = defaultCenterOf(row.finalTaskType)
+  if (dc) row.center = dc
+}
+
+async function openSplit(row: TaskEntrust) {
+  splitTarget.value = row
+  splitVisible.value = true
+  splitPartial.value = false
+  splitCreateParent.value = false
+  splitRequestId.value =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  try {
+    if (!splitRouting.value) splitRouting.value = await getRoutingOptions()
+    splitDetail.value = await getEntrust(row.id)
+    const allIds = (splitDetail.value.items ?? []).map((it) => it.id).filter((x): x is number => typeof x === 'number')
+    const ft = splitRouting.value.entrustDefaultMap[row.entrustType] || ''
+    const info = splitRouting.value.finalTaskTypes.find((x) => x.value === ft)
+    splitRows.value = [
+      {
+        finalTaskType: ft,
+        center: info?.center || '',
+        taskName: row.title,
+        ownerId: null,
+        planFinishDate: row.planEndDate || '',
+        itemIds: allIds,
+      },
+    ]
+    const tasksRes = await listTasks({ page: 1, size: 50, filters: { entrust_id: row.id } })
+    splitLinkedTasks.value = (tasksRes.items || []) as { id: number; taskNo?: string; taskName: string }[]
+  } catch {
+    /* http notifies */
+  }
+}
+
+function addSplitRow() {
+  splitRows.value.push({
+    finalTaskType: '',
+    center: '',
+    taskName: splitTarget.value?.title || '',
+    ownerId: null,
+    planFinishDate: splitTarget.value?.planEndDate || '',
+    itemIds: [],
+  })
+}
+
+function removeSplitRow(idx: number) {
+  splitRows.value.splice(idx, 1)
+}
+
+async function submitSplit() {
+  const target = splitTarget.value
+  if (!target) return
+  if (!splitRows.value.length || splitRows.value.some((r) => !r.finalTaskType || !r.center)) {
+    ElMessage.warning(t('task.entrust.splitRequireFields'))
+    return
+  }
+  splitSubmitting.value = true
+  try {
+    const items: SplitDispatchRowIn[] = splitRows.value.map((r) => ({
+      finalTaskType: r.finalTaskType,
+      center: r.center,
+      taskName: r.taskName,
+      ownerId: r.ownerId || undefined,
+      planFinishDate: r.planFinishDate || null,
+      itemIds: r.itemIds,
+    }))
+    await splitEntrustDispatch(target.id, {
+      items,
+      requestId: splitRequestId.value,
+      partial: splitPartial.value,
+      createParent: splitCreateParent.value,
+    })
+    ElMessage.success(t('task.entrust.splitSuccess'))
+    splitVisible.value = false
+    list.refresh()
+    void loadCounts()
+  } catch {
+    /* http notifies */
+  } finally {
+    splitSubmitting.value = false
+  }
+}
+
 </script>
 
 <template>
@@ -365,7 +487,90 @@ function onRowAction(key: string, row: TaskEntrust) {
         {{ t('task.entrust.create') }}
       </el-button>
       <ExportButton v-permission="'task:entrust:export'" :export-fn="() => list.exportList()" />
-    </template>
+    
+  <el-drawer v-model="splitVisible" :title="t('task.entrust.splitTitle')" size="var(--bs-layout-drawer-xl)">
+    <div class="split-drawer-body">
+      <el-alert
+        v-if="splitTarget"
+        type="info"
+        :closable="false"
+        :title="t('task.entrust.splitHint', { name: splitTarget.title })"
+        class="split-alert"
+      />
+      <div v-if="splitLinkedTasks.length" class="split-linked">
+        <div class="split-section-title">{{ t('task.entrust.splitExisting') }}</div>
+        <el-tag v-for="tk in splitLinkedTasks" :key="tk.id" class="split-linked-tag" @click="goTask(tk.id)">
+          {{ tk.taskNo || tk.id }} · {{ tk.taskName }}
+        </el-tag>
+      </div>
+      <div v-for="(r, idx) in splitRows" :key="idx" class="split-row-card">
+        <div class="split-row-head">
+          <span class="split-row-no">{{ idx + 1 }}</span>
+          <el-button link type="danger" :disabled="splitRows.length <= 1" @click="removeSplitRow(idx)">
+            {{ t('common.action.delete') }}
+          </el-button>
+        </div>
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item :label="t('task.entrust.finalTaskType')" label-position="top">
+              <el-select v-model="r.finalTaskType" filterable style="width: 100%" @change="onSplitFtChange(r)">
+                <el-option
+                  v-for="f in splitRouting?.finalTaskTypes || []"
+                  :key="f.value"
+                  :label="f.label"
+                  :value="f.value"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item :label="t('task.entrust.centerLabel')" label-position="top">
+              <el-select v-model="r.center" filterable style="width: 100%">
+                <el-option v-for="c in splitRouting?.centers || []" :key="c.value" :label="c.label" :value="c.value" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item :label="t('task.entrust.taskNameLabel')" label-position="top">
+              <el-input v-model="r.taskName" maxlength="255" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item :label="t('task.entrust.ownerLabel')" label-position="top">
+              <UserSelect
+                :model-value="r.ownerId"
+                @update:model-value="(v: number | number[] | null) => (r.ownerId = typeof v === 'number' ? v : null)"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item :label="t('task.entrust.planEndDate')" label-position="top">
+              <el-date-picker v-model="r.planFinishDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item :label="t('task.entrust.items')" label-position="top">
+              <el-select v-model="r.itemIds" multiple style="width: 100%">
+                <el-option v-for="it in splitDetail?.items || []" :key="it.id" :label="it.name" :value="it.id" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
+      </div>
+      <el-button size="small" @click="addSplitRow">{{ t('task.entrust.addCenterRow') }}</el-button>
+      <div class="split-options">
+        <el-checkbox v-model="splitPartial">{{ t('task.entrust.splitPartial') }}</el-checkbox>
+        <el-checkbox v-model="splitCreateParent">{{ t('task.entrust.splitCreateParent') }}</el-checkbox>
+      </div>
+      <div class="split-footer">
+        <el-button @click="splitVisible = false">{{ t('common.action.cancel') }}</el-button>
+        <el-button type="primary" :loading="splitSubmitting" @click="submitSplit">
+          {{ t('task.entrust.splitSubmit') }}
+        </el-button>
+      </div>
+    </div>
+  </el-drawer>
+</template>
 
     <template #searchBar>
       <SearchBar
@@ -580,6 +785,16 @@ function onRowAction(key: string, row: TaskEntrust) {
 </template>
 
 <style scoped>
+
+.split-drawer-body { display: flex; flex-direction: column; gap: var(--bs-space-3); }
+.split-alert { margin-bottom: var(--bs-space-2); }
+.split-section-title { font-weight: 600; margin-bottom: var(--bs-space-2); }
+.split-linked-tag { margin-right: var(--bs-space-2); cursor: pointer; }
+.split-row-card { border: 1px solid var(--bs-color-border-default); border-radius: var(--bs-radius-md, 8px); padding: var(--bs-space-3); }
+.split-row-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--bs-space-2); font-weight: 600; }
+.split-options { display: flex; flex-wrap: wrap; gap: var(--bs-space-4); }
+.split-footer { display: flex; justify-content: flex-end; gap: var(--bs-space-2); padding-top: var(--bs-space-3); border-top: 1px solid var(--bs-color-border-default); }
+
 .drawer-sub-title {
   margin: var(--bs-space-4) 0 var(--bs-space-2);
   font-size: var(--bs-typography-font-size-md);

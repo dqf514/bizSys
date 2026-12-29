@@ -95,6 +95,16 @@ export function uploadContractAttachment(contractId: number, file: File, categor
   })
 }
 
+export function uploadDeliverableAttachment(contractId: number, deliverableId: number, file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request<Attachment>({
+    url: `/contract/contracts/${contractId}/deliverables/${deliverableId}/attachments`,
+    method: 'post',
+    data: form,
+  })
+}
+
 export function downloadAttachment(fileId: number | string, fileName = 'attachment') {
   return download({ url: `/contract/attachments/${fileId}`, method: 'get' }, fileName)
 }

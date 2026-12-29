@@ -212,7 +212,21 @@
     "addItem": "添加试验项目",
     "reviewComment": "审核意见",
     "entrustNo": "委托单号",
-    "titleLabel": "委托标题"
+    "titleLabel": "委托标题",
+    "splitDispatch": "跨中心拆单",
+    "splitTitle": "跨中心拆单分发",
+    "splitHint": "正在拆分委托「{name}」：每行指定终任务类型与承担中心，原子创建子任务；重复提交同一请求不会重复建单。",
+    "splitExisting": "已关联任务（点击打开）",
+    "finalTaskType": "终任务类型",
+    "centerLabel": "承担中心",
+    "ownerLabel": "负责人",
+    "taskNameLabel": "任务名称",
+    "addCenterRow": "添加中心任务行",
+    "splitPartial": "暂不标记整单完成（仍有方向待补充，委托保持已受理）",
+    "splitCreateParent": "同时创建一个统筹父任务挂接以上子任务",
+    "splitSubmit": "确认拆分并生成任务",
+    "splitRequireFields": "每行都必须选择终任务类型与承担中心",
+    "splitSuccess": "拆单成功，已生成中心任务"
   },
   "process": {
     "title": "工序流转与资源分配",

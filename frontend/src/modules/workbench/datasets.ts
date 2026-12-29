@@ -31,6 +31,7 @@ import { getOpsBoard, listReviews, shipmentApi } from '@/api/project'
 import { getMetrologyAlerts } from '@/api/metrology'
 import { listEquipmentAlerts, listItems } from '@/api/asset'
 import { listVisitorVisits } from '@/api/visitor'
+import { listOpsItems } from '@/api/opsItem'
 import i18n from '@/i18n'
 import type { Span } from './boards'
 
@@ -113,6 +114,26 @@ export const DATASETS: DatasetDef[] = [
   { key: 'aiDigest', labelKey: `workbench.widget.aiDigest`, kind: 'widget', span: 6, component: DigestCard },
   { key: 'quickLinks', labelKey: `workbench.widget.quickLinks`, kind: 'widget', span: 12, component: QuickLinks },
 
+  {
+    key: 'opsItemsMine',
+    labelKey: `${NS}.opsItemsMine`,
+    kind: 'list',
+    span: 6,
+    link: '/ops-items',
+    emptyKey: `${NS}.empty`,
+    load: async () => {
+      const data = await listOpsItems({ size: 30 })
+      return (data.items || [])
+        .filter((r) => r.status === 'open' || r.status === 'processing')
+        .slice(0, 8)
+        .map((r) => ({
+          title: r.title,
+          meta: r.bizNo ? `${r.itemTypeLabel} · ${r.bizNo}` : r.itemTypeLabel,
+          to: r.link && r.link.startsWith('/') ? r.link : '/ops-items',
+          tone: r.priority === 'urgent' ? ('danger' as const) : r.priority === 'high' ? ('warning' as const) : undefined,
+        }))
+    },
+  },
   /* ---------------- 业务数据集（列表 + 行级深链） ---------------- */
   {
     key: 'opsOverdue',
@@ -276,7 +297,7 @@ export function permittedDatasets(hasPerm: (perm: string) => boolean): DatasetDe
 /** 默认看板的卡片（用户从没自定义过时用） */
 export function defaultCards(hasPerm: (perm: string) => boolean) {
   const allowed = new Set(permittedDatasets(hasPerm).map((d) => d.key))
-  return ['myWork', 'stats', 'approvalTodo', 'navAtlas', 'myInitiated', 'notify', 'quickLinks']
+  return ['myWork', 'opsItemsMine', 'stats', 'approvalTodo', 'navAtlas', 'myInitiated', 'notify', 'quickLinks']
     .filter((k) => allowed.has(k))
     .map((k) => ({ dataset: k, span: DATASET_MAP[k]!.span }))
 }

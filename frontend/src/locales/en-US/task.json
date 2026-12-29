@@ -212,7 +212,21 @@
     "addItem": "Add Test Item",
     "reviewComment": "Review Comment",
     "entrustNo": "Entrust No.",
-    "titleLabel": "Entrust Title"
+    "titleLabel": "Entrust Title",
+    "splitDispatch": "Split by Center",
+    "splitTitle": "Cross-Center Task Split",
+    "splitHint": "Splitting entrust \"{name}\": choose final task type and target center per row. Atomic and idempotent per request.",
+    "splitExisting": "Linked tasks (click to open)",
+    "finalTaskType": "Final Task Type",
+    "centerLabel": "Target Center",
+    "ownerLabel": "Owner",
+    "taskNameLabel": "Task Name",
+    "addCenterRow": "Add Center Row",
+    "splitPartial": "Keep partial split (stay accepted, more directions pending)",
+    "splitCreateParent": "Create a summary parent task for these child tasks",
+    "splitSubmit": "Confirm Split & Create Tasks",
+    "splitRequireFields": "Each row must have a final task type and a target center",
+    "splitSuccess": "Split complete; center tasks created"
   },
   "process": {
     "title": "Process Flow & Resource Assignment",

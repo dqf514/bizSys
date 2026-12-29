@@ -118,7 +118,7 @@ from app.modules.asset.resource_models import (
     ResourceCodeSeq,
 )
 from app.modules.auth.models import User, UserBankAccount, UserEmergencyContact
-from app.modules.contract.models import Contract
+from app.modules.contract.models import Contract, ContractDeliverable
 from app.modules.crm.models import Customer, PartnerContact, PartnerStaff
 from app.modules.digitalasset.models import AssetFile, CamToolpath, ScanCheck
 from app.modules.ehs.models import Chemical, DestroyRecord, EnergyRecord, EnvRecord, OvenRecord, WasteRecord
@@ -180,6 +180,7 @@ from app.modules.mes.models import (
 )
 from app.modules.modelcenter.models import ScanLog
 from app.modules.oa.models import OaForm, OaInstance, OaRecord, OaRecordSet, OaSerialCounter
+from app.modules.opsitem.models import OpsActionItem
 from app.modules.portal.models import PartnerUser
 from app.modules.procurement.models import (
     PurchaseContract,
@@ -436,6 +437,8 @@ _PURGE_TABLES = [
     PurchaseContract,
     PurchaseRequestItem,
     PurchaseRequest,
+    ContractDeliverable,
+    OpsActionItem,
     Contract,
     TaskProgressLog,
     TaskSampleFlow,

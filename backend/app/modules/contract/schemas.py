@@ -5,6 +5,22 @@ from pydantic import Field, model_validator
 from app.core.schemas import CamelModel, OptionalDate
 
 
+class DeliverableIn(CamelModel):
+    id: int | None = None
+    deliverable_no: str = Field("", max_length=32)
+    final_task_type: str = Field("", max_length=32)
+    center: str = Field("", max_length=32)
+    name: str = Field(..., min_length=1, max_length=200)
+    category: str = Field("", max_length=32)
+    qty: float | None = Field(None, ge=0)
+    unit: str = Field("", max_length=32)
+    milestone_name: str = Field("", max_length=200)
+    due_offset_days: int | None = None
+    due_date: OptionalDate = None
+    acceptance_std: str = Field("", max_length=2000)
+    remark: str = Field("", max_length=1000)
+
+
 class ContractIn(CamelModel):
     name: str = Field(..., min_length=1, max_length=255)
     customer_id: int
@@ -25,6 +41,12 @@ class ContractIn(CamelModel):
     contact_phone: str = Field("", max_length=32)
     remark: str = Field("", max_length=2000)
     quotation_id: int | None = None  # 0.28.0：来源报价单（双向链）
+    final_task_type: str = Field("", max_length=32)
+    biz_block: str = Field("", max_length=32)
+    lead_center: str = Field("", max_length=32)
+    is_subcontract: bool = False
+    subcontract_scope: str = Field("", max_length=500)
+    deliverables: list[DeliverableIn] | None = None  # None=不改动交付物列表；数组=差量同步
     version: int | None = None  # 乐观锁校验（可选）
 
     @model_validator(mode="after")

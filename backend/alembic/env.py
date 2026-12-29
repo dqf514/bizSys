@@ -32,6 +32,7 @@ from app.modules.knowledge import models as knowledge_models  # noqa: F401
 from app.modules.mes import models as mes_models  # noqa: F401
 from app.modules.modelcenter import models as modelcenter_models  # noqa: F401
 from app.modules.oa import models as oa_models  # noqa: F401
+from app.modules.opsitem import models as opsitem_models  # noqa: F401
 from app.modules.portal import models as portal_models  # noqa: F401
 from app.modules.procurement import models as procurement_models  # noqa: F401
 from app.modules.production import models as production_models  # noqa: F401

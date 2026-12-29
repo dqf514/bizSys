@@ -268,6 +268,36 @@ def dispatch_entrust(
     return {"entrust": _out(e, _type_labels(db)), "taskId": task.id, "taskName": task.task_name}
 
 
+@router.post("/entrusts/{eid}/split-dispatch")
+def split_dispatch_entrust(
+    eid: int,
+    body: S.EntrustSplitIn,
+    current: User = Depends(require_perm("task:entrust:dispatch")),
+    db: Session = Depends(get_db),
+):
+    """跨中心拆单分发（幂等原子）：为一张委托生成多个承担中心的专业子任务。"""
+    e = _load(db, eid)
+    tasks = entrust_svc.split_dispatch(db, e, current, body)
+    audit(
+        db, user_id=current.id, module="task", action="entrust_split_dispatch",
+        biz_type="entrust", biz_id=eid,
+        detail={"taskIds": [t.id for t in tasks], "status": e.status, "requestId": body.request_id},
+    )
+    db.commit()
+    db.refresh(e)
+    return {
+        "entrust": _out(e, _type_labels(db)),
+        "tasks": [
+            {
+                "id": t.id, "taskName": t.task_name, "taskType": t.task_type,
+                "bizBlock": t.biz_block, "ownerId": t.owner_id, "status": t.status,
+            }
+            for t in tasks
+        ],
+        "partial": bool(body.partial),
+    }
+
+
 @router.post("/entrusts/{eid}/cancel")
 def cancel_entrust(
     eid: int,

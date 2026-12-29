@@ -86,6 +86,21 @@ def transition(db: Session, task: Task, action: str, user: User) -> Task:
         return _submit(db, task, user)
     if action == "finish":
         _check_reports_sealed(db, task)
+        from app.modules.settings import service as settings_svc
+
+        if settings_svc.flag(db, "task.parent.finish_gate", True):
+            unfinished_children = list(
+                db.scalars(
+                    select(Task).where(
+                        Task.parent_task_id == task.id,
+                        Task.deleted == 0,
+                        Task.status.not_in(("finished", "settled", "stopped")),
+                    )
+                ).all()
+            )
+            if unfinished_children:
+                names = "、".join((x.task_no or x.task_name or str(x.id)) for x in unfinished_children[:5])
+                raise BizException(R.TASK_INVALID_STATE, f"存在未完成的子任务，父任务不能完成：{names}")
     task.status = target
     task.version += 1
     task.update_time = datetime.now()

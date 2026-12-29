@@ -239,6 +239,9 @@ class ProcessTemplateItem(BaseModel):
     gate: Mapped[int] = mapped_column(Integer, default=0, comment="门禁 0/1")
     phase: Mapped[str] = mapped_column(String(32), default="", comment="字典 mc_phase")
     auto_docs: Mapped[str] = mapped_column(String(255), default="", comment="自动单据类型，逗号分隔")
+    task_type: Mapped[str] = mapped_column(String(32), default="", comment="生成任务的任务类型(空按模板默认)")
+    biz_block: Mapped[str] = mapped_column(String(32), default="", comment="生成任务的业务板块")
+    center: Mapped[str] = mapped_column(String(32), default="", comment="生成任务的归属中心(字典 biz_center)")
     work_catalog: Mapped[str | None] = mapped_column(Text, nullable=True, comment="工种/设备清单 JSON 文本")
 
 

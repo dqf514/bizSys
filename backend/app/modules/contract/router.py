@@ -24,9 +24,11 @@ from app.modules.approval import service as approval_svc
 from app.modules.auth.models import User
 from app.modules.contract import schemas as S
 from app.modules.contract import service as svc
-from app.modules.contract.models import Contract
+from app.modules.contract.models import Contract, ContractDeliverable
 from app.modules.finance import metrics
 from app.modules.finance.models import Invoice, Payment, Settlement
+from app.modules.opsitem import service as ops_svc
+from app.services.biz_routing import center_map, final_task_map
 from app.services.excel import export_xlsx_styled, now_filename
 from app.services.numbering import next_no
 
@@ -41,6 +43,7 @@ STATUS_CN = {
 }
 
 ATTACHMENT_CATEGORIES = ("econtract", "other")
+OWNER_DELIVERABLE = "ctr_deliverable"
 OWNER_CONTRACT = "contract"
 
 EXPORT_COLS = [
@@ -85,7 +88,40 @@ def _outs(db: Session, rows: list[Contract]) -> list[dict]:
     return [_out(c, by_contract.get(c.id, [])) for c in rows]
 
 
-def _out(c: Contract, attachments: list[att.Attachment] | None = None) -> dict:
+def _deliverable_out(d: ContractDeliverable, files: list[att.Attachment] | None = None) -> dict:
+    return {
+        "id": d.id,
+        "contractId": d.contract_id,
+        "deliverableNo": d.deliverable_no or "",
+        "finalTaskType": d.final_task_type or "",
+        "center": d.center or "",
+        "name": d.name,
+        "category": d.category or "",
+        "qty": float(d.qty) if d.qty is not None else None,
+        "unit": d.unit or "",
+        "milestoneName": d.milestone_name or "",
+        "dueOffsetDays": d.due_offset_days,
+        "dueDate": _d(d.due_date),
+        "acceptanceStd": d.acceptance_std or "",
+        "remark": d.remark or "",
+        "sortNo": d.sort_no or 0,
+        "attachments": [_att_out(a) for a in (files or [])],
+    }
+
+
+def _deliverables_of(db: Session, cid: int) -> list[dict]:
+    rows = list(
+        db.scalars(
+            select(ContractDeliverable)
+            .where(ContractDeliverable.contract_id == cid, ContractDeliverable.deleted == 0)
+            .order_by(ContractDeliverable.sort_no, ContractDeliverable.id)
+        ).all()
+    )
+    fmap = att.map_of(db, att.DOMAIN_CONTRACT, OWNER_DELIVERABLE, [r.id for r in rows])
+    return [_deliverable_out(r, fmap.get(r.id, [])) for r in rows]
+
+
+def _out(c: Contract, attachments: list[att.Attachment] | None = None, deliverables: list[dict] | None = None) -> dict:
     return {
         "id": c.id,
         "contractNo": c.contract_no or "",
@@ -104,6 +140,12 @@ def _out(c: Contract, attachments: list[att.Attachment] | None = None) -> dict:
         "handlerName": c.handler_name,
         "frameworkNo": c.framework_no,
         "quotationId": c.quotation_id,
+        "finalTaskType": c.final_task_type or "",
+        "bizBlock": c.biz_block or "",
+        "leadCenter": c.lead_center or "",
+        "isSubcontract": bool(c.is_subcontract),
+        "subcontractScope": c.subcontract_scope or "",
+        "deliverables": deliverables if deliverables is not None else [],
         "paymentOrg": c.payment_org,
         "contactPerson": c.contact_person or "",
         "contactPhone": c.contact_phone or "",
@@ -164,6 +206,97 @@ def _apply(db: Session, c: Contract, body: S.ContractIn, customer_name: str) -> 
     c.contact_phone = body.contact_phone
     c.remark = body.remark
     c.quotation_id = body.quotation_id
+    c.is_subcontract = 1 if body.is_subcontract else 0
+    c.subcontract_scope = body.subcontract_scope or ""
+    cmap = center_map(db)
+    fmap = final_task_map(db)
+    ft = (body.final_task_type or "").strip()
+    if ft:
+        if ft not in fmap:
+            raise BizException(R.GENERIC_PARAM, "终任务类型无效或已停用，请先在字典管理中配置")
+        info = fmap[ft]
+        c.final_task_type = ft
+        c.biz_block = (body.biz_block or info.get("bizBlock") or "").strip()
+        c.lead_center = (body.lead_center or info.get("center") or "").strip()
+    else:
+        c.final_task_type = ""
+        c.biz_block = (body.biz_block or "").strip()
+        c.lead_center = (body.lead_center or "").strip()
+    if c.lead_center and c.lead_center not in cmap:
+        raise BizException(R.GENERIC_PARAM, "牵头业务中心无效或已停用")
+
+
+def _sync_deliverables(db: Session, c: Contract, body: S.ContractIn, current: User) -> None:
+    if body.deliverables is None:
+        return
+    from sqlalchemy import func
+
+    from app.modules.task.models import Task
+
+    existing = {
+        d.id: d
+        for d in db.scalars(
+            select(ContractDeliverable).where(
+                ContractDeliverable.contract_id == c.id,
+                ContractDeliverable.deleted == 0,
+            )
+        ).all()
+    }
+    keep_ids = {row.id for row in body.deliverables if row.id}
+    for did, row in existing.items():
+        if did not in keep_ids:
+            used = db.scalar(
+                select(func.count()).select_from(Task).where(
+                    Task.deliverable_id == did, Task.deleted == 0
+                )
+            ) or 0
+            if used:
+                raise BizException(R.CONTRACT_INVALID_STATE, f"交付物「{row.name}」已被任务引用，不能删除，可修改内容")
+            recycle.soft_delete(
+                db, ContractDeliverable, row, user=current,
+                module="contract", resource="ContractDeliverable",
+            )
+
+    used_nos: set[str] = set()
+    fmap = final_task_map(db)
+    cmap = center_map(db)
+    for idx, item in enumerate(body.deliverables, start=1):
+        if item.name and not item.name.strip():
+            raise BizException(R.GENERIC_PARAM, "交付物名称不能为空")
+        ft = (item.final_task_type or c.final_task_type or "").strip()
+        center = (item.center or (fmap.get(ft, {}).get("center") if ft else "") or c.lead_center or "").strip()
+        if ft and ft not in fmap:
+            raise BizException(R.GENERIC_PARAM, f"交付物「{item.name}」的终任务类型无效")
+        if center and center not in cmap:
+            raise BizException(R.GENERIC_PARAM, f"交付物「{item.name}」的业务中心无效")
+        row = None
+        if item.id:
+            row = existing.get(item.id)
+            if row is None:
+                raise BizException(R.GENERIC_PARAM, "交付物行不属于当前合同")
+        else:
+            row = ContractDeliverable(contract_id=c.id, create_by=current.id)
+            db.add(row)
+        no = (item.deliverable_no or "").strip() or f"{idx:02d}"
+        if no in used_nos:
+            no = f"{no}-{idx}"
+        used_nos.add(no)
+        row.deliverable_no = no[:32]
+        row.final_task_type = ft
+        row.center = center
+        row.name = item.name.strip()
+        row.category = item.category or ""
+        row.qty = item.qty
+        row.unit = item.unit or ""
+        row.milestone_name = item.milestone_name or ""
+        row.due_offset_days = item.due_offset_days
+        row.due_date = item.due_date
+        row.acceptance_std = item.acceptance_std or ""
+        row.remark = item.remark or ""
+        row.sort_no = idx
+        row.update_by = current.id
+        row.update_time = datetime.now()
+    db.flush()
 
 
 def _filtered(db: Session, request: Request, page: PageParams):
@@ -175,7 +308,7 @@ def _filtered(db: Session, request: Request, page: PageParams):
         db,
         page,
         search_cols=["name", "contract_no", "customer_name"],
-        filter_cols={"status", "customer_id", "contract_type"},
+        filter_cols={"status", "customer_id", "contract_type", "final_task_type", "biz_block", "lead_center"},
         # 0.29.0：归期列与营收看板共用同一套常量（合同归期 = start_date，回落 create_time）
         range_cols=set(metrics.CONTRACT_PERIOD_COLS) | {"end_date"},
         sort_cols={
@@ -293,7 +426,7 @@ def get_contract(
     from app.common.data_scope import assert_row_in_scope
 
     assert_row_in_scope(db, user, c)
-    data = _out(c, _attachments_of(db, c.id))
+    data = _out(c, _attachments_of(db, c.id), _deliverables_of(db, c.id))
     data["timeline"] = approval_svc.timeline(db, "contract", cid)["records"]
     return data
 
@@ -354,9 +487,10 @@ def create_contract(
         c.handler_name = c.handler_name or current.name or current.username
     db.add(c)
     db.flush()
+    _sync_deliverables(db, c, body, current)
     audit(db, user_id=current.id, module="contract", action="contract_create", biz_type="contract", biz_id=c.id)
     db.commit()
-    return _out(c, _attachments_of(db, c.id))
+    return _out(c, _attachments_of(db, c.id), _deliverables_of(db, c.id))
 
 
 @router.put("/contracts/{cid}")
@@ -374,12 +508,13 @@ def update_contract(
     customer_name = svc.load_customer_name(db, body.customer_id)
     _check_quotation(db, body.quotation_id)
     _apply(db, c, body, customer_name)
+    _sync_deliverables(db, c, body, current)
     c.version += 1
     c.update_by = current.id
     c.update_time = datetime.now()
     audit(db, user_id=current.id, module="contract", action="contract_update", biz_type="contract", biz_id=cid)
     db.commit()
-    return _out(c, _attachments_of(db, c.id))
+    return _out(c, _attachments_of(db, c.id), _deliverables_of(db, c.id))
 
 
 @router.delete("/contracts/{cid}")
@@ -393,6 +528,10 @@ def delete_contract(
         raise BizException(R.GENERIC_NOT_FOUND)
     if c.status != "draft":
         raise BizException(R.CONTRACT_INVALID_STATE, "仅草稿合同可删除")
+    for d in db.scalars(
+        select(ContractDeliverable).where(ContractDeliverable.contract_id == c.id, ContractDeliverable.deleted == 0)
+    ).all():
+        recycle.soft_delete(db, ContractDeliverable, d, user=current, module="contract", resource="ContractDeliverable")
     recycle.soft_delete(db, Contract, c, user=current, module="contract", resource="Contract")
     c.update_time = datetime.now()
     audit(db, user_id=current.id, module="contract", action="contract_delete", biz_type="contract", biz_id=cid)
@@ -414,6 +553,17 @@ def submit_contract(
         raise BizException(R.CONTRACT_INVALID_STATE, "仅草稿/已驳回合同可提交审批")
     if not c.amount:
         raise BizException(R.GENERIC_PARAM, "合同金额必填，不能提交审批")
+    from app.modules.settings import service as settings_svc
+
+    require_type = settings_svc.flag(db, "contract.dispatch.require_type", False)
+    if c.contract_type != "framework" and require_type:
+        fmap = final_task_map(db)
+        if not c.final_task_type or c.final_task_type not in fmap:
+            raise BizException(R.GENERIC_PARAM, "提交审批前请选择终任务类型（可在草稿中暂缺，保存草稿不受限）")
+        if not c.lead_center:
+            c.lead_center = fmap[c.final_task_type].get("center") or ""
+        if not c.lead_center:
+            raise BizException(R.GENERIC_PARAM, "该终任务类型未指定默认中心（如委外测试），请明确牵头业务中心后再提交")
     if not c.contract_no:
         # 提交即发放正式编号（按合同类型匹配分类规则，未配置走兜底）；驳回/撤回后重提沿用
         c.contract_no = next_no(db, "contract", category=c.contract_type or None)
@@ -452,6 +602,10 @@ def submit_contract(
             "amount": float(c.amount),
             "contract_type": c.contract_type,
             "customer_name": c.customer_name,
+            "final_task_type": c.final_task_type or "",
+            "lead_center": c.lead_center or "",
+            "biz_block": c.biz_block or "",
+            "is_subcontract": 1 if c.is_subcontract else 0,
         },
     )
     c.flow_instance_id = inst.id  # 同步完成时回写处理器已写过（同值），此处兜底
@@ -485,6 +639,7 @@ def void_contract(
     c.status = "voided"
     c.version += 1
     c.update_time = datetime.now()
+    ops_svc.close_items(db, "contract_to_dispatch", f"{c.id}", resolution="合同已作废", to_status="cancelled")
     audit(db, user_id=current.id, module="contract", action="contract_void", biz_type="contract", biz_id=cid)
     db.commit()
     return _out(c, _attachments_of(db, c.id))
@@ -529,6 +684,51 @@ def upload_attachment(
     return _att_out(a)
 
 
+def _contract_of_attachment(db: Session, a: att.Attachment) -> Contract | None:
+    if a.owner_type == OWNER_CONTRACT and a.owner_id:
+        return db.get(Contract, a.owner_id)
+    if a.owner_type == OWNER_DELIVERABLE and a.owner_id:
+        d = db.get(ContractDeliverable, a.owner_id)
+        if d and not d.deleted:
+            return db.get(Contract, d.contract_id)
+    return None
+
+
+@router.post("/contracts/{cid}/deliverables/{did}/attachments", status_code=201)
+def upload_deliverable_attachment(
+    cid: int,
+    did: int,
+    file: UploadFile,
+    current: User = Depends(require_perm("contract:edit")),
+    db: Session = Depends(get_db),
+):
+    c = db.get(Contract, cid)
+    if not c or c.deleted:
+        raise BizException(R.GENERIC_NOT_FOUND)
+    svc.check_editable(c)
+    d = db.get(ContractDeliverable, did)
+    if not d or d.deleted or d.contract_id != cid:
+        raise BizException(R.GENERIC_NOT_FOUND, "交付物不存在或不属于该合同")
+    from app.common import upload_policy
+
+    _p = upload_policy.resolve(db, "contract")
+    a = att.save_upload(
+        db,
+        file,
+        domain=att.DOMAIN_CONTRACT,
+        allowed_ext=_p.allowed_ext,
+        uploader=current,
+        owner_type=OWNER_DELIVERABLE,
+        owner_id=did,
+        category="deliverable",
+        max_bytes=max_upload_bytes(_p.max_mb),
+    )
+    audit(db, user_id=current.id, module="contract", action="deliverable_attachment_upload",
+          biz_type="contract", biz_id=cid, detail={"deliverableId": did, "file": a.file_name})
+    db.commit()
+    return _att_out(a)
+
+
 @router.get("/attachments/{file_id}")
 def download_attachment(
     file_id: int,
@@ -536,8 +736,7 @@ def download_attachment(
     db: Session = Depends(get_db),
 ):
     a = att.require(db, att.DOMAIN_CONTRACT, file_id)
-    # 归属校验：附件必须挂在**未删除**的合同上（统一附件不建外键，父单据由这里把关）
-    c = db.get(Contract, a.owner_id) if a.owner_type == OWNER_CONTRACT and a.owner_id else None
+    c = _contract_of_attachment(db, a)
     if not c or c.deleted:
         raise BizException(R.GENERIC_NOT_FOUND, "附件所属合同不存在")
     return att.file_response(a)
@@ -550,7 +749,7 @@ def delete_attachment(
     db: Session = Depends(get_db),
 ):
     a = att.require(db, att.DOMAIN_CONTRACT, file_id)
-    c = db.get(Contract, a.owner_id) if a.owner_type == OWNER_CONTRACT and a.owner_id else None
+    c = _contract_of_attachment(db, a)
     if not c or c.deleted:
         raise BizException(R.GENERIC_NOT_FOUND)
     svc.check_editable(c)  # 仅 draft/rejected 合同可删附件

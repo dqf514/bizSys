@@ -73,6 +73,20 @@ class Task(BaseModel):
     compute_resource: Mapped[str] = mapped_column(String(64), default="", comment="算力资源池", nullable=True)
     compute_cores: Mapped[int] = mapped_column(Integer, default=0, comment="核数", nullable=True)
     compute_nodes: Mapped[int] = mapped_column(Integer, default=0, comment="节点数", nullable=True)
+    entrust_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="来源委托 task_entrust.id"
+    )
+    parent_task_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="父任务 task_task.id"
+    )
+    project_id: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, index=True, comment="所属项目 prj_project.id"
+    )
+    deliverable_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="关联合同交付物行")
+    executor_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="执行责任人(区别于负责人)")
+    executor_name: Mapped[str] = mapped_column(String(64), default="", comment="执行责任人姓名冗余")
+    route_source: Mapped[str] = mapped_column(String(16), default="", comment="归属来源 auto/manual/template")
+    route_request_id: Mapped[str] = mapped_column(String(64), default="", index=True, comment="拆单请求幂等键")
     items = relationship("TaskItem", foreign_keys="TaskItem.task_id", cascade="all, delete-orphan", lazy="selectin")
     samples = relationship(
         "TaskSample", foreign_keys="TaskSample.task_id", cascade="all, delete-orphan", lazy="selectin"
@@ -246,6 +260,7 @@ class TaskItem(BaseModel):
     qty: Mapped[int] = mapped_column(Integer, default=1, comment="数量")
     settle_type: Mapped[str] = mapped_column(String(32), default="", comment="结算方式")
     need_report: Mapped[int] = mapped_column(Integer, default=0)
+    entrust_item_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="来源委托明细行 id")
     report_no: Mapped[str] = mapped_column(String(32), default="", comment="报告编号 BG...")
     report_status: Mapped[str] = mapped_column(String(16), default="", comment="报告状态")
 

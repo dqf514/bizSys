@@ -481,17 +481,58 @@ def apply_template(
 
     tasks_created = 0
     if create_tasks:
+        from app.services.biz_routing import center_map
+        from app.services.task_groups import role_group_of
+
+        item_by_code = {it.code: it for it in items}
+        cmap = center_map(db)
+        tpl_default_type = getattr(template, "default_task_type", "") or ""
         for pt in created:
             if pt.task_id:
                 continue
+            item = item_by_code.get(pt.wbs_code or "")
+            center_code = (getattr(item, "center", "") or "") if item else ""
+            c_info = cmap.get(center_code, {})
+            task_type = (getattr(item, "task_type", "") or "") or tpl_default_type or "model"
+            biz_block = (
+                (getattr(item, "biz_block", "") or "")
+                or c_info.get("bizBlock")
+                or ("model_center" if center_code == "mc" else "")
+                or (project.biz_block if hasattr(project, "biz_block") else "")
+            )
+            dept_id = project.dept_id
+            dept_name = project.dept_name or ""
+            if c_info.get("deptIds"):
+                from app.modules.admin.models import Dept
+
+                first_dept = db.get(Dept, c_info["deptIds"][0])
+                if first_dept and not first_dept.deleted:
+                    dept_id, dept_name = first_dept.id, first_dept.name
+            task_owner_id, task_owner_name = owner_id, owner_name
+            if c_info.get("defaultOwnerId"):
+                from app.modules.auth.models import User as _U
+
+                ou = db.get(_U, c_info["defaultOwnerId"])
+                if ou and not ou.deleted and ou.status == "enabled":
+                    task_owner_id = ou.id
+                    task_owner_name = ou.name or ou.username
             task = Task(
                 task_name=pt.task_name,
-                task_type="model",
-                biz_block="model_center",
-                dept_id=project.dept_id,
-                dept_name=project.dept_name or "",
-                owner_id=owner_id,
-                owner_name=owner_name,
+                task_type=task_type,
+                biz_block=biz_block,
+                role_group=role_group_of(task_type),
+                dept_id=dept_id,
+                dept_name=dept_name,
+                owner_id=task_owner_id,
+                owner_name=task_owner_name,
+                executor_id=task_owner_id,
+                executor_name=task_owner_name,
+                contract_id=project.contract_id,
+                contract_no=project.contract_no or "",
+                customer_id=project.customer_id,
+                customer_name=project.customer_name or "",
+                project_id=project.id,
+                route_source="template",
                 plan_start_date=pt.start_date,
                 plan_finish_date=pt.end_date,
                 status="draft",

@@ -14,12 +14,12 @@ from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.core import response as R
 from app.core.db import get_db
-from app.core.deps import require_perm
+from app.core.deps import get_current_user, require_perm
 from app.core.exceptions import BizException
 from app.core.route import EnvelopeRoute
 from app.core.upload import max_upload_bytes, read_upload_limited
 from app.modules.auth.models import User
-from app.modules.contract.models import Contract
+from app.modules.contract.models import Contract, ContractDeliverable
 from app.modules.hr import authorization as hr_auth
 from app.modules.task import extension as ext
 from app.modules.task import schemas as S
@@ -33,6 +33,7 @@ from app.modules.task.models import (
     TaskSampleFlow,
     TaskTrace,
 )
+from app.services.biz_routing import final_task_map, routing_options
 from app.services.excel import export_xlsx_styled, now_filename
 from app.services.numbering import next_no
 
@@ -121,6 +122,13 @@ def _out(c: Task, labels: tuple[dict, dict], counts: tuple[int, int] = (0, 0), s
         "taskType": c.task_type,
         "taskTypeLabel": type_labels.get(c.task_type, c.task_type),
         "contractId": c.contract_id,
+        "entrustId": getattr(c, "entrust_id", None),
+        "parentTaskId": getattr(c, "parent_task_id", None),
+        "projectId": getattr(c, "project_id", None),
+        "deliverableId": getattr(c, "deliverable_id", None),
+        "executorId": getattr(c, "executor_id", None),
+        "executorName": getattr(c, "executor_name", "") or "",
+        "routeSource": getattr(c, "route_source", "") or "",
         "contractNo": c.contract_no,
         "customerId": c.customer_id,
         "customerName": c.customer_name,
@@ -171,6 +179,7 @@ def _item_out(i: TaskItem) -> dict:
         "needReport": bool(i.need_report),
         "reportNo": i.report_no,
         "reportStatus": i.report_status,
+        "entrustItemId": getattr(i, "entrust_item_id", None),
     }
 
 
@@ -215,7 +224,7 @@ def _filtered(db: Session, request: Request, page: PageParams, groups: list[str]
         search_cols=["task_no", "task_name", "customer_name"],
         filter_cols={
             "status", "task_type", "biz_block", "dept_id", "owner_id",
-            "contract_id", "customer_id", "role_group",
+            "contract_id", "customer_id", "role_group", "entrust_id", "project_id", "parent_task_id", "executor_id",
         },
         range_cols={"plan_finish_date", "plan_start_date", "create_time"},
         sort_cols={
@@ -224,6 +233,48 @@ def _filtered(db: Session, request: Request, page: PageParams, groups: list[str]
             "biz_block", "status", "priority",
         },
     )
+
+
+@router.get("/routing-options")
+def get_routing_options(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """中心 / 终任务类型路由元数据（登录即可读，供合同/委托/任务表单联动）。"""
+    return routing_options(db)
+
+
+@router.post("/tasks/batch-link-contract")
+def batch_link_contract(
+    body: S.TaskBatchContractIn,
+    request: Request,
+    current: User = Depends(require_perm("task:edit")),
+    db: Session = Depends(get_db),
+):
+    """存量未关联合同任务批量补挂已审批合同（不猜测、不覆盖已有关联其它合同的任务）。"""
+    c = db.get(Contract, body.contract_id)
+    if not c or c.deleted or c.status != "approved":
+        raise BizException(R.TASK_CONTRACT_NOT_APPROVED)
+    linked, skipped = [], []
+    for tid in dict.fromkeys(body.task_ids):
+        t = db.get(Task, tid, with_for_update=True)
+        if not t or t.deleted:
+            skipped.append({"taskId": tid, "reason": "任务不存在"})
+            continue
+        if t.contract_id and t.contract_id != c.id:
+            skipped.append({"taskId": tid, "reason": "已关联其它合同"})
+            continue
+        t.contract_id = c.id
+        t.contract_no = c.contract_no or ""
+        t.customer_id = c.customer_id
+        t.customer_name = c.customer_name
+        t.update_by = current.id
+        t.update_time = datetime.now()
+        linked.append(tid)
+    audit(db, user_id=current.id, module="task", action="task_batch_link_contract",
+          biz_type="contract", biz_id=c.id, detail={"linked": len(linked), "skipped": len(skipped)})
+    db.commit()
+    return {"linkedTaskIds": linked, "skipped": skipped}
 
 
 @router.get("/tasks")
@@ -284,6 +335,11 @@ def _apply(t: Task, body: S.TaskIn) -> None:
     t.dept_name = body.dept_name
     t.owner_id = body.owner_id
     t.owner_name = body.owner_name
+    t.executor_id = body.executor_id
+    t.executor_name = body.executor_name or ""
+    t.project_id = body.project_id
+    t.parent_task_id = body.parent_task_id
+    t.deliverable_id = body.deliverable_id
     t.party_system = body.party_system
     t.plan_finish_date = body.plan_finish_date
     # --- B5 扩展字段：仅在请求显式携带时覆盖，避免部分更新被默认值冲掉 ---
@@ -325,6 +381,41 @@ def _derive(t: Task, db: Session, body: S.TaskIn, current: User) -> None:
     if not t.owner_id:
         t.owner_id = current.id
         t.owner_name = t.owner_name or current.name or current.username
+    if not t.executor_id and t.owner_id:
+        t.executor_id = t.owner_id
+        t.executor_name = t.executor_name or t.owner_name
+
+
+def _apply_task_links(db: Session, t: Task, body: S.TaskIn) -> None:
+    """终任务类型路由联动与关联主数据校验（来源委托/项目/父任务/交付物/执行责任人）。"""
+    ft = (body.final_task_type or "").strip()
+    if ft:
+        fmap = final_task_map(db)
+        if ft not in fmap:
+            raise BizException(R.GENERIC_PARAM, "终任务类型无效或已停用")
+        info = fmap[ft]
+        t.task_type = info.get("taskType") or t.task_type
+        if info.get("bizBlock"):
+            t.biz_block = info["bizBlock"]
+        t.role_group = info.get("roleGroup") or t.role_group
+        t.route_source = "manual"
+    if t.executor_id:
+        u = db.get(User, t.executor_id)
+        if not u or u.deleted or u.status != "enabled":
+            raise BizException(R.GENERIC_PARAM, "执行责任人不存在或已停用")
+        t.executor_name = u.name or u.username
+    elif not t.executor_name:
+        t.executor_name = ""
+    if t.project_id:
+        from app.modules.project.models import Project
+
+        p = db.get(Project, t.project_id)
+        if not p or p.deleted:
+            raise BizException(R.GENERIC_PARAM, "所属项目不存在")
+    if t.deliverable_id:
+        d = db.get(ContractDeliverable, t.deliverable_id)
+        if not d or d.deleted:
+            raise BizException(R.GENERIC_PARAM, "关联交付物不存在")
 
 
 def _bind_contract(db: Session, t: Task, contract_id: int | None) -> None:
@@ -353,7 +444,11 @@ def create_task(
     t = Task(task_no=None, status="draft", create_by=current.id)
     _apply(t, body)
     _bind_contract(db, t, body.contract_id)
+    _apply_task_links(db, t, body)
     _derive(t, db, body, current)
+    if not t.executor_id and t.owner_id:
+        t.executor_id = t.owner_id
+        t.executor_name = t.executor_name or t.owner_name
     db.add(t)
     db.flush()
     svc.sync_items(db, t, body.items)
@@ -443,7 +538,10 @@ def update_task(
         raise BizException(R.GENERIC_OPTIMISTIC_LOCK)
     _apply(t, body)
     _bind_contract(db, t, body.contract_id)
+    _apply_task_links(db, t, body)
     _derive(t, db, body, current)
+    if not t.executor_id and t.owner_id and not t.executor_name:
+        t.executor_name = t.owner_name
     t.version += 1
     t.update_time = datetime.now()
     svc.sync_items(db, t, body.items)

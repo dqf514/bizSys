@@ -757,6 +757,40 @@ finally:
     _seed_session.close()
 
 
+if not _USE_ALEMBIC:
+    _ensure_columns(
+        "ctr_contract",
+        {
+            "final_task_type": "final_task_type VARCHAR(32) NOT NULL DEFAULT ''",
+            "biz_block": "biz_block VARCHAR(32) NOT NULL DEFAULT ''",
+            "lead_center": "lead_center VARCHAR(32) NOT NULL DEFAULT ''",
+            "is_subcontract": "is_subcontract INT NOT NULL DEFAULT 0",
+            "subcontract_scope": "subcontract_scope VARCHAR(500) NOT NULL DEFAULT ''",
+        },
+    )
+    _ensure_columns(
+        "task_task",
+        {
+            "entrust_id": "entrust_id BIGINT NULL",
+            "parent_task_id": "parent_task_id BIGINT NULL",
+            "project_id": "project_id BIGINT NULL",
+            "deliverable_id": "deliverable_id BIGINT NULL",
+            "executor_id": "executor_id BIGINT NULL",
+            "executor_name": "executor_name VARCHAR(64) NOT NULL DEFAULT ''",
+            "route_source": "route_source VARCHAR(16) NOT NULL DEFAULT ''",
+            "route_request_id": "route_request_id VARCHAR(64) NOT NULL DEFAULT ''",
+        },
+    )
+    _ensure_columns("task_item", {"entrust_item_id": "entrust_item_id BIGINT NULL"})
+    _ensure_columns(
+        "prj_process_template_item",
+        {
+            "task_type": "task_type VARCHAR(32) NOT NULL DEFAULT ''",
+            "biz_block": "biz_block VARCHAR(32) NOT NULL DEFAULT ''",
+            "center": "center VARCHAR(32) NOT NULL DEFAULT ''",
+        },
+    )
+
 @pytest.fixture(autouse=True)
 def _reset_rate_limit_windows():
     """每个用例前清零限流窗口计数（rl:*）。

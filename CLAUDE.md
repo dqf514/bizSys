@@ -1639,6 +1639,13 @@ canvas/SVG 里 `var()` 无效，用 `src/utils/chartTheme.ts::resolveToken(name,
 
 **不得令牌化的"承重"像素**：`AiUsage` 的图表容器高度（ECharts 初始化时读容器高度且无 `ResizeObserver`，改成变量高度会塌陷）、`QuotationPrint` 的整块打印样式（物理尺寸语义）、`TaskEdit` 的 `scroll-margin-top: 72px`（sticky 头锚点）、`TaskEdit` 的 220px 固定侧栏、`TaskList` 的 `size="70%"` 抽屉、门户自有体系。
 
+### 0.102.0 运营事项中心与合同-任务主线口径
+
+- 跨域「需要跟踪到办完」的提醒事项统一写 `app/modules/opsitem`（`ops_action_item` 表，`ensure_item` / `close_items` 单一服务入口），不要为每种提醒另建状态表；`active_key` 唯一索引负责活跃期防重，关闭时必须把 `active_key` 置 NULL（只能走 `opsitem/service.py` 的流转函数）。
+- 业务中心 / 终任务类型映射唯一来源 = 字典 `biz_center` 与 `final_task_type`（`extra` JSON）+ `app/services/biz_routing.py`，**严禁在代码里再写 `entrust_type → biz_block` 硬编码表**；委外测试 `outsource_test` 必须人工指定牵头中心（B-18 批复）。负责人解析不到留空，不拿当前操作人兜底（仅手工新建任务 `_derive` 保留原有负责人回落口径）。
+- 关联字段一律存 `BIGINT` 主键 ID（`task.entrust_id`、`task.deliverable_id` 等），业务编号只作展示快照；`ctr_deliverable` 唯一键含 `deleted` 已登记 `DELETED_AS_ID_TABLES`，新增带 `deleted` 唯一键的表必须同步登记该集合 + `_PURGE_TABLES` + `test_purge_coverage.py` 的 `NEW_EXTRA` 与总数。
+- `contract.dispatch.require_type` 默认 `False`（灰度开关），测试强必填分支时须用 `settings_svc.set_value` 并在 `finally` 恢复。
+
 ### 0.101.0 事件开关与审批类型目录口径
 
 - `SchedulePlanPublished`（排程发布）与 `TaskCompleted`（任务完成）已真实发布并挂接通知订阅，不再是死开关；`registered_switches()` 中的开关键必须真实可触发。

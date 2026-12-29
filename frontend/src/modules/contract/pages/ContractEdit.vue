@@ -20,11 +20,13 @@ import {
   updateContract,
   submitContract,
   uploadContractAttachment,
+  uploadDeliverableAttachment,
   downloadAttachment,
   deleteAttachment,
   frameworkContractOptions,
 } from '@/api/contract'
-import type { Attachment, Contract, ContractParseResult, ContractRiskResult, CustomerOption } from '@/api/types'
+import type { Attachment, Contract, ContractDeliverable, ContractParseResult, ContractRiskResult, CustomerOption } from '@/api/types'
+import { getRoutingOptions, type RoutingOptions } from '@/api/entrust'
 import { getUploadPolicy } from '@/api/uploadSettings'
 
 defineOptions({ name: 'ContractEdit' })
@@ -75,6 +77,12 @@ const form = reactive({
   handlerId: null as number | null,
   handlerName: '',
   frameworkNo: '',
+  finalTaskType: '',
+  bizBlock: '',
+  leadCenter: '',
+  isSubcontract: false,
+  subcontractScope: '',
+  deliverables: [] as ContractDeliverable[],
   paymentOrg: '',
   contactPerson: '',
   contactPhone: '',
@@ -99,6 +107,61 @@ const econtractFiles = computed(() => attachments.value.filter((a) => attCategor
 const otherFiles = computed(() => attachments.value.filter((a) => attCategory(a) === 'other'))
 
 const typeOpts = useDictOptions('contract_type')
+const finalTaskOpts = useDictOptions('final_task_type')
+const centerOpts = useDictOptions('biz_center')
+const deliverableCatOpts = useDictOptions('deliverable_category')
+const routeMeta = ref<RoutingOptions | null>(null)
+onMounted(() => {
+  getRoutingOptions().then((r) => (routeMeta.value = r)).catch(() => {})
+})
+
+function onFinalTaskTypeChange(val: string) {
+  const info = routeMeta.value?.finalTaskTypes.find((x) => x.value === val)
+  if (info) {
+    if (info.center) form.leadCenter = info.center
+    if (info.bizBlock) form.bizBlock = info.bizBlock
+  }
+}
+
+function addDeliverable() {
+  form.deliverables.push({
+    deliverableNo: String(form.deliverables.length + 1).padStart(2, '0'),
+    finalTaskType: form.finalTaskType,
+    center: form.leadCenter,
+    name: '',
+    category: '',
+    qty: 1,
+    unit: '',
+    dueDate: '',
+    acceptanceStd: '',
+    remark: '',
+  })
+}
+
+function removeDeliverable(idx: number) {
+  form.deliverables.splice(idx, 1)
+}
+
+const deliverableUploadingId = ref<number | null>(null)
+
+async function uploadDelivFile(row: ContractDeliverable, file: File) {
+  if (!contractId.value) return
+  if (!row.id) {
+    ElMessage.warning(t('contract.contract.deliverableSaveFirst'))
+    return
+  }
+  deliverableUploadingId.value = row.id
+  try {
+    await uploadDeliverableAttachment(contractId.value, row.id, file)
+    const fresh = await getContract(contractId.value)
+    form.deliverables = (fresh.deliverables ?? []).map((d) => ({ ...d }))
+    ElMessage.success(t('common.message.saveSuccess'))
+  } catch {
+    /* http notifies */
+  } finally {
+    deliverableUploadingId.value = null
+  }
+}
 const payCycleOpts = useDictOptions('pay_cycle')
 const deliveryOpts = useDictOptions('delivery_way')
 // FB202612170001 §四.12：盖章类型/经办人不再自由文本——字典/内部账号数据源
@@ -166,6 +229,12 @@ async function load() {
       delivery: data.delivery ?? '',
       sealType: data.sealType ?? '',
       handlerId: data.handlerId ?? null,
+      finalTaskType: data.finalTaskType ?? '',
+      bizBlock: data.bizBlock ?? '',
+      leadCenter: data.leadCenter ?? '',
+      isSubcontract: Boolean(data.isSubcontract),
+      subcontractScope: data.subcontractScope ?? '',
+      deliverables: (data.deliverables ?? []).map((d) => ({ ...d })),
       handlerName: data.handlerName ?? '',
       frameworkNo: data.frameworkNo ?? '',
       paymentOrg: data.paymentOrg ?? '',
@@ -629,6 +698,48 @@ function appendReviewToRemark() {
             <el-input v-model="form.contactPhone" :maxlength="32" :placeholder="t('contract.contract.contactPhonePlaceholder')" />
           </el-form-item>
         </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('contract.contract.finalTaskType')">
+            <el-select
+              v-model="form.finalTaskType"
+              clearable
+              filterable
+              :placeholder="t('common.form.placeholderSelect')"
+              style="width: 100%"
+              @change="onFinalTaskTypeChange"
+            >
+              <el-option v-for="o in finalTaskOpts.opts.value" :key="o.value" :label="o.label" :value="o.value" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('contract.contract.leadCenter')">
+            <el-select
+              v-model="form.leadCenter"
+              clearable
+              filterable
+              :placeholder="t('common.form.placeholderSelect')"
+              style="width: 100%"
+            >
+              <el-option v-for="o in centerOpts.opts.value" :key="o.value" :label="o.label" :value="o.value" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('contract.contract.bizBlock')">
+            <el-input v-model="form.bizBlock" disabled :placeholder="t('contract.contract.bizBlockAutoHint')" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="12">
+          <el-form-item :label="t('contract.contract.isSubcontract')">
+            <el-switch v-model="form.isSubcontract" />
+          </el-form-item>
+        </el-col>
+        <el-col v-if="form.isSubcontract" :span="24">
+          <el-form-item :label="t('contract.contract.subcontractScope')">
+            <el-input v-model="form.subcontractScope" type="textarea" :rows="2" :maxlength="500" />
+          </el-form-item>
+        </el-col>
         <el-col :span="24">
           <el-form-item :label="t('contract.contract.remark')">
             <el-input v-model="form.remark" type="textarea" :rows="3" :placeholder="t('contract.contract.remarkPlaceholder')" />
@@ -664,6 +775,84 @@ function appendReviewToRemark() {
         </el-col>
       </el-row>
     </el-form>
+
+    <el-card shadow="never" class="deliverable-card">
+      <template #header>
+        <div class="card-title-row">
+          <span class="card-title">{{ t('contract.contract.deliverablesTitle') }}</span>
+          <el-button size="small" @click="addDeliverable">{{ t('contract.contract.addDeliverable') }}</el-button>
+        </div>
+      </template>
+      <el-table :data="form.deliverables" border size="small">
+        <el-table-column type="index" width="48" />
+        <el-table-column :label="t('contract.contract.deliverableName')" min-width="180">
+          <template #default="{ row }">
+            <el-input v-model="row.name" size="small" />
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('contract.contract.deliverableCategory')" width="130">
+          <template #default="{ row }">
+            <el-select v-model="row.category" clearable size="small">
+              <el-option v-for="o in deliverableCatOpts.opts.value" :key="o.value" :label="o.label" :value="o.value" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('contract.contract.finalTaskType')" width="160">
+          <template #default="{ row }">
+            <el-select v-model="row.finalTaskType" clearable size="small">
+              <el-option v-for="o in finalTaskOpts.opts.value" :key="o.value" :label="o.label" :value="o.value" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('contract.contract.deliverableQty')" width="110">
+          <template #default="{ row }">
+            <el-input-number v-model="row.qty" :min="0" size="small" :controls="false" style="width: 100%" />
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('contract.contract.deliverableDueDate')" width="150">
+          <template #default="{ row }">
+            <el-date-picker v-model="row.dueDate" type="date" value-format="YYYY-MM-DD" size="small" style="width: 100%" />
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('contract.contract.acceptanceStd')" min-width="180">
+          <template #default="{ row }">
+            <el-input v-model="row.acceptanceStd" size="small" />
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('contract.contract.deliverableAtt')" width="170">
+          <template #default="{ row }">
+            <div class="deliv-att-cell">
+              <el-upload
+                v-if="contractId && row.id"
+                :show-file-list="false"
+                :http-request="(opt: any) => uploadDelivFile(row, opt.file)"
+              >
+                <el-button link type="primary" size="small" :loading="deliverableUploadingId === row.id">
+                  {{ t('contract.contract.uploadAtt') }}({{ row.attachments?.length || 0 }})
+                </el-button>
+              </el-upload>
+              <span v-else class="att-tip">{{ t('contract.contract.deliverableSaveFirst') }}</span>
+              <el-link
+                v-for="a in row.attachments || []"
+                :key="a.id"
+                type="info"
+                class="deliv-file-link"
+                @click="downloadAttachment(a.id, a.fileName)"
+              >
+                {{ a.fileName }}
+              </el-link>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('common.action.operate')" width="80" align="center">
+          <template #default="{ $index }">
+            <el-button link type="danger" size="small" @click="removeDeliverable($index)">
+              {{ t('common.action.delete') }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
 
     <input
       ref="parseFileInput"
@@ -825,6 +1014,34 @@ function appendReviewToRemark() {
 </template>
 
 <style scoped>
+.card-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.card-title {
+  font-weight: 600;
+}
+.deliverable-card {
+  margin-top: var(--bs-space-3);
+}
+.deliv-att-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.deliv-file-link {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+  max-width: 150px;
+}
+.att-tip {
+  font-size: 12px;
+  color: var(--bs-color-fg-subtle, var(--bs-color-fg-default));
+}
 /* 表单列收窄到全站表单宽度（页面根满宽，表单自身限宽） */
 .edit-form {
   max-width: var(--bs-layout-form-max-width);

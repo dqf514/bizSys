@@ -102,6 +102,42 @@
     "stockAlert": "Stock alerts",
     "equipmentAlerts": "Equipment alerts",
     "dueInDays": "due in {days} day(s)",
-    "overdueDays": "{days} day(s) overdue"
+    "overdueDays": "{days} day(s) overdue",
+    "opsItemsMine": "My Action Items"
+  },
+  "opsItem": {
+    "pageTitle": "Action Items",
+    "scopeMine": "Related to Me",
+    "scopeAll": "All Items",
+    "searchPlaceholder": "Title / No. / Content",
+    "title": "Title",
+    "type": "Type",
+    "bizNo": "Biz No.",
+    "no": "Item No.",
+    "assignee": "Assignee",
+    "priority": "Priority",
+    "priorityMap": {
+      "low": "Low",
+      "normal": "Normal",
+      "high": "High",
+      "urgent": "Urgent"
+    },
+    "statusLabel": "Status",
+    "createTime": "Created At",
+    "status": {
+      "open": "Open",
+      "processing": "Processing",
+      "resolved": "To Verify",
+      "closed": "Closed",
+      "cancelled": "Cancelled"
+    },
+    "action": {
+      "claim": "Claim",
+      "resolve": "Resolve",
+      "close": "Close"
+    },
+    "resolutionPlaceholder": "Resolution note (required to resolve/close)",
+    "resolutionRequired": "Please enter a resolution note first",
+    "goBiz": "Open Related Business"
   }
 }

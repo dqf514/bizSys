@@ -6,11 +6,13 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.common.events import ApprovalCompleted, ApprovalRejected, ApprovalWithdrawn, subscribe
+from app.common import notify as notify_svc
+from app.common.events import ApprovalCompleted, ApprovalRejected, ApprovalWithdrawn, subscribe, switch_key
 from app.core import response as R
 from app.core.exceptions import BizException
 from app.modules.auth.models import User
 from app.modules.contract.models import Contract
+from app.modules.opsitem import service as ops_svc
 from app.services import prompts
 
 EDITABLE = ("draft", "rejected")
@@ -81,6 +83,64 @@ def register_flow_handlers() -> None:
     subscribe(ApprovalCompleted, _handle_completed)
     subscribe(ApprovalRejected, _handle_rejected)
     subscribe(ApprovalWithdrawn, _handle_withdrawn)
+    subscribe(
+        ApprovalCompleted,
+        _on_contract_approved_dispatch_hint,
+        key=switch_key("ApprovalCompleted", "contract.dispatch_hint"),
+        critical=False,
+        name="contract.dispatch_hint",
+    )
+
+
+def _on_contract_approved_dispatch_hint(event: ApprovalCompleted) -> None:
+    """合同审批通过（E01）：通知经办人并生成待办事项，不自动创建委托或任务（保守默认）。"""
+    if event.biz_type != "contract":
+        return
+    db: Session = event.db
+    if db is None:
+        return
+    c = db.get(Contract, event.biz_id)
+    if not c or c.deleted or c.status != "approved":
+        return
+    from app.modules.auth.models import User
+
+    assignee_id = c.handler_id or c.create_by
+    assignee_name = c.handler_name or ""
+    if assignee_id and not assignee_name:
+        u = db.get(User, assignee_id)
+        if u:
+            assignee_name = u.name or u.username
+    recipients = {uid for uid in (c.handler_id, c.create_by) if uid}
+    if recipients:
+        notify_svc.notify(
+            db,
+            list(recipients),
+            f"合同已通过审批，可办理委托：{c.name}",
+            f"合同 {c.contract_no or ''}（{c.name}）已审批通过，可据此登记客户委托或基于合同立项。",
+            biz_type="contract",
+            biz_id=c.id,
+            link="/task/entrusts",
+            exclude_user_id=event.operator_id or None,
+        )
+    if assignee_id:
+        ops_svc.ensure_item(
+            db,
+            item_type="contract_to_dispatch",
+            dedupe_key=f"{c.id}",
+            title=f"合同待办委托/立项：{c.name}",
+            content=(
+                f"客户 {c.customer_name or ''}，合同号 {c.contract_no or ''}。"
+                "请确认终任务类型与交付物后办理委托或项目立项。"
+            ),
+            biz_type="contract",
+            biz_id=c.id,
+            biz_no=c.contract_no or "",
+            priority="normal",
+            assignee_id=assignee_id,
+            assignee_name=assignee_name,
+            link="/task/entrusts",
+            notify=False,
+        )
 
 
 

@@ -55,6 +55,18 @@ function menuToRoutes(nodes: MenuNode[], out: RouteRecordRaw[] = []) {
 
 /** Detail / edit routes opened from list pages (not menu nodes) */
 export const extraRoutes: RouteRecordRaw[] = [
+  {
+    path: '/ops-items',
+    name: 'OpsItemList',
+    component: () => import('@/modules/workbench/pages/OpsItemList.vue'),
+    meta: {
+      tabKey: '/ops-items',
+      titleKey: 'workbench.opsItem.pageTitle',
+      title: 'Ops Items',
+      keepAlive: true,
+      componentName: 'OpsItemList',
+    },
+  },
   // 供应商账号并入「门户账号」页（/crm/accounts?type=supplier），旧深链重定向
   {
     path: '/procurement/partners',

@@ -160,6 +160,9 @@ def _template_out(tpl: ProcessTemplate, with_items: bool = False) -> dict:
                 "isCritical": bool(it.is_critical),
                 "gate": bool(it.gate),
                 "phase": it.phase,
+                "taskType": getattr(it, "task_type", "") or "",
+                "bizBlock": getattr(it, "biz_block", "") or "",
+                "center": getattr(it, "center", "") or "",
                 "autoDocs": [x for x in (it.auto_docs or "").split(",") if x],
                 "workCatalog": work_catalog.parse_catalog(it.work_catalog),
             }

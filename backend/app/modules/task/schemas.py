@@ -61,6 +61,12 @@ class TaskIn(CamelModel):
     compute_resource: str = Field("", max_length=64)
     compute_cores: int = Field(0, ge=0)
     compute_nodes: int = Field(0, ge=0)
+    executor_id: int | None = None
+    executor_name: str = Field("", max_length=64)
+    project_id: int | None = None
+    parent_task_id: int | None = None
+    deliverable_id: int | None = None
+    final_task_type: str = Field("", max_length=32)
 
 
 class ProcessIn(CamelModel):
@@ -178,6 +184,35 @@ class EntrustReviewIn(CamelModel):
     biz_owner_name: str = Field("", max_length=64)
     handler_id: int | None = None
     handler_name: str = Field("", max_length=64)
+
+
+class EntrustSplitItemIn(CamelModel):
+    final_task_type: str = Field(..., min_length=1, max_length=32)
+    center: str = Field("", max_length=32)
+    task_name: str = Field("", max_length=255)
+    owner_id: int | None = None
+    executor_id: int | None = None
+    dept_id: int | None = None
+    plan_start_date: OptionalDate = None
+    plan_finish_date: OptionalDate = None
+    project_id: int | None = None
+    deliverable_id: int | None = None
+    item_ids: list[int] = Field(default_factory=list)
+    duration_hours: float = Field(8, ge=0, le=8760)
+
+
+class EntrustSplitIn(CamelModel):
+    items: list[EntrustSplitItemIn] = Field(default_factory=list)
+    request_id: str = Field("", max_length=64)
+    partial: bool = False
+    create_parent: bool = False
+    parent_task_name: str = Field("", max_length=255)
+    parent_owner_id: int | None = None
+
+
+class TaskBatchContractIn(CamelModel):
+    task_ids: list[int] = Field(..., min_length=1, max_length=200)
+    contract_id: int
 
 
 class EntrustDispatchIn(CamelModel):

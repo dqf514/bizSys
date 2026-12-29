@@ -382,6 +382,9 @@ app.include_router(ehs_router, prefix="/api/v1")
 app.include_router(project_shipment_router, prefix="/api/v1")
 app.include_router(integration_router, prefix="/api/v1")
 app.include_router(workbench_router, prefix="/api/v1")
+from app.modules.opsitem.router import router as opsitem_router  # noqa: E402
+
+app.include_router(opsitem_router, prefix="/api/v1")
 
 # F5：流程与事件订阅的**显式装配**。
 # 以前各域在 service.py 模块级 subscribe()，靠上面那些 noqa import 才会生效 ——

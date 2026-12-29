@@ -102,6 +102,42 @@
     "stockAlert": "库存预警",
     "equipmentAlerts": "设备预警",
     "dueInDays": "{days} 天后到期",
-    "overdueDays": "逾期 {days} 天"
+    "overdueDays": "逾期 {days} 天",
+    "opsItemsMine": "我的协调事项"
+  },
+  "opsItem": {
+    "pageTitle": "协调事项",
+    "scopeMine": "与我相关",
+    "scopeAll": "全部事项",
+    "searchPlaceholder": "标题 / 单号 / 内容",
+    "title": "事项标题",
+    "type": "事项类型",
+    "bizNo": "关联单号",
+    "no": "事项编号",
+    "assignee": "负责人",
+    "priority": "优先级",
+    "priorityMap": {
+      "low": "低",
+      "normal": "普通",
+      "high": "高",
+      "urgent": "紧急"
+    },
+    "statusLabel": "状态",
+    "createTime": "创建时间",
+    "status": {
+      "open": "待处理",
+      "processing": "处理中",
+      "resolved": "待确认",
+      "closed": "已关闭",
+      "cancelled": "已取消"
+    },
+    "action": {
+      "claim": "认领",
+      "resolve": "办结",
+      "close": "关闭"
+    },
+    "resolutionPlaceholder": "请填写处理说明（办结/关闭必填）",
+    "resolutionRequired": "请先填写处理说明",
+    "goBiz": "打开关联业务"
   }
 }

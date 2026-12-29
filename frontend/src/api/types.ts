@@ -1199,6 +1199,25 @@ export interface Attachment {
 
 export type ContractStatus = 'draft' | 'approving' | 'approved' | 'rejected' | 'voided'
 
+export interface ContractDeliverable {
+  id?: number
+  contractId?: number
+  deliverableNo?: string
+  finalTaskType?: string
+  center?: string
+  name: string
+  category?: string
+  qty?: number | null
+  unit?: string
+  milestoneName?: string
+  dueOffsetDays?: number | null
+  dueDate?: string | null
+  acceptanceStd?: string
+  remark?: string
+  sortNo?: number
+  attachments?: Attachment[]
+}
+
 export interface Contract {
   id: number
   contractNo: string
@@ -1224,6 +1243,12 @@ export interface Contract {
   flowInstanceId: number | null
   /** 0.28.0 来源报价单（与报价单 contractId 双向链） */
   quotationId?: number | null
+  finalTaskType?: string
+  bizBlock?: string
+  leadCenter?: string
+  isSubcontract?: boolean
+  subcontractScope?: string
+  deliverables?: ContractDeliverable[]
   attachments: Attachment[]
   /** 乐观锁版本号（后端 BaseModel.version）：编辑页必须回传，否则并发保存会静默覆盖 */
   version: number
@@ -1241,6 +1266,12 @@ export type TaskStatus =
   | 'stopped'
 
 export interface Task {
+  entrustId?: number | null
+  parentTaskId?: number | null
+  projectId?: number | null
+  deliverableId?: number | null
+  executorId?: number | null
+  executorName?: string
   id: number
   taskNo: string
   taskName: string

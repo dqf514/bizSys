@@ -1,5 +1,35 @@
 # 变更日志
 
+## [0.102.0] - 2026-12-29
+
+### Added
+- **统一运营事项中心（`ops_action_item` 表 + `/ops-items` 接口 + 工作台入口）**（P0 横向底座）：
+  - 新模块 `app/modules/opsitem`（四件套），将缺料、待申领、待借用、计量风险、排程冲突、跨中心移交、集成异常、合同待办等需要跟踪闭环的事项统一管理，与仅负责消息送达的 `sys_notify` 分工。
+  - 幂等防重：`active_key`（活跃状态非空、关闭/取消置空）建唯一索引，同一事项未关闭时重复触发只更新上下文、不重复建单和重复轰炸通知；关闭后可再次生成新事项。
+  - 端点：`GET /ops-items`（登录可看本人相关，`viewScope=all` 需 `ops:item:viewAll`）、`GET /ops-items/counts`、`POST /ops-items/{id}/action`（认领/办结/关闭/重开/改派，改派需 `ops:item:assign`；办结与关闭必填处理说明并写审计）。新按钮权限挂在「工作台」菜单按钮子项下。
+  - 前端：新增不占侧栏菜单的事项列表页 `/ops-items`（`extraRoutes` 内嵌于系统外壳），并在工作台默认看板目录新增「我的协调事项」数据集卡片（支持配置自定义看板，行级深链直达业务页面）。
+- **G-01 合同业务分类与交付物清单**：
+  - `ctr_contract` 新增 `final_task_type` / `biz_block` / `lead_center` / `is_subcontract` / `subcontract_scope` 列；新表 `ctr_deliverable`（交付物名称、类别、数量、终任务类型、目标中心、交付节点/偏移天数/固定日期、验收要求），交付物附件接入统一附件 `sys_attachment` 并复用合同附件下载/删除归属鉴权。
+  - 新增 `POST /contract/contracts/{cid}/deliverables/{did}/attachments`；合同详情/新建/更新出参增加上述字段与 `deliverables` 列表（请求 `deliverables` 不传时不改动交付物，兼容旧客户端）；已被任务引用的交付物禁止删除；合同作废/删除时联动处理关联事项与交付物。
+  - 提交审批新增终任务类型/牵头中心校验（`contract.dispatch.require_type` 开关控制，**默认关闭**以免打断存量合同提交流程；开启后普通合同提交必填，框架合同豁免），流程变量新增 `final_task_type` / `lead_center` / `biz_block` / `is_subcontract` 供审批条件路由使用。
+  - 合同审批通过（E01）新增独立事件订阅 `contract.dispatch_hint`（开关 `event.trigger.ApprovalCompleted.contract.dispatch_hint`，可在流程与事件开关面板控制）：给经办人发站内通知并生成「合同待办委托/立项」协调事项（幂等、不自动创建委托或任务）。
+  - 前端合同编辑页新增「终任务类型 / 牵头中心 / 业务板块 / 分包开关与范围」字段与「交付物清单」可编辑卡片（支持行内上传附件），合同列表新增中心筛选与中心列。
+- **G-02 终任务路由、任务来源扩列与跨中心拆单**：
+  - 新增字典 `biz_center`（业务中心，`extra` 配 `bizBlock/deptIds/defaultOwnerId`）、`final_task_type`（终任务类型，`extra` 配 `center/taskType/roleGroup`）与 `deliverable_category`（交付物类别），全部可在「字典管理」中维护扩展字段；新增跨域配置解析服务 `app/services/biz_routing.py` 和 `GET /task/routing-options` 路由元数据接口。
+  - `task_task` 新增 `entrust_id` / `parent_task_id` / `project_id` / `deliverable_id` / `executor_id` / `executor_name`（执行责任人，区别于负责人）/ `route_source` / `route_request_id`（拆单幂等键）列，`task_item` 新增 `entrust_item_id`（防止重复复制委托明细）；列表过滤白名单同步支持新外键筛选。
+  - 新增 `POST /task/entrusts/{eid}/split-dispatch` 跨中心拆单接口（行锁 + 单事务原子创建 + `request_id` 幂等重放返回原任务、`deliverable_id` 已关联幂等复用、明细行防重复分配；承担中心决定 `biz_block`、终任务类型决定专业 `task_type` 与 `role_group`；`partial` 时保留委托「已受理」状态待补方向，全部完成才推进「已生成任务」），支持可选创建统筹父任务。前端委托列表「已受理」行新增「跨中心拆单」抽屉（自动预填默认路由、选择负责人与明细行、显示已关联任务并可跳转）。
+  - 新增 `POST /task/tasks/batch-link-contract` 存量无合同任务批量补挂已审批合同工具（不猜不覆盖其它合同关系，写审计）。
+  - 父任务完成门禁：开启 `task.parent.finish_gate`（默认开）时存在未完成子任务不允许父任务完成；来源委托自动关单 `close_by_task` 升级为该委托下所有未停止任务完成才关闭。
+
+### Fixed
+- **套工艺模板生成任务丢失合同且全部硬编码为模型加工中心**（`project/service.py::apply_template`）：
+  - 移除 `task_type='model'` / `biz_block='model_center'` 硬编码，`prj_process_template_item` 新增 `task_type` / `biz_block` / `center` 列（存量 3 个模型模板已回填），生成任务优先按工序行归属中心与任务类型落库并正确计算 `role_group`。
+  - 生成任务现在自动携带项目的 `contract_id` / `contract_no` / `customer_id` / `customer_name` 与 `project_id`，写入执行责任人默认值与 `route_source='template'`；模板详情接口返回新增字段。
+- **委托转任务路由硬编码与空负责人/空部门问题**（`task/entrust.py`）：
+  - 废除硬编码 `TYPE_BIZ_BLOCK` 映射，改由 `final_task_type` 字典 `extra` + `ops.route.entrust_default` 配置驱动；**委外测试（outsource）不再默认归入 `consulting_dept` 工程咨询部**（遵循 B-18 批复，未指定中心时 `biz_block` 留空待人工指定牵头中心）。
+  - `dispatch_to_task` 负责人优先级改为「指定负责人 > 中心默认负责人/部门负责人 > 留空待指派」，**不再默认写成当前点击操作人**（修复默认变成系统管理员的问题）；承担部门优先取入参或中心配置部门，不再落空或错配；执行责任人默认同负责人并写入 `entrust_id`；支持只有往来单位、未填合同的门户自助委托在合同可选规则下正常生成任务草稿（此前直接报错无法生成）。
+
+
 ## [0.101.0] - 2026-12-29
 
 ### Changed

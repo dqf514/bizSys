@@ -111,7 +111,18 @@ RETIRE_ONLY_IF_EMPTY = {
     "SysOps", "OaAdmin", "Resources", "SalesSystem", "McDigitalAsset", "HrSystem", "KnowledgeDocs"
 }
 
-MENU_TREE = [    ("menu.workbench", "Workbench", "/workbench", "workbench/Dashboard", "Odometer", "workbench:view", []),
+MENU_TREE = [    (
+        "menu.workbench",
+        "Workbench",
+        "/workbench",
+        "workbench/Dashboard",
+        "Odometer",
+        "workbench:view",
+        [
+            (None, "ops-item-assign", "", "", "", "ops:item:assign", []),
+            (None, "ops-item-view-all", "", "", "", "ops:item:viewAll", []),
+        ],
+    ),
     # 业务中心：0.72.0 起按业务流程分组 ——
     # 客户与交易（往来单位/报价/报价模板/合同/营收分析）→ 生产交付（任务/报告/排程甘特）→ 财务管理 → 采购管理。
     # 0.101.0：项目管控（BizProjects 分组）整体迁入模型中心，紧随「项目中心」之后。
@@ -2655,6 +2666,7 @@ NUMBER_BIZ_LABELS: dict[str, str] = {
     "contract": "合同编号",
     "task": "任务编号",
     "entrust": "在线委托编号",
+    "ops_item": "运营事项编号",
     "report": "报告编号",
     "settlement": "结算单编号",
     "payment": "回款编号",
@@ -2730,6 +2742,58 @@ NUMBER_BIZ_LABELS: dict[str, str] = {
 }
 
 DICTS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
+    "biz_center": (
+        "业务中心",
+        [
+            ("风洞中心", "Wind Tunnel Center", "wt", '{"bizBlock":"windtunnel_dept"}'),
+            ("汽车模型加工中心", "Model Processing Center", "mc", '{"bizBlock":"model_center"}'),
+            ("CFD仿真中心", "CFD Simulation Center", "cfd", '{"bizBlock":"cfd"}'),
+            ("工程咨询", "Engineering Consulting", "consulting", '{"bizBlock":"consulting_dept"}'),
+        ],
+    ),
+    "final_task_type": (
+        "终任务类型",
+        [
+            (
+                "风洞试验", "Wind Tunnel Test", "wt_test",
+                '{"center":"wt","taskType":"windtunnel","roleGroup":"test"}',
+            ),
+            (
+                "模型设计制作", "Model Design & Making", "mc_model",
+                '{"center":"mc","taskType":"model","roleGroup":"model"}',
+            ),
+            (
+                "样件与零部件加工", "Prototype & Parts", "mc_part",
+                '{"center":"mc","taskType":"model","roleGroup":"model"}',
+            ),
+            (
+                "CFD仿真分析", "CFD Simulation", "cfd_sim",
+                '{"center":"cfd","taskType":"cfd","roleGroup":"sim"}',
+            ),
+            (
+                "委外测试",
+                "Outsourced Test",
+                "outsource_test",
+                '{"center":"","taskType":"outsource","roleGroup":"outsource"}',
+            ),
+            (
+                "工程咨询",
+                "Engineering Consulting",
+                "consulting",
+                '{"center":"consulting","taskType":"consulting","roleGroup":"consulting"}',
+            ),
+        ],
+    ),
+    "deliverable_category": (
+        "交付物类别",
+        [
+            ("检测报告", "Test Report", "report"),
+            ("实体模型", "Physical Model", "model"),
+            ("数模文件", "Digital Model File", "cad"),
+            ("试验与分析数据", "Test & Analysis Data", "data"),
+            ("其他交付物", "Other Deliverable", "other"),
+        ],
+    ),
     # code: (name, [(label, label_en, value)...])
     "customer_type": (
         "客户类型",
@@ -3408,6 +3472,7 @@ NUMBER_RULES = [
     ("contract", "testing", "JC", 4, 2, 2, 4, 1, "", "daily", "JC202610090001"),
     ("task", "", "RW", 4, 2, 2, 4, 1, "", "daily", "RW202610090001"),
     ("entrust", "", "WT", 4, 2, 2, 4, 1, "", "daily", "WT202611210001"),
+    ("ops_item", "", "SX", 4, 2, 2, 4, 1, "", "daily", "SX202612290001"),
     ("report", "", "BG", 4, 2, 2, 4, 1, "", "daily", "BG202610090001"),
     ("settlement", "", "HK", 4, 2, 2, 4, 1, "", "daily", "HK202610090001"),
     ("payment", "", "DZ", 4, 2, 2, 4, 1, "", "daily", "DZ202610090001"),
