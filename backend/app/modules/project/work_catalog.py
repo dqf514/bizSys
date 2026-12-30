@@ -36,8 +36,8 @@ CATEGORIES: tuple[str, ...] = ("person", "equipment")
 MAX_HOUR_RATE = 100_000
 
 
-def parse_catalog(raw: str | None) -> list[dict[str, str]]:
-    """解析一行工序的 `work_catalog` JSON 文本 → `[{"name","category"}]`。
+def parse_catalog(raw: str | None, *, with_hours: bool = False) -> list[dict[str, Any]]:
+    """解析一行工序的 `work_catalog` JSON 文本 → `[{"name","category"}]`（`with_hours=True` 时附带工时 hours）。
 
     容错口径：JSON 坏了 / 不是数组 / 条目缺字段一律**跳过该条**（不抛错）——
     目录是派生数据，一条脏数据不该让整个费率卡页面 500。
@@ -50,7 +50,7 @@ def parse_catalog(raw: str | None) -> list[dict[str, str]]:
         return []
     if not isinstance(data, list):
         return []
-    out: list[dict[str, str]] = []
+    out: list[dict[str, Any]] = []
     for entry in data:
         if not isinstance(entry, dict):
             continue
@@ -58,7 +58,11 @@ def parse_catalog(raw: str | None) -> list[dict[str, str]]:
         category = str(entry.get("category") or "").strip()
         if not name or category not in CATEGORIES:
             continue
-        out.append({"name": name, "category": category})
+        item: dict[str, Any] = {"name": name, "category": category}
+        hours = entry.get("hours")
+        if with_hours and isinstance(hours, (int, float)) and not isinstance(hours, bool):
+            item["hours"] = float(hours)
+        out.append(item)
     return out
 
 

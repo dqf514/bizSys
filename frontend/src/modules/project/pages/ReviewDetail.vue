@@ -16,7 +16,7 @@ import DangerZone from '@/components/common/DangerZone.vue'
 import TransitionBar from '@/components/flow/TransitionBar.vue'
 import ReviewItemTable from '../components/ReviewItemTable.vue'
 import { useDictOptions } from '@/composables/useDict'
-import { deleteReview, getReview, reviewTransitions, transitionReview } from '@/api/project'
+import { deleteReview, downloadReviewAttachment, getReview, reviewTransitions, transitionReview } from '@/api/project'
 import type { ProjectReview, TransitionItem } from '@/api/types'
 
 defineOptions({ name: 'ReviewDetail' })
@@ -138,6 +138,20 @@ async function onTransition(action: string, values: Record<string, unknown>) {
         <el-descriptions-item :label="t('project.review.participants')" :span="3">
           {{ review.participants || '-' }}
         </el-descriptions-item>
+        <el-descriptions-item :label="t('project.review.customerParticipants')">
+          {{ review.customerParticipants || '-' }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="t('project.review.internalParticipants')" :span="2">
+          {{ (review.internalParticipantNames || []).join(t('common.format.listSep')) || '-' }}
+        </el-descriptions-item>
+        <el-descriptions-item :label="t('project.review.attachmentsLabel')" :span="3">
+          <template v-if="(review.attachments || []).length">
+            <div v-for="a in review.attachments || []" :key="a.id" class="detail-att-row">
+              <el-button link type="primary" @click="downloadReviewAttachment(a.id, a.name)">{{ a.name }}</el-button>
+            </div>
+          </template>
+          <span v-else>-</span>
+        </el-descriptions-item>
         <el-descriptions-item v-if="review.status === 'closed'" :label="t('project.review.closedAt')">
           {{ review.closedAt || '-' }}
         </el-descriptions-item>
@@ -188,5 +202,9 @@ async function onTransition(action: string, values: Record<string, unknown>) {
   display: flex;
   flex-direction: column;
   gap: var(--bs-space-2);
+}
+
+.detail-att-row {
+  line-height: 1.6;
 }
 </style>

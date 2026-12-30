@@ -145,6 +145,7 @@
       "normal": "Normal",
       "warn": "Due Soon",
       "overdue": "Overdue"
-    }
+    },
+    "score": "Score"
   }
 }

@@ -270,6 +270,12 @@ class ProjectReview(BaseModel):
     wbs_code: Mapped[str] = mapped_column(String(32), default="", comment="关联 WBS 编码（可空 = 整项目评审）")
     review_date: Mapped[date | None] = mapped_column(Date, nullable=True, comment="评审日期")
     participants: Mapped[str] = mapped_column(String(500), default="", comment="参与人（姓名，逗号分隔）")
+    customer_participants: Mapped[str] = mapped_column(
+        String(500), default="", server_default="", comment="客户方参与人（姓名，逗号分隔）"
+    )
+    internal_participant_ids: Mapped[str] = mapped_column(
+        String(500), default="", server_default="", comment="HMVIC 内部参与人 sys_user.id CSV"
+    )
     conclusion: Mapped[str] = mapped_column(
         String(16),
         default="",

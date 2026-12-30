@@ -282,6 +282,13 @@ if not _USE_ALEMBIC:
             "visible_roles": "visible_roles VARCHAR(255) NOT NULL DEFAULT ''",
         },
     )
+    _ensure_columns(
+        "prj_review",
+        {
+            "customer_participants": "customer_participants VARCHAR(500) NOT NULL DEFAULT ''",
+            "internal_participant_ids": "internal_participant_ids VARCHAR(500) NOT NULL DEFAULT ''",
+        },
+    )
 
 if not _USE_ALEMBIC:
     _ensure_columns(

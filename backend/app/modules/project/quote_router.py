@@ -19,6 +19,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -44,7 +46,7 @@ from app.modules.project import schemas as S
 from app.modules.project import service as svc
 from app.modules.project import work_catalog
 from app.modules.project.flows import QUOTE_FLOW
-from app.modules.project.models import ProcessTemplate, Project, ProjectQuote
+from app.modules.project.models import ProcessTemplate, ProcessTemplateItem, Project, ProjectQuote
 from app.services.excel import export_xlsx_styled, now_filename
 
 router = APIRouter(prefix="/project", tags=["project"], route_class=EnvelopeRoute)
@@ -164,9 +166,10 @@ def _template_out(tpl: ProcessTemplate, with_items: bool = False) -> dict:
                 "bizBlock": getattr(it, "biz_block", "") or "",
                 "center": getattr(it, "center", "") or "",
                 "autoDocs": [x for x in (it.auto_docs or "").split(",") if x],
-                "workCatalog": work_catalog.parse_catalog(it.work_catalog),
+                "workCatalog": work_catalog.parse_catalog(it.work_catalog, with_hours=True),
             }
             for it in tpl.items
+            if not it.deleted
         ]
     return data
 
@@ -513,3 +516,220 @@ def get_template(
     if not tpl:
         raise BizException(R.PROJECT_TEMPLATE_NOT_FOUND)
     return _template_out(tpl, with_items=True)
+
+
+_CODE_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+
+
+def _assert_code_unique(db: Session, code: str, exclude_id: int | None = None) -> None:
+    if not _CODE_RE.match(code or ""):
+        raise BizException(R.GENERIC_PARAM, "模板编码只能包含字母、数字、下划线或连字符（1-32 位）")
+    stmt = select(ProcessTemplate.id).where(ProcessTemplate.code == code)
+    if exclude_id is not None:
+        stmt = stmt.where(ProcessTemplate.id != exclude_id)
+    if db.scalar(stmt):
+        raise BizException(R.GENERIC_PARAM, f"模板编码已存在：{code}")
+
+
+def _apply_template_meta(tpl: ProcessTemplate, body: S.TemplateIn) -> None:
+    if body.status not in ("enabled", "disabled"):
+        raise BizException(R.GENERIC_PARAM, "模板状态只能是 enabled 或 disabled")
+    tpl.code = body.code.strip()
+    tpl.name = body.name.strip()
+    tpl.project_type = body.project_type.strip()
+    tpl.remark = body.remark or ""
+    tpl.status = body.status
+    tpl.fixed_days = body.fixed_days if body.fixed_days is not None else sum(i.days for i in body.items)
+    tpl.item_count = len(body.items)
+
+
+def _catalog_json(entries: list[S.TemplateCatalogEntryIn]) -> str:
+    clean: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for e in entries:
+        name = e.name.strip()
+        cat = e.category.strip()
+        if not name or cat not in work_catalog.CATEGORIES:
+            raise BizException(R.GENERIC_PARAM, "工种/设备条目名称不能为空且类别只能是 person 或 equipment")
+        key = (cat, name)
+        if key in seen:
+            continue
+        seen.add(key)
+        item: dict = {"name": name[:64], "category": cat}
+        if e.hours is not None:
+            item["hours"] = float(e.hours)
+        clean.append(item)
+    return json.dumps(clean, ensure_ascii=False)
+
+
+def _fill_item_row(row: ProcessTemplateItem, item: S.TemplateItemIn, seq: int) -> None:
+    row.seq = seq
+    row.code = item.code.strip()[:32]
+    row.name = item.name.strip()[:128]
+    row.days = int(item.days or 0)
+    row.weight = round(float(item.weight if item.weight is not None else 1), 2)
+    row.depends_on = (item.depends_on or "").strip()[:255]
+    row.is_critical = 1 if item.is_critical else 0
+    row.gate = 1 if item.gate else 0
+    row.phase = (item.phase or "").strip()[:32]
+    row.task_type = (item.task_type or "").strip()[:32]
+    row.biz_block = (item.biz_block or "").strip()[:32]
+    row.center = (item.center or "").strip()[:32]
+    row.auto_docs = ",".join(dict.fromkeys(x.strip() for x in item.auto_docs if x and x.strip()))[:255]
+    row.work_catalog = _catalog_json(item.work_catalog)
+
+
+def _sync_template_items(db: Session, tpl: ProcessTemplate, items: list[S.TemplateItemIn], user: User) -> None:
+    existing_by_id = {it.id: it for it in tpl.items if not it.deleted}
+    for idx, item in enumerate(items, start=1):
+        row = existing_by_id.pop(item.id, None) if item.id else None
+        if row is None:
+            row = ProcessTemplateItem(template_id=tpl.id, create_by=user.id)
+            db.add(row)
+        _fill_item_row(row, item, idx)
+    for leftover in existing_by_id.values():
+        db.delete(leftover)
+    db.flush()
+
+
+@router.post("/templates", status_code=201)
+def create_template(
+    body: S.TemplateIn,
+    request: Request,
+    current: User = Depends(require_perm("project:template:create")),
+    db: Session = Depends(get_db),
+):
+    code = body.code.strip()
+    _assert_code_unique(db, code)
+    body.code = code
+    tpl = ProcessTemplate(code=code, name=body.name.strip(), create_by=current.id)
+    _apply_template_meta(tpl, body)
+    db.add(tpl)
+    db.flush()
+    _sync_template_items(db, tpl, body.items, current)
+    audit(
+        db, user_id=current.id, module="project", action="project_template_create",
+        biz_type="prj_process_template", biz_id=tpl.id, detail={"code": tpl.code, "items": len(body.items)},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    db.expire(tpl, ["items"])
+    return _template_out(tpl, with_items=True)
+
+
+@router.put("/templates/{code}")
+def update_template(
+    code: str,
+    body: S.TemplateIn,
+    request: Request,
+    current: User = Depends(require_perm("project:template:edit")),
+    db: Session = Depends(get_db),
+):
+    tpl = db.scalar(select(ProcessTemplate).where(ProcessTemplate.code == code, ProcessTemplate.deleted == 0))
+    if not tpl:
+        raise BizException(R.PROJECT_TEMPLATE_NOT_FOUND)
+    new_code = body.code.strip()
+    if new_code != tpl.code:
+        _assert_code_unique(db, new_code, exclude_id=tpl.id)
+    body.code = new_code
+    old_code = tpl.code
+    _apply_template_meta(tpl, body)
+    tpl.update_by = current.id
+    _sync_template_items(db, tpl, body.items, current)
+    audit(
+        db, user_id=current.id, module="project", action="project_template_update",
+        biz_type="prj_process_template", biz_id=tpl.id,
+        detail={"oldCode": old_code, "code": tpl.code, "items": len(body.items)},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    db.expire(tpl, ["items"])
+    return _template_out(tpl, with_items=True)
+
+
+@router.post("/templates/{code}/copy", status_code=201)
+def copy_template(
+    code: str,
+    body: S.TemplateCopyIn,
+    request: Request,
+    current: User = Depends(require_perm("project:template:create")),
+    db: Session = Depends(get_db),
+):
+    src = db.scalar(select(ProcessTemplate).where(ProcessTemplate.code == code, ProcessTemplate.deleted == 0))
+    if not src:
+        raise BizException(R.PROJECT_TEMPLATE_NOT_FOUND)
+    new_code = body.new_code.strip()
+    _assert_code_unique(db, new_code)
+    src_items = [it for it in src.items if not it.deleted]
+    tpl = ProcessTemplate(
+        code=new_code,
+        name=(body.name.strip() or f"{src.name} 副本")[:64],
+        project_type=src.project_type,
+        item_count=len(src_items),
+        fixed_days=src.fixed_days,
+        remark=src.remark or "",
+        status=src.status or "enabled",
+        create_by=current.id,
+    )
+    db.add(tpl)
+    db.flush()
+    for idx, it in enumerate(src_items, start=1):
+        row = ProcessTemplateItem(template_id=tpl.id, create_by=current.id)
+        row.seq = idx
+        row.code = it.code
+        row.name = it.name
+        row.days = it.days
+        row.weight = it.weight
+        row.depends_on = it.depends_on
+        row.is_critical = it.is_critical
+        row.gate = it.gate
+        row.phase = it.phase
+        row.task_type = it.task_type
+        row.biz_block = it.biz_block
+        row.center = it.center
+        row.auto_docs = it.auto_docs
+        row.work_catalog = it.work_catalog
+        db.add(row)
+    audit(
+        db, user_id=current.id, module="project", action="project_template_copy",
+        biz_type="prj_process_template", biz_id=tpl.id, detail={"fromCode": src.code, "code": new_code},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    db.expire(tpl, ["items"])
+    return _template_out(tpl, with_items=True)
+
+
+@router.delete("/templates/{code}")
+def delete_template(
+    code: str,
+    request: Request,
+    current: User = Depends(require_perm("project:template:delete")),
+    db: Session = Depends(get_db),
+):
+    tpl = db.scalar(select(ProcessTemplate).where(ProcessTemplate.code == code, ProcessTemplate.deleted == 0))
+    if not tpl:
+        raise BizException(R.PROJECT_TEMPLATE_NOT_FOUND)
+    item_ids = [it.id for it in tpl.items if not it.deleted]
+    orig_code = tpl.code
+    # code 列是单列物理唯一键：软删先改名让位（restore_fields 保证回收站恢复原名）
+    tpl.code = f"#del{tpl.id}"
+    db.flush()
+    recycle.soft_delete(
+        db,
+        ProcessTemplate,
+        tpl,
+        user=current,
+        title=orig_code,
+        module="project",
+        resource="ProcessTemplate",
+        restore_fields={"code": orig_code},
+        cascade=[(ProcessTemplateItem, item_ids)],
+    )
+    audit(
+        db, user_id=current.id, module="project", action="project_template_delete",
+        biz_type="prj_process_template", biz_id=tpl.id, detail={"code": orig_code},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return {"code": orig_code, "deleted": True}

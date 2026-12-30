@@ -153,7 +153,10 @@
     "submitDraft": "Submit Draft",
     "submitDraftTip": "Submit this draft? It will enter approval (or pass through as configured)",
     "deleteDraft": "Delete Draft",
-    "deleteDraftTip": "Delete this draft? It can be restored from the recycle bin within the retention period"
+    "deleteDraftTip": "Delete this draft? It can be restored from the recycle bin within the retention period",
+    "score": "Score",
+    "moduleFilter": "Business Module",
+    "formFilter": "Form Type"
   },
   "stats": {
     "total": "Total",

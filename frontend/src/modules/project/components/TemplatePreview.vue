@@ -30,7 +30,8 @@ const columns: ListColumn[] = [
   { prop: 'phase', labelKey: 'project.template.phase.title', width: 100 },
   { prop: 'flags', labelKey: 'project.template.flags', width: 150 },
   { prop: 'autoDocs', labelKey: 'project.template.autoDocs', width: 130 },
-  { prop: 'workCatalog', labelKey: 'project.template.workCatalog', minWidth: 200 },
+  { prop: 'personCatalog', labelKey: 'project.template.personCatalog', minWidth: 200, slot: 'personCatalog' },
+  { prop: 'equipmentCatalog', labelKey: 'project.template.equipmentCatalog', minWidth: 200, slot: 'equipmentCatalog' },
 ]
 
 function phaseLabel(phase: string): string {
@@ -43,9 +44,11 @@ function docLabel(doc: string): string {
   return te(key) ? t(key) : doc
 }
 
-function catalogText(item: ProcessTemplateItem): string {
-  // 分隔符走 `common.format.listSep`（zh「、」/ en ", "），不写死中文标点
-  return (item.workCatalog ?? []).map((c) => c.name).join(t('common.format.listSep'))
+function catalogText(item: ProcessTemplateItem, cat: 'person' | 'equipment'): string {
+  return (item.workCatalog ?? [])
+    .filter((c) => c.category === cat)
+    .map((c) => (c.hours !== undefined && c.hours !== null ? `${c.name} (${c.hours} h)` : c.name))
+    .join(t('common.format.listSep'))
 }
 </script>
 
@@ -105,7 +108,8 @@ function catalogText(item: ProcessTemplateItem): string {
           </template>
           <span v-else>-</span>
         </template>
-        <template #workCatalog="{ row }">{{ catalogText(row) || '-' }}</template>
+        <template #personCatalog="{ row }">{{ catalogText(row as ProcessTemplateItem, 'person') || '-' }}</template>
+        <template #equipmentCatalog="{ row }">{{ catalogText(row as ProcessTemplateItem, 'equipment') || '-' }}</template>
       </ListTable>
     </div>
   </el-drawer>

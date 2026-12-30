@@ -20,17 +20,20 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.common import attachments as att
 from app.common import recycle
 from app.common.audit import record as audit
 from app.common.filters import apply_list_filters
 from app.common.pagination import PAGE_MAX, PageParams
 from app.common.transitions import apply_transition, flow_states, transitions_out
+from app.common.upload_policy import resolve as resolve_upload_policy
 from app.core import response as R
 from app.core.db import get_db
 from app.core.deps import require_any_perm, require_perm
@@ -103,6 +106,17 @@ def _item_out(row: ProjectReviewItem) -> dict:
     }
 
 
+def _csv_ints(raw: str | None) -> list[int]:
+    out: list[int] = []
+    for part in (raw or "").split(","):
+        p = part.strip()
+        if p.isdigit():
+            n = int(p)
+            if n > 0 and n not in out:
+                out.append(n)
+    return out
+
+
 def _review_out(row: ProjectReview, item_count: int = 0, open_count: int = 0) -> dict:
     return {
         "id": row.id,
@@ -114,6 +128,8 @@ def _review_out(row: ProjectReview, item_count: int = 0, open_count: int = 0) ->
         "wbsCode": row.wbs_code or "",
         "reviewDate": _d(row.review_date),
         "participants": row.participants or "",
+        "customerParticipants": row.customer_participants or "",
+        "internalParticipantIds": _csv_ints(row.internal_participant_ids),
         "conclusion": row.conclusion or "",
         "status": row.status,
         "statusText": label_of(REVIEW_FLOW.code, row.status),
@@ -127,6 +143,85 @@ def _review_out(row: ProjectReview, item_count: int = 0, open_count: int = 0) ->
         "createTime": _t(row.create_time),
         "updateTime": _t(row.update_time),
     }
+
+
+def _review_attachment_out(row: att.Attachment) -> dict:
+    return {
+        **att.base_out(row, f"/project/review-attachments/{row.id}/download"),
+        "ownerType": row.owner_type or "",
+        "ownerId": row.owner_id,
+    }
+
+
+def _apply_review_people(db: Session, row: ProjectReview, body: S.ReviewIn) -> None:
+    ids: list[int] = []
+    for uid in body.internal_participant_ids:
+        if uid and uid not in ids:
+            ids.append(uid)
+    users_by_id: dict[int, User] = {}
+    if ids:
+        users_by_id = {
+            u.id: u
+            for u in db.scalars(
+                select(User).where(User.id.in_(ids), User.deleted == 0, User.status == "enabled")
+            ).all()
+        }
+        missing = [i for i in ids if i not in users_by_id]
+        if missing:
+            raise BizException(R.GENERIC_PARAM, f"HMVIC 参与人包含不存在或已停用的人员：{missing[:5]}")
+    cust_names: list[str] = []
+    for name in re.split(r"[,，、]", body.customer_participants or ""):
+        clean = name.strip()
+        if clean and clean not in cust_names:
+            cust_names.append(clean[:64])
+    cust_names = cust_names[:30]
+    row.customer_participants = ",".join(cust_names)[:500]
+    row.internal_participant_ids = ",".join(str(i) for i in ids)
+    internal_names = [(users_by_id[i].name or users_by_id[i].username) for i in ids]
+    if body.customer_participants.strip() or ids:
+        row.participants = ", ".join(cust_names + internal_names)[:500]
+    else:
+        row.participants = (body.participants or "")[:500]
+
+
+def _bind_review_attachments(db: Session, row: ProjectReview, attachment_ids: list[int], current: User) -> None:
+    ids: list[int] = []
+    for aid in attachment_ids or []:
+        if aid and aid not in ids:
+            ids.append(aid)
+    if not ids:
+        return
+    found = list(
+        db.scalars(
+            select(att.Attachment).where(
+                att.Attachment.domain == "project_review",
+                att.Attachment.id.in_(ids),
+                att.Attachment.deleted == 0,
+            )
+        ).all()
+    )
+    found_ids = {a.id for a in found}
+    if any(aid not in found_ids for aid in ids):
+        raise BizException(R.GENERIC_NOT_FOUND, "评审附件不存在或已删除")
+    att.bind(db, found, owner_type="project_review", owner_id=row.id, user=current, allow_same_owner=True)
+
+
+def _attach_review_meta(db: Session, rows: list[ProjectReview], items: list[dict]) -> list[dict]:
+    uid_set: set[int] = set()
+    for r in rows:
+        uid_set.update(_csv_ints(r.internal_participant_ids))
+    name_map: dict[int, str] = {}
+    if uid_set:
+        for u in db.scalars(select(User).where(User.id.in_(list(uid_set)), User.deleted == 0)).all():
+            name_map[u.id] = u.name or u.username
+    by_id = {r.id: r for r in rows}
+    a_map = att.map_of(db, "project_review", "project_review", [r.id for r in rows])
+    for item in items:
+        r = by_id.get(int(item["id"]))
+        ids = _csv_ints(r.internal_participant_ids) if r else []
+        item["internalParticipantNames"] = [name_map.get(i, str(i)) for i in ids]
+        item["attachments"] = [_review_attachment_out(a) for a in a_map.get(int(item["id"]), [])]
+    return items
 
 
 def _item_counts(db: Session, review_ids: list[int]) -> dict[int, tuple[int, int]]:
@@ -172,6 +267,7 @@ def list_reviews(
     rows = list(db.scalars(stmt).all())
     counts = _item_counts(db, [r.id for r in rows])
     items = [_review_out(r, *counts.get(r.id, (0, 0))) for r in rows]
+    items = _attach_review_meta(db, rows, items)
     return {"items": items, "total": total, "page": page, "size": size}
 
 
@@ -201,7 +297,83 @@ def get_review(
     items = [i for i in row.items if not i.deleted]
     data = _review_out(row, len(items), sum(1 for i in items if i.status != "closed"))
     data["items"] = [_item_out(i) for i in items]
-    return data
+    return _attach_review_meta(db, [row], [data])[0]
+
+
+@router.post("/review-attachments/upload", status_code=201)
+def upload_review_attachment(
+    request: Request,
+    file: UploadFile = File(...),
+    current: User = Depends(require_any_perm("project:review:create", "project:review:edit")),
+    db: Session = Depends(get_db),
+):
+    """上传评审附件（先归上传人未绑定，保存评审时按 attachmentIds 绑定；走统一附件魔数校验与上传设置中心）。"""
+    pol = resolve_upload_policy(db, "project_review")
+    row = att.save_upload(
+        db,
+        file,
+        domain="project_review",
+        allowed_ext=pol.allowed_ext,
+        max_bytes=pol.max_mb * 1024 * 1024,
+        uploader=current,
+        storage_dir="project_review",
+    )
+    audit(
+        db, user_id=current.id, module="project", action="project_review_attachment_upload",
+        biz_type="project_review", biz_id=row.id, detail={"fileName": row.file_name, "size": row.size},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return _review_attachment_out(row)
+
+
+def _load_review_attachment(db: Session, aid: int) -> att.Attachment:
+    row = att.get(db, "project_review", aid)
+    if not row:
+        raise BizException(R.GENERIC_NOT_FOUND, "附件不存在或已删除")
+    if row.owner_type == "project_review" and row.owner_id:
+        parent = db.get(ProjectReview, int(row.owner_id))
+        if not parent or parent.deleted:
+            raise BizException(R.GENERIC_NOT_FOUND, "附件所属评审已删除")
+    return row
+
+
+@router.get("/review-attachments/{aid}/download")
+def download_review_attachment(
+    aid: int,
+    current: User = Depends(require_perm("project:review:list")),
+    db: Session = Depends(get_db),
+):
+    row = _load_review_attachment(db, aid)
+    if not row.owner_id and row.uploader_id != current.id:
+        if "project:review:edit" not in (current.perm_codes or set()) and "super" not in (current.role_codes or set()):
+            raise BizException(R.AUTH_FORBIDDEN, http_status=403)
+    return att.file_response(row, inline=True)
+
+
+@router.delete("/review-attachments/{aid}")
+def delete_review_attachment(
+    aid: int,
+    request: Request,
+    current: User = Depends(require_any_perm("project:review:edit", "project:review:create")),
+    db: Session = Depends(get_db),
+):
+    row = _load_review_attachment(db, aid)
+    can_edit = "project:review:edit" in (current.perm_codes or set()) or "super" in (current.role_codes or set())
+    if not can_edit and row.uploader_id != current.id:
+        raise BizException(R.AUTH_FORBIDDEN, http_status=403)
+    if row.owner_type == "project_review" and row.owner_id:
+        parent = db.get(ProjectReview, int(row.owner_id))
+        if parent and parent.status != "open":
+            raise BizException(R.PROJECT_REVIEW_INVALID_STATE, "评审已关闭，附件不允许删除")
+    att.soft_delete(db, row, user=current, module="project")
+    audit(
+        db, user_id=current.id, module="project", action="project_review_attachment_delete",
+        biz_type="project_review", biz_id=row.owner_id or aid, detail={"attachmentId": aid, "fileName": row.file_name},
+        trace_id=getattr(request.state, "trace_id", ""),
+    )
+    db.commit()
+    return {"id": aid, "deleted": True}
 
 
 @router.post("/reviews", status_code=201)
@@ -235,8 +407,10 @@ def create_review(
         remark=body.remark,
         create_by=current.id,
     )
+    _apply_review_people(db, row, body)
     db.add(row)
     db.flush()
+    _bind_review_attachments(db, row, body.attachment_ids, current)
     audit(
         db, user_id=current.id, module="project", action="project_review_create",
         biz_type="prj_review", biz_id=row.id,
@@ -244,7 +418,7 @@ def create_review(
         trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
-    return _review_out(row)
+    return _attach_review_meta(db, [row], [_review_out(row)])[0]
 
 
 @router.put("/reviews/{rid}")
@@ -280,10 +454,11 @@ def update_review(
     row.title = body.title
     row.wbs_code = body.wbs_code
     row.review_date = body.review_date
-    row.participants = body.participants
+    _apply_review_people(db, row, body)
     row.conclusion = body.conclusion
     row.remark = body.remark
     row.update_by = current.id
+    _bind_review_attachments(db, row, body.attachment_ids, current)
     db.flush()
     audit(
         db, user_id=current.id, module="project", action="project_review_update",
@@ -292,7 +467,7 @@ def update_review(
         trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
-    return _review_out(row)
+    return _attach_review_meta(db, [row], [_review_out(row)])[0]
 
 
 @router.delete("/reviews/{rid}")
@@ -368,7 +543,7 @@ def review_transition(
         trace_id=getattr(request.state, "trace_id", ""),
     )
     db.commit()
-    return _review_out(row)
+    return _attach_review_meta(db, [row], [_review_out(row)])[0]
 
 
 # ---------------- 评审意见 ----------------

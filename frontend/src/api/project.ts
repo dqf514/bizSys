@@ -221,6 +221,34 @@ export function getTemplate(code: string) {
   return request<ProcessTemplate>({ url: `/project/templates/${code}`, method: 'get' })
 }
 
+export function createTemplate(data: Record<string, unknown>) {
+  return request<ProcessTemplate>({ url: '/project/templates', method: 'post', data })
+}
+
+export function updateTemplate(code: string, data: Record<string, unknown>) {
+  return request<ProcessTemplate>({
+    url: `/project/templates/${encodeURIComponent(code)}`,
+    method: 'put',
+    data,
+  })
+}
+
+export function copyTemplate(code: string, data: { newCode: string; name?: string }) {
+  return request<ProcessTemplate>({
+    url: `/project/templates/${encodeURIComponent(code)}/copy`,
+    method: 'post',
+    data,
+  })
+}
+
+export function deleteTemplate(code: string, dryRun = false) {
+  return request<unknown>({
+    url: `/project/templates/${encodeURIComponent(code)}`,
+    method: 'delete',
+    params: dryRun ? { dry_run: 1 } : undefined,
+  })
+}
+
 /* ---------- WBS：套用模板 / 自动单据 / 进度（模型中心 0.35.0）---------- */
 
 /**
@@ -368,6 +396,24 @@ export function updateReview(id: number, data: Partial<ProjectReview>) {
 
 export function deleteReview(id: number) {
   return request<void>({ url: `/project/reviews/${id}`, method: 'delete' })
+}
+
+export function uploadReviewAttachment(file: File) {
+  const form = new FormData()
+  form.append('file', file)
+  return request<{ id: number; name: string; url: string; size: number; contentType?: string }>({
+    url: '/project/review-attachments/upload',
+    method: 'post',
+    data: form,
+  })
+}
+
+export function deleteReviewAttachment(aid: number) {
+  return request<unknown>({ url: `/project/review-attachments/${aid}`, method: 'delete' })
+}
+
+export function downloadReviewAttachment(aid: number, fileName: string) {
+  return download({ url: `/project/review-attachments/${aid}/download`, method: 'get' }, fileName)
 }
 
 export function reviewTransitions(id: number) {

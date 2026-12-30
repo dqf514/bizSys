@@ -439,9 +439,9 @@ def test_learning_garden_acl_review_and_ai_retrieval_filter(client, admin_header
         got_ids = {x.id for x in r_plain}
         assert e_all.id in got_ids and e_cre.id not in got_ids and e_role.id not in got_ids
 
-        # user=None（无用户上下文）只放行公开条目
+        # user=None（无用户上下文）只放行公开条目（限定本用例条目，避免随机 2-gram 撞上其它残留公开条目）
         r_none = ai_kb.search_entries(db, tag_kw, limit=10, user=None)
-        assert {x.id for x in r_none} == {e_all.id}
+        assert {x.id for x in r_none if x.id in ids} == {e_all.id}
 
         # 指定 role_secret_only 角色的普通用户可以看到 role 条目但看不到 creator 条目
         class _FakeUser:

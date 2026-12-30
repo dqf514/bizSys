@@ -17,6 +17,7 @@ import {
   deleteOaDraft,
   exportMyOaInstances,
   listMyOaInstances,
+  listOaCatalog,
   myOaInstanceCounts,
   submitOaDraft,
 } from '@/api/oa'
@@ -52,10 +53,26 @@ async function loadCounts() {
   }
 }
 
-const searchModel = ref<Record<string, any>>({ q: '' })
-const searchFields: SearchField[] = [
-  { key: 'q', labelKey: 'oa.my.searchQ', placeholderKey: 'oa.my.placeholderQ', width: 240 },
-]
+const searchModel = ref<Record<string, any>>({ q: '', category: '', formKey: '' })
+const categoryFilterOpts = ref<{ label: string; value: string }[]>([])
+const formFilterOpts = ref<{ label: string; value: string }[]>([])
+const searchFields = computed<SearchField[]>(() => [
+  { key: 'q', labelKey: 'oa.my.searchQ', placeholderKey: 'oa.my.placeholderQ', width: 220 },
+  {
+    key: 'category',
+    labelKey: 'oa.my.moduleFilter',
+    type: 'select',
+    options: categoryFilterOpts.value,
+    width: 160,
+  },
+  {
+    key: 'formKey',
+    labelKey: 'oa.my.formFilter',
+    type: 'select',
+    options: formFilterOpts.value,
+    width: 200,
+  },
+])
 
 const list = useListPage<OaInstanceItem>({
   fetch: async (params) => {
@@ -63,6 +80,10 @@ const list = useListPage<OaInstanceItem>({
       ...params,
       status: activeStatus.value === 'all' ? '' : activeStatus.value,
       q: searchModel.value.q || undefined,
+      filters: {
+        category: searchModel.value.category || undefined,
+        form_key: searchModel.value.formKey || undefined,
+      },
     })
     return { items: data.items, total: data.total ?? 0 }
   },
@@ -75,7 +96,8 @@ const list = useListPage<OaInstanceItem>({
 const columns: ListColumn[] = [
   { prop: 'displayNo', labelKey: 'oa.my.displayNo', width: 150, fixed: 'left', sortable: 'display_no' },
   { prop: 'formName', labelKey: 'oa.my.formName', minWidth: 130, sortable: 'form_name' },
-  { prop: 'category', labelKey: 'oa.design.category', width: 90, sortable: 'category' },
+  { prop: 'score', labelKey: 'oa.my.score', width: 95, slot: 'score' },
+  { prop: 'category', labelKey: 'oa.design.category', width: 110, sortable: 'category' },
   { prop: 'status', labelKey: 'oa.my.status', width: 100, sortable: 'status' },
   { prop: 'pendingNames', labelKey: 'oa.my.pendingNames', minWidth: 120 },
   { prop: 'createTime', labelKey: 'oa.my.createTime', width: 165, sortable: 'create_time' },
@@ -93,6 +115,23 @@ onMounted(async () => {
   void loadCounts()
   const opts = await dictOptions('oa_category')
   categoryLabels.value = Object.fromEntries(opts.map((o) => [o.value, o.label]))
+  categoryFilterOpts.value = opts.map((o) => ({ label: o.label, value: String(o.value) }))
+  try {
+    const groups = await listOaCatalog()
+    const seen = new Set<string>()
+    const opts2: { label: string; value: string }[] = []
+    for (const g of groups) {
+      for (const f of g.forms || []) {
+        if (f.key && !seen.has(f.key)) {
+          seen.add(f.key)
+          opts2.push({ label: f.name, value: f.key })
+        }
+      }
+    }
+    formFilterOpts.value = opts2
+  } catch {
+    formFilterOpts.value = []
+  }
 })
 
 function categoryLabel(c: string) {
@@ -192,7 +231,7 @@ async function doDeleteDraft(row: OaInstanceItem) {
         v-model="searchModel"
         :fields="searchFields"
         @search="list.search()"
-        @reset="searchModel = { q: '' }; list.reset()"
+        @reset="searchModel = { q: '', category: '', formKey: '' }; list.reset()"
       />
     </template>
 
@@ -215,6 +254,12 @@ async function doDeleteDraft(row: OaInstanceItem) {
       >
         <template #displayNo="{ row }">
           <el-button link type="primary" @click="openDetail(row as OaInstanceItem)">{{ row.displayNo }}</el-button>
+        </template>
+        <template #score="{ row }">
+          <el-tag v-if="row.score !== null && row.score !== undefined" type="primary" size="small" effect="plain">
+            {{ row.score }}
+          </el-tag>
+          <span v-else>-</span>
         </template>
         <template #category="{ row }">{{ categoryLabel(String(row.category)) }}</template>
         <template #status="{ row }">

@@ -852,7 +852,8 @@
       "avatar": "User Avatar",
       "logo": "Site Logo",
       "favicon": "Site Favicon",
-      "supplier_cert": "Supplier Certificate Files"
+      "supplier_cert": "Supplier Certificate Files",
+      "project_review": "Project review attachments"
     }
   }
 }

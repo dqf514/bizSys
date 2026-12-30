@@ -20,12 +20,13 @@ const props = withDefaults(
     modelValue: Record<string, unknown>
     disabled?: boolean
     design?: boolean
+    applyContext?: boolean
     selectedKey?: string
     device?: 'desktop' | 'mobile'
     fieldNodeRequired?: Record<string, boolean>
     fieldMustModify?: Record<string, boolean>
   }>(),
-  { disabled: false, design: false, sections: () => [] },
+  { disabled: false, design: false, applyContext: false, sections: () => [] },
 )
 const emit = defineEmits<{
   'update:modelValue': [Record<string, unknown>]
@@ -159,6 +160,7 @@ function sectionLinkageVisible(section: OaFormSection): boolean {
 
 function visibleOf(field: OaField): boolean {
   if (props.design) return true
+  if (props.applyContext && field.props?.applyHidden) return false
   return field.visible !== false && isFieldVisible(field, props.modelValue) && linkageVisible(field)
 }
 

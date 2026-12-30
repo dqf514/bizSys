@@ -122,13 +122,107 @@ class _SelfSkip:
 _SELF_SKIP = _SelfSkip()
 
 
-def _resolve_org_assignees(db: Session, node: ApprovalNode, initiator_id: int) -> tuple[list[User], list[str]]:
+def _subject_user_ids(raw: object) -> list[int]:
+    """把表单人员控件值（单选 int / 多选 list / 数字字符串 / 逗号串）归一为去重后的用户 id 列表。"""
+    if raw is None or isinstance(raw, bool):
+        return []
+    items: list[object]
+    if isinstance(raw, (list, tuple, set)):
+        items = list(raw)
+    elif isinstance(raw, str) and ("," in raw or "，" in raw):
+        items = [x.strip() for x in raw.replace("，", ",").split(",") if x.strip()]
+    else:
+        items = [raw]
+    out: list[int] = []
+    for item in items:
+        if isinstance(item, dict):
+            item = item.get("id")
+        if isinstance(item, bool) or item in (None, ""):
+            continue
+        try:
+            uid = int(item)
+        except (TypeError, ValueError):
+            continue
+        if uid > 0 and uid not in out:
+            out.append(uid)
+    return out
+
+
+def _form_subject_ids(node: ApprovalNode, variables: dict | None, form_data: dict | None) -> list[int]:
+    """组织节点 `approver_value = "form:<字段key>"`：按表单人员字段确定组织主体（代他人申请场景）。"""
+    raw_ref = (node.approver_value or "").strip()
+    if not raw_ref.startswith("form:"):
+        return []
+    key = raw_ref[5:].strip()
+    if not key:
+        return []
+    variables = variables or {}
+    val = variables.get(key)
+    if val in (None, "", []):
+        val = (form_data or {}).get(key)
+    return _subject_user_ids(val)
+
+
+def _resolve_org_for_one(db: Session, node: ApprovalNode, subject_id: int) -> tuple[list[int], list[str], bool]:
+    """按**指定业务主体用户**解析部门负责人/上级负责人/汇报链；exclude 只排除主体本人，不排除代填发起人。"""
+    dept_id = org.primary_dept_id(db, subject_id)
+    notes: list[str] = []
+    ids: list[int] = []
+    if node.approver_type == "DEPT_LEADER":
+        ids = org.dept_leader_ids(db, dept_id, exclude_user_id=subject_id) if dept_id else []
+        if not ids and dept_id:
+            if org.dept_leader_ids(db, dept_id):
+                return [], [], True
+            notes.append("该人员主部门无可用负责人")
+    elif node.approver_type == "PARENT_DEPT_LEADER":
+        dept = db.get(Dept, dept_id) if dept_id else None
+        parent_id = dept.parent_id if dept and not dept.deleted else None
+        if not parent_id:
+            return [], ["该人员主部门无上级部门"], False
+        ids = org.dept_leader_ids(db, parent_id, exclude_user_id=subject_id)
+        if not ids and org.dept_leader_ids(db, parent_id):
+            return [], [], True
+        if not ids:
+            notes.append("上级部门无可用负责人")
+    else:  # SUPERVISOR_CHAIN
+        if not dept_id:
+            return [], ["该人员未设置主部门任职"], False
+        ids, notes = org.leader_chain(db, dept_id, levels=node.chain_levels or 0, exclude_user_id=subject_id)
+    return ids, notes, False
+
+
+def _resolve_org_assignees(
+    db: Session,
+    node: ApprovalNode,
+    initiator_id: int,
+    variables: dict | None = None,
+    form_data: dict | None = None,
+) -> tuple[list[User], list[str]]:
     """组织审批人解析（对齐 TPC assignee_resolver）：
 
     - DEPT_LEADER：发起人主部门负责人；PARENT_DEPT_LEADER：主部门的上级部门负责人；
     - SUPERVISOR_CHAIN：从主部门负责人起逐级向上（chain_levels 级，空/0=到根），有序去重；
     - 发起人被排除（避免自审）；无负责人/无上级的级跳过并返回说明（调用方写时间线兜底）。
+    - **代他人申请扩展（0.111.0，FB202612300009）**：当 `approver_value` 配置为 `form:<人员字段key>`
+      （如 `form:f6` 外出人员）时，组织主体取该表单字段对应的人员而非发起人，自审排除只排除该人员本人 ——
+      同事代提差旅单时，审批流按出差人的负责人走，代填负责人本人也能正常收到并审批待办。
     """
+    subject_ids = _form_subject_ids(node, variables, form_data)
+    if subject_ids:
+        uid_list: list[int] = []
+        notes: list[str] = []
+        all_self_skip = True
+        for sid in subject_ids:
+            ids, s_notes, self_skip = _resolve_org_for_one(db, node, sid)
+            uid_list.extend(x for x in ids if x not in uid_list)
+            notes.extend(s_notes)
+            all_self_skip = all_self_skip and self_skip
+        if not uid_list:
+            if all_self_skip:
+                return [], [SELF_LEADER_NOTE]
+            return [], notes or ["表单外出人员未解析到组织审批人"]
+        users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(uid_list))).all()}
+        return [users[i] for i in uid_list if i in users], notes
     if not initiator_id:
         return [], ["缺少发起人，无法解析组织审批人"]
     if node.approver_type == "DEPT_LEADER_SPECIFIC":
@@ -225,7 +319,11 @@ def _resolve_form_assignees(
 
 
 def _resolve_assignees(
-    db: Session, node: ApprovalNode, initiator_id: int = 0, variables: dict | None = None
+    db: Session,
+    node: ApprovalNode,
+    initiator_id: int = 0,
+    variables: dict | None = None,
+    form_data: dict | None = None,
 ) -> tuple[list[User], list[str]]:
     """按节点配置解析审批人/抄送人，返回 (用户列表, 解析说明)。
 
@@ -238,7 +336,7 @@ def _resolve_assignees(
             return [user], []
         return [], ["发起人账号不存在或已停用"]
     if node.approver_type in ORG_APPROVER_TYPES:
-        return _resolve_org_assignees(db, node, initiator_id)
+        return _resolve_org_assignees(db, node, initiator_id, variables=variables, form_data=form_data)
     if node.approver_type in FORM_APPROVER_TYPES:
         return _resolve_form_assignees(db, node, variables)
     values = [v.strip() for v in node.approver_value.replace("，", ",").split(",") if v.strip()]
@@ -285,7 +383,9 @@ def _resolve_with_fallback(
     返回 None 表示节点被跳过（调用方继续路由）；否则返回可用用户列表。
     """
     variables = parse_json(instance.variables, {})
-    assignees, notes = _resolve_assignees(db, node, instance.initiator_id, variables)
+    snapshot = parse_json(getattr(instance, "form_snapshot", None), {}) or {}
+    form_data = snapshot.get("data") if isinstance(snapshot, dict) else None
+    assignees, notes = _resolve_assignees(db, node, instance.initiator_id, variables, form_data=form_data)
     if node.approver_type in FORM_APPROVER_TYPES + ("DEPT_LEADER_SPECIFIC", "INITIATOR"):
         # 表单变量/指定部门/发起人没解析出审批人：block 策略阻断，否则写时间线并跳过本节点
         if not assignees:
@@ -817,6 +917,18 @@ def approve(db: Session, task_id: int, user: User, comment: str = "", signature:
     task = _get_open_task(db, task_id, user)
     options = _options_of(db, instance)
     node = _node_config(nodes, task.seq)
+    # 节点字段必填兜底（0.111.0）：即使调用方未传 form_data（绕过 update_form_data_at_task），
+    # 只要节点声明了 `field_node_required`，当前实例表单快照里对应字段也不能为空（如月度考核分数）。
+    required_fields = parse_json(getattr(node, "field_node_required", None), {}) if node else {}
+    snapshot = parse_json(getattr(instance, "form_snapshot", None), {}) or {}
+    snap_data = snapshot.get("data") if isinstance(snapshot, dict) else None
+    if isinstance(required_fields, dict) and isinstance(snap_data, dict):
+        for rkey, flag in required_fields.items():
+            if flag and snap_data.get(rkey) in (None, ""):
+                raise BizException(
+                    R.GENERIC_PARAM,
+                    f"当前节点要求填写必填项「{rkey}」，请先在审批表单中填写后再提交",
+                )
     # 流程通用选项：意见必填 / 意见需签名 / 办理意见必填（未配置开关时维持"意见可空"）
     if options.get("commentRequired") and not (comment or "").strip():
         raise BizException(R.APPROVAL_COMMENT_REQUIRED)

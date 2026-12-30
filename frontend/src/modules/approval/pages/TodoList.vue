@@ -160,6 +160,7 @@ const ccUnreadOnly = ref(false)
 const baseColumns: ListColumn[] = [
   { prop: 'title', labelKey: 'approval.approval.titleField', minWidth: 220, fixed: 'left', sortable: 'title' },
   { prop: 'bizType', labelKey: 'approval.approval.bizType', width: 100 },
+  { prop: 'score', labelKey: 'approval.approval.score', width: 95, slot: 'score' },
   { prop: 'bizBlockLabel', labelKey: 'approval.approval.bizBlock', width: 120 },
   { prop: 'slaLevel', labelKey: 'approval.approval.slaLabel', width: 140, slot: 'slaLevel' },
   { prop: 'rejectReason', labelKey: 'approval.approval.rejectReason', width: 160, showOverflowTooltip: true },
@@ -550,6 +551,12 @@ onMounted(() => {
         </template>
         <template #readAt="{ row }">
           {{ row.readAt ? row.readAt : t('approval.approval.ccUnread') }}
+        </template>
+        <template #score="{ row }">
+          <el-tag v-if="row.score !== null && row.score !== undefined" type="primary" size="small" effect="plain">
+            {{ row.score }}
+          </el-tag>
+          <span v-else>-</span>
         </template>
         <template #extraColumns>
           <el-table-column :label="t('common.action.operate')" width="90" fixed="right" align="center" header-align="center">

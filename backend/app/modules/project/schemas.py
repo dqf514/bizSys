@@ -120,6 +120,51 @@ class RateCardSaveIn(CamelModel):
     items: list[RateCardItemIn] = Field(default_factory=list)
 
 
+class TemplateCatalogEntryIn(CamelModel):
+    """工序行工种/设备条目（`category` = person 工种 / equipment 设备；`hours` 为该工种/设备单独工时小时数）。"""
+
+    name: str = Field(min_length=1, max_length=64)
+    category: str = Field(default="person", max_length=16)
+    hours: float | None = Field(default=None, ge=0, le=100000)
+
+
+class TemplateItemIn(CamelModel):
+    """工艺模板工序行（全部业务字段允许自定义；上移/下移按提交数组顺序重排 seq）。"""
+
+    id: int | None = None
+    seq: int = Field(default=1, ge=1)
+    code: str = Field(default="", max_length=32)
+    name: str = Field(min_length=1, max_length=128)
+    days: int = Field(default=0, ge=0, le=3650)
+    weight: float = Field(default=1, ge=0, le=100000)
+    depends_on: str = Field(default="", max_length=255)
+    is_critical: bool = False
+    gate: bool = False
+    phase: str = Field(default="", max_length=32)
+    task_type: str = Field(default="", max_length=32)
+    biz_block: str = Field(default="", max_length=32)
+    center: str = Field(default="", max_length=32)
+    auto_docs: list[str] = Field(default_factory=list)
+    work_catalog: list[TemplateCatalogEntryIn] = Field(default_factory=list)
+
+
+class TemplateIn(CamelModel):
+    """工艺模板创建/编辑入参。"""
+
+    code: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=64)
+    project_type: str = Field(default="", max_length=32)
+    fixed_days: int | None = Field(default=None, ge=0, le=10000)
+    remark: str = Field(default="", max_length=500)
+    status: str = Field(default="enabled", max_length=16)
+    items: list[TemplateItemIn] = Field(default_factory=list)
+
+
+class TemplateCopyIn(CamelModel):
+    new_code: str = Field(min_length=1, max_length=32)
+    name: str = Field(default="", max_length=64)
+
+
 # ---------------- 模型中心（0.35.0）：评审 / 进度 / 成本 / 结项 / 套用模板 ----------------
 
 
@@ -136,6 +181,9 @@ class ReviewIn(CamelModel):
     wbs_code: str = Field("", max_length=32)
     review_date: OptionalDate = None
     participants: str = Field("", max_length=500)
+    customer_participants: str = Field("", max_length=500)
+    internal_participant_ids: list[int] = Field(default_factory=list)
+    attachment_ids: list[int] = Field(default_factory=list)
     #: 评审结论：留空 = 未关闭；关闭评审时必填（见 `project/flows.py::REVIEW_FLOW`）
     conclusion: str = Field("", max_length=16)
     remark: str = Field("", max_length=500)

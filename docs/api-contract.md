@@ -5135,3 +5135,20 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
 - AI 知识库条目：`KnowledgeEntryIn` 与列表/详情出参新增 `visibility`（`all|creator|role` 默认 `all`）和 `visibleRoles`（camelCase 别名；角色码 CSV，同时接受 snake_case `visible_roles`）。`/ai/knowledge/ask`、`/ai/knowledge/search` 与全局助手知识检索按当前用户 `visibility` 过滤。
 - 新开关：`sample.destructive_gate_enabled`（默认 false）、`sample.retention_warn_days`（15）、`hr.training.expire_warn_days`（30）。F01 复用既有 `POST /asset/resources/sync` 与 `GET /asset/resources/{rid}`（`eventItems` 履历）。
 
+## 0.111.0 线上反馈批次接口变更
+
+- 评审附件（前缀 `/api/v1/project`，`EnvelopeRoute` 信封；下载带 `Content-Disposition` 原样返回文件流）：
+  - `POST /review-attachments/upload`（multipart `file`，权限 `project:review:create` 或 `project:review:edit` 任一；走上传设置中心 `project_review` 策略）→ `{id, name, url, size, contentType, ownerType, ownerId}`。
+  - `GET /review-attachments/{aid}/download`（权限 `project:review:list`；校验所属评审未删，未绑定附件仅上传人或编辑权限可见）。
+  - `DELETE /review-attachments/{aid}`（`project:review:edit` 或上传人本人；已关闭评审的附件不可删）→ `{id, deleted: true}`。
+  - 评审入参 `ReviewIn` 新增 `customerParticipants`（客户姓名逗号分隔）、`internalParticipantIds`（内部用户 id 数组）、`attachmentIds`（附件 id 数组）；出参新增 `customerParticipants`、`internalParticipantIds`、`internalParticipantNames`、`attachments`。
+- 工艺模板（前缀 `/api/v1/project`）：
+  - `POST /templates`（`project:template:create`）· `PUT /templates/{code}`（`project:template:edit`，支持改 `code`）· `POST /templates/{code}/copy`（`project:template:create`，body `{newCode, name?}`）· `DELETE /templates/{code}`（`project:template:delete`，支持 `?dry_run=1` 预演）。
+  - `items[]` 全字段自定义，按数组顺序重排 `seq`；`workCatalog[]` 元素支持 `{name, category: 'person'|'equipment', hours?: number}`。
+- OA 与审批：
+  - 组织类审批节点 `approverValue` 支持 `form:<表单人员字段key>`（代他人申请时按被代提人员解析组织负责人，自审排除主体本人）；`/approval/preview` 同样生效。
+  - 审批中心列表项（todo/initiated/done/cc）新增 `score`（OA 表单 `score` 字段值，无则 `null`）；`GET /oa/instances/my` 列表项同样带 `score`，并支持 `filters[category]`、`filters[form_key]`。
+  - 月度考核 `wc_staff_monthly_review` 由迁移写入 `score` 字段及节点权限（节点可编辑必填、`0-100`），填报时隐藏并剥离客户端值。
+  - 请假半天 `daterange`（`props.halfDay=true` + `autoDaysKey`）由服务端权威计算目标天数字段值。
+- Alembic head 更新为 `v12b3c4d5e6`（`down_revision = u12b3c4d5e6`；含 `prj_review` 两列、OA 存量终态对齐、差旅/报销 `form:` 节点与月度考核 `score` 配置）。
+

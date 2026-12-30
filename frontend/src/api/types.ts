@@ -2112,6 +2112,7 @@ export interface OaInstanceItem {
   pendingNames: string
   pendingTasks: { id: number; seq: number; nodeName: string; assigneeId: number; assigneeName: string }[]
   flowInstanceId: number
+  score?: number | null
   createTime: string
   finishedAt: string
 }
@@ -4578,7 +4579,10 @@ export interface ProcessTemplateItem {
   gate: boolean
   phase: string
   autoDocs: string[]
-  workCatalog: { name: string; category: string }[]
+  workCatalog: { name: string; category: string; hours?: number }[]
+  taskType?: string
+  bizBlock?: string
+  center?: string
 }
 
 /** 工艺模板：prj_process_template */
@@ -4616,6 +4620,11 @@ export interface ProjectReview {
   wbsCode: string
   reviewDate: string
   participants: string
+  customerParticipants?: string
+  internalParticipantIds?: number[]
+  internalParticipantNames?: string[]
+  attachments?: { id: number; name: string; url: string; size: number; contentType?: string }[]
+  attachmentIds?: number[]
   conclusion: ReviewConclusion
   status: ReviewStatus
   statusText: string

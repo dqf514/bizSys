@@ -518,6 +518,7 @@ onMounted(() => void aiCaps.ensureLoaded())
             v-model="formData"
             :fields="currentForm.fields ?? []"
             :sections="currentForm.sections ?? []"
+            apply-context
           />
 
           <div class="apply-actionbar">

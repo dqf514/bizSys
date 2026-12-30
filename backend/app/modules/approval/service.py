@@ -183,6 +183,27 @@ def _enrich_approval_items(db: Session, items: list[dict]) -> list[dict]:
             it["slaLevel"] = ""
         else:
             it["slaLevel"] = "overdue" if h_val >= esc_h else ("warn" if h_val >= rem_h else "normal")
+
+    # 月度考核等 OA 单据：已办/我发起的列表直接展示表单里的考核分数（`score` 字段，0.111.0）
+    oa_biz_ids = {int(inst.biz_id) for inst in inst_map.values() if inst.biz_type == "oa" and inst.biz_id}
+    score_by_oa: dict[int, float | int] = {}
+    if oa_biz_ids:
+        from app.modules.oa.models import OaInstance
+
+        for oid, raw in db.execute(
+            select(OaInstance.id, OaInstance.form_data).where(OaInstance.id.in_(list(oa_biz_ids)))
+        ).all():
+            try:
+                data = json.loads(raw or "{}")
+                val = data.get("score") if isinstance(data, dict) else None
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    score_by_oa[int(oid)] = val
+            except (ValueError, TypeError):
+                continue
+    for it in items:
+        iid = int(it.get("instanceId") or 0)
+        inst = inst_map.get(iid)
+        it["score"] = score_by_oa.get(int(inst.biz_id)) if inst and inst.biz_type == "oa" else None
     return items
 
 
@@ -1005,7 +1026,7 @@ def _enrich_preview_assignees(
         if node is None or item.get("nodeType") == "condition":
             continue
         try:
-            users, notes = _resolve_assignees(db, node, user_id, variables or {})
+            users, notes = _resolve_assignees(db, node, user_id, variables or {}, form_data=variables or {})
             item["approverNames"] = [u.name or u.username for u in users[:20]]
             item["approverNote"] = "；".join(notes)[:200] if notes else ""
         except Exception:  # noqa: BLE001 —— 审批人解析失败只降级为未列出名单，不阻断预览

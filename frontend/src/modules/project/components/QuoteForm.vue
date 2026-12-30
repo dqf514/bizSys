@@ -8,13 +8,13 @@
  * 合计**不提交**：服务端是唯一口径（`project/service.py::quote_total`），这里只做预览，
  * 提交后以服务端返回的 `totalAmount` 为准。
  */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ProjectSelect from './ProjectSelect.vue'
 import { useFlowCapability } from '@/composables/useFlowCapability'
-import { createQuote, submitQuote, updateQuote } from '@/api/project'
-import type { ProjectQuote } from '@/api/types'
+import { createQuote, listRateCards, submitQuote, updateQuote } from '@/api/project'
+import type { ProjectQuote, RateCardItem } from '@/api/types'
 
 defineOptions({ name: 'QuoteForm' })
 
@@ -78,6 +78,33 @@ const totalPreview = computed(() => {
   const total = labor + form.cncHours * form.rateCnc + form.materialCost + form.outsourcedCost + form.otherCost
   return Math.round(total * 100) / 100
 })
+
+const personCards = ref<RateCardItem[]>([])
+const equipmentCards = ref<RateCardItem[]>([])
+const laborCardName = ref('')
+const cncCardName = ref('')
+
+onMounted(async () => {
+  try {
+    const d = await listRateCards()
+    const all = d.items || []
+    personCards.value = all.filter((c) => c.category === 'person' && c.hourRate > 0)
+    equipmentCards.value = all.filter((c) => c.category === 'equipment' && c.hourRate > 0)
+  } catch {
+    personCards.value = []
+    equipmentCards.value = []
+  }
+})
+
+function applyLaborCard(name: string | undefined) {
+  const hit = personCards.value.find((c) => c.name === name)
+  if (hit) form.rateLabor = hit.hourRate
+}
+
+function applyCncCard(name: string | undefined) {
+  const hit = equipmentCards.value.find((c) => c.name === name)
+  if (hit) form.rateCnc = hit.hourRate
+}
 
 async function save(submit: boolean) {
   if (!form.projectId) {
@@ -162,7 +189,19 @@ async function save(submit: boolean) {
         </el-col>
         <el-col :span="8">
           <el-form-item :label="t('project.quote.rateLabor')">
-            <el-input-number v-model="form.rateLabor" :min="0" :precision="2" style="width: 100%" />
+            <div class="rate-field">
+              <el-select
+                v-model="laborCardName"
+                clearable
+                filterable
+                size="small"
+                :placeholder="t('project.quote.pickRateCard')"
+                @change="applyLaborCard"
+              >
+                <el-option v-for="c in personCards" :key="c.name" :label="c.name" :value="c.name" />
+              </el-select>
+              <el-input-number v-model="form.rateLabor" :min="0" :precision="2" style="width: 100%" />
+            </div>
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -172,7 +211,19 @@ async function save(submit: boolean) {
         </el-col>
         <el-col :span="8">
           <el-form-item :label="t('project.quote.rateCnc')">
-            <el-input-number v-model="form.rateCnc" :min="0" :precision="2" style="width: 100%" />
+            <div class="rate-field">
+              <el-select
+                v-model="cncCardName"
+                clearable
+                filterable
+                size="small"
+                :placeholder="t('project.quote.pickRateCard')"
+                @change="applyCncCard"
+              >
+                <el-option v-for="c in equipmentCards" :key="c.name" :label="c.name" :value="c.name" />
+              </el-select>
+              <el-input-number v-model="form.rateCnc" :min="0" :precision="2" style="width: 100%" />
+            </div>
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -226,5 +277,12 @@ async function save(submit: boolean) {
 .quote-total {
   font-weight: 600;
   color: var(--bs-color-brand-primary);
+}
+
+.rate-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-1);
+  width: 100%;
 }
 </style>

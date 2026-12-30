@@ -102,7 +102,8 @@
       "approved": "Approved",
       "rejected": "Rejected",
       "void": "Void"
-    }
+    },
+    "pickRateCard": "Fill rate from rate card"
   },
   "rateCard": {
     "title": "Rate Cards",
@@ -149,7 +150,30 @@
       "work_order": "Work Order",
       "inspection": "Inspection",
       "shipment": "Shipment"
-    }
+    },
+    "create": "New Template",
+    "createTitle": "Create Process Template",
+    "editTitle": "Edit Process Template",
+    "copy": "Copy",
+    "itemsTitle": "Process Items",
+    "addItem": "Add Item",
+    "personCatalog": "Trades",
+    "equipmentCatalog": "Equipment",
+    "addPersonItem": "Add Trade",
+    "addEquipmentItem": "Add Equipment",
+    "hoursShort": "Hours",
+    "moveCol": "Order",
+    "moveUp": "Move Up",
+    "moveDown": "Move Down",
+    "codeInvalid": "Code must be 1-32 letters, digits, underscore or hyphen",
+    "nameRequired": "Template name is required",
+    "itemNameRequired": "Item {n} name is required",
+    "autoDaysTip": "Auto sum if empty",
+    "enabledLabel": "Enabled",
+    "disabledLabel": "Disabled",
+    "taskType": "Task Type",
+    "bizBlock": "Business Block",
+    "center": "Center"
   },
   "review": {
     "title": "Project Reviews",
@@ -185,7 +209,14 @@
     },
     "action": {
       "close": "Close Review"
-    }
+    },
+    "customerParticipants": "Customer Participants",
+    "customerParticipantsPlaceholder": "Type customer name and press Enter",
+    "internalParticipants": "HMVIC Participants",
+    "attachmentsLabel": "Review Attachments",
+    "attachmentsHint": "Optional; common documents and images, subject to upload policy",
+    "uploadAttachment": "Upload File",
+    "removeAttachmentConfirm": "Delete this attachment?"
   },
   "reviewItem": {
     "title": "Review Items",

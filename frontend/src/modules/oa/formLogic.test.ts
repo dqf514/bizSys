@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  calcLeaveDays,
   evalConditionGroup,
   evalFormula,
   evalRuleValue,
@@ -382,5 +383,24 @@ describe('hoursOf date and finiteness guards', () => {
     expect(hoursOf(Number.POSITIVE_INFINITY)).toBeNull()
     expect(hoursOf(Number.NaN)).toBeNull()
     expect(hoursOf({ hours: 'inf' })).toBeNull()
+  })
+})
+
+describe('calcLeaveDays', () => {
+  it('calculates natural days inclusively', () => {
+    expect(calcLeaveDays('2026-12-30', '2026-12-31', false, false)).toBe(2)
+    expect(calcLeaveDays('2026-12-30', '2026-12-30', false, false)).toBe(1)
+  })
+
+  it('applies half-day adjustments for start pm and end am', () => {
+    expect(calcLeaveDays('2026-12-30', '2026-12-31', true, false, 'pm', 'pm')).toBe(1.5)
+    expect(calcLeaveDays('2026-12-30', '2026-12-31', true, false, 'am', 'am')).toBe(1.5)
+    expect(calcLeaveDays('2026-12-30', '2026-12-30', true, false, 'pm', 'am')).toBe(0)
+  })
+
+  it('supports workday counting and rejects invalid ranges', () => {
+    expect(calcLeaveDays('2026-12-26', '2026-12-28', false, true)).toBe(1)
+    expect(calcLeaveDays('2026-12-31', '2026-12-30', false, false)).toBeNull()
+    expect(calcLeaveDays('', '2026-12-30', false, false)).toBeNull()
   })
 })

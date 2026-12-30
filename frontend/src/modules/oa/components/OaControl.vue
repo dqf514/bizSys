@@ -5,6 +5,7 @@ import type { OaField, OaResourceItem, OaResourceValue } from '@/api/types'
 import { listDepts } from '@/api/admin'
 import { useDict } from '@/composables/useDict'
 import { getOaRecordSetRecords } from '@/api/oa'
+import { calcLeaveDays } from '../formLogic'
 import UserSelect from '@/components/form/UserSelect.vue'
 import ResourcePicker from './ResourcePicker.vue'
 import OaAttachmentField from './OaAttachmentField.vue'
@@ -113,47 +114,65 @@ function setAtomic(patch: Record<string, unknown>) {
   update({ ...atomicValue.value, ...patch })
 }
 
-function workdays(start: Date, end: Date): number {
-  let count = 0
-  const cursor = new Date(start)
-  while (cursor <= end) {
-    const day = cursor.getDay()
-    if (day !== 0 && day !== 6) count += 1
-    cursor.setDate(cursor.getDate() + 1)
-  }
-  return count
+function calcDaysFor(start: string, end: string, startHalf: string, endHalf: string): number {
+  return (
+    calcLeaveDays(
+      start,
+      end,
+      field.value.props?.halfDay === true,
+      field.value.props?.countWorkdays === true,
+      startHalf,
+      endHalf,
+    ) ?? 0
+  )
 }
 
 function setDateRange(dates: [string, string] | null) {
   const halfDay = field.value.props?.halfDay === true
   const autoDaysKey = String(field.value.props?.autoDaysKey ?? '')
-  if (!dates) {
+  if (!dates || !dates[0] || !dates[1]) {
     update(halfDay || autoDaysKey ? null : [])
     if (autoDaysKey) emit('apply-data', { [autoDaysKey]: null })
     return
   }
   const [start, end] = dates
   const value: Record<string, unknown> = { ...dateRange.value, start, end }
-  if (autoDaysKey && start && end) {
-    const startDate = new Date(`${start}T00:00:00`)
-    const endDate = new Date(`${end}T00:00:00`)
-    let days = field.value.props?.countWorkdays
-      ? workdays(startDate, endDate)
-      : Math.floor((endDate.getTime() - startDate.getTime()) / 86400000) + 1
-    if (halfDay) {
-      if (value.startHalf === 'pm') days -= 0.5
-      if (value.endHalf === 'am') days -= 0.5
-    }
-    value.days = Math.max(0, days)
-    emit('apply-data', { [autoDaysKey]: value.days })
+  const days = calcDaysFor(start, end, String(value.startHalf || 'am'), String(value.endHalf || 'pm'))
+  value.days = days
+  update(halfDay || autoDaysKey || field.value.props?.countWorkdays ? value : [start, end])
+  if (autoDaysKey) emit('apply-data', { [autoDaysKey]: days })
+}
+
+function applyDaysToDraft(next: Record<string, unknown>) {
+  const autoDaysKey = String(field.value.props?.autoDaysKey ?? '')
+  if (next.start && next.end) {
+    const days = calcDaysFor(
+      String(next.start),
+      String(next.end),
+      String(next.startHalf || 'am'),
+      String(next.endHalf || 'pm'),
+    )
+    next.days = days
+    if (autoDaysKey) emit('apply-data', { [autoDaysKey]: days })
+  } else if (autoDaysKey) {
+    emit('apply-data', { [autoDaysKey]: null })
   }
-  update(halfDay || autoDaysKey || field.value.props?.countWorkdays ? value : dates)
+}
+
+function setHalfDate(key: 'start' | 'end', value: string) {
+  const next: Record<string, unknown> = { ...dateRange.value, [key]: value }
+  if (next.start && next.end && String(next.start) > String(next.end)) {
+    if (key === 'start') next.end = next.start
+    else next.start = next.end
+  }
+  applyDaysToDraft(next)
+  update(next)
 }
 
 function setHalf(key: 'startHalf' | 'endHalf', value: string) {
-  const next = { ...dateRange.value, [key]: value }
+  const next: Record<string, unknown> = { ...dateRange.value, [key]: value }
+  applyDaysToDraft(next)
   update(next)
-  if (next.start && next.end) setDateRange([next.start, next.end])
 }
 
 function onResourcePick(item: OaResourceItem | null) {
@@ -230,8 +249,48 @@ function onResourcePick(item: OaResourceItem | null) {
     class="control-full"
     @update:model-value="update($event ?? '')"
   />
-  <div v-else-if="field.type === 'daterange'" class="date-range-control">
+  <div v-else-if="field.type === 'daterange'" class="date-range-control" :class="{ 'is-half-day': field.props?.halfDay }">
+    <template v-if="field.props?.halfDay">
+      <el-date-picker
+        :model-value="dateRange.start"
+        type="date"
+        value-format="YYYY-MM-DD"
+        :placeholder="t('common.form.placeholderSelect')"
+        :disabled="disabled"
+        class="half-date-picker"
+        @update:model-value="setHalfDate('start', String($event ?? ''))"
+      />
+      <el-select
+        class="half-select"
+        :model-value="dateRange.startHalf"
+        :disabled="disabled"
+        @update:model-value="setHalf('startHalf', String($event))"
+      >
+        <el-option :label="t('oa.form.am')" value="am" />
+        <el-option :label="t('oa.form.pm')" value="pm" />
+      </el-select>
+      <span class="half-sep">-</span>
+      <el-date-picker
+        :model-value="dateRange.end"
+        type="date"
+        value-format="YYYY-MM-DD"
+        :placeholder="t('common.form.placeholderSelect')"
+        :disabled="disabled"
+        class="half-date-picker"
+        @update:model-value="setHalfDate('end', String($event ?? ''))"
+      />
+      <el-select
+        class="half-select"
+        :model-value="dateRange.endHalf"
+        :disabled="disabled"
+        @update:model-value="setHalf('endHalf', String($event))"
+      >
+        <el-option :label="t('oa.form.am')" value="am" />
+        <el-option :label="t('oa.form.pm')" value="pm" />
+      </el-select>
+    </template>
     <el-date-picker
+      v-else
       :model-value="dateRange.start && dateRange.end ? [dateRange.start, dateRange.end] : []"
       type="daterange"
       value-format="YYYY-MM-DD"
@@ -239,16 +298,6 @@ function onResourcePick(item: OaResourceItem | null) {
       class="control-full"
       @update:model-value="setDateRange($event as [string, string] | null)"
     />
-    <template v-if="field.props?.halfDay">
-      <el-select :model-value="dateRange.startHalf" :disabled="disabled" @update:model-value="setHalf('startHalf', String($event))">
-        <el-option :label="t('oa.form.am')" value="am" />
-        <el-option :label="t('oa.form.pm')" value="pm" />
-      </el-select>
-      <el-select :model-value="dateRange.endHalf" :disabled="disabled" @update:model-value="setHalf('endHalf', String($event))">
-        <el-option :label="t('oa.form.am')" value="am" />
-        <el-option :label="t('oa.form.pm')" value="pm" />
-      </el-select>
-    </template>
   </div>
   <el-select
     v-else-if="field.type === 'select' || field.type === 'multi_select'"
@@ -441,12 +490,31 @@ function onResourcePick(item: OaResourceItem | null) {
 
 .date-range-control {
   display: flex;
+  align-items: center;
   gap: var(--bs-space-2);
   width: 100%;
+  min-width: 0;
 }
 
 .date-range-control > :first-child {
-  flex: 1;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.date-range-control > .half-date-picker {
+  flex: 1 1 140px;
+  min-width: 120px;
+  width: auto;
+}
+
+.date-range-control > .half-select {
+  flex: 0 0 88px;
+  width: 88px;
+}
+
+.half-sep {
+  flex: none;
+  color: var(--bs-color-fg-muted);
 }
 
 .atomic-box {
@@ -475,6 +543,15 @@ function onResourcePick(item: OaResourceItem | null) {
   .date-range-control,
   .atomic-box {
     flex-wrap: wrap;
+  }
+
+  .date-range-control.is-half-day {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 88px;
+  }
+
+  .half-sep {
+    display: none;
   }
 }
 </style>

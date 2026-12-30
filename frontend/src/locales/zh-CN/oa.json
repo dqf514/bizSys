@@ -153,7 +153,10 @@
     "submitDraft": "提交草稿",
     "submitDraftTip": "确认提交该草稿？提交后将进入审批（或按配置直通）",
     "deleteDraft": "删除草稿",
-    "deleteDraftTip": "确认删除该草稿？删除后保留期内可从回收站恢复"
+    "deleteDraftTip": "确认删除该草稿？删除后保留期内可从回收站恢复",
+    "score": "考核分数",
+    "moduleFilter": "业务模块",
+    "formFilter": "表单类型"
   },
   "stats": {
     "total": "累计申请",

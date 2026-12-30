@@ -61,6 +61,17 @@ CI（`.github/workflows/ci.yml`）：backend job = MySQL 8.4 + Redis 7 → ruff 
 
 ## 后端架构
 
+### 0.111.0 反馈批次：OA 同步终态覆盖修复 / form: 组织审批主体 / 考核打分 / 评审参与人与附件 / 模板编辑
+
+- **OA `_dispatch_flow` 同步终态铁律**：`engine.start()` 内若节点全部跳过/直通会同步 `_finish()` 并触发 `_writeback`（`_writeback` 只回写 `running` 单据，故 `submit_draft` 原状态为 `draft` 时事件不生效）——`_dispatch_flow` 必须按 `flow.status == 'running'` 分支设置状态，其余对齐 `flow.status`。存量不一致行已由迁移 `v12b3c4d5e6` 对齐。
+- **组织节点按表单人员解析（代提）**：`DEPT_LEADER` / `PARENT_DEPT_LEADER` / `SUPERVISOR_CHAIN` 的 `approver_value` 支持 `form:<字段key>`（解析 `variables` 或 `form_snapshot.data` 中的人员 id）：主体为该字段用户，自审排除只排除主体本人、不排除代填发起人。注意 `form:` 变量 `variables['form']` 在 OA 里存的是表单元数据，所以取值直接 `variables.get(key)` 再回落 `form_data.get(key)`，**不要用 `get_var` 去 `variables['form']` 里找业务字段**。差旅 `wc_travel_apply`/`wc_travel_apply_dept` 用外出人员 key，`wc_travel_expense` 用报销人 key（迁移已写入）。
+- **引擎节点必填兜底**：`engine.approve` 检查 `node.field_node_required`（对照 `instance.form_snapshot.data`），未填直接报 `GENERIC_PARAM`，防止调用方不传 `form_data` 绕过 `update_form_data_at_task`。
+- **月度考核 `score` 字段**：`props.applyHidden=True` 字段在 `FormRenderer` 传 `applyContext`（`ApplyForm` 已传）时隐藏；`oa/service.py::_strip_apply_hidden` 在 `apply`/`submit_draft` 强制剥离客户端值（`update_form_data_at_task` 不剥离，考核人在节点上 `editable` 写入）。`score` 走 `_enrich_approval_items` 与 `oa instance_items` 下发列表。
+- **评审附件**：统一附件域 `project_review`、`owner_type='project_review'`；未绑定附件先归上传人，评审保存时 `ReviewIn.attachmentIds` → `att.bind`；下载路径 `/project/review-attachments/{aid}/download` 校验父评审未删；上传策略模块 `project_review` 已登记 `upload_policy.MODULES`（`admin.json` 已配标签）。
+- **工艺模板 CRUD**：`prj_process_template.code` 是**单列物理唯一**（不含 `deleted`），软删前先把 `code` 改成 `#del{id}` 并给 `recycle.soft_delete` 传 `restore_fields={"code": orig_code}`，删除后可复用原编码。工序行更新按 `id` 原地改、未提交 id 的行 `db.delete`（ORM 级联对象由 relationship 管理），`work_catalog` 扩展 `hours` 用 `parse_catalog(raw, with_hours=True)` 输出，费率卡目录 `parse_catalog` 默认不带 `hours`。
+- 后端测试 `tests/test_feedback_111_batch.py`（新用户登录前必须 `db.commit()` 让独立 HTTP session 可见）。
+
+
 ### 0.110.0 F02 样品五属性/留样处置 + F04 培训 + F05 学习园地 + AI 检索 ACL（P4-F 收官）
 
 - **F01 已就绪不重复建**：`resource_code.py::sync_all_resources` 已同步 `item/tool/fixture/software/chemical/prototype` 六类对象进 `ast_resource`，`ResourceConsole.vue` 详情抽屉已有 `instruments` 与「生命周期事件 `el-timeline`」（`GET /asset/resources/{id}` 回传 `eventItems`）。不要再给 F01 建平行资产总表或重复履历菜单。
@@ -1224,7 +1235,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **作业申请复用 OA 域**（B8）：单据是 `oa_instance`（`category='work_apply'`），**不要另建单据表**；撤销走 `approval/service.py::withdraw`（仅申请人本人 + 仅审批中）。
 - **作业申请发起同样走页内视图**（0.100.3）：`WorkApplyList.vue` 用 `view`（`list` / `picker` / `form`）切换列表、类型选择卡与表单视图，**不要改回 `el-dialog fullscreen`**；表单视图右栏复用审批链预览（`/oa/work-apply-catalog` 已下发 `flowDefinitionCode` / `sections`）与同类最近申请（`listWorkApplies` `filters.form_key`，点击走本页 `openDetail` 详情抽屉）。
 - **OA 新申请是页内 `.bs-page` 视图，不是全屏弹窗**（0.100.2）：`ApplyForm.vue` 用 `v-if="!currentForm"`（目录 `ListPage`）/ `v-else`（`.bs-page--scroll` + `.bs-page-card` 两栏）切换，左侧 `FormRenderer` + 底部吸底操作条，右侧 `aside.apply-rail`（审批链时间线 + 最近同类提交 + 相关入口，`railCollapsed` / `chainOpen` / `recentOpen` 折叠状态）。**不要改回 `el-dialog fullscreen`**。审批链直接调 `POST /approval/preview`（`preview` 返回已含按当前用户解析的 `approverNames` / `approverNote`，只读解析降级不报错），监听 `exposeVariable` 字段防抖刷新。单据详情统一复用 `oa/components/OaInstanceDetailDrawer.vue`（`MyInstances` 与新申请共用）。
-- **OA 表单不停用改版与草稿版本钉死**（0.100.1）：已发布行不能直接 `PUT`（`_editable_form` 仍报 62005，防原地改线上模板）；前端「编辑」走 `new_version`（同 `key` 已有 `draft` 草稿时**幂等复用**，不新建版本号）拿到草稿再编辑/发布，`publish_form` 自动把旧 `published` 置 `disabled`。**老数据老办法**：`save_draft(draft_id)` / `submit_draft` 只认草稿原绑定的 `inst.form_id`（允许 `published|disabled`）与 `inst.schema_json` 快照（`snapshot_fields`），**不要**改回要求 `form.status == 'published'` 或用 `form.schema_json` 覆盖快照；`ApplyForm.vue` 目录找不到旧版时按 `detail.schema` 重建。`_dispatch_flow` 引擎分支必须写 `inst.status = "running"`（否则草稿转正后仍是 draft）。
+- **OA 表单不停用改版与草稿版本钉死**（0.100.1）：已发布行不能直接 `PUT`（`_editable_form` 仍报 62005，防原地改线上模板）；前端「编辑」走 `new_version`（同 `key` 已有 `draft` 草稿时**幂等复用**，不新建版本号）拿到草稿再编辑/发布，`publish_form` 自动把旧 `published` 置 `disabled`。**老数据老办法**：`save_draft(draft_id)` / `submit_draft` 只认草稿原绑定的 `inst.form_id`（允许 `published|disabled`）与 `inst.schema_json` 快照（`snapshot_fields`），**不要**改回要求 `form.status == 'published'` 或用 `form.schema_json` 覆盖快照；`ApplyForm.vue` 目录找不到旧版时按 `detail.schema` 重建。`_dispatch_flow` 引擎分支只在 `flow.status == 'running'` 时写 `inst.status = "running"`；若 `engine.start` 内已同步 `_finish`（全节点自动跳过/直通）必须对齐终态，**绝不能覆盖回 running**（0.111.0 卡死修复）。
 - **OA 统计只有 `/oa/admin/stats` 一个入口**（0.24.0）：用户侧 `GET /oa/stats`（`oa:stats:view`）与它读同一份 `oa/service.py::stats`、只差 `with_backlog`，且没有任何角色被授权 —— 已随 `OaStats` 菜单下线，**别再新建第二个 OA 统计端点**。
 - **OA「与我相关」已并入流程中心**（0.24.0）：`/oa/related` 与 `/oa/related/counts` 下线、权限码 `oa:related` 退役；审批中心四个端点（`/approval/tasks`、`/tasks/counts`、`/tasks/export`、`/cc`）都支持 `bizType`（camelCase 别名）筛选，OA 单据详情在流程中心抽屉里额外回显表单（按当前待办节点字段权限掩码）。新增「按业务类型看审批」的页面请走这条线，不要再复制一个待办列表。
 - **`_user_or_404` 必须返回值**（0.24.0）：`oa/router.py::_user_or_404` 曾把 `return u` 误写在 `_with_q` 末尾（ruff F821），导致管理侧转办 `to_user=None` → 500；改 `oa/router.py` 时留意这个函数的返回值。

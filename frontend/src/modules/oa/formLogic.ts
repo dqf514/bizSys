@@ -570,3 +570,35 @@ export function isFormulaBroken(expr: string | undefined, data: OaFormData): boo
   if (!e) return false
   return evalFormula(e, data) === null
 }
+
+/** 半天/整天请假天数计算 —— 与后端 `oa/service.py::_apply_auto_days` 严格同口径 */
+export function calcLeaveDays(
+  start: string | null | undefined,
+  end: string | null | undefined,
+  halfDay: boolean,
+  countWorkdays: boolean,
+  startHalf = 'am',
+  endHalf = 'pm',
+): number | null {
+  if (!start || !end) return null
+  const startDate = new Date(`${start.slice(0, 10)}T00:00:00`)
+  const endDate = new Date(`${end.slice(0, 10)}T00:00:00`)
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate < startDate) return null
+  let days: number
+  if (countWorkdays) {
+    days = 0
+    const cursor = new Date(startDate)
+    while (cursor <= endDate) {
+      const dow = cursor.getDay()
+      if (dow !== 0 && dow !== 6) days += 1
+      cursor.setDate(cursor.getDate() + 1)
+    }
+  } else {
+    days = Math.floor((endDate.getTime() - startDate.getTime()) / 86400000) + 1
+  }
+  if (halfDay) {
+    if (startHalf === 'pm') days -= 0.5
+    if (endHalf === 'am') days -= 0.5
+  }
+  return Math.max(0, Math.round(days * 10) / 10)
+}

@@ -295,6 +295,71 @@ def _compute_formulas(fields: list[FormFieldIn], data: dict) -> None:
         raise BizException(R.OA_DATA_INVALID, "；".join(failures[:5]))
 
 
+def _workdays_between(start, end) -> int:
+    count = 0
+    cur = start
+    from datetime import timedelta
+
+    while cur <= end:
+        if cur.weekday() < 5:
+            count += 1
+        cur += timedelta(days=1)
+    return count
+
+
+def _apply_auto_days(fields: list[FormFieldIn], data: dict) -> None:
+    """按 `daterange` 的 `props.autoDaysKey` 在服务端权威重算目标数字字段（如「请假天数」，0.111.0）。
+
+    算法与前端 `OaControl.vue` 完全一致：默认按自然日（起止均含）计；`countWorkdays` 为 true 按工作日计；
+    `halfDay` 为 true 时开始选下午减 0.5 天、结束选上午减 0.5 天，最小 0。日期未选齐时清空目标字段（None），
+    避免前端漏发事件或客户端伪造导致「请假天数」空白/错误（FB202612300005）。
+    """
+    by_key = {f.key: f for f in fields if f.key}
+    for f in fields:
+        if f.type != "daterange":
+            continue
+        props = f.props or {}
+        target = str(props.get("autoDaysKey") or props.get("auto_days_key") or "").strip()
+        if not target or target not in by_key:
+            continue
+        v = data.get(f.key)
+        if isinstance(v, dict):
+            start_raw, end_raw = v.get("start"), v.get("end")
+            start_half, end_half = str(v.get("startHalf") or "am"), str(v.get("endHalf") or "pm")
+        elif isinstance(v, (list, tuple)) and len(v) == 2:
+            start_raw, end_raw = v[0], v[1]
+            start_half, end_half = "am", "pm"
+        else:
+            start_raw, end_raw = None, None
+            start_half, end_half = "am", "pm"
+        start, end = _parse_date(start_raw), _parse_date(end_raw)
+        if start is None or end is None or end < start:
+            data[target] = None
+            continue
+        days = _workdays_between(start, end) if props.get("countWorkdays") else (end - start).days + 1
+        if props.get("halfDay"):
+            if start_half == "pm":
+                days -= 0.5
+            if end_half == "am":
+                days -= 0.5
+        data[target] = round(max(0.0, days), 1)
+
+
+def _strip_apply_hidden(fields: list[FormFieldIn], data: dict) -> None:
+    """填报提交时强制剥离 `props.applyHidden` 字段（如月度考核分数只允许考核人在审批节点填写）。"""
+    for f in fields:
+        if f.key and (f.props or {}).get("applyHidden"):
+            data.pop(f.key, None)
+
+
+def _score_of_form_data(raw: str | None) -> float | int | None:
+    data = parse_json(raw, {}) or {}
+    val = data.get("score") if isinstance(data, dict) else None
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return val
+    return None
+
+
 def _normalize_money_values(fields: list[FormFieldIn], data: dict) -> None:
     def normalize(value):
         if not isinstance(value, dict):
@@ -782,8 +847,16 @@ def _dispatch_flow(db: Session, inst: OaInstance, form: OaForm, fields: list, da
         variables=_flow_variables(fields, data, form, user),
     )
     inst.flow_instance_id = flow.id
-    inst.status = "running"
-    inst.finished_at = None
+    if flow.status == "running":
+        inst.status = "running"
+        inst.finished_at = None
+    else:
+        # engine.start 内若节点全部自动跳过/直通，会在返回前同步 _finish() 并触发事件回写；
+        # 绝不能把单据状态再覆盖回 running（FB202612300009：实例已 approved、OA 单据永久「审批中」且无待办）。
+        # submit_draft 原状态为 draft 时事件回写（只认 running）不生效，这里同样按实例终态对齐兜底。
+        inst.status = flow.status if flow.status in ("approved", "rejected", "withdrawn") else inst.status
+        inst.finished_at = inst.finished_at or flow.finished_at or datetime.now()
+    inst.update_time = datetime.now()
     db.flush()
     return inst
 
@@ -802,6 +875,8 @@ def apply(db: Session, form_id: int, user: User, data: dict) -> OaInstance:
     _normalize_money_values(fields, data)
     # E1：公式字段由服务端重算（前端算的值不作数）
     _compute_formulas(fields, data)
+    _apply_auto_days(fields, data)
+    _strip_apply_hidden(fields, data)
     validate_data(fields, data)
 
     inst = OaInstance(
@@ -860,6 +935,7 @@ def save_draft(db: Session, form_id: int, user: User, data: dict, draft_id: int 
     serial_no_svc.apply_serial_numbers(db, fields, data, form, user)
     _normalize_money_values(fields, data)
     _compute_formulas(fields, data)
+    _apply_auto_days(fields, data)
 
     if inst is None:
         inst = OaInstance(
@@ -906,6 +982,8 @@ def submit_draft(db: Session, inst_id: int, user: User) -> OaInstance:
     serial_no_svc.apply_serial_numbers(db, fields, data, form, user)
     _normalize_money_values(fields, data)
     _compute_formulas(fields, data)
+    _apply_auto_days(fields, data)
+    _strip_apply_hidden(fields, data)
     validate_data(fields, data)
 
     if not inst.schema_json:
@@ -1149,6 +1227,7 @@ def instance_items(db: Session, insts: list[OaInstance]) -> list[dict]:
                 "pendingNames": pending,
                 "pendingTasks": pending_tasks,
                 "flowInstanceId": inst.flow_instance_id or 0,
+                "score": _score_of_form_data(inst.form_data),
                 "createTime": _fmt(inst.create_time),
                 "finishedAt": _fmt(inst.finished_at),
             }
@@ -2390,6 +2469,7 @@ def update_form_data_at_task(db: Session, task_id: int, user: User, submitted: d
             raise BizException(R.OA_DATA_INVALID, f"当前节点字段「{label}」必须修改")
     _normalize_money_values(fields, data)
     _compute_formulas(fields, data)
+    _apply_auto_days(fields, data)
     validate_data(fields, data)
     attachment_svc.bind_attachments(db, fields, data, user, inst)
     record_set_svc.sync_personal_records(db, fields, data, user)

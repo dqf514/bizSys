@@ -572,6 +572,9 @@ MENU_TREE = [    (
                         # 模型中心（0.35.0）：套用模板到项目 / 触发 WBS 自动单据
                         (None, "project-template-apply", "", "", "", "project:template:apply", []),
                         (None, "project-template-autodoc", "", "", "", "project:template:autodoc", []),
+                        (None, "project-template-create", "", "", "", "project:template:create", []),
+                        (None, "project-template-edit", "", "", "", "project:template:edit", []),
+                        (None, "project-template-delete", "", "", "", "project:template:delete", []),
                     ],
                 ),
                 # —— 模型中心（0.35.0）：评审 / 成本归集 / 结项 ——

@@ -136,6 +136,12 @@ MODULES: dict[str, UploadModuleSpec] = {
         UploadModuleSpec("supplier_cert", "admin.uploadSettings.modules.supplier_cert",
                          ceiling=_fs("pdf", "jpg", "jpeg", "png", "webp", "zip", "doc", "docx"), size_cap_mb=50,
                          default_ext=_fs("pdf", "jpg", "jpeg", "png", "webp", "zip", "doc", "docx")),
+        UploadModuleSpec("project_review", "admin.uploadSettings.modules.project_review",
+                         ceiling=_fs("pdf", "jpg", "jpeg", "png", "webp", "bmp", "zip",
+                                     "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt"),
+                         size_cap_mb=50,
+                         default_ext=_fs("pdf", "jpg", "jpeg", "png", "webp", "bmp", "zip",
+                                         "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt")),
     ]
 }
 

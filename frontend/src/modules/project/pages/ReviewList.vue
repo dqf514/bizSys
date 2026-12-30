@@ -9,18 +9,29 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import ListPage from '@/components/list/ListPage.vue'
 import SearchBar, { type SearchField } from '@/components/list/SearchBar.vue'
 import StatusTabs, { type StatusTabItem } from '@/components/list/StatusTabs.vue'
 import ListTable, { type ListColumn } from '@/components/list/ListTable.vue'
 import ActionBar, { type ActionItem } from '@/components/list/ActionBar.vue'
+import UserSelect from '@/components/form/UserSelect.vue'
 import ProjectSelect from '../components/ProjectSelect.vue'
 import { useListPage } from '@/composables/useListPage'
 import { useRowBusy } from '@/composables/useRowBusy'
 import { useDictOptions } from '@/composables/useDict'
-import { createReview, deleteReview, listReviews, reviewCounts, updateReview } from '@/api/project'
+import {
+  createReview,
+  deleteReview,
+  deleteReviewAttachment,
+  downloadReviewAttachment,
+  listReviews,
+  reviewCounts,
+  updateReview,
+  uploadReviewAttachment,
+} from '@/api/project'
+import { getUploadPolicy } from '@/api/uploadSettings'
 import type { ProjectReview, ReviewConclusion } from '@/api/types'
 
 defineOptions({ name: 'ReviewList' })
@@ -131,10 +142,70 @@ const form = reactive({
   wbsCode: '',
   reviewDate: '',
   participants: '',
+  internalIds: [] as number[],
+  customerTags: [] as string[],
+  attachments: [] as { id: number; name: string }[],
   conclusion: 'pending' as ReviewConclusion,
   remark: '',
   version: undefined as number | undefined,
 })
+
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const uploadAccept = ref('')
+const uploading = ref(false)
+
+onMounted(async () => {
+  try {
+    const p = await getUploadPolicy('project_review')
+    uploadAccept.value = p.accept
+  } catch {
+    uploadAccept.value = ''
+  }
+})
+
+function openFilePicker() {
+  fileInputRef.value?.click()
+}
+
+async function onFilesChosen(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  if (!files.length) return
+  uploading.value = true
+  try {
+    for (const f of files) {
+      const saved = await uploadReviewAttachment(f)
+      form.attachments.push({ id: saved.id, name: saved.name })
+    }
+  } catch {
+    /* http notified */
+  } finally {
+    uploading.value = false
+    input.value = ''
+  }
+}
+
+async function removeAttachment(aid: number) {
+  try {
+    await ElMessageBox.confirm(
+      t('project.review.removeAttachmentConfirm'),
+      t('common.action.delete'),
+      { type: 'warning' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await deleteReviewAttachment(aid)
+    form.attachments = form.attachments.filter((a) => a.id !== aid)
+  } catch {
+    /* http notified */
+  }
+}
+
+function downloadAttachment(item: { id: number; name: string }) {
+  void downloadReviewAttachment(item.id, item.name)
+}
 
 function openCreate() {
   dialog.id = 0
@@ -145,6 +216,9 @@ function openCreate() {
   form.wbsCode = ''
   form.reviewDate = ''
   form.participants = ''
+  form.internalIds = []
+  form.customerTags = []
+  form.attachments = []
   form.conclusion = 'pending'
   form.remark = ''
   form.version = undefined
@@ -160,6 +234,9 @@ function openEdit(row: ProjectReview) {
   form.wbsCode = row.wbsCode
   form.reviewDate = row.reviewDate
   form.participants = row.participants
+  form.internalIds = [...(row.internalParticipantIds || [])]
+  form.customerTags = row.customerParticipants ? row.customerParticipants.split(',').filter(Boolean) : []
+  form.attachments = (row.attachments || []).map((a) => ({ id: a.id, name: a.name }))
   form.conclusion = row.conclusion
   form.remark = row.remark
   form.version = row.version
@@ -180,6 +257,9 @@ async function save() {
     wbsCode: form.wbsCode,
     reviewDate: form.reviewDate || undefined,
     participants: form.participants,
+    customerParticipants: form.customerTags.join(','),
+    internalParticipantIds: form.internalIds,
+    attachmentIds: form.attachments.map((a) => a.id),
     conclusion: form.conclusion,
     remark: form.remark,
     version: form.version,
@@ -352,8 +432,40 @@ async function onAction(key: string, row: ProjectReview) {
           </el-form-item>
         </el-col>
         <el-col :span="24">
-          <el-form-item :label="t('project.review.participants')">
-            <el-input v-model="form.participants" maxlength="500" />
+          <el-form-item :label="t('project.review.internalParticipants')">
+            <UserSelect v-model="form.internalIds" multiple />
+          </el-form-item>
+        </el-col>
+        <el-col :span="24">
+          <el-form-item :label="t('project.review.customerParticipants')">
+            <el-select
+              v-model="form.customerTags"
+              multiple
+              filterable
+              allow-create
+              default-first-option
+              :placeholder="t('project.review.customerParticipantsPlaceholder')"
+              style="width: 100%"
+            />
+          </el-form-item>
+        </el-col>
+        <el-col :span="24">
+          <el-form-item :label="t('project.review.attachmentsLabel')">
+            <div class="review-att-box">
+              <div class="att-toolbar">
+                <el-button size="small" :loading="uploading" @click="openFilePicker">
+                  {{ t('project.review.uploadAttachment') }}
+                </el-button>
+                <span class="att-hint">{{ t('project.review.attachmentsHint') }}</span>
+              </div>
+              <input ref="fileInputRef" type="file" multiple :accept="uploadAccept" class="hidden-file" @change="onFilesChosen" />
+              <div v-for="item in form.attachments" :key="item.id" class="att-row">
+                <el-button link type="primary" @click="downloadAttachment(item)">{{ item.name }}</el-button>
+                <el-button link type="danger" size="small" @click="removeAttachment(item.id)">
+                  {{ t('common.action.delete') }}
+                </el-button>
+              </div>
+            </div>
           </el-form-item>
         </el-col>
         <el-col :span="24">
@@ -371,3 +483,32 @@ async function onAction(key: string, row: ProjectReview) {
     </template>
   </el-dialog>
 </template>
+
+<style scoped>
+.review-att-box {
+  width: 100%;
+}
+
+.att-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-2);
+  flex-wrap: wrap;
+}
+
+.att-hint {
+  font-size: var(--bs-typography-font-size-xs);
+  color: var(--bs-color-fg-muted);
+}
+
+.hidden-file {
+  display: none;
+}
+
+.att-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--bs-color-border-subtle);
+}
+</style>

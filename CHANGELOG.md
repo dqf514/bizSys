@@ -1,5 +1,25 @@
 # 变更日志
 
+## [0.111.0] - 2026-12-31
+
+### Added
+
+- **项目评审参与人分类与附件上传**：`prj_review` 新增 `customer_participants`（客户方参与人姓名）与 `internal_participant_ids`（HMVIC 内部参与人 `sys_user.id` CSV）两列；内部参与人姓名与 `participants` 汇总串一律由服务端按员工主数据派生（校验账号存在且启用），兼容存量文本参与人。接入统一附件 `sys_attachment`（域 `project_review`，软删不删盘，父评审删除后下载一律 `10002`）与上传设置中心新模块 `project_review`（常见文档与图片，50MB 上限，可在「系统管理 → 上传设置」收紧）：新增 `POST /project/review-attachments/upload`、`GET /project/review-attachments/{aid}/download`、`DELETE /project/review-attachments/{aid}`（复用 `project:review:*` 权限，不新增权限码）；新建/编辑评审弹窗改为「HMVIC 参与人（员工目录多选）+ 客户参与人（标签输入）+ 非强制附件上传」，详情页同步展示分类参与人与附件下载。【提交源：线上反馈 FB202612300001 · 提交者：蒋侃（设备） · 时间：2026-12-30 10:29:27 · 链接：https://portal.hmvic.cn/feedback/38】
+- **工艺模板完整维护与工种/设备分列工时**：新增 `POST /project/templates`（`project:template:create`）、`PUT /project/templates/{code}`（`project:template:edit`）、`POST /project/templates/{code}/copy`（`project:template:create`）、`DELETE /project/templates/{code}`（`project:template:delete`，走统一回收站，`code` 单列唯一采用 `#del{id}` 改名让位 + `restore_fields` 恢复原名，支持删除后复用原编码与 `?dry_run=1` 删除预演）。全部工序字段（编码/名称/工期/权重/前置/阶段/关键路径/门禁/任务类型/业务板块/归属中心/自动单据）允许自定义，工序按提交顺序重排 `seq`（支持上移/下移/新增/删除）。`work_catalog` 条目兼容扩展可选 `hours`（工时小时数），`work_catalog.parse_catalog` 新增 `with_hours=True` 输出选项（费率卡目录派生默认仍只取 `name`/`category`，零污染）；列表/预览将「工种」与「设备」拆成两列分别显示名称与各自小时工时。三个权限码挂 `ProcessTemplates` 菜单按钮子项，`mc_director` / `mc_pm` 经 `project:` 前缀自动获得。【提交源：线上反馈 FB202612300002 · 提交者：蒋侃（设备） · 时间：2026-12-30 11:00:03 · 链接：https://portal.hmvic.cn/feedback/39】
+- **报价与费率卡联动（部分落地）**：新建/编辑项目报价弹窗在「人时费率」「机时费率」上方新增费率卡条目下拉（读取已配置费率卡中 `hourRate > 0` 的人员/设备条目），选中即自动带出对应小时费率，仍可手动调整。【提交源：线上反馈 FB202612300003 · 提交者：蒋侃（设备） · 时间：2026-12-30 11:25:03 · 链接：https://portal.hmvic.cn/feedback/40】
+
+### Changed
+
+- **OA 审批链预览与考核分数透出**：审批中心列表批量富化 `_enrich_approval_items` 对 `biz_type='oa'` 的单据附带表单中的 `score` 分数（批量查询无 N+1），流程中心列表新增「考核分数」列；「我的申请」新增「考核分数」列与「业务模块（category）/ 表单类型（form_key）」两个下拉筛选（后端 `filter_cols` 原生支持，前端走 `filters[...]` 标准协议）。
+
+### Fixed
+
+- **OA 单据「永远审批中、当前待办为 `-`」卡死（根因修复 + 存量自愈）**：根因是 `oa/service.py::_dispatch_flow` 在 `engine.start()` 之后**无条件**写 `inst.status = "running"`——当流程节点全部自动跳过/直通而在 `engine.start` 内同步 `_finish()` 时，审批实例已是 `approved` 且 `ApprovalCompleted` 事件已把单据回写为 `approved`，返回后又被覆盖回 `running`，造成「审批实例已结束但 OA 单据永远审批中且无待办」。现按 `registry.submit_flow` 同口径修复：`flow.status == "running"` 才写 `running`，否则对齐实例终态与 `finished_at`（草稿 `submit_draft` 原状态为 `draft`、事件回写只认 `running` 时同样正确落终态）。Alembic 迁移 `v12b3c4d5e6` 同时把存量「`oa_instance` 为 `running` 但审批实例已终态」的脏数据批量对齐（线上 `OA202612300001`、`OA202612300003` 自动恢复为已通过的终态）。【提交源：线上反馈 FB202612300009 · 提交者：姜祖啸（项目建设部） · 时间：2026-12-30 19:42:04 · 链接：https://portal.hmvic.cn/feedback/46】
+- **代他人提交差旅 / 报销按业务主体走组织审批链**：审批引擎组织类节点（`DEPT_LEADER` / `PARENT_DEPT_LEADER` / `SUPERVISOR_CHAIN`）支持 `approver_value = "form:<表单人员字段key>"`：从流程变量或 `form_snapshot.data` 取人员 id（兼容单选/多选/字符串），按**该人员的主部门/上级部门/汇报链**解析负责人；自审排除只排除**被代提的业务人员本人**，不排除代填发起人——同事帮忙提差旅/报销单时，审批人按出差人/报销人的负责人走，代填人本人作为负责人时也能正常收到并审批。`POST /approval/preview` 预演同步支持。迁移自动把 `wc_travel_apply`、`wc_travel_apply_dept` 的负责人节点设为 `form:<外出人员key>`、`wc_travel_expense` 设为 `form:<报销人key>`。【提交源：线上反馈 FB202612300009 · 提交者：姜祖啸（项目建设部） · 时间：2026-12-30 19:42:04 · 链接：https://portal.hmvic.cn/feedback/46】
+- **请假半天日期控件挤压与请假天数不自动计算**：`OaControl.vue` 的 `halfDay` 日期控件改为「开始日期选择器 + 上午/下午下拉 - 结束日期选择器 + 上午/下午下拉」四件套布局，彻底消除原 flex 宽度挤压导致日期只显示日历图标的问题（窄屏自动排成两行网格），存储值结构 `{start, end, startHalf, endHalf, days}` 完全不变。请假天数前端抽取纯函数 `calcLeaveDays`（与后端同口径，附 Vitest 单测），并在后端 `oa/service.py` 增加 `_apply_auto_days` 服务端权威重算（接入 `apply` / `save_draft` / `submit_draft` / `update_form_data_at_task`，覆盖客户端伪造或漏传值；支持自然日/工作日与半天调整，最小 0）。【提交源：线上反馈 FB202612300005 · 提交者：魏祥峰（综合管理部） · 时间：2026-12-30 15:26:07 · 链接：https://portal.hmvic.cn/feedback/42】
+- **员工月度考核规范打分与展示**：模板 `wc_staff_monthly_review` 新增 `score`「考核分数」字段（`number`，`min=0`、`max=100`、精度 1 位，`props.applyHidden=True`）；迁移自动补齐已发布模板字段与评分节点（`FORM_USER` 或名称含评分）`field_permissions.score="editable"`、`field_node_required.score=true`。填报页通过 `FormRenderer` 新 prop `applyContext`（`ApplyForm` 传入）隐藏分数字段，服务端 `_strip_apply_hidden` 在 `apply`/`submit_draft` 强制剥离客户端预填值防止自打分；考核人审批时表单显示**只能输入数字分数**的专用输入框，未填或超出 0–100 均拒绝。新增引擎层 `field_node_required` 通用必填兜底（审批人完全不传 `formData` 也无法绕过节点必填）。
+
+
 ## [0.110.1] - 2026-12-30
 
 ### Fixed

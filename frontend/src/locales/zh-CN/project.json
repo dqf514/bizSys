@@ -102,7 +102,8 @@
       "approved": "已批准",
       "rejected": "已驳回",
       "void": "已作废"
-    }
+    },
+    "pickRateCard": "从费率卡带出费率"
   },
   "rateCard": {
     "title": "费率卡",
@@ -149,7 +150,30 @@
       "work_order": "工单",
       "inspection": "检验单",
       "shipment": "发运单"
-    }
+    },
+    "create": "新建模板",
+    "createTitle": "新建工艺模板",
+    "editTitle": "编辑工艺模板",
+    "copy": "复制",
+    "itemsTitle": "工序明细",
+    "addItem": "新增工序",
+    "personCatalog": "工种",
+    "equipmentCatalog": "设备",
+    "addPersonItem": "添加工种",
+    "addEquipmentItem": "添加设备",
+    "hoursShort": "工时h",
+    "moveCol": "排序",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "codeInvalid": "模板编码只能包含字母、数字、下划线或连字符（1-32 位）",
+    "nameRequired": "请填写模板名称",
+    "itemNameRequired": "第 {n} 道工序名称不能为空",
+    "autoDaysTip": "留空按工序合计",
+    "enabledLabel": "启用",
+    "disabledLabel": "停用",
+    "taskType": "任务类型",
+    "bizBlock": "业务板块",
+    "center": "归属中心"
   },
   "review": {
     "title": "项目评审",
@@ -185,7 +209,14 @@
     },
     "action": {
       "close": "关闭评审"
-    }
+    },
+    "customerParticipants": "客户参与人",
+    "customerParticipantsPlaceholder": "输入客户姓名后回车添加（可多个）",
+    "internalParticipants": "HMVIC 参与人",
+    "attachmentsLabel": "评审附件",
+    "attachmentsHint": "非必填，支持常见文档与图片，格式与大小受系统上传设置限制",
+    "uploadAttachment": "上传附件",
+    "removeAttachmentConfirm": "确定删除该附件？"
   },
   "reviewItem": {
     "title": "评审意见",
