@@ -6,6 +6,7 @@
 - **不 import `schemas`**（`schemas` 反过来 import 本模块取枚举），入参一律用关键字参数。
 """
 
+import logging
 from datetime import datetime, timedelta
 from uuid import uuid4
 
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.common import recycle
 from app.common.notify import notify, users_with_perm
 from app.core import response as R
+from app.core.config import settings
 from app.core.deps import SUPER_ROLE, user_perms, user_roles
 from app.core.exceptions import BizException
 from app.modules.auth.models import User
@@ -24,7 +26,10 @@ from app.modules.feedback.models import (
     FeedbackReply,
     FeedbackVote,
 )
+from app.modules.settings.service import get_value
 from app.services.numbering import next_no
+
+logger = logging.getLogger("bizsys")
 
 #: 「没传这个字段」的哨兵 —— 定级接口要能区分「不改」与「显式清空」（见 `triage`）。
 UNSET = object()
@@ -541,6 +546,7 @@ def triage(
                 f"反馈已更新：{fb.title}",
                 f"{fb.case_no} · 状态「{status_text(fb.status)}」"
                 + (f" · 等级 {fb.severity.upper()}" if fb.severity else ""),
+                email_summary=(f"状态更新为「{status_text(fb.status)}」" + (f"\n{comment}" if comment else "")),
             )
         if changes.get("assigneeName"):
             notify(
@@ -664,6 +670,7 @@ def add_reply(
                 user,
                 f"反馈有新答复：{fb.title}",
                 f"{fb.case_no} · {reply.author_name}：{reply.content[:60]}",
+                email_summary=reply.content,
             )
         else:
             _notify_developers(
@@ -697,7 +704,14 @@ def _notify_developers(db: Session, fb: Feedback, actor: User, title: str, conte
     )
 
 
-def _notify_reporter(db: Session, fb: Feedback, actor: User, title: str, content: str) -> None:
+def _notify_reporter(
+    db: Session,
+    fb: Feedback,
+    actor: User,
+    title: str,
+    content: str,
+    email_summary: str = "",
+) -> None:
     if not fb.reporter_id or fb.reporter_id == actor.id:
         return
     notify(
@@ -710,6 +724,61 @@ def _notify_reporter(db: Session, fb: Feedback, actor: User, title: str, content
         link=f"/feedback/{fb.id}",
         exclude_user_id=actor.id,
     )
+    _send_feedback_email(db, fb, email_summary or content, strict=False)
+
+
+#: 反馈通知邮件开关（sys_config，默认开启；设 false/0/off 可关闭）与详情链接对外基址
+KEY_EMAIL_NOTIFY_ENABLED = "feedback.email_notify.enabled"
+KEY_FEEDBACK_PUBLIC_BASE = "feedback.public_base_url"
+
+
+def build_feedback_notice_email(db: Session, fb: Feedback, summary: str) -> tuple[str, str, str] | None:
+    """构造反馈处理通知邮件 `(to, subject, body)`；开关关闭或提出者未填邮箱时返回 None。"""
+    enabled = (get_value(db, KEY_EMAIL_NOTIFY_ENABLED, "true") or "true").strip().lower()
+    if enabled in ("false", "0", "off", "no"):
+        return None
+    reporter = db.get(User, int(fb.reporter_id or 0))
+    to = (getattr(reporter, "email", "") or "").strip() if reporter else ""
+    if not to or "@" not in to:
+        return None
+    base = (
+        get_value(db, KEY_FEEDBACK_PUBLIC_BASE, "") or settings.portal_base_url or "https://portal.hmvic.cn"
+    ).rstrip("/")
+    link = f"{base}/feedback/{int(fb.id)}"
+    brief = (summary or "").strip()
+    if len(brief) > 800:
+        brief = brief[:800].rstrip() + "…"
+    subject = f"【意见反馈处理通知】{fb.case_no} · {(fb.title or '')[:40]}"
+    body = (
+        f"{fb.reporter_name or (reporter.name if reporter else '') or '同事'}，您好：\n\n"
+        f"您提交的反馈「{fb.title}」有新的处理进展。\n\n"
+        f"反馈单号：{fb.case_no}\n"
+        f"当前状态：{status_text(fb.status)}\n"
+        f"处理说明：\n{brief or '详见链接中的处理记录'}\n\n"
+        f"查看详情：{link}\n\n"
+        f"—— HMVIC System 自动通知"
+    )
+    return to, subject, body
+
+
+def _send_feedback_email(db: Session, fb: Feedback, summary: str, *, strict: bool) -> str:
+    """发送反馈邮件（站内 _notify_reporter 调用 strict=False，SMTP 异常只记日志不回滚反馈）。
+
+    返回 `send_email` 的结果（`real` / `debug`）或 `skipped` / `error`。
+    """
+    built = build_feedback_notice_email(db, fb, summary)
+    if built is None:
+        return "skipped"
+    to, subject, body = built
+    try:
+        from app.modules.settings.notify import send_email
+
+        return send_email(db, to, subject, body)
+    except Exception as exc:  # noqa: BLE001 - 非严格模式下邮件故障不影响反馈业务
+        if strict:
+            raise
+        logger.warning("反馈通知邮件发送失败（已忽略不影响反馈单）：fb=%s err=%s", fb.case_no, type(exc).__name__)
+        return "error"
 
 
 # ---------------- 提交人确认 / 复议重开（0.56.0，简单 CI 闭环） ----------------
@@ -813,7 +882,5 @@ def counts(db: Session, user: User, scope: str = "all") -> dict:
         if name == "unread" and not is_developer(db, user):
             out[name] = 0
             continue
-        out[name] = int(
-            db.scalar(select(func.count(Feedback.id)).where(*base, *conds)) or 0
-        )
+        out[name] = int(db.scalar(select(func.count(Feedback.id)).where(*base, *conds)) or 0)
     return out

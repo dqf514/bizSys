@@ -5152,3 +5152,8 @@ AI 知识库附件、发票识别、计量证书（含旧证书导入）、数�
   - 请假半天 `daterange`（`props.halfDay=true` + `autoDaysKey`）由服务端权威计算目标天数字段值。
 - Alembic head 更新为 `v12b3c4d5e6`（`down_revision = u12b3c4d5e6`；含 `prj_review` 两列、OA 存量终态对齐、差旅/报销 `form:` 节点与月度考核 `score` 配置）。
 
+## 0.112.0 反馈处理自动邮件通知
+
+- 反馈开发者回复端点 `POST /api/v1/feedback/feedbacks/{fid}/replies`（含 `feedback_api.py resolve` 走的 `kind=fix` 回复）及定级 `POST /feedback/feedbacks/{fid}/triage` 在触发 `_notify_reporter`（非内部、非本人自回复）时，自动向提出者邮箱发送 SMTP 通知邮件，内容含处理说明与详情链接 `https://portal.hmvic.cn/feedback/{id}`。
+- 邮件为尽力而为旁路通知（失败仅记日志，不影响原接口响应与状态）；开关 `sys_config.feedback.email_notify.enabled`（默认 `true`），基址 `feedback.public_base_url`。无新端点、无表结构变更。
+

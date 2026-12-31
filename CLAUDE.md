@@ -309,6 +309,7 @@ current: User = Depends(get_current_user)              # 仅登录
 - **状态机**：不允许的流转报 `66002`；标记重复必须同时给 `duplicateOf`（指向的单号必须存在且不能是自己）。
 - **定级接口区分「没传」与「显式清空」**：`service.UNSET` 哨兵 + router 的 `payload.model_fields_set` —— 没带的字段不动，显式传空 = 取消定级 / 取消指派 / 清标签。前端 `TriagePanel.vue` 只提交**真正改动**的字段。
 - **内部备注**（`kind=internal`）：仅 `feedback:internal:view` 可见，不计入公开 `replyCount`，不通知提交人，也不流转状态。
+- **邮件通知提出者（0.112.0）**：`_notify_reporter` 除站内 `notify` 外调 `_send_feedback_email`（`build_feedback_notice_email` 模板，含单号/状态/说明/`/feedback/<id>` 链接，链接基址 `feedback.public_base_url` → `settings.portal_base_url` → `https://portal.hmvic.cn`，开关 `feedback.email_notify.enabled` 默认开）走 `settings/notify.py::send_email`；**strict=False 容错不阻断反馈事务**，`internal` 与提交人自回复不发。补发历史通知可直接调 `build_feedback_notice_email` / `_send_feedback_email(..., strict=True)`（后者返回 `send_email` 结果 `real`）。
 - **截图下载带归属鉴权**（提交人 + 开发者）→ 前端**不能 `<img src>` 直连**，必须 `http.request({responseType:'blob'})` + `URL.createObjectURL`（`api/feedback.ts::getFeedbackScreenshotBlob` / `useScreenshotUrls`）。上传走图片魔数 + 大小白名单（`/feedback/attachment-policy`）。
 - **删除走回收站**（`recycle.soft_delete`，`cascade` 带回复）：提交人只能删自己**未结案**的单，开发者可删任意。
 - 错误码 `66001`–`66004`（`FEEDBACK_*`），双侧登记（`app/core/response.py` + `frontend/src/api/types.ts`）。

@@ -1,5 +1,12 @@
 # 变更日志
 
+## [0.112.0] - 2026-12-31
+
+### Added
+
+- **反馈处理自动邮件通知提出者**：开发者回复（含 `resolve` 修复说明、排期答复）或定级变更提出者状态/优先级触发 `_notify_reporter` 时，除原有站内通知外，自动向提出者 `sys_user.email` 发送处理通知邮件（通过 `settings/notify.py::send_email` 现有企业邮 SMTP 通道），邮件含反馈单号、标题、当前状态、处理说明正文（最多 800 字）与完整链接 `<对外基址>/feedback/<id>`。默认链接基址依次取 `sys_config` 的 `feedback.public_base_url` → `settings.portal_base_url` → `https://portal.hmvic.cn`；总开关 `feedback.email_notify.enabled`（默认 `true`）。**内部备注（internal）与提交人本人补充回复绝不发邮件**；提出者未填邮箱自动跳过；非严格模式下 SMTP 发送失败只记日志、绝不回滚或阻断反馈回复业务。无数据库表结构变更。
+
+
 ## [0.111.0] - 2026-12-31
 
 ### Added
